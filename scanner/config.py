@@ -144,3 +144,43 @@ def backup_config(path: str | Path, dest: str | Path | None = None) -> str:
         dest = src.with_name(f"{src.stem}.bak_{stamp}{src.suffix}")
     shutil.copyfile(src, dest)
     return str(dest)
+
+
+class ConfigVersionStore:
+    """Versioned config history with restore (filesystem-backed, no deps)."""
+
+    def __init__(self, config_path: str | Path,
+                 versions_dir: str | Path | None = None):
+        self.config_path = Path(config_path)
+        self.versions_dir = Path(versions_dir) if versions_dir \
+            else self.config_path.with_name(f"{self.config_path.stem}_versions")
+        self.versions_dir.mkdir(parents=True, exist_ok=True)
+
+    def save_version(self, label: str = "") -> str:
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in label)[:40]
+        dest = self.versions_dir / f"{stamp}_{safe or 'version'}{self.config_path.suffix}"
+        if self.config_path.exists():
+            dest.write_text(self.config_path.read_text(encoding="utf-8"),
+                            encoding="utf-8")
+        return str(dest)
+
+    def list_versions(self) -> list[dict]:
+        out = []
+        for p in sorted(self.versions_dir.glob(f"*{self.config_path.suffix}")):
+            out.append({"name": p.name, "path": str(p),
+                        "size": p.stat().st_size,
+                        "modified": p.stat().st_mtime})
+        return out
+
+    def restore(self, version_name: str) -> str:
+        src = self.versions_dir / version_name
+        if not src.exists():
+            raise FileNotFoundError(f"unknown config version: {version_name}")
+        # Back up current before overwriting.
+        if self.config_path.exists():
+            backup_config(self.config_path)
+        self.config_path.write_text(src.read_text(encoding="utf-8"),
+                                    encoding="utf-8")
+        return str(self.config_path)

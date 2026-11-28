@@ -1,0 +1,57 @@
+{"ts": "2026-11-28T17:54:42.140852+00:00", "event": "passive_bufferover_error", "root": "example.com", "error": "[Errno 11001] getaddrinfo failed"}
+{"ts": "2026-11-28T17:54:42.604118+00:00", "event": "passive_anubis", "root": "example.com", "found": 0}
+{"ts": "2026-11-28T17:54:43.776815+00:00", "event": "passive_rapiddns", "root": "example.com", "found": 2}
+{"ts": "2026-11-28T17:54:44.068962+00:00", "event": "passive_crtsh", "root": "example.com", "found": 9}
+{"ts": "2026-11-28T17:54:47.643892+00:00", "event": "passive_wayback", "root": "example.com", "found": 0}
+{"ts": "2026-11-28T17:54:47.645008+00:00", "event": "discover_done", "root": "example.com", "total": 21, "passive": 10, "active": 0, "degraded": false}
+{"ts": "2026-11-28T17:54:50.487582+00:00", "event": "verify_skip", "host": "20mail2.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.495436+00:00", "event": "verify_skip", "host": "prod.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.496542+00:00", "event": "verify_skip", "host": "test.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.497814+00:00", "event": "verify_skip", "host": "support.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.503510+00:00", "event": "verify_skip", "host": "old.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.504939+00:00", "event": "verify_skip", "host": "production.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.512296+00:00", "event": "verify_skip", "host": "staging.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.513956+00:00", "event": "verify_skip", "host": "m.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.518604+00:00", "event": "verify_skip", "host": "dev.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.521461+00:00", "event": "verify_skip", "host": "qa.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.527411+00:00", "event": "verify_skip", "host": "www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.529104+00:00", "event": "verify_skip", "host": "products.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.531580+00:00", "event": "verify_skip", "host": "beta.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.533561+00:00", "event": "verify_skip", "host": "uat.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.534740+00:00", "event": "verify_skip", "host": "stage.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.535858+00:00", "event": "verify_skip", "host": "backup.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.537306+00:00", "event": "verify_skip", "host": "bak.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.538369+00:00", "event": "verify_skip", "host": "subjectname@example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.547476+00:00", "event": "verify_skip", "host": "user@example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.548575+00:00", "event": "verify_skip", "host": "as207960 test intermediate - example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:54:50.549567+00:00", "event": "verify_skip", "host": "m.testexample.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:17.398016+00:00", "event": "passive_bufferover_error", "root": "example.com", "error": "[Errno 11001] getaddrinfo failed"}
+{"ts": "2026-11-28T17:55:17.441180+00:00", "event": "passive_anubis", "root": "example.com", "found": 0}
+{"ts": "2026-11-28T17:55:18.196274+00:00", "event": "passive_rapiddns", "root": "example.com", "found": 2}
+{"ts": "2026-11-28T17:55:32.367896+00:00", "event": "passive_crtsh", "root": "example.com", "found": 10}
+{"ts": "2026-11-28T17:55:37.737534+00:00", "event": "passive_wayback_error", "root": "example.com", "error": ""}
+{"ts": "2026-11-28T17:55:38.030446+00:00", "event": "active_bruteforce", "root": "example.com", "found": 1, "tried": 58}
+{"ts": "2026-11-28T17:55:38.031465+00:00", "event": "discover_done", "root": "example.com", "total": 44, "passive": 11, "active": 1, "degraded": false}
+{"ts": "2026-11-28T17:55:39.267034+00:00", "event": "verify_skip", "host": "w1ww.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.268678+00:00", "event": "verify_skip", "host": "www01.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.269806+00:00", "event": "verify_skip", "host": "ww0w.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.272316+00:00", "event": "verify_skip", "host": "dev-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.273184+00:00", "event": "verify_skip", "host": "emudhra-lab.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.279730+00:00", "event": "verify_skip", "host": "www02.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.281781+00:00", "event": "verify_skip", "host": "w0ww.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.282858+00:00", "event": "verify_skip", "host": "uat-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.283890+00:00", "event": "verify_skip", "host": "www-test.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.285083+00:00", "event": "verify_skip", "host": "demo-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.285999+00:00", "event": "verify_skip", "host": "test-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.287039+00:00", "event": "verify_skip", "host": "staging-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.288410+00:00", "event": "verify_skip", "host": "www1.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.289453+00:00", "event": "verify_skip", "host": "beta-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.293876+00:00", "event": "verify_skip", "host": "ww1w.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.295042+00:00", "event": "verify_skip", "host": "www-qa.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.296167+00:00", "event": "verify_skip", "host": "www-prod.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.297136+00:00", "event": "verify_skip", "host": "www-internal.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.298064+00:00", "event": "verify_skip", "host": "demo.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.299047+00:00", "event": "verify_skip", "host": "www-dev.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.300077+00:00", "event": "verify_skip", "host": "qa-www.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.301392+00:00", "event": "verify_skip", "host": "www-staging.example.com", "reason": "no_fingerprint_match"}
+{"ts": "2026-11-28T17:55:39.302557+00:00", "event": "verify_skip", "host": "www0.example.com", "reason": "no_fingerprint_match"}

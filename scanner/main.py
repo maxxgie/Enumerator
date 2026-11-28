@@ -397,6 +397,136 @@ def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
     database.close()
 
 
+@click.command()
+@click.option("--db", default="scanner.db", help="Database path.")
+@click.option("--config", default="scanner/config.yaml", help="Config path.")
+def health(db: str, config: str) -> None:
+    """Show local resource, database and schema health (no network)."""
+    from .resources import ResourceMonitor
+    database = Database(db)
+    mon = ResourceMonitor()
+    sample = mon.sample()
+    integ = database.integrity_check()
+    console.print("[bold]System Health[/bold]")
+    console.print(f"  CPU: {sample['cpu_percent']}% of {sample['cpu_cores']} cores")
+    console.print(f"  Memory: {sample['memory_current_mb']} MB "
+                  f"(peak {sample['memory_peak_mb']} MB)")
+    console.print(f"  DB: {'[green]ok[/green]' if integ['ok'] else '[red]fail[/red]'} "
+                  f"({integ['detail']}) schema v{database.schema_version()}")
+    database.close()
+
+
+@click.command()
+@click.option("--config", default="scanner/config.yaml", help="Config path.")
+@click.option("--db", default="scanner.db", help="Database path.")
+@click.pass_context
+def interactive(ctx: click.Context, config: str, db: str) -> None:
+    """Interactive scan wizard (prompts for target and options)."""
+    target = click.prompt("Target root domain")
+    profile = click.prompt("Speed profile", type=click.Choice(["fast", "normal", "deep"]),
+                           default="normal")
+    passive = click.confirm("Passive discovery only?", default=True)
+    output = click.prompt("Report output directory", default="reports")
+    ctx.invoke(
+        main, target=target, config=config, passive=passive, output=output,
+        speed=profile, proxy=None, no_resume=False, metrics_port=None,
+        monitor=False, notify=False, custom_fingerprints=None, db=db,
+        dashboard=None, serve=None)
+
+
+@click.group()
+def tasks() -> None:
+    """Distributed task queue and cron scheduler."""
+
+
+@tasks.command("enqueue")
+@click.option("--db", default="scanner.db")
+@click.option("--name", required=True)
+@click.option("--queue", default="default")
+@click.option("--priority", type=int, default=0)
+@click.option("--payload", default="{}")
+def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -> None:
+    import json
+    from .db import Database
+    from .tasks import TaskQueue
+    database = Database(db)
+    q = TaskQueue(database)
+    tid = q.enqueue(name, json.loads(payload), queue, priority)
+    click.echo(f"enqueued task {tid} ({name}) on {queue}")
+    database.close()
+
+
+@tasks.command("worker")
+@click.option("--db", default="scanner.db")
+@click.option("--queue", default="default")
+@click.option("--name", default="worker-1")
+@click.option("--max-idle", type=int, default=1, help="Exit after N idle polls.")
+def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
+    from .db import Database
+    from .tasks import TaskQueue, TaskWorker
+    database = Database(db)
+    q = TaskQueue(database)
+    w = TaskWorker(q, name)
+    processed = w.run_forever(queue, max_idle=max_idle)
+    click.echo(f"processed {processed} task(s)")
+    database.close()
+
+
+@tasks.command("stats")
+@click.option("--db", default="scanner.db")
+def tasks_stats(db: str) -> None:
+    import json
+    from .db import Database
+    from .tasks import TaskQueue
+    database = Database(db)
+    click.echo(json.dumps(TaskQueue(database).stats(), indent=2))
+    database.close()
+
+
+@tasks.command("schedule-add")
+@click.option("--db", default="scanner.db")
+@click.option("--name", required=True)
+@click.option("--cron", required=True, help="5-field cron: min hour dom mon dow")
+@click.option("--task", "task_name", required=True)
+def tasks_schedule_add(db: str, name: str, cron: str, task_name: str) -> None:
+    from .db import Database
+    from .tasks import Scheduler, TaskQueue
+    database = Database(db)
+    sid = Scheduler(TaskQueue(database), database).add(name, cron, task_name)
+    click.echo(f"schedule {sid} ({name}) -> {task_name} @ {cron}")
+    database.close()
+
+
+@tasks.command("schedule-list")
+@click.option("--db", default="scanner.db")
+def tasks_schedule_list(db: str) -> None:
+    import json
+    from .db import Database
+    database = Database(db)
+    click.echo(json.dumps(database.list_schedules(), indent=2))
+    database.close()
+
+
+@click.command()
+@click.option("--db", default="scanner.db")
+@click.option("--host", required=True)
+@click.option("--source", default=None, help="crtsh|virustotal|shodan|censys|securitytrails")
+@click.option("--refresh", is_flag=True, help="Ignore cached results.")
+def intel(db: str, host: str, source: str | None, refresh: bool) -> None:
+    """Query external intelligence sources for a host (opt-in)."""
+    import json
+    from .db import Database
+    from .intel import Intel
+    database = Database(db)
+    if refresh:
+        database.clear_intel(host, source)
+    client = Intel(database)
+    out = client.enumerate(host, [source] if source else None)
+    click.echo(json.dumps(out, indent=2))
+    client.close()
+    database.close()
+
+
 cli.add_command(main, name="scan")
 cli.add_command(platform)
 cli.add_command(config)
@@ -404,11 +534,16 @@ cli.add_command(db)
 cli.add_command(report)
 cli.add_command(serve)
 cli.add_command(worker)
+cli.add_command(health)
+cli.add_command(interactive)
+cli.add_command(tasks)
+cli.add_command(intel)
 
 
 if __name__ == "__main__":
     import sys
-    known = {"scan", "platform", "config", "db", "report", "serve", "worker"}
+    known = {"scan", "platform", "config", "db", "report", "serve", "worker",
+             "tasks", "intel"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     else:

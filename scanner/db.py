@@ -96,7 +96,14 @@ class Finding(Base):
     evidence: Mapped[str] = mapped_column(Text, default="")
     workflow_status: Mapped[str] = mapped_column(String, default="new")
     assignee: Mapped[str | None] = mapped_column(String, nullable=True)
+    team: Mapped[str | None] = mapped_column(String, nullable=True)
     remediation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    due_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    sla_state: Mapped[str] = mapped_column(String, default="ok")
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False)
+    risk_accepted: Mapped[bool] = mapped_column(Boolean, default=False)
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    fp_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -145,6 +152,16 @@ class User(Base):
     totp_secret: Mapped[str | None] = mapped_column(String, nullable=True)
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[str | None] = mapped_column(String, nullable=True)
+    password_changed_at: Mapped[str] = mapped_column(String, default=_now)
+    tenant_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Role(Base):
+    __tablename__ = "roles"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True)
+    permissions: Mapped[str] = mapped_column(Text, default="[]")  # JSON list
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -229,16 +246,227 @@ class Job(Base):
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class Meta(Base):
+    __tablename__ = "meta"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    __table_args__ = (Index("ix_alert_ack", "acknowledged"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule: Mapped[str] = mapped_column(String)
+    severity: Mapped[str] = mapped_column(String, default="medium")
+    message: Mapped[str] = mapped_column(Text)
+    host: Mapped[str | None] = mapped_column(String, nullable=True)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    group: Mapped[str] = mapped_column(String, default="default")
+    owner: Mapped[str | None] = mapped_column(String, nullable=True)
+    dedup_key: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class WorkerNode(Base):
+    __tablename__ = "worker_nodes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    worker_id: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    hostname: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="idle")
+    load: Mapped[int] = mapped_column(Integer, default=0)
+    capacity: Mapped[int] = mapped_column(Integer, default=1)
+    last_heartbeat: Mapped[str] = mapped_column(String, default=_now)
+    registered_at: Mapped[str] = mapped_column(String, default=_now)
+    meta: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class LoginHistory(Base):
+    __tablename__ = "login_history"
+    __table_args__ = (Index("ix_login_user", "username"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String)
+    ts: Mapped[str] = mapped_column(String, default=_now)
+    ip: Mapped[str] = mapped_column(String, default="")
+    user_agent: Mapped[str] = mapped_column(String, default="")
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    reason: Mapped[str] = mapped_column(String, default="")
+
+
+class ApiKeyMeta(Base):
+    __tablename__ = "api_key_meta"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key_prefix: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    scopes: Mapped[str] = mapped_column(Text, default="[]")
+    expires_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    rotated_from: Mapped[str | None] = mapped_column(String, nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EvidenceAttachment(Base):
+    __tablename__ = "evidence_attachments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    finding_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    filename: Mapped[str] = mapped_column(String)
+    path: Mapped[str] = mapped_column(String)
+    sha256: Mapped[str] = mapped_column(String, default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ReportMeta(Base):
+    __tablename__ = "report_meta"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    scan_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    path: Mapped[str] = mapped_column(String)
+    fmt: Mapped[str] = mapped_column(String, default="json")
+    status: Mapped[str] = mapped_column(String, default="draft")
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    signed: Mapped[bool] = mapped_column(Boolean, default=False)
+    signature: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Tenant(Base):
+    __tablename__ = "tenants"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    settings: Mapped[str] = mapped_column(Text, default="{}")
+    policy: Mapped[str] = mapped_column(Text, default="{}")
+    quotas: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TenantUsage(Base):
+    __tablename__ = "tenant_usage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    metric: Mapped[str] = mapped_column(String)
+    value: Mapped[float] = mapped_column(Float, default=0.0)
+    ts: Mapped[str] = mapped_column(String, default=_now)
+
+
+class FingerprintHistory(Base):
+    __tablename__ = "fingerprint_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    service: Mapped[str] = mapped_column(String)
+    version: Mapped[str] = mapped_column(String, default="1.0")
+    action: Mapped[str] = mapped_column(String)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    condition: Mapped[str] = mapped_column(Text, default="{}")
+    severity: Mapped[str] = mapped_column(String, default="medium")
+    suppressed: Mapped[bool] = mapped_column(Boolean, default=False)
+    group: Mapped[str] = mapped_column(String, default="default")
+    dedup_key: Mapped[str] = mapped_column(String, default="")
+    owner: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Task(Base):
+    """Durable distributed task definition (queue + scheduler)."""
+    __tablename__ = "tasks"
+    __table_args__ = (Index("ix_task_status", "status"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    queue: Mapped[str] = mapped_column(String, default="default")
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String, default="queued")  # queued|running|done|failed|dead
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    run_at: Mapped[str] = mapped_column(String, default=_now)
+    worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TaskRun(Base):
+    __tablename__ = "task_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(Integer, ForeignKey("tasks.id"))
+    worker: Mapped[str] = mapped_column(String)
+    status: Mapped[str] = mapped_column(String)  # started|done|failed
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    error: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    cron: Mapped[str] = mapped_column(String, nullable=False)
+    task_name: Mapped[str] = mapped_column(String, nullable=False)
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_run: Mapped[str | None] = mapped_column(String, nullable=True)
+    next_run: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SsoConfig(Base):
+    __tablename__ = "sso_configs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String, default="oidc")  # oidc|saml
+    config: Mapped[str] = mapped_column(Text, default="{}")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class WebAuthnCredential(Base):
+    __tablename__ = "webauthn_credentials"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String, nullable=False)
+    credential_id: Mapped[str] = mapped_column(String, nullable=False)
+    public_key: Mapped[str] = mapped_column(Text, default="")
+    counter: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelCache(Base):
+    __tablename__ = "intel_cache"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str] = mapped_column(String, nullable=False)
+    source: Mapped[str] = mapped_column(String, nullable=False)
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    fetched_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+SCHEMA_VERSION = "4"
+
+
 class Database:
-    """Production facade over SQLAlchemy with a stable public API."""
+    """Production facade over SQLAlchemy with a stable public API.
+
+    Supports SQLite (default) and PostgreSQL (``postgresql://`` URLs) with
+    connection pooling for server databases.
+    """
 
     def __init__(self, path: str | Path = "scanner.db", echo: bool = False):
         self.path = str(path)
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        url = self.path if self.path.startswith("sqlite") else f"sqlite:///{self.path}"
-        self.engine: Engine = create_engine(url, echo=echo, future=True)
+        is_server = self.path.startswith(("postgresql", "postgres://", "mysql"))
+        if not is_server:
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        url = self.path if "://" in self.path else f"sqlite:///{self.path}"
+        kwargs: dict = {"echo": echo, "future": True}
+        if is_server:
+            # Connection pooling for production database servers.
+            kwargs.update(pool_size=10, max_overflow=20, pool_pre_ping=True,
+                          pool_recycle=1800)
+        self.engine: Engine = create_engine(url, **kwargs)
         Base.metadata.create_all(self.engine)
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False)
+        self._set_schema_version(SCHEMA_VERSION)
 
     def session(self) -> Session:
         return self.session_factory()
@@ -418,6 +646,33 @@ class Database:
                      "role": u.role, "totp_enabled": bool(u.totp_secret),
                      "created_at": u.created_at} for u in rows]
 
+    def _set_schema_version(self, version: str) -> None:
+        with self.session() as s:
+            row = s.get(Meta, "schema_version")
+            if row:
+                row.value = version
+            else:
+                s.add(Meta(key="schema_version", value=version))
+            s.commit()
+
+    def schema_version(self) -> str:
+        with self.session() as s:
+            row = s.get(Meta, "schema_version")
+            return row.value if row else "0"
+
+    def integrity_check(self) -> dict:
+        """Validate data integrity (SQLite PRAGMA; server DBs run a trivial query)."""
+        try:
+            with self.engine.connect() as conn:
+                if self.engine.dialect.name == "sqlite":
+                    res = conn.exec_driver_sql("PRAGMA integrity_check").scalar()
+                    ok = str(res).lower() == "ok"
+                    return {"ok": ok, "detail": str(res)}
+                conn.exec_driver_sql("SELECT 1")
+                return {"ok": True, "detail": "ok"}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "detail": str(exc)}
+
     # ---- distributed job queue ----
     def enqueue_job(self, root: str) -> int:
         with self.session() as s:
@@ -552,6 +807,531 @@ class Database:
 
     def close(self) -> None:
         self.engine.dispose()
+
+    # ---- Phase 7: worker registry ----
+    def register_worker(self, worker_id: str, hostname: str = "",
+                        capacity: int = 1) -> dict:
+        from .db import WorkerNode
+        with self.session() as s:
+            w = s.execute(select(WorkerNode).where(
+                WorkerNode.worker_id == worker_id)).scalar_one_or_none()
+            if w is None:
+                w = WorkerNode(worker_id=worker_id, hostname=hostname,
+                               capacity=capacity, last_heartbeat=_now(),
+                               registered_at=_now())
+                s.add(w)
+            else:
+                w.hostname = hostname or w.hostname
+                w.capacity = capacity
+            s.commit()
+            return self.get_worker(worker_id)
+
+    def heartbeat_worker(self, worker_id: str, status: str = "idle",
+                         load: int = 0) -> dict | None:
+        from .db import WorkerNode
+        with self.session() as s:
+            w = s.execute(select(WorkerNode).where(
+                WorkerNode.worker_id == worker_id)).scalar_one_or_none()
+            if w is None:
+                return None
+            w.last_heartbeat = _now()
+            w.status = status
+            w.load = load
+            s.commit()
+            return self.get_worker(worker_id)
+
+    def get_worker(self, worker_id: str) -> dict | None:
+        from .db import WorkerNode
+        with self.session() as s:
+            w = s.execute(select(WorkerNode).where(
+                WorkerNode.worker_id == worker_id)).scalar_one_or_none()
+            if w is None:
+                return None
+            return {"worker_id": w.worker_id, "hostname": w.hostname,
+                    "status": w.status, "load": w.load, "capacity": w.capacity,
+                    "last_heartbeat": w.last_heartbeat,
+                    "registered_at": w.registered_at}
+
+    def list_workers(self, stale_seconds: int = 60) -> list[dict]:
+        from .db import WorkerNode
+        now = datetime.now(timezone.utc)
+        out = []
+        with self.session() as s:
+            for w in s.execute(select(WorkerNode)).scalars().all():
+                try:
+                    hb = datetime.fromisoformat(w.last_heartbeat)
+                    alive = (now - hb).total_seconds() <= stale_seconds
+                except Exception:  # noqa: BLE001
+                    alive = False
+                out.append({"worker_id": w.worker_id, "hostname": w.hostname,
+                            "status": w.status, "load": w.load,
+                            "capacity": w.capacity,
+                            "last_heartbeat": w.last_heartbeat,
+                            "alive": alive})
+        return out
+
+    # ---- Phase 7: login history / api key meta ----
+    def record_login(self, username: str, ip: str = "", user_agent: str = "",
+                     ok: bool = True, reason: str = "") -> None:
+        from .db import LoginHistory
+        with self.session() as s:
+            s.add(LoginHistory(username=username, ip=ip, user_agent=user_agent,
+                               ok=ok, reason=reason, ts=_now()))
+            s.commit()
+
+    def login_history(self, username: str | None = None,
+                      limit: int = 100) -> list[dict]:
+        from .db import LoginHistory
+        with self.session() as s:
+            stmt = select(LoginHistory).order_by(LoginHistory.id.desc()).limit(limit)
+            if username:
+                stmt = select(LoginHistory).where(
+                    LoginHistory.username == username
+                ).order_by(LoginHistory.id.desc()).limit(limit)
+            return [{"id": r.id, "username": r.username, "ts": r.ts, "ip": r.ip,
+                     "user_agent": r.user_agent, "ok": r.ok, "reason": r.reason}
+                    for r in s.execute(stmt).scalars().all()]
+
+    def set_api_key_meta(self, key_prefix: str, scopes: list[str],
+                         expires_at: str | None = None,
+                         rotated_from: str | None = None) -> None:
+        import json as _json
+        from .db import ApiKeyMeta
+        with self.session() as s:
+            row = s.execute(select(ApiKeyMeta).where(
+                ApiKeyMeta.key_prefix == key_prefix)).scalar_one_or_none()
+            if row is None:
+                s.add(ApiKeyMeta(key_prefix=key_prefix,
+                                 scopes=_json.dumps(scopes),
+                                 expires_at=expires_at,
+                                 rotated_from=rotated_from, created_at=_now()))
+            else:
+                row.scopes = _json.dumps(scopes)
+                row.expires_at = expires_at
+            s.commit()
+
+    def api_key_meta(self, key_prefix: str) -> dict | None:
+        import json as _json
+        from .db import ApiKeyMeta
+        with self.session() as s:
+            row = s.execute(select(ApiKeyMeta).where(
+                ApiKeyMeta.key_prefix == key_prefix)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"key_prefix": row.key_prefix,
+                    "scopes": _json.loads(row.scopes or "[]"),
+                    "expires_at": row.expires_at,
+                    "rotated_from": row.rotated_from,
+                    "revoked": row.revoked}
+
+    def revoke_api_key(self, key_prefix: str) -> None:
+        from .db import ApiKeyMeta
+        with self.session() as s:
+            row = s.execute(select(ApiKeyMeta).where(
+                ApiKeyMeta.key_prefix == key_prefix)).scalar_one_or_none()
+            if row:
+                row.revoked = True
+                s.commit()
+
+    # ---- Phase 7: evidence attachments ----
+    def add_evidence(self, finding_id: int, filename: str, path: str,
+                     sha256: str = "") -> int:
+        from .db import EvidenceAttachment
+        with self.session() as s:
+            n = s.execute(select(EvidenceAttachment).where(
+                EvidenceAttachment.finding_id == finding_id)).scalars().all()
+            version = (max((e.version for e in n), default=0) + 1)
+            a = EvidenceAttachment(finding_id=finding_id, filename=filename,
+                                   path=path, sha256=sha256, version=version,
+                                   created_at=_now())
+            s.add(a)
+            s.commit()
+            return a.id
+
+    def list_evidence(self, finding_id: int) -> list[dict]:
+        from .db import EvidenceAttachment
+        with self.session() as s:
+            rows = s.execute(select(EvidenceAttachment).where(
+                EvidenceAttachment.finding_id == finding_id)
+                .order_by(EvidenceAttachment.version)).scalars().all()
+            return [{"id": a.id, "filename": a.filename, "path": a.path,
+                     "sha256": a.sha256, "version": a.version,
+                     "created_at": a.created_at} for a in rows]
+
+    # ---- Phase 7: report metadata ----
+    def add_report_meta(self, path: str, fmt: str,
+                        scan_id: int | None = None) -> int:
+        from .db import ReportMeta
+        with self.session() as s:
+            r = ReportMeta(path=path, fmt=fmt, scan_id=scan_id,
+                           status="draft", created_at=_now())
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_report_meta(self, limit: int = 100) -> list[dict]:
+        from .db import ReportMeta
+        with self.session() as s:
+            rows = s.execute(select(ReportMeta).order_by(
+                ReportMeta.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "path": r.path, "fmt": r.fmt,
+                     "status": r.status, "approved_by": r.approved_by,
+                     "signed": r.signed, "created_at": r.created_at}
+                    for r in rows]
+
+    def set_report_status(self, report_id: int, status: str,
+                          approved_by: str | None = None) -> None:
+        from .db import ReportMeta
+        with self.session() as s:
+            r = s.get(ReportMeta, report_id)
+            if r:
+                r.status = status
+                if approved_by:
+                    r.approved_by = approved_by
+                s.commit()
+
+    # ---- Phase 7: tenants ----
+    def upsert_tenant(self, name: str, settings: dict | None = None,
+                      policy: dict | None = None,
+                      quotas: dict | None = None) -> int:
+        import json as _json
+        from .db import Tenant
+        with self.session() as s:
+            t = s.execute(select(Tenant).where(
+                Tenant.name == name)).scalar_one_or_none()
+            if t is None:
+                t = Tenant(name=name,
+                           settings=_json.dumps(settings or {}),
+                           policy=_json.dumps(policy or {}),
+                           quotas=_json.dumps(quotas or {}), created_at=_now())
+                s.add(t)
+            else:
+                if settings is not None:
+                    t.settings = _json.dumps(settings)
+                if policy is not None:
+                    t.policy = _json.dumps(policy)
+                if quotas is not None:
+                    t.quotas = _json.dumps(quotas)
+            s.commit()
+            return t.id
+
+    def get_tenant(self, name: str) -> dict | None:
+        import json as _json
+        from .db import Tenant
+        with self.session() as s:
+            t = s.execute(select(Tenant).where(
+                Tenant.name == name)).scalar_one_or_none()
+            if t is None:
+                return None
+            return {"id": t.id, "name": t.name,
+                    "settings": _json.loads(t.settings or "{}"),
+                    "policy": _json.loads(t.policy or "{}"),
+                    "quotas": _json.loads(t.quotas or "{}")}
+
+    def record_usage(self, tenant_id: int, metric: str, value: float) -> None:
+        from .db import TenantUsage
+        with self.session() as s:
+            s.add(TenantUsage(tenant_id=tenant_id, metric=metric, value=value,
+                              ts=_now()))
+            s.commit()
+
+    def usage(self, tenant_id: int) -> dict:
+        from .db import TenantUsage
+        with self.session() as s:
+            rows = s.execute(select(TenantUsage).where(
+                TenantUsage.tenant_id == tenant_id)).scalars().all()
+            agg: dict[str, float] = {}
+            for r in rows:
+                agg[r.metric] = agg.get(r.metric, 0.0) + r.value
+            return agg
+
+    # ---- Phase 7: fingerprint history ----
+    def record_fp_history(self, service: str, action: str,
+                          version: str = "1.0", detail: str = "") -> None:
+        from .db import FingerprintHistory
+        with self.session() as s:
+            s.add(FingerprintHistory(service=service, action=action,
+                                     version=version, detail=detail,
+                                     created_at=_now()))
+            s.commit()
+
+    def fp_history(self, service: str | None = None,
+                   limit: int = 100) -> list[dict]:
+        from .db import FingerprintHistory
+        with self.session() as s:
+            stmt = select(FingerprintHistory).order_by(
+                FingerprintHistory.id.desc()).limit(limit)
+            if service:
+                stmt = select(FingerprintHistory).where(
+                    FingerprintHistory.service == service
+                ).order_by(FingerprintHistory.id.desc()).limit(limit)
+            return [{"id": h.id, "service": h.service, "version": h.version,
+                     "action": h.action, "detail": h.detail,
+                     "created_at": h.created_at}
+                    for h in s.execute(stmt).scalars().all()]
+
+    # ---- Phase 7: alert rules ----
+    def upsert_alert_rule(self, name: str, condition: dict | None = None,
+                          severity: str = "medium", group: str = "default",
+                          dedup_key: str = "", owner: str | None = None) -> int:
+        import json as _json
+        from .db import AlertRule
+        with self.session() as s:
+            r = s.execute(select(AlertRule).where(
+                AlertRule.name == name)).scalar_one_or_none()
+            if r is None:
+                r = AlertRule(name=name, condition=_json.dumps(condition or {}),
+                              severity=severity, group=group,
+                              dedup_key=dedup_key, owner=owner,
+                              created_at=_now())
+                s.add(r)
+            else:
+                r.condition = _json.dumps(condition or {})
+                r.severity = severity
+                r.group = group
+                r.dedup_key = dedup_key
+                r.owner = owner
+            s.commit()
+            return r.id
+
+    def list_alert_rules(self) -> list[dict]:
+        import json as _json
+        from .db import AlertRule
+        with self.session() as s:
+            rows = s.execute(select(AlertRule)).scalars().all()
+            return [{"id": r.id, "name": r.name,
+                     "condition": _json.loads(r.condition or "{}"),
+                     "severity": r.severity, "suppressed": r.suppressed,
+                     "group": r.group, "dedup_key": r.dedup_key,
+                     "owner": r.owner} for r in rows]
+
+    def set_alert_rule_suppressed(self, name: str, suppressed: bool) -> None:
+        from .db import AlertRule
+        with self.session() as s:
+            r = s.execute(select(AlertRule).where(
+                AlertRule.name == name)).scalar_one_or_none()
+            if r:
+                r.suppressed = suppressed
+                s.commit()
+
+
+    # ---- Phase 8: distributed tasks / scheduler ----
+    def enqueue_task(self, name: str, payload: dict | None = None, queue: str = "default",
+                     priority: int = 0, max_attempts: int = 3,
+                     run_at: str | None = None) -> int:
+        import json as _json
+        with self.session() as s:
+            t = Task(name=name, queue=queue, payload=_json.dumps(payload or {}),
+                     status="queued", priority=priority, max_attempts=max_attempts,
+                     run_at=run_at or _now())
+            s.add(t)
+            s.commit()
+            return t.id
+
+    def claim_task(self, worker: str, queue: str = "default") -> dict | None:
+        import json as _json
+        with self.session() as s:
+            t = s.execute(select(Task).where(
+                Task.status == "queued", Task.queue == queue,
+                Task.run_at <= _now()).order_by(Task.priority.desc(),
+                                                Task.created_at.asc())).scalars().first()
+            if not t:
+                return None
+            t.status = "running"
+            t.worker = worker
+            t.attempts += 1
+            t.updated_at = _now()
+            s.add(TaskRun(task_id=t.id, worker=worker, status="started"))
+            s.commit()
+            return {"id": t.id, "name": t.name, "queue": t.queue,
+                    "payload": _json.loads(t.payload or "{}"),
+                    "attempt": t.attempts, "max_attempts": t.max_attempts}
+
+    def complete_task(self, task_id: int, result: dict | None = None) -> None:
+        import json as _json
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if not t:
+                return
+            t.status = "done"
+            t.result = _json.dumps(result or {})
+            t.updated_at = _now()
+            run = s.execute(select(TaskRun).where(
+                TaskRun.task_id == task_id,
+                TaskRun.status == "started").order_by(TaskRun.id.desc())).scalars().first()
+            if run:
+                run.status = "done"
+                run.finished_at = _now()
+            s.commit()
+
+    def fail_task(self, task_id: int, error: str, retry: bool = True) -> None:
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if not t:
+                return
+            t.error = error[:4000]
+            t.updated_at = _now()
+            run = s.execute(select(TaskRun).where(
+                TaskRun.task_id == task_id,
+                TaskRun.status == "started").order_by(TaskRun.id.desc())).scalars().first()
+            if run:
+                run.status = "failed"
+                run.finished_at = _now()
+                run.error = error[:4000]
+            if retry and t.attempts < t.max_attempts:
+                t.status = "queued"
+                t.worker = None
+            else:
+                t.status = "dead" if t.attempts >= t.max_attempts else "failed"
+            s.commit()
+
+    def task_status(self, task_id: int) -> dict | None:
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if not t:
+                return None
+            return {"id": t.id, "name": t.name, "status": t.status,
+                    "attempts": t.attempts, "max_attempts": t.max_attempts,
+                    "queue": t.queue, "result": t.result, "error": t.error}
+
+    def task_stats(self) -> dict:
+        with self.session() as s:
+            rows = s.execute(select(Task.status, func.count()).group_by(
+                Task.status)).all()
+            return {status: count for status, count in rows}
+
+    def add_schedule(self, name: str, cron: str, task_name: str,
+                     payload: dict | None = None, next_run: str | None = None) -> int:
+        import json as _json
+        with self.session() as s:
+            sch = Schedule(name=name, cron=cron, task_name=task_name,
+                           payload=_json.dumps(payload or {}), enabled=True,
+                           next_run=next_run)
+            s.add(sch)
+            s.commit()
+            return sch.id
+
+    def list_schedules(self) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Schedule)).scalars().all()
+            return [{"id": r.id, "name": r.name, "cron": r.cron,
+                     "task_name": r.task_name, "enabled": r.enabled,
+                     "last_run": r.last_run, "next_run": r.next_run}
+                    for r in rows]
+
+    def set_schedule_enabled(self, name: str, enabled: bool) -> None:
+        with self.session() as s:
+            r = s.execute(select(Schedule).where(
+                Schedule.name == name)).scalar_one_or_none()
+            if r:
+                r.enabled = enabled
+                s.commit()
+
+    def mark_schedule_run(self, name: str, next_run: str | None) -> None:
+        with self.session() as s:
+            r = s.execute(select(Schedule).where(
+                Schedule.name == name)).scalar_one_or_none()
+            if r:
+                r.last_run = _now()
+                r.next_run = next_run
+                s.commit()
+
+    # ---- Phase 8: SSO / WebAuthn ----
+    def set_sso_config(self, provider: str, kind: str, config: dict) -> int:
+        import json as _json
+        with self.session() as s:
+            r = s.execute(select(SsoConfig).where(
+                SsoConfig.provider == provider)).scalar_one_or_none()
+            if r:
+                r.kind = kind
+                r.config = _json.dumps(config)
+                s.commit()
+                return r.id
+            r = SsoConfig(provider=provider, kind=kind,
+                          config=_json.dumps(config), enabled=True)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def get_sso_config(self, provider: str) -> dict | None:
+        import json as _json
+        with self.session() as s:
+            r = s.execute(select(SsoConfig).where(
+                SsoConfig.provider == provider)).scalar_one_or_none()
+            if not r:
+                return None
+            return {"provider": r.provider, "kind": r.kind,
+                    "config": _json.loads(r.config or "{}"),
+                    "enabled": r.enabled}
+
+    def list_sso_configs(self) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(SsoConfig)).scalars().all()
+            return [{"provider": r.provider, "kind": r.kind,
+                     "enabled": r.enabled} for r in rows]
+
+    def add_webauthn_credential(self, username: str, credential_id: str,
+                                public_key: str = "", counter: int = 0) -> int:
+        with self.session() as s:
+            c = WebAuthnCredential(username=username, credential_id=credential_id,
+                                   public_key=public_key, counter=counter)
+            s.add(c)
+            s.commit()
+            return c.id
+
+    def list_webauthn_credentials(self, username: str) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(WebAuthnCredential).where(
+                WebAuthnCredential.username == username)).scalars().all()
+            return [{"id": r.id, "credential_id": r.credential_id,
+                     "counter": r.counter} for r in rows]
+
+    def delete_webauthn_credential(self, credential_id: str) -> None:
+        with self.session() as s:
+            r = s.execute(select(WebAuthnCredential).where(
+                WebAuthnCredential.credential_id == credential_id)).scalar_one_or_none()
+            if r:
+                s.delete(r)
+                s.commit()
+
+    # ---- Phase 8: intel cache ----
+    def cache_intel(self, host: str, source: str, data: dict) -> None:
+        import json as _json
+        with self.session() as s:
+            r = s.execute(select(IntelCache).where(
+                IntelCache.host == host,
+                IntelCache.source == source)).scalar_one_or_none()
+            if r:
+                r.data = _json.dumps(data)
+                r.fetched_at = _now()
+            else:
+                s.add(IntelCache(host=host, source=source,
+                                 data=_json.dumps(data)))
+            s.commit()
+
+    def clear_intel(self, host: str | None = None, source: str | None = None) -> int:
+        with self.session() as s:
+            q = select(IntelCache)
+            if host is not None:
+                q = q.where(IntelCache.host == host)
+            if source is not None:
+                q = q.where(IntelCache.source == source)
+            rows = s.execute(q).scalars().all()
+            for r in rows:
+                s.delete(r)
+            s.commit()
+            return len(rows)
+
+    def get_intel(self, host: str, source: str) -> dict | None:
+        import json as _json
+        with self.session() as s:
+            r = s.execute(select(IntelCache).where(
+                IntelCache.host == host,
+                IntelCache.source == source)).scalar_one_or_none()
+            if not r:
+                return None
+            return {"data": _json.loads(r.data or "{}"),
+                    "fetched_at": r.fetched_at}
 
 
 class _ConnShim:

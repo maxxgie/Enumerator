@@ -18,6 +18,8 @@ DASH_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
 <style>
 :root{--bg:#0f1419;--panel:#1a2129;--fg:#e6edf3;--mut:#8b949e;--line:#30363d;
 --crit:#7c0000;--high:#b00020;--med:#b06f00;--low:#3fb950;--accent:#2f81f7}
+[data-theme="light"]{--bg:#f6f8fa;--panel:#fff;--fg:#1f2328;--mut:#57606a;
+--line:#d0d7de;--crit:#7c0000;--high:#b00020;--med:#b06f00;--low:#1a7f37;--accent:#0969da}
 *{box-sizing:border-box}
 body{font-family:system-ui,Segoe UI,Arial;margin:0;background:var(--bg);color:var(--fg)}
 header{background:var(--panel);padding:1rem 2rem;border-bottom:1px solid var(--line)}
@@ -41,9 +43,18 @@ th{background:#222b36}
 section{margin:2rem 0}
 h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 .muted{color:var(--mut)}
-</style></head><body>
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:1rem;margin:1rem 0}
+.widget{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;cursor:grab}
+.widget h3{margin:.2rem 0}
+.heat{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:1rem 0}
+.heat div{height:34px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff}
+.saved{margin:.5rem 0}.saved input{background:var(--panel);border:1px solid var(--line);color:var(--fg);padding:.4rem;border-radius:6px}
+.saved button{background:var(--accent);color:#fff;border:0;padding:.4rem .7rem;border-radius:6px;cursor:pointer}
+</style></head><body data-theme="dark">
 <header><h1>Subdomain Takeover — Security Dashboard</h1>
-<p class="muted">Generated {{ generated }}</p></header>
+<p class="muted">Generated {{ generated }}</p>
+<button onclick="var t=document.body.getAttribute('data-theme')==='dark'?'light':'dark';document.body.setAttribute('data-theme',t);localStorage.setItem('theme',t)" style="float:right;background:var(--accent);color:#fff;border:0;padding:.4rem .8rem;border-radius:6px;cursor:pointer">Theme</button>
+</header>
 <nav>
 <a href="#overview" class="active">Overview</a>
 <a href="#findings">Findings</a>
@@ -66,6 +77,21 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <div class="row">
 <div><h3>Severity (sevChart)</h3>{{ sev_svg }}</div>
 <div><h3>Providers (provChart)</h3>{{ prov_svg }}</div>
+</div>
+<div class="grid">
+<div class="widget" draggable="true"><h3>Confirmed</h3><b>{{ stats.confirmed }}</b></div>
+<div class="widget" draggable="true"><h3>Critical/High</h3><b>{{ stats.critical_high }}</b></div>
+<div class="widget" draggable="true"><h3>Assets</h3><b>{{ stats.subdomains }}</b></div>
+<div class="widget" draggable="true"><h3>Scans</h3><b>{{ stats.scans }}</b></div>
+</div>
+<h3>Risk Heatmap</h3>
+<div class="heat">{{ heat_html }}</div>
+<h3>Attack Surface Graph</h3>
+<div>{{ graph_svg }}</div>
+<div class="saved">
+<h3>Saved Searches</h3>
+<input id="q" placeholder="filter findings (e.g. high)"><button onclick="saveSearch()">Save</button>
+<div id="savedList"></div>
 </div>
 </section>
 
@@ -112,6 +138,12 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <pre>{{ settings_json }}</pre></section>
 </main>
 <canvas id="sevChart" hidden></canvas><canvas id="provChart" hidden></canvas>
+<script>
+function saveSearch(){var q=document.getElementById('q').value;if(!q)return;var a=JSON.parse(localStorage.getItem('searches')||'[]');a.push(q);localStorage.setItem('searches',JSON.stringify(a));renderSaved();}
+function renderSaved(){var a=JSON.parse(localStorage.getItem('searches')||'[]');document.getElementById('savedList').innerHTML=a.map(function(s){return '<div class=badge>'+s+'</div>'}).join(' ');}
+function applyTheme(){var t=localStorage.getItem('theme');if(t)document.body.setAttribute('data-theme',t);}
+applyTheme();renderSaved();
+</script>
 </body></html>
 """
 
@@ -159,6 +191,33 @@ def _donut_svg(pairs: list[tuple[str, int]]) -> str:
            f'<div class="muted">{legend}</div>'
 
 
+def _heat_html(severity: dict) -> str:
+    order = ["critical", "high", "medium", "low", "informational"]
+    colors = {"critical": "#7c0000", "high": "#b00020",
+              "medium": "#b06f00", "low": "#3fb950",
+              "informational": "#2f81f7"}
+    cells = []
+    for sev in order:
+        n = severity.get(sev, 0)
+        cells.append(f'<div style="background:{colors[sev]}">{sev[:4]} {n}</div>')
+    return "".join(cells)
+
+
+def _graph_svg(findings: list[dict]) -> str:
+    nodes = []
+    for i, f in enumerate(findings[:12]):
+        x = 40 + (i % 4) * 120
+        y = 40 + (i // 4) * 80
+        color = "#2f81f7"
+        nodes.append(
+            f'<circle cx="{x}" cy="{y}" r="18" fill="{color}">'
+            f'<title>{html.escape(f.get("subdomain", ""))}</title></circle>'
+            f'<text x="{x}" y="{y+4}" text-anchor="middle" font-size="9" '
+            f'fill="#fff">{html.escape((f.get("service") or "?")[:6])}</text>')
+    return (f'<svg width="520" height="260" viewBox="0 0 520 260">'
+            f'{"".join(nodes)}</svg>')
+
+
 def render(db) -> str:
     from jinja2 import Template
     from .auth import ROLES
@@ -172,9 +231,12 @@ def render(db) -> str:
     users = db.list_users()
     sev_pairs = sorted(severity.items(), key=lambda x: -x[1])
     prov_pairs = sorted(providers.items(), key=lambda x: -x[1])
+    stats = dict(stats)
+    stats["critical_high"] = severity.get("critical", 0) + severity.get("high", 0)
     return Template(DASH_TEMPLATE).render(
         generated=datetime.now(timezone.utc).isoformat(), stats=stats,
         sev_svg=_donut_svg(sev_pairs), prov_svg=_bar_svg(prov_pairs),
+        heat_html=_heat_html(severity), graph_svg=_graph_svg(findings),
         findings=findings, scans=scans, assets=assets, reports=reports, users=users,
         roles={k: sorted(v) for k, v in ROLES.items()},
         settings_json=json.dumps(stats, indent=2))

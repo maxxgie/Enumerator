@@ -1,0 +1,350 @@
+{
+  "roots": [
+    "example.com"
+  ],
+  "summary": {
+    "total": 21,
+    "candidates": 0,
+    "confirmed": 0,
+    "manual": 0,
+    "elapsed": 9.58
+  },
+  "results": [
+    {
+      "subdomain": "20mail2.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "prod.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "test.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "support.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "old.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "production.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "staging.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "m.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "dev.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "qa.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "products.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "beta.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "uat.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "stage.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "backup.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "bak.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "subjectname@example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "user@example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "as207960 test intermediate - example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "m.testexample.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    }
+  ]
+}

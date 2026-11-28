@@ -30,3 +30,14 @@ alembic>=1.13.0
 # Platform: auth
 passlib[bcrypt]>=1.7.4
 PyJWT>=2.8.0
+
+# Platform: observability (optional — telemetry.py degrades gracefully)
+# opentelemetry-sdk>=1.24.0
+# prometheus-client>=0.20.0
+
+# Platform: distributed queue (optional — tasks.py falls back to DB backend)
+# redis>=5.0.0
+
+# Platform: SSO / WebAuthn (optional — sso.py reports unavailable without them)
+# fido2>=1.1.0
+# signxml>=3.2.0

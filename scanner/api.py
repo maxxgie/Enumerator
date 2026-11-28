@@ -10,7 +10,8 @@ from __future__ import annotations
 import time
 from collections import defaultdict, deque
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import (Depends, FastAPI, Header, HTTPException, Query,
+                     Request, WebSocket, WebSocketDisconnect)
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -92,23 +93,41 @@ class API:
 
 
 def create_app(db: Database, auth, audit=None,
-               rate_limit: int = 120, rate_window: float = 60.0) -> FastAPI:
+               rate_limit: int = 120, rate_window: float = 60.0,
+               telemetry=None, sso=None) -> FastAPI:
     app = FastAPI(title="Subdomain Takeover Scanner API", version="0.5",
                   description="Professional subdomain takeover platform API")
 
     api = API(db, auth, audit, RateLimiter(rate_limit, rate_window))
 
+    @app.middleware("http")
+    async def _security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Content-Security-Policy"] = "default-src 'self'"
+        response.headers["Strict-Transport-Security"] = \
+            "max-age=31536000; includeSubDomains"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.exception_handler(HTTPException)
     async def _http_exc(request, exc: HTTPException):
         return JSONResponse(status_code=exc.status_code,
-                            content={"error": {"code": exc.status_code, "detail": exc.detail}})
+                            content={"ok": False,
+                                     "error": {"code": exc.status_code,
+                                               "detail": exc.detail}})
 
     @app.exception_handler(Exception)
     async def _unhandled(request, exc: Exception):
         if audit is not None:
             audit.write("api_error", path=str(request.url.path), error=str(exc))
         return JSONResponse(status_code=500,
-                            content={"error": {"code": 500, "detail": "internal error"}})
+                            content={"ok": False,
+                                     "error": {"code": 500,
+                                               "detail": "internal error"}})
 
     def require_key(x_api_key: str = Header(default="")):
         user = auth.authenticate_key(x_api_key) if x_api_key else None
@@ -135,6 +154,20 @@ def create_app(db: Database, auth, audit=None,
     def health():
         hc = db.health_check()
         return {"status": "ok" if hc["healthy"] else "degraded", "database": hc}
+
+    @app.get("/metrics")
+    def metrics():
+        from fastapi.responses import PlainTextResponse
+        if telemetry is None:
+            return PlainTextResponse("# telemetry not configured\n")
+        return PlainTextResponse(telemetry.metrics_text(),
+                                 media_type="text/plain; version=0.0.4")
+
+    @app.get("/api/sso/providers")
+    def sso_providers():
+        if sso is None:
+            return {"providers": []}
+        return {"providers": db.list_sso_configs()}
 
     @app.post("/api/login")
     def login(body: LoginRequest):
@@ -213,6 +246,36 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/api/webhook")
     def webhook(body: WebhookBody, user=Depends(require_key)):
         return {"received": True, "data": body.model_dump()}
+
+    # ---- request tracing + usage analytics ----
+    trace: dict = {"requests": 0, "by_path": defaultdict(int)}
+
+    @app.middleware("http")
+    async def _trace(request: Request, call_next):
+        import uuid
+        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        trace["requests"] += 1
+        trace["by_path"][request.url.path] += 1
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        return response
+
+    @app.get("/api/analytics")
+    def analytics(user=Depends(require_key)):
+        return {"requests": trace["requests"],
+                "by_path": dict(trace["by_path"]),
+                "db": db.stats()}
+
+    @app.websocket("/ws/live")
+    async def ws_live(ws: WebSocket):
+        import asyncio
+        await ws.accept()
+        try:
+            while True:
+                await ws.send_json({"type": "stats", "data": db.stats()})
+                await asyncio.sleep(2)
+        except WebSocketDisconnect:
+            return
 
     return app
 

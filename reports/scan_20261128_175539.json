@@ -1,0 +1,382 @@
+{
+  "roots": [
+    "example.com"
+  ],
+  "summary": {
+    "total": 23,
+    "candidates": 0,
+    "confirmed": 0,
+    "manual": 0,
+    "elapsed": 22.31
+  },
+  "results": [
+    {
+      "subdomain": "w1ww.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www01.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "ww0w.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "dev-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "emudhra-lab.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www02.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "w0ww.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "uat-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www-test.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "demo-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "test-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "staging-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www1.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "beta-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "ww1w.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www-qa.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www-prod.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www-internal.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "demo.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www-dev.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "qa-www.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www-staging.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    {
+      "subdomain": "www0.example.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": null,
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    }
+  ]
+}

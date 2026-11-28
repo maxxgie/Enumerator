@@ -1,0 +1,14 @@
+# TYPE scan_subdomains_discovered counter
+scan_subdomains_discovered 44
+# TYPE scan_candidates_checked counter
+scan_candidates_checked 0
+# TYPE scan_confirmed_total counter
+scan_confirmed_total 0
+# TYPE scan_manual_review_total counter
+scan_manual_review_total 0
+# TYPE scan_resolve_failures counter
+scan_resolve_failures 0
+# TYPE scan_http_429_total counter
+scan_http_429_total 0
+# TYPE scan_scan_duration_seconds gauge
+scan_scan_duration_seconds 22.31

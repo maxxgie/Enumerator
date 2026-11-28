@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scanner-config
+data:
+  config.yaml: |
+    settings: {concurrency: 50, report_dir: reports, audit_log: reports/audit.jsonl}
+    scope: {allow: ["example.com"], exclude: []}
+    fingerprints: []
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: scanner-reports
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scanner
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: scanner}
+  template:
+    metadata:
+      labels: {app: scanner}
+    spec:
+      containers:
+        - name: scanner
+          image: scanner:latest
+          args: ["serve", "--db", "/data/scanner.db"]
+          ports: [{containerPort: 8000}]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          readinessProbe:
+            httpGet: {path: /api/health, port: 8000}
+            initialDelaySeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: scanner-reports}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scanner
+spec:
+  selector: {app: scanner}
+  ports: [{port: 80, targetPort: 8000}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: scanner
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: scanner}
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

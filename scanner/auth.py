@@ -25,6 +25,7 @@ PASSWORD_DIGIT = 1
 PASSWORD_SYMBOL = 1
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
+PASSWORD_MAX_AGE_DAYS = 90
 
 _pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -99,10 +100,11 @@ def totp_uri(secret_b32: str, username: str, issuer: str = "TakeoverScanner") ->
 
 
 class Auth:
-    def __init__(self, db, secret: str | None = None):
+    def __init__(self, db, secret: str | None = None, max_sessions: int = 5):
         self.db = db
         self.secret = secret or secrets.token_urlsafe(32)
         self.algorithm = "HS256"
+        self.max_sessions = max_sessions
 
     def create_user(self, username: str, email: str, password: str, role: str = "viewer") -> int:
         if role not in ROLES:
@@ -113,18 +115,99 @@ class Auth:
         return self.db.add_user(username, email, role, new_api_key(),
                                 password_hash=hash_password(password))
 
+    def get_user(self, username: str):
+        from sqlalchemy import select
+        from .db import User
+        with self.db.session() as s:
+            return s.execute(select(User).where(
+                User.username == username)).scalar_one_or_none()
+
+    def provision_user(self, username: str, email: str, role: str = "viewer") -> int:
+        """Create a user from an SSO identity with an unguessable random password.
+
+        Bypasses the interactive password policy because the credential is
+        managed by the identity provider, not the user.
+        """
+        if role not in ROLES:
+            raise ValueError(f"role must be one of {sorted(ROLES)}")
+        if self.get_user(username) is not None:
+            raise ValueError(f"user already exists: {username}")
+        alphabet = (secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ")
+                    + secrets.choice("abcdefghijkmnopqrstuvwxyz")
+                    + secrets.choice("23456789")
+                    + secrets.choice("!@#$%^&*"))
+        body = "".join(secrets.choice(
+            "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*")
+            for _ in range(28))
+        return self.db.add_user(username, email, role, new_api_key(),
+                                password_hash=hash_password(alphabet + body))
+
     def authenticate_key(self, api_key: str):
+        from sqlalchemy import select
+        from .db import ApiKeyMeta
+        if not api_key:
+            return None
+        prefix = api_key[:12]
+        with self.db.session() as s:
+            meta = s.execute(select(ApiKeyMeta).where(
+                ApiKeyMeta.key_prefix == prefix)).scalar_one_or_none()
+            if meta:
+                if meta.revoked:
+                    return None
+                if meta.expires_at and meta.expires_at < _now():
+                    return None
         return self.db.user_by_key(api_key)
 
+    # ---- API key lifecycle (expiry / rotation / scopes) ----
+    def create_api_key(self, username: str, scopes: list[str] | None = None,
+                       expires_at: str | None = None) -> str:
+        from sqlalchemy import select
+        from .db import User
+        key = new_api_key()
+        with self.db.session() as s:
+            user = s.execute(select(User).where(
+                User.username == username)).scalar_one_or_none()
+            if not user:
+                raise ValueError("user not found")
+            user.api_key = key
+            s.commit()
+        self.db.set_api_key_meta(key[:12], scopes or ["*"], expires_at)
+        return key
+
+    def rotate_api_key(self, username: str, scopes: list[str] | None = None,
+                       expires_at: str | None = None) -> str:
+        from sqlalchemy import select
+        from .db import User
+        with self.db.session() as s:
+            user = s.execute(select(User).where(
+                User.username == username)).scalar_one_or_none()
+            old = user.api_key if user else None
+        if old:
+            self.db.revoke_api_key(old[:12])
+        key = self.create_api_key(username, scopes, expires_at)
+        self.db.set_api_key_meta(key[:12], scopes or ["*"], expires_at,
+                                 rotated_from=old[:12] if old else None)
+        return key
+
+    def key_scopes(self, api_key: str) -> list[str]:
+        meta = self.db.api_key_meta(api_key[:12]) if api_key else None
+        return meta["scopes"] if meta else []
+
     # ---- account lockout + 2FA-aware login ----
-    def login(self, username: str, password: str, totp_code: str | None = None) -> str | None:
+    def login(self, username: str, password: str, totp_code: str | None = None,
+              ip: str = "", user_agent: str = "") -> str | None:
         from sqlalchemy import select
         from .db import User
         with self.db.session() as s:
             user = s.execute(select(User).where(User.username == username)).scalar_one_or_none()
             if not user or not user.password_hash:
+                self.db.record_login(username, ip, user_agent, False, "no_user")
                 return None
             if user.locked_until and user.locked_until > _now():
+                self.db.record_login(username, ip, user_agent, False, "locked")
+                return None
+            if self.password_expired(user):
+                self.db.record_login(username, ip, user_agent, False, "expired")
                 return None
             if not verify_password(password, user.password_hash):
                 user.failed_attempts += 1
@@ -132,19 +215,38 @@ class Auth:
                     user.locked_until = _lock_until()
                     user.failed_attempts = 0
                 s.commit()
+                self.db.record_login(username, ip, user_agent, False, "bad_password")
                 return None
             if user.totp_secret and not verify_totp(user.totp_secret, totp_code or ""):
                 user.failed_attempts += 1
                 s.commit()
+                self.db.record_login(username, ip, user_agent, False, "bad_totp")
                 return None
             user.failed_attempts = 0
             user.locked_until = None
             s.commit()
+            self.db.record_login(username, ip, user_agent, True, "ok")
             payload = {"sub": username, "role": user.role,
+                       "jti": secrets.token_urlsafe(8),
                        "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
             token = jwt.encode(payload, self.secret, algorithm=self.algorithm)
             self._create_session(user.id, token)
             return token
+
+    def login_history(self, username: str | None = None, limit: int = 100):
+        return self.db.login_history(username, limit)
+
+    def security_events(self, username: str | None = None, limit: int = 100):
+        """Security-relevant events (failed logins, lockouts, anomalies)."""
+        hist = self.db.login_history(username, limit)
+        return [h for h in hist if (not h["ok"]) or h["reason"] == "anomaly"]
+
+    def detect_anomaly(self, username: str, ip: str, user_agent: str) -> bool:
+        """True if this (ip, user_agent) is new for the user (session anomaly)."""
+        for h in self.db.login_history(username, limit=50):
+            if h["ip"] == ip and h["user_agent"] == user_agent:
+                return False
+        return True
 
     def decode_token(self, token: str) -> dict | None:
         try:
@@ -176,12 +278,36 @@ class Auth:
 
     # ---- session management ----
     def _create_session(self, user_id: int, token: str, hours: int = 12) -> None:
+        from sqlalchemy import select
         from .db import AuthSession
         with self.db.session() as s:
+            # Concurrent session control: revoke oldest beyond max_sessions.
+            active = s.execute(select(AuthSession).where(
+                AuthSession.user_id == user_id,
+                AuthSession.revoked.is_(False))).scalars().all()
+            if len(active) >= self.max_sessions:
+                for old in active[: len(active) - self.max_sessions + 1]:
+                    old.revoked = True
             s.add(AuthSession(user_id=user_id, token=token,
                               created_at=_now(),
                               expires_at=_from_now(hours), revoked=False))
             s.commit()
+
+    def revoke_all_sessions(self, username: str) -> int:
+        from sqlalchemy import select
+        from .db import AuthSession, User
+        with self.db.session() as s:
+            user = s.execute(select(User).where(
+                User.username == username)).scalar_one_or_none()
+            if not user:
+                return 0
+            rows = s.execute(select(AuthSession).where(
+                AuthSession.user_id == user.id,
+                AuthSession.revoked.is_(False))).scalars().all()
+            for r in rows:
+                r.revoked = True
+            s.commit()
+            return len(rows)
 
     def revoke_session(self, token: str) -> None:
         from sqlalchemy import select
@@ -248,11 +374,55 @@ class Auth:
             user.password_hash = hash_password(new_password)
             user.failed_attempts = 0
             user.locked_until = None
+            user.password_changed_at = _now()
             pr.used = True
             s.commit()
 
+    def password_expired(self, user) -> bool:
+        if not user.password_changed_at:
+            return False
+        try:
+            changed = datetime.fromisoformat(user.password_changed_at)
+        except Exception:  # noqa: BLE001
+            return False
+        age = datetime.now(timezone.utc) - changed
+        return age.days >= PASSWORD_MAX_AGE_DAYS
+
+    # ---- custom roles & permission editor (fine-grained RBAC) ----
+    def create_role(self, name: str, permissions: list[str]) -> int:
+        import json
+        from sqlalchemy import select
+        from .db import Role
+        with self.db.session() as s:
+            existing = s.execute(select(Role).where(Role.name == name)).scalar_one_or_none()
+            if existing:
+                existing.permissions = json.dumps(permissions)
+                s.commit()
+                return existing.id
+            r = Role(name=name, permissions=json.dumps(permissions), created_at=_now())
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def set_role_permissions(self, name: str, permissions: list[str]) -> None:
+        self.create_role(name, permissions)
+
+    def _db_permissions(self, role: str) -> set[str]:
+        import json
+        from sqlalchemy import select
+        from .db import Role
+        with self.db.session() as s:
+            r = s.execute(select(Role).where(Role.name == role)).scalar_one_or_none()
+            if r:
+                try:
+                    return set(json.loads(r.permissions))
+                except Exception:  # noqa: BLE001
+                    return set()
+        return set()
+
     def has_permission(self, role: str, permission: str) -> bool:
-        grants = ROLES.get(role, set())
+        grants = set(ROLES.get(role, set()))
+        grants |= self._db_permissions(role)
         return "*" in grants or permission in grants
 
     def require(self, role: str, permission: str) -> None:

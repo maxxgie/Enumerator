@@ -1,0 +1,33 @@
+services:
+  scanner:
+    build: .
+    image: takeover-scanner:latest
+    container_name: takeover-scanner
+    restart: unless-stopped
+    ports:
+      - "8088:8088"       # REST API (--serve 8088)
+      - "9108:9108"       # Prometheus metrics (--metrics-port 9108)
+    environment:
+      SCANNER_DB: /data/scanner.db
+      SCANNER_REPORT_DIR: /data/reports
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - scanner-data:/data
+    command: ["serve", "--port", "8088"]
+
+  worker:
+    build: .
+    image: takeover-scanner:latest
+    container_name: takeover-worker
+    restart: unless-stopped
+    depends_on:
+      - scanner
+    environment:
+      SCANNER_DB: /data/scanner.db
+      SCANNER_REPORT_DIR: /data/reports
+    volumes:
+      - scanner-data:/data
+    command: ["worker"]
+
+volumes:
+  scanner-data:

@@ -1,0 +1,146 @@
+"""Pydantic config validation — fail fast at startup with aggregated errors."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+VALID_CONFIDENCE = {"high", "medium", "low"}
+VALID_SPEED = {"fast", "normal", "deep"}
+
+
+class Settings(BaseModel):
+    concurrency: int = Field(50, ge=1, le=10000)
+    per_request_delay: float = Field(0.0, ge=0.0)
+    http_timeout: float = Field(10.0, gt=0.0)
+    dns_timeout: float = Field(5.0, gt=0.0)
+    dns_retries: int = Field(2, ge=0)
+    retry_backoff_base: float = Field(0.5, ge=0.0)
+    max_retry_after: float = Field(120.0, gt=0.0)
+    resume: bool = True
+    passive_only: bool = False
+    verify_ssl: bool = True
+    user_agent: str = "subdomain-takeover-scanner/0.2"
+    wordlist_file: str | None = None
+    report_dir: str = "reports"
+    audit_log: str = "reports/audit.jsonl"
+    speed: str = "normal"
+    proxy: str | None = None
+    checkpoint_every: int = Field(25, ge=1)
+    max_retries_per_host: int = Field(3, ge=0)
+    # Phase 3
+    enable_tls: bool = True
+    enable_risk: bool = True
+    enable_assets: bool = True
+    enable_monitor: bool = False
+    enable_notify: bool = False
+    recursive: bool = False
+    enable_screenshots: bool = False
+    notify: dict = Field(default_factory=dict)
+
+    @field_validator("speed")
+    @classmethod
+    def _speed(cls, v: str) -> str:
+        if v not in VALID_SPEED:
+            raise ValueError(f"speed must be one of {sorted(VALID_SPEED)}")
+        return v
+
+
+class ScopeConfig(BaseModel):
+    allow: list[str] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)
+
+
+class Fingerprint(BaseModel):
+    service: str
+    cname_pattern: str
+    fingerprint: str
+    http_status: int | None = None
+    confidence: str = "low"
+    body_hash: str | None = None
+    header_contains: str | None = None
+    redirect_chain: str | None = None
+
+    @field_validator("confidence")
+    @classmethod
+    def _conf(cls, v: str) -> str:
+        if v not in VALID_CONFIDENCE:
+            raise ValueError(f"confidence must be one of {sorted(VALID_CONFIDENCE)}")
+        return v
+
+
+class Config(BaseModel):
+    settings: Settings = Field(default_factory=Settings)
+    scope: ScopeConfig = Field(default_factory=ScopeConfig)
+    fingerprints: list[Fingerprint] = Field(default_factory=list)
+
+
+def load_config(path: str | Path) -> Config:
+    """Load and validate config; raise aggregated error before any network use."""
+    data: Any = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    return validate_config(data)
+
+
+def validate_config(data: dict) -> Config:
+    """Validate a raw config dict into a Config, aggregating all errors."""
+    try:
+        return Config.model_validate(data)
+    except ValidationError as exc:
+        msgs = []
+        for err in exc.errors():
+            loc = ".".join(str(p) for p in err["loc"])
+            msgs.append(f"  - {loc}: {err['msg']}")
+        raise ValueError("Invalid config:\n" + "\n".join(msgs)) from exc
+
+
+# Named scan profiles layered on top of base settings.
+SCAN_PROFILES: dict[str, dict] = {
+    "fast": {"concurrency": 200, "per_request_delay": 0.0, "enable_tls": False,
+             "enable_screenshots": False, "recursive": False},
+    "normal": {"concurrency": 50, "per_request_delay": 0.0, "enable_tls": True,
+               "enable_screenshots": False, "recursive": False},
+    "deep": {"concurrency": 10, "per_request_delay": 0.5, "enable_tls": True,
+             "enable_screenshots": True, "recursive": True},
+}
+
+# Environment profiles adjust passive-only + verification strictness.
+ENVIRONMENT_PROFILES: dict[str, dict] = {
+    "production": {"passive_only": False, "verify_ssl": True},
+    "staging": {"passive_only": False, "verify_ssl": True},
+    "passive-audit": {"passive_only": True, "verify_ssl": True},
+}
+
+
+def apply_profile(data: dict, profile: str, kind: str = "scan") -> dict:
+    """Return a copy of ``data`` with a named scan/environment profile applied."""
+    table = SCAN_PROFILES if kind == "scan" else ENVIRONMENT_PROFILES
+    if profile not in table:
+        raise ValueError(f"unknown {kind} profile {profile!r}; have {sorted(table)}")
+    out = dict(data)
+    settings = dict(out.get("settings", {}))
+    settings.update(table[profile])
+    out["settings"] = settings
+    return out
+
+
+def export_config(config: Config, path: str | Path) -> str:
+    """Serialize a Config to YAML (round-trippable via load_config)."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(yaml.safe_dump(config.model_dump(), sort_keys=False), encoding="utf-8")
+    return str(p)
+
+
+def backup_config(path: str | Path, dest: str | Path | None = None) -> str:
+    """Copy a config file to a timestamped backup and return the backup path."""
+    import shutil
+    from datetime import datetime, timezone
+    src = Path(path)
+    if not dest:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        dest = src.with_name(f"{src.stem}.bak_{stamp}{src.suffix}")
+    shutil.copyfile(src, dest)
+    return str(dest)

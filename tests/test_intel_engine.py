@@ -1,0 +1,107 @@
+import asyncio
+import tempfile
+from datetime import datetime, timedelta, timezone
+
+import httpx
+
+from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.scope import ProgramScope
+from scanner.platform.dns_intel import DNSEngine
+from scanner.platform.infrastructure import classify_ip
+from scanner.platform.intelligence import IntelStore
+from scanner.platform.tech_intel import detect as detect_tech
+from scanner.platform.web_intel import APIDiscovery, WebCrawler
+
+
+def _db():
+    db = Database(tempfile.mkdtemp() + "/intel.db")
+    pid = db.create_program("p")
+    db.add_scope_rule(pid, "allow", "domain", "example.com")
+    return db, pid
+
+
+def test_schema_and_target_crud():
+    assert SCHEMA_VERSION == "8"
+    db, pid = _db()
+    tid = db.upsert_target(pid, "api.example.com", "api", criticality=40,
+                           metadata={"service": "AWS"})
+    assert tid
+    rows = db.list_targets(pid)
+    assert rows[0]["value"] == "api.example.com"
+    assert rows[0]["metadata"]["service"] == "AWS"
+    db.upsert_target(pid, "api.example.com", "api", criticality=10)
+    assert db.list_targets(pid)[0]["criticality"] == 40
+    db.close()
+
+
+def test_dns_engine_cache_history_and_diff():
+    db, pid = _db()
+    engine = DNSEngine(db, pid, resolvers=["1.1.1.1"])
+    engine._query = lambda host, rtype, resolver: (
+        ["1.2.3.4"] if rtype == "A" else
+        ["v=spf1 include:example.com -all"] if rtype == "TXT" else [])
+    out = asyncio.run(engine.collect("www.example.com"))
+    assert out["count"] >= 2
+    assert "A" in out["types"]
+    assert db.cached_dns("www.example.com", "A") == ["1.2.3.4"]
+    assert engine.history("www.example.com")
+    assert "changes" in engine.diff("www.example.com")
+    db.close()
+
+
+def test_infrastructure_and_tech_version():
+    info = classify_ip("104.16.0.1")
+    assert info["cdn"] == "cloudflare"
+    db, pid = _db()
+    db.add_tech_signature("Custom", "server", r"custom-x", r"custom/(\d+\.\d+)", 20)
+    hits = detect_tech({"Server": "nginx/1.25.3", "X-Custom": "custom-x/2.1"}, "", db)
+    names = {h["name"] for h in hits}
+    assert "Nginx" in names and "Custom" in names
+    assert any(h.get("version") == "1.25.3" for h in hits)
+    db.close()
+
+
+def test_cert_status_and_neighbors():
+    db, pid = _db()
+    store = IntelStore.for_program(db, pid)
+    future = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    store.record_cert("www.example.com", {
+        "serial": "1", "sans": ["www.example.com", "api.example.com"],
+        "not_after": future,
+    })
+    assert store.cert_status("www.example.com")["status"] == "expiring"
+    assert "api.example.com" in store.discover_from_cert("www.example.com")
+    store.ingest_scan("example.com", [{
+        "subdomain": "api.example.com", "cname_chain": ["api.example.com", "lb.aws"],
+        "final_target": "lb.aws", "matched_service": "AWS ELB",
+    }])
+    graph = store.neighbors("api.example.com")
+    assert graph["nodes"] and graph["edges"]
+    assert store.diff_assets()["targets"] >= 1
+    db.close()
+
+
+def test_web_crawl_js_and_api_discovery():
+    db, pid = _db()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(".js"):
+            return httpx.Response(200, text=(
+                'fetch("/api/users"); var k="AKIA1234567890ABCDEF";'
+                ' react/17.0.2;'), headers={"content-type": "application/javascript"})
+        return httpx.Response(200, text=(
+            '<a href="/a">a</a><form action="/login"></form>'
+            '<script src="/x.js"></script>'), headers={"content-type": "text/html"})
+
+    crawler = WebCrawler(db, pid, ProgramScope.from_rules(db.list_scope_rules(pid)),
+                         max_pages=5, transport=httpx.MockTransport(handler))
+    res = asyncio.run(crawler.crawl("https://example.com/"))
+    assert res.pages >= 1 and res.js_files >= 1
+    assert db.list_web_urls(pid)
+    js = db.list_js_files(pid)
+    assert js and js[0]["secrets"]
+    api = APIDiscovery(db, pid)
+    out = api.discover()
+    assert out["endpoints"] >= 1
+    assert db.list_api_endpoints(pid)
+    db.close()

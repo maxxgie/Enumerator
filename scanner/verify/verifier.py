@@ -17,6 +17,29 @@ CDN_HINTS = ("cloudflare", "akamai", "fastly", "cloudfront", "incapsula", "sucur
 PARKING_HINTS = ("domain is for sale", "buy this domain", "parked free", "sedo", "godaddy")
 DEFAULT_PAGE_HINTS = ("default web page", "welcome to nginx", "apache2 ubuntu default")
 
+PROVIDER_HINTS = {
+    "aws s3": ("s3.amazonaws.com", "s3-website"),
+    "aws elb": ("elb.amazonaws.com",),
+    "github pages": ("github.io",),
+    "heroku": ("herokuapp.com", "herokudns"),
+    "netlify": ("netlify.app", "netlify.com"),
+    "vercel": ("vercel.app", "vercel-dns"),
+    "shopify": ("myshopify.com",),
+    "zendesk": ("zendesk.com",),
+    "fastly": ("fastly.net",),
+    "cloudflare": ("cloudflare.net",),
+    "azure": ("azurewebsites.net", "trafficmanager.net"),
+    "google cloud": ("googlehosted.com", "ghs.google.com"),
+}
+
+
+def provider_from_chain(chain: list[str]) -> str | None:
+    blob = " ".join(chain or []).lower()
+    for name, hints in PROVIDER_HINTS.items():
+        if any(h in blob for h in hints):
+            return name
+    return None
+
 
 class Verifier:
     def __init__(self, cfg: dict, fingerprints: FingerprintDB, audit, metrics=None,
@@ -94,19 +117,26 @@ class Verifier:
             "final_target": record.get("final_target"),
             "matched_service": fp.service if fp else None,
             "confidence": fp.confidence if fp else None,
+            "provider": provider_from_chain(chain),
             "status": "no_fingerprint_match",
             "http_status": None,
         }
         if not fp:
-            self.audit.write("verify_skip", host=host, reason="no_fingerprint_match")
+            if chain and not record.get("a_records") and not record.get("aaaa_records"):
+                result["status"] = "needs_manual_verification"
+                result["evidence"] = "dangling CNAME without A/AAAA"
+                self.audit.write("verify_dangling", host=host, chain=chain)
+            else:
+                self.audit.write("verify_skip", host=host, reason="no_fingerprint_match")
             return result
 
         if self.per_request_delay:
             await asyncio.sleep(self.per_request_delay)
         schemes = ["https"] + (["http"] if self.http_fallback else [])
+        paths = list(getattr(fp, "verify_paths", None) or self.verify_paths)
         status, body, headers, redirect = 0, "", {}, ""
         for scheme in schemes:
-            for path in self.verify_paths:
+            for path in paths:
                 status, body, headers, redirect = await self._fetch(
                     f"{scheme}://{host}{path}")
                 if status:
@@ -116,10 +146,15 @@ class Verifier:
         result["http_status"] = status
         result["status"] = self.fingerprints.classify(
             fp, body, status, headers, redirect, wildcard=wildcard)
+        if (chain and not record.get("a_records") and not record.get("aaaa_records")
+                and result["status"] in ("not_vulnerable", "no_fingerprint_match")):
+            result["status"] = "needs_manual_verification"
         result["evidence"] = body[:2000]
         result["content_hash"] = hashlib.sha256(
             body[: self.max_body].encode("utf-8", "replace")).hexdigest()
         result["redirect_chain"] = redirect
+        result["header_hash"] = hashlib.sha256(
+            str(sorted((headers or {}).items())).encode("utf-8", "replace")).hexdigest()
 
         tl = body.lower()
         result["fp_signals"] = {

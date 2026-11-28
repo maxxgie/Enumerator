@@ -1,6 +1,6 @@
 # Bug Bounty Research Platform — Extension Specifications
 
-This directory specifies the 21 modules that extend the existing Subdomain Takeover Scanner into a self-hosted Bug Bounty Research Platform. The existing scanner is preserved; every module below is additive and integrates through the existing `scanner/` package layout (`core`, `discovery`, `verify`, `risk`, `reporting`, `platform`).
+This directory specifies the 22 modules that extend the existing Subdomain Takeover Scanner into a self-hosted Bug Bounty Research Platform. The existing scanner is preserved; every module below is additive and integrates through the existing `scanner/` package layout (`core`, `discovery`, `verify`, `risk`, `reporting`, `platform`).
 
 ## Pipeline
 
@@ -68,6 +68,7 @@ flowchart LR
 | 19 | Dashboard Expansion | [spec.md](19-dashboard/spec.md) |
 | 20 | Reporting & Analytics | [spec.md](20-analytics/spec.md) |
 | 21 | Security & Quality Requirements | [spec.md](21-security-quality/spec.md) |
+| 22 | Attack Surface Intelligence Engine | [spec.md](22-attack-surface-intelligence/spec.md) |
 
 ## Binding constraints
 

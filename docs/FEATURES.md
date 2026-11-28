@@ -822,3 +822,8 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 
 ## Tests
 `tests/test_phase13.py` — 4 tests; full suite **111 passed**.
+## Attack Surface Intelligence (modules 01 + 22)
+- Program workspaces with scope rules (deny precedence, CIDR/IP, wildcard, API), notes, members, history.
+- Intelligence records with source/confidence, DNS/cert/tech/relation/timeline tables, explainable scoring, graph and change report.
+- CLI: `program`, `intelligence`; API: `/api/programs`, `/api/intelligence/*`.
+- Schema v7; full suite **121 passed**.

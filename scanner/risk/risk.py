@@ -11,6 +11,7 @@ HIGH_IMPACT_SERVICES = {"github pages", "heroku", "netlify", "vercel", "firebase
 
 def score(result: dict) -> dict:
     status = result.get("status")
+    proof_level = (result.get("proof") or {}).get("level")
     if status not in ("vulnerable", "needs_manual_verification"):
         return {"severity": "informational", "confidence": 0, "impact": 0,
                 "exploitability": 0, "priority": 0}
@@ -24,6 +25,12 @@ def score(result: dict) -> dict:
 
     if status == "needs_manual_verification":
         conf_score = min(conf_score, 50)
+    if proof_level == "confirmed":
+        conf_score = max(conf_score, 85)
+    elif proof_level == "probable":
+        conf_score = max(conf_score, 65)
+    elif proof_level == "manual":
+        conf_score = min(conf_score, 55)
 
     total = round(conf_score * 0.4 + impact * 0.35 + exploitability * 0.25)
     if total >= 85:

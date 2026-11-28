@@ -23,6 +23,31 @@ class WebhookBody(BaseModel):
     data: dict | None = None
 
 
+class ProgramIn(BaseModel):
+    name: str
+    platform: str = "private"
+    url: str = ""
+    notes: str = ""
+
+
+class ScopeRuleIn(BaseModel):
+    kind: str = "allow"
+    target_type: str = "domain"
+    value: str
+    source: str = "manual"
+
+
+class NoteIn(BaseModel):
+    body: str
+    tags: list[str] = Field(default_factory=list)
+    asset_id: int | None = None
+
+
+class MemberIn(BaseModel):
+    user_id: int
+    role: str = "researcher"
+
+
 class ScanRequest(BaseModel):
     root: str = Field(..., min_length=3, max_length=253)
     passive: bool = False
@@ -202,6 +227,140 @@ def create_app(db: Database, auth, audit=None,
     def domains(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
                 user=Depends(require_key)):
         return {"domains": db.list_domains(limit=limit, offset=offset)}
+
+    @app.get("/api/programs")
+    def programs(status: str | None = Query(default=None), user=Depends(require_key)):
+        return {"programs": db.list_programs(status)}
+
+    @app.post("/api/programs", status_code=201)
+    def program_create(body: ProgramIn, user=Depends(require_perm("scan:run"))):
+        pid = db.create_program(body.name, body.platform, body.url, body.notes,
+                                actor=getattr(user, "username", "api"))
+        return db.get_program(pid)
+
+    @app.get("/api/programs/{program_id}")
+    def program_detail(program_id: int, user=Depends(require_key)):
+        p = db.get_program(program_id)
+        if not p:
+            raise HTTPException(status_code=404, detail="program not found")
+        p["scope"] = db.list_scope_rules(program_id)
+        return p
+
+    @app.post("/api/programs/{program_id}/scope", status_code=201)
+    def program_scope_add(program_id: int, body: ScopeRuleIn,
+                          user=Depends(require_perm("scan:run"))):
+        if not db.get_program(program_id):
+            raise HTTPException(status_code=404, detail="program not found")
+        rid = db.add_scope_rule(program_id, body.kind, body.target_type,
+                                body.value, body.source)
+        return {"id": rid}
+
+    @app.get("/api/programs/{program_id}/scope")
+    def program_scope_list(program_id: int, user=Depends(require_key)):
+        return {"rules": db.list_scope_rules(program_id)}
+
+    @app.post("/api/programs/{program_id}/notes", status_code=201)
+    def program_note_add(program_id: int, body: NoteIn,
+                         user=Depends(require_perm("scan:run"))):
+        nid = db.add_note(program_id, body.body, body.tags, body.asset_id)
+        return {"id": nid}
+
+    @app.get("/api/programs/{program_id}/notes")
+    def program_notes(program_id: int, user=Depends(require_key)):
+        return {"notes": db.list_notes(program_id)}
+
+    @app.get("/api/programs/{program_id}/history")
+    def program_history(program_id: int, user=Depends(require_key)):
+        return {"history": db.list_history(program_id)}
+
+    @app.post("/api/programs/{program_id}/members", status_code=201)
+    def program_member_add(program_id: int, body: MemberIn,
+                           user=Depends(require_perm("scan:run"))):
+        mid = db.add_program_member(program_id, body.user_id, body.role)
+        return {"id": mid}
+
+    @app.get("/api/intelligence/records")
+    def intelligence_records(program_id: int = Query(...),
+                             kind: str | None = Query(default=None),
+                             asset: str | None = Query(default=None),
+                             user=Depends(require_key)):
+        return {"records": db.list_intel(program_id, kind, asset)}
+
+    @app.get("/api/intelligence/assets/{asset}")
+    def intelligence_asset(asset: str, program_id: int = Query(...),
+                           user=Depends(require_key)):
+        return {
+            "records": db.list_intel(program_id, asset_value=asset),
+            "dns": db.list_dns(asset),
+            "certs": db.list_certs(asset),
+            "tech": db.list_tech(asset),
+        }
+
+    @app.get("/api/intelligence/graph")
+    def intelligence_graph(program_id: int = Query(...), user=Depends(require_key)):
+        from .intelligence import IntelStore
+        return IntelStore.for_program(db, program_id).graph()
+
+    @app.get("/api/intelligence/changes")
+    def intelligence_changes(program_id: int = Query(...),
+                             since: str | None = Query(default=None),
+                             user=Depends(require_key)):
+        from .intelligence import IntelStore
+        return {"changes": IntelStore.for_program(db, program_id).changes(since)}
+
+    @app.get("/api/intelligence/scores")
+    def intelligence_scores(program_id: int = Query(...), user=Depends(require_key)):
+        return {"scores": db.list_scores(program_id)}
+
+    @app.get("/api/intelligence/report")
+    def intelligence_report(program_id: int = Query(...), user=Depends(require_key)):
+        from .intelligence import IntelStore
+        return IntelStore.for_program(db, program_id).report()
+
+    @app.get("/api/intelligence/targets")
+    def intelligence_targets(program_id: int = Query(...),
+                             type: str | None = Query(default=None),
+                             user=Depends(require_key)):
+        return {"targets": db.list_targets(program_id, type)}
+
+    @app.get("/api/intelligence/dns")
+    def intelligence_dns(asset: str = Query(...), user=Depends(require_key)):
+        return {"dns": db.list_dns(asset)}
+
+    @app.get("/api/intelligence/cert")
+    def intelligence_cert(asset: str = Query(...), program_id: int = Query(...),
+                          user=Depends(require_key)):
+        from .intelligence import IntelStore
+        store = IntelStore.for_program(db, program_id)
+        return {"status": store.cert_status(asset),
+                "candidates": store.discover_from_cert(asset)}
+
+    @app.get("/api/intelligence/infrastructure")
+    def intelligence_infra(user=Depends(require_key)):
+        return {"ips": db.list_ip()}
+
+    @app.get("/api/intelligence/web")
+    def intelligence_web(program_id: int = Query(...), user=Depends(require_key)):
+        return {"urls": db.list_web_urls(program_id)}
+
+    @app.get("/api/intelligence/javascript")
+    def intelligence_js(program_id: int = Query(...), user=Depends(require_key)):
+        return {"files": db.list_js_files(program_id)}
+
+    @app.get("/api/intelligence/apis")
+    def intelligence_apis(program_id: int = Query(...), user=Depends(require_key)):
+        return {"endpoints": db.list_api_endpoints(program_id)}
+
+    @app.get("/api/intelligence/neighbors")
+    def intelligence_neighbors(asset: str = Query(...), program_id: int = Query(...),
+                               user=Depends(require_key)):
+        from .intelligence import IntelStore
+        return IntelStore.for_program(db, program_id).neighbors(asset)
+
+    @app.get("/api/intelligence/diff")
+    def intelligence_diff(program_id: int = Query(...), user=Depends(require_key)):
+        from .intelligence import IntelStore
+        return IntelStore.for_program(db, program_id).diff_assets()
 
     @app.get("/api/assets")
     def assets(domain_id: int | None = Query(default=None),

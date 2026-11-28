@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import (Boolean, Float, ForeignKey, Index, Integer, String, Text,
-                        create_engine, func, select)
+                        UniqueConstraint, create_engine, func, select)
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import (DeclarativeBase, Mapped, Session, mapped_column,
                             relationship, sessionmaker)
@@ -86,6 +86,7 @@ class Finding(Base):
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scan_id: Mapped[int] = mapped_column(ForeignKey("scans.id"))
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     subdomain: Mapped[str] = mapped_column(String)
     service: Mapped[str | None] = mapped_column(String, nullable=True)
     target: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -442,7 +443,260 @@ class IntelCache(Base):
     fetched_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "4"
+class Organization(Base):
+    __tablename__ = "organizations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    domain: Mapped[str] = mapped_column(String, default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Program(Base):
+    __tablename__ = "programs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    platform: Mapped[str] = mapped_column(String, default="private")
+    url: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="active")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    org_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ScopeRule(Base):
+    __tablename__ = "scope_rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"))
+    kind: Mapped[str] = mapped_column(String, default="allow")
+    target_type: Mapped[str] = mapped_column(String, default="domain")
+    value: Mapped[str] = mapped_column(String, nullable=False)
+    source: Mapped[str] = mapped_column(String, default="manual")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ResearchNote(Base):
+    __tablename__ = "research_notes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"))
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    body: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ProgramHistory(Base):
+    __tablename__ = "program_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"))
+    event: Mapped[str] = mapped_column(String)
+    actor: Mapped[str] = mapped_column(String, default="system")
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ProgramMember(Base):
+    __tablename__ = "program_members"
+    __table_args__ = (UniqueConstraint("program_id", "user_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"))
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"))
+    role: Mapped[str] = mapped_column(String, default="researcher")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelligenceRecord(Base):
+    __tablename__ = "intelligence_records"
+    __table_args__ = (Index("ix_intel_asset", "program_id", "kind", "asset_value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, default="")
+    kind: Mapped[str] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String, default="manual")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    fetched_at: Mapped[str] = mapped_column(String, default=_now)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class DnsRecord(Base):
+    __tablename__ = "dns_records"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    record_type: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String, default="")
+    value: Mapped[str] = mapped_column(String)
+    ttl: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String, default="resolver")
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class CertRecord(Base):
+    __tablename__ = "cert_records"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    serial: Mapped[str] = mapped_column(String, default="")
+    subject: Mapped[str] = mapped_column(String, default="")
+    issuer: Mapped[str] = mapped_column(String, default="")
+    sans: Mapped[str] = mapped_column(Text, default="[]")
+    not_before: Mapped[str] = mapped_column(String, default="")
+    not_after: Mapped[str] = mapped_column(String, default="")
+    sha256: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="tls")
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TechHit(Base):
+    __tablename__ = "tech_hits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    name: Mapped[str] = mapped_column(String)
+    category: Mapped[str] = mapped_column(String, default="other")
+    version: Mapped[str] = mapped_column(String, default="")
+    method: Mapped[str] = mapped_column(String, default="signature")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AssetRelation(Base):
+    __tablename__ = "asset_relations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    src_type: Mapped[str] = mapped_column(String)
+    src_value: Mapped[str] = mapped_column(String)
+    dst_type: Mapped[str] = mapped_column(String)
+    dst_value: Mapped[str] = mapped_column(String)
+    relation: Mapped[str] = mapped_column(String)
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AssetTimeline(Base):
+    __tablename__ = "asset_timeline"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String)
+    event: Mapped[str] = mapped_column(String)
+    old_value: Mapped[str] = mapped_column(Text, default="")
+    new_value: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String, default="manual")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelligenceScore(Base):
+    __tablename__ = "intelligence_scores"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String)
+    exposure: Mapped[int] = mapped_column(Integer, default=0)
+    tech_risk: Mapped[int] = mapped_column(Integer, default=0)
+    importance: Mapped[int] = mapped_column(Integer, default=0)
+    auth_presence: Mapped[int] = mapped_column(Integer, default=0)
+    sensitivity: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    reasons: Mapped[str] = mapped_column(Text, default="[]")
+    computed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Target(Base):
+    __tablename__ = "targets"
+    __table_args__ = (UniqueConstraint("program_id", "value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    value: Mapped[str] = mapped_column(String, nullable=False)
+    type: Mapped[str] = mapped_column(String, default="subdomain")
+    owner: Mapped[str] = mapped_column(String, default="")
+    criticality: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String, default="active")
+    details: Mapped[str] = mapped_column(Text, default="{}")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class DnsCache(Base):
+    __tablename__ = "dns_cache"
+    __table_args__ = (UniqueConstraint("host", "rtype", "value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str] = mapped_column(String, nullable=False)
+    rtype: Mapped[str] = mapped_column(String)
+    value: Mapped[str] = mapped_column(String)
+    ttl: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String, default="resolver")
+    fetched_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IpInfo(Base):
+    __tablename__ = "ip_info"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ip: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    asn: Mapped[str] = mapped_column(String, default="")
+    org: Mapped[str] = mapped_column(String, default="")
+    cloud: Mapped[str] = mapped_column(String, default="")
+    cdn: Mapped[str] = mapped_column(String, default="")
+    country: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="offline")
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class WebUrl(Base):
+    __tablename__ = "web_urls"
+    __table_args__ = (Index("ix_weburl_program", "program_id", "url"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url: Mapped[str] = mapped_column(String, nullable=False)
+    method: Mapped[str] = mapped_column(String, default="GET")
+    status: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String, default="")
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    params: Mapped[str] = mapped_column(Text, default="[]")
+    forms: Mapped[str] = mapped_column(Text, default="[]")
+    headers: Mapped[str] = mapped_column(Text, default="{}")
+    response_hash: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="crawl")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class JsFile(Base):
+    __tablename__ = "js_files"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url: Mapped[str] = mapped_column(String)
+    sha256: Mapped[str] = mapped_column(String, default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    source_map: Mapped[str] = mapped_column(String, default="")
+    endpoints: Mapped[str] = mapped_column(Text, default="[]")
+    secrets: Mapped[str] = mapped_column(Text, default="[]")
+    libraries: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ApiEndpoint(Base):
+    __tablename__ = "api_endpoints"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String, default="crawl")
+    method: Mapped[str] = mapped_column(String, default="GET")
+    path: Mapped[str] = mapped_column(String)
+    params: Mapped[str] = mapped_column(Text, default="[]")
+    auth: Mapped[str] = mapped_column(String, default="unknown")
+    response_types: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TechSignature(Base):
+    __tablename__ = "tech_signatures"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    category: Mapped[str] = mapped_column(String, default="other")
+    pattern: Mapped[str] = mapped_column(String)
+    version_pattern: Mapped[str] = mapped_column(String, default="")
+    risk: Mapped[int] = mapped_column(Integer, default=0)
+    custom: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+SCHEMA_VERSION = "8"
 
 
 class Database:
@@ -495,10 +749,11 @@ class Database:
             s.commit()
             return scan.id
 
-    def record_finding(self, scan_id: int, f: dict) -> int:
+    def record_finding(self, scan_id: int, f: dict, program_id: int | None = None) -> int:
         with self.session() as s:
             finding = Finding(
-                scan_id=scan_id, subdomain=f["subdomain"], service=f.get("matched_service"),
+                scan_id=scan_id, program_id=program_id,
+                subdomain=f["subdomain"], service=f.get("matched_service"),
                 target=f.get("final_target"), status=f["status"],
                 severity=(f.get("risk") or {}).get("severity", "informational"),
                 confidence=f.get("confidence"), http_status=f.get("http_status"),
@@ -571,6 +826,503 @@ class Database:
             return [{"id": d.id, "root": d.root, "owner": d.owner,
                      "tags": d.tags, "created_at": d.created_at} for d in rows]
 
+    def create_organization(self, name: str, domain: str = "",
+                            notes: str = "") -> int:
+        with self.session() as s:
+            o = Organization(name=name, domain=domain, notes=notes)
+            s.add(o)
+            s.commit()
+            return o.id
+
+    def list_organizations(self) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Organization).order_by(Organization.id)).scalars().all()
+            return [{"id": o.id, "name": o.name, "domain": o.domain,
+                     "notes": o.notes} for o in rows]
+
+    def create_program(self, name: str, platform: str = "private", url: str = "",
+                       notes: str = "", actor: str = "system",
+                       org_id: int | None = None) -> int:
+        with self.session() as s:
+            p = Program(name=name, platform=platform, url=url, notes=notes,
+                        org_id=org_id)
+            s.add(p)
+            s.flush()
+            s.add(ProgramHistory(program_id=p.id, event="program_created",
+                                 actor=actor, payload=json.dumps(
+                                     {"name": name, "platform": platform})))
+            s.commit()
+            return p.id
+
+    def get_program(self, program_id: int) -> dict | None:
+        with self.session() as s:
+            p = s.get(Program, program_id)
+            if not p:
+                return None
+            return {"id": p.id, "name": p.name, "platform": p.platform,
+                    "url": p.url, "status": p.status, "notes": p.notes,
+                    "org_id": p.org_id, "created_at": p.created_at,
+                    "updated_at": p.updated_at}
+
+    def list_programs(self, status: str | None = None) -> list[dict]:
+        with self.session() as s:
+            stmt = select(Program)
+            if status:
+                stmt = stmt.where(Program.status == status)
+            rows = s.execute(stmt.order_by(Program.id.desc())).scalars().all()
+            return [{"id": p.id, "name": p.name, "platform": p.platform,
+                     "url": p.url, "status": p.status, "org_id": p.org_id,
+                     "created_at": p.created_at} for p in rows]
+
+    def update_program(self, program_id: int, **fields) -> dict | None:
+        with self.session() as s:
+            p = s.get(Program, program_id)
+            if not p:
+                return None
+            for k, v in fields.items():
+                if hasattr(p, k) and k not in ("id", "created_at"):
+                    setattr(p, k, v)
+            p.updated_at = _now()
+            s.add(ProgramHistory(program_id=p.id, event="program_updated",
+                                 payload=json.dumps(fields, default=str)))
+            s.commit()
+            return {"id": p.id, "name": p.name, "status": p.status}
+
+    def add_scope_rule(self, program_id: int, kind: str, target_type: str,
+                       value: str, source: str = "manual") -> int:
+        with self.session() as s:
+            r = ScopeRule(program_id=program_id, kind=kind,
+                          target_type=target_type, value=value, source=source)
+            s.add(r)
+            s.flush()
+            s.add(ProgramHistory(program_id=program_id, event="scope_added",
+                                 payload=json.dumps({"kind": kind,
+                                                     "type": target_type,
+                                                     "value": value})))
+            s.commit()
+            return r.id
+
+    def list_scope_rules(self, program_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ScopeRule).where(
+                ScopeRule.program_id == program_id).order_by(ScopeRule.id)).scalars().all()
+            return [{"id": r.id, "kind": r.kind, "target_type": r.target_type,
+                     "value": r.value, "source": r.source,
+                     "created_at": r.created_at} for r in rows]
+
+    def add_note(self, program_id: int, body: str, tags: list[str] | None = None,
+                 asset_id: int | None = None) -> int:
+        with self.session() as s:
+            n = ResearchNote(program_id=program_id, body=body,
+                             tags=json.dumps(tags or []), asset_id=asset_id)
+            s.add(n)
+            s.flush()
+            s.add(ProgramHistory(program_id=program_id, event="note_added",
+                                 payload=json.dumps({"note_id": n.id})))
+            s.commit()
+            return n.id
+
+    def list_notes(self, program_id: int, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ResearchNote).where(
+                ResearchNote.program_id == program_id)
+                .order_by(ResearchNote.id.desc()).limit(limit)).scalars().all()
+            return [{"id": n.id, "body": n.body, "tags": json.loads(n.tags or "[]"),
+                     "asset_id": n.asset_id, "created_at": n.created_at}
+                    for n in rows]
+
+    def add_history(self, program_id: int, event: str, actor: str = "system",
+                    payload: dict | None = None) -> int:
+        with self.session() as s:
+            h = ProgramHistory(program_id=program_id, event=event, actor=actor,
+                               payload=json.dumps(payload or {}, default=str))
+            s.add(h)
+            s.commit()
+            return h.id
+
+    def list_history(self, program_id: int, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ProgramHistory).where(
+                ProgramHistory.program_id == program_id)
+                .order_by(ProgramHistory.id.desc()).limit(limit)).scalars().all()
+            return [{"id": h.id, "event": h.event, "actor": h.actor,
+                     "payload": json.loads(h.payload or "{}"),
+                     "created_at": h.created_at} for h in rows]
+
+    def add_program_member(self, program_id: int, user_id: int,
+                           role: str = "researcher") -> int:
+        with self.session() as s:
+            m = ProgramMember(program_id=program_id, user_id=user_id, role=role)
+            s.add(m)
+            s.commit()
+            return m.id
+
+    def list_program_members(self, program_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ProgramMember).where(
+                ProgramMember.program_id == program_id)).scalars().all()
+            return [{"id": m.id, "user_id": m.user_id, "role": m.role}
+                    for m in rows]
+
+    def record_intel(self, program_id: int, asset_value: str, kind: str,
+                     source: str = "manual", confidence: int = 50,
+                     data: dict | None = None) -> int:
+        payload = json.dumps(data or {}, sort_keys=True, default=str)
+        with self.session() as s:
+            existing = s.execute(select(IntelligenceRecord).where(
+                IntelligenceRecord.program_id == program_id,
+                IntelligenceRecord.asset_value == asset_value,
+                IntelligenceRecord.kind == kind,
+                IntelligenceRecord.source == source,
+                IntelligenceRecord.data == payload
+            )).scalar_one_or_none()
+            if existing:
+                return existing.id
+            r = IntelligenceRecord(program_id=program_id, asset_value=asset_value,
+                                   kind=kind, source=source, confidence=confidence,
+                                   data=payload)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_intel(self, program_id: int, kind: str | None = None,
+                   asset_value: str | None = None, limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(IntelligenceRecord).where(IntelligenceRecord.program_id == program_id)
+            if kind:
+                stmt = stmt.where(IntelligenceRecord.kind == kind)
+            if asset_value:
+                stmt = stmt.where(IntelligenceRecord.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(IntelligenceRecord.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "kind": r.kind,
+                     "source": r.source, "confidence": r.confidence,
+                     "data": json.loads(r.data or "{}"),
+                     "fetched_at": r.fetched_at} for r in rows]
+
+    def record_dns(self, asset_value: str, record_type: str, name: str,
+                   value: str, ttl: int = 0, source: str = "resolver") -> int:
+        with self.session() as s:
+            r = DnsRecord(asset_value=asset_value, record_type=record_type,
+                          name=name, value=value, ttl=ttl, source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_dns(self, asset_value: str, limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(DnsRecord).where(
+                DnsRecord.asset_value == asset_value)
+                .order_by(DnsRecord.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "record_type": r.record_type, "name": r.name,
+                     "value": r.value, "ttl": r.ttl, "source": r.source,
+                     "observed_at": r.observed_at} for r in rows]
+
+    def record_cert(self, asset_value: str, serial: str, subject: str,
+                    issuer: str, sans: list[str], not_before: str,
+                    not_after: str, sha256: str = "",
+                    source: str = "tls") -> int:
+        with self.session() as s:
+            r = CertRecord(asset_value=asset_value, serial=serial, subject=subject,
+                           issuer=issuer, sans=json.dumps(sans),
+                           not_before=not_before, not_after=not_after,
+                           sha256=sha256, source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_certs(self, asset_value: str, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(CertRecord).where(
+                CertRecord.asset_value == asset_value)
+                .order_by(CertRecord.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "serial": r.serial, "subject": r.subject,
+                     "issuer": r.issuer, "sans": json.loads(r.sans or "[]"),
+                     "not_before": r.not_before, "not_after": r.not_after,
+                     "sha256": r.sha256, "observed_at": r.observed_at}
+                    for r in rows]
+
+    def record_tech(self, asset_value: str, name: str, category: str = "other",
+                    version: str = "", method: str = "signature",
+                    confidence: int = 50) -> int:
+        with self.session() as s:
+            r = TechHit(asset_value=asset_value, name=name, category=category,
+                        version=version, method=method, confidence=confidence)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_tech(self, asset_value: str, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(TechHit).where(
+                TechHit.asset_value == asset_value)
+                .order_by(TechHit.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "name": r.name, "category": r.category,
+                     "version": r.version, "method": r.method,
+                     "confidence": r.confidence} for r in rows]
+
+    def relate(self, program_id: int, src_type: str, src_value: str,
+               dst_type: str, dst_value: str, relation: str,
+               confidence: int = 50) -> int:
+        with self.session() as s:
+            r = AssetRelation(program_id=program_id, src_type=src_type,
+                              src_value=src_value, dst_type=dst_type,
+                              dst_value=dst_value, relation=relation,
+                              confidence=confidence)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_relations(self, program_id: int, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AssetRelation).where(
+                AssetRelation.program_id == program_id)
+                .order_by(AssetRelation.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "src_type": r.src_type, "src_value": r.src_value,
+                     "dst_type": r.dst_type, "dst_value": r.dst_value,
+                     "relation": r.relation, "confidence": r.confidence}
+                    for r in rows]
+
+    def add_timeline(self, program_id: int, asset_value: str, event: str,
+                     old_value: str = "", new_value: str = "",
+                     source: str = "manual") -> int:
+        with self.session() as s:
+            r = AssetTimeline(program_id=program_id, asset_value=asset_value,
+                              event=event, old_value=old_value,
+                              new_value=new_value, source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_timeline(self, program_id: int, asset_value: str | None = None,
+                      limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AssetTimeline).where(AssetTimeline.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(AssetTimeline.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(AssetTimeline.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "event": r.event,
+                     "old_value": r.old_value, "new_value": r.new_value,
+                     "source": r.source, "created_at": r.created_at} for r in rows]
+
+    def score_asset(self, program_id: int, asset_value: str, exposure: int,
+                    tech_risk: int, importance: int, auth_presence: int,
+                    sensitivity: int, reasons: list[str]) -> int:
+        total = max(0, min(100, exposure + tech_risk + importance
+                           + auth_presence + sensitivity))
+        with self.session() as s:
+            row = s.execute(select(IntelligenceScore).where(
+                IntelligenceScore.program_id == program_id,
+                IntelligenceScore.asset_value == asset_value
+            )).scalar_one_or_none()
+            if row:
+                row.update(exposure=exposure, tech_risk=tech_risk,
+                           importance=importance, auth_presence=auth_presence,
+                           sensitivity=sensitivity, total=total,
+                           reasons=json.dumps(reasons),
+                           computed_at=_now())
+            else:
+                s.add(IntelligenceScore(
+                    program_id=program_id, asset_value=asset_value,
+                    exposure=exposure, tech_risk=tech_risk,
+                    importance=importance, auth_presence=auth_presence,
+                    sensitivity=sensitivity, total=total,
+                    reasons=json.dumps(reasons)))
+            s.commit()
+            return total
+
+    def list_scores(self, program_id: int, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(IntelligenceScore).where(
+                IntelligenceScore.program_id == program_id)
+                .order_by(IntelligenceScore.total.desc()).limit(limit)).scalars().all()
+            return [{"asset_value": r.asset_value, "exposure": r.exposure,
+                     "tech_risk": r.tech_risk, "importance": r.importance,
+                     "auth_presence": r.auth_presence,
+                     "sensitivity": r.sensitivity, "total": r.total,
+                     "reasons": json.loads(r.reasons or "[]")} for r in rows]
+
+    def upsert_target(self, program_id: int, value: str, type_: str = "subdomain",
+                      owner: str = "", criticality: int = 0,
+                      metadata: dict | None = None) -> int:
+        value = value.strip().lower().rstrip(".")
+        with self.session() as s:
+            t = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == value)).scalar_one_or_none()
+            if t:
+                t.last_seen = _now()
+                t.owner = owner or t.owner
+                t.criticality = max(t.criticality, criticality)
+                if metadata:
+                    t.details = json.dumps(metadata, default=str)
+            else:
+                t = Target(program_id=program_id, value=value, type=type_,
+                           owner=owner, criticality=criticality,
+                           details=json.dumps(metadata or {}, default=str))
+                s.add(t)
+                s.flush()
+                s.add(AssetTimeline(program_id=program_id, asset_value=value,
+                                    event="asset_created", source="intel"))
+            s.commit()
+            return t.id
+
+    def list_targets(self, program_id: int, type_: str | None = None,
+                     limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(Target).where(Target.program_id == program_id)
+            if type_:
+                stmt = stmt.where(Target.type == type_)
+            rows = s.execute(stmt.order_by(Target.criticality.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": t.id, "value": t.value, "type": t.type,
+                     "owner": t.owner, "criticality": t.criticality,
+                     "status": t.status, "metadata": json.loads(t.details or "{}"),
+                     "first_seen": t.first_seen, "last_seen": t.last_seen}
+                    for t in rows]
+
+    def cache_dns(self, host: str, rtype: str, value: str, ttl: int = 0,
+                  source: str = "resolver") -> None:
+        with self.session() as s:
+            row = s.execute(select(DnsCache).where(
+                DnsCache.host == host, DnsCache.rtype == rtype,
+                DnsCache.value == value)).scalar_one_or_none()
+            if row:
+                row.ttl = ttl
+                row.fetched_at = _now()
+            else:
+                s.add(DnsCache(host=host, rtype=rtype, value=value, ttl=ttl,
+                               source=source))
+            s.commit()
+
+    def cached_dns(self, host: str, rtype: str) -> list[str]:
+        with self.session() as s:
+            rows = s.execute(select(DnsCache).where(
+                DnsCache.host == host, DnsCache.rtype == rtype)).scalars().all()
+            return [r.value for r in rows]
+
+    def upsert_ip(self, ip: str, asn: str = "", org: str = "", cloud: str = "",
+                  cdn: str = "", country: str = "", source: str = "offline") -> int:
+        with self.session() as s:
+            row = s.execute(select(IpInfo).where(IpInfo.ip == ip)).scalar_one_or_none()
+            if row:
+                row.asn = asn or row.asn
+                row.org = org or row.org
+                row.cloud = cloud or row.cloud
+                row.cdn = cdn or row.cdn
+                row.observed_at = _now()
+            else:
+                row = IpInfo(ip=ip, asn=asn, org=org, cloud=cloud, cdn=cdn,
+                             country=country, source=source)
+                s.add(row)
+            s.commit()
+            return row.id
+
+    def list_ip(self, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(IpInfo).order_by(IpInfo.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"ip": r.ip, "asn": r.asn, "org": r.org, "cloud": r.cloud,
+                     "cdn": r.cdn, "country": r.country} for r in rows]
+
+    def add_web_url(self, program_id: int, url: str, method: str = "GET",
+                    status: int = 0, content_type: str = "", depth: int = 0,
+                    params: list | None = None, forms: list | None = None,
+                    headers: dict | None = None, response_hash: str = "",
+                    source: str = "crawl") -> int:
+        with self.session() as s:
+            row = WebUrl(program_id=program_id, url=url, method=method,
+                         status=status, content_type=content_type, depth=depth,
+                         params=json.dumps(params or []),
+                         forms=json.dumps(forms or []),
+                         headers=json.dumps(headers or {}, default=str),
+                         response_hash=response_hash, source=source)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_web_urls(self, program_id: int, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(WebUrl).where(WebUrl.program_id == program_id)
+                             .order_by(WebUrl.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "url": r.url, "method": r.method,
+                     "status": r.status, "params": json.loads(r.params or "[]"),
+                     "forms": json.loads(r.forms or "[]"),
+                     "source": r.source} for r in rows]
+
+    def add_js_file(self, program_id: int, url: str, sha256: str, size: int,
+                    source_map: str = "", endpoints: list | None = None,
+                    secrets: list | None = None, libraries: list | None = None) -> int:
+        with self.session() as s:
+            row = JsFile(program_id=program_id, url=url, sha256=sha256, size=size,
+                         source_map=source_map,
+                         endpoints=json.dumps(endpoints or []),
+                         secrets=json.dumps(secrets or []),
+                         libraries=json.dumps(libraries or []))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_js_files(self, program_id: int, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(JsFile).where(JsFile.program_id == program_id)
+                             .order_by(JsFile.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "url": r.url, "sha256": r.sha256,
+                     "endpoints": json.loads(r.endpoints or "[]"),
+                     "secrets": json.loads(r.secrets or "[]"),
+                     "libraries": json.loads(r.libraries or "[]")} for r in rows]
+
+    def add_api_endpoint(self, program_id: int, method: str, path: str,
+                         params: list | None = None, auth: str = "unknown",
+                         response_types: list | None = None,
+                         source: str = "crawl") -> int:
+        with self.session() as s:
+            row = ApiEndpoint(program_id=program_id, method=method, path=path,
+                              params=json.dumps(params or []), auth=auth,
+                              response_types=json.dumps(response_types or []),
+                              source=source)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_api_endpoints(self, program_id: int, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ApiEndpoint)
+                             .where(ApiEndpoint.program_id == program_id)
+                             .order_by(ApiEndpoint.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "method": r.method, "path": r.path,
+                     "params": json.loads(r.params or "[]"), "auth": r.auth,
+                     "response_types": json.loads(r.response_types or "[]")}
+                    for r in rows]
+
+    def add_tech_signature(self, name: str, category: str, pattern: str,
+                           version_pattern: str = "", risk: int = 0,
+                           custom: bool = False) -> int:
+        with self.session() as s:
+            row = s.execute(select(TechSignature).where(
+                TechSignature.name == name)).scalar_one_or_none()
+            if row:
+                row.category = category
+                row.pattern = pattern
+                row.version_pattern = version_pattern
+                row.risk = risk
+            else:
+                row = TechSignature(name=name, category=category, pattern=pattern,
+                                    version_pattern=version_pattern, risk=risk,
+                                    custom=custom)
+                s.add(row)
+            s.commit()
+            return row.id
+
+    def list_tech_signatures(self) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(TechSignature)).scalars().all()
+            return [{"name": r.name, "category": r.category,
+                     "pattern": r.pattern, "version_pattern": r.version_pattern,
+                     "risk": r.risk, "custom": r.custom} for r in rows]
+
     def list_findings(self, limit: int = 100, offset: int = 0,
                       severity: str | None = None, status: str | None = None,
                       service: str | None = None) -> list[dict]:
@@ -584,7 +1336,8 @@ class Database:
                 stmt = stmt.where(Finding.service == service)
             rows = s.execute(stmt.order_by(Finding.id.desc())
                              .limit(limit).offset(offset)).scalars().all()
-            return [{"id": f.id, "scan_id": f.scan_id, "subdomain": f.subdomain,
+            return [{"id": f.id, "scan_id": f.scan_id, "program_id": f.program_id,
+                     "subdomain": f.subdomain,
                      "service": f.service, "target": f.target, "status": f.status,
                      "severity": f.severity, "confidence": f.confidence,
                      "http_status": f.http_status, "evidence": f.evidence}

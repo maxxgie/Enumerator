@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -261,12 +262,14 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 @click.option("--db", default="scanner.db", help="Database path (platform persistence).")
 @click.option("--dashboard", default=None, help="Write HTML dashboard to this path.")
 @click.option("--serve", type=int, default=None, help="Serve REST API on this port.")
+@click.option("--program", "program_id", type=int, default=None,
+              help="Attach scan to a program and build intelligence records.")
 def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | None,
          speed: str | None, proxy: str | None, no_resume: bool, metrics_port: int | None,
          monitor: bool, notify: bool, custom_fingerprints: str | None, wordlist: str | None, db: str,
          dashboard: str | None, serve: int | None, authorize: bool,
          shard_index: int | None, shard_count: int | None, no_validate: bool,
-         limit: int | None) -> None:
+         limit: int | None, program_id: int | None) -> None:
     try:
         cfg = load_config(config)
     except ValueError as exc:
@@ -360,6 +363,19 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         metrics_server.shutdown()
         metrics_server.server_close()
 
+    if program_id:
+        from .platform.intelligence import IntelStore
+        intel_db = Database(db)
+        store = IntelStore.for_program(intel_db, program_id)
+        for root in targets:
+            root_results = [r for r in results if r["subdomain"].endswith(root)]
+            store.ingest_scan(root, root_results, source="takeover")
+            for r in root_results:
+                if r.get("matched_service"):
+                    r["intelligence"] = store.score(r["subdomain"])
+        intel_db.close()
+        console.print(f"[dim]Intelligence linked to program {program_id}.[/dim]")
+
     if per_scan:
         saved = {"summary": {
             "total": len(results),
@@ -386,12 +402,12 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
             database.bulk_add_subdomains(root_results)
             for r in root_results:
                 if r["status"] in ("vulnerable", "needs_manual_verification"):
-                    database.record_finding(scan_id, r)
+                    database.record_finding(scan_id, r, program_id)
         else:
             for r in root_results:
                 database.upsert_subdomain(domain_id, r)
                 if r["status"] in ("vulnerable", "needs_manual_verification"):
-                    database.record_finding(scan_id, r)
+                    database.record_finding(scan_id, r, program_id)
     console.print(f"[dim]Persisted to DB: {db}[/dim]")
 
     retention = settings.get("retention_days")
@@ -557,8 +573,364 @@ def report_dashboard(db: str, out: str) -> None:
 
 
 @click.group()
+def program() -> None:
+    """Manage bug bounty programs and scope."""
+
+
+@program.command("init")
+@click.option("--name", required=True)
+@click.option("--platform", default="private",
+              type=click.Choice(["bugcrowd", "hackerone", "intigriti", "private"]))
+@click.option("--url", default="")
+@click.option("--notes", default="")
+@click.option("--db", default="scanner.db")
+def program_init(name: str, platform: str, url: str, notes: str, db: str) -> None:
+    database = Database(db)
+    pid = database.create_program(name, platform, url, notes)
+    console.print(f"[green]Program {pid}: {name} ({platform})[/green]")
+    database.close()
+
+
+@program.command("list")
+@click.option("--status", default=None)
+@click.option("--db", default="scanner.db")
+def program_list(status: str | None, db: str) -> None:
+    database = Database(db)
+    rows = database.list_programs(status)
+    for r in rows:
+        console.print(f"{r['id']:>3}  {r['name']:<24} {r['platform']:<10} {r['status']}")
+    database.close()
+
+
+@program.command("show")
+@click.argument("program_id", type=int)
+@click.option("--db", default="scanner.db")
+def program_show(program_id: int, db: str) -> None:
+    database = Database(db)
+    p = database.get_program(program_id)
+    if not p:
+        raise click.ClickException("program not found")
+    console.print(p)
+    console.print("Scope:")
+    for r in database.list_scope_rules(program_id):
+        console.print(f"  {r['kind']:<5} {r['target_type']:<8} {r['value']}")
+    database.close()
+
+
+@program.group("scope")
+def program_scope() -> None:
+    """Scope rules."""
+
+
+@program_scope.command("add")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", type=click.Choice(["allow", "deny"]), default="allow")
+@click.option("--type", "target_type", default="domain",
+              type=click.Choice(["domain", "wildcard", "ip", "cidr", "api"]))
+@click.option("--value", required=True)
+@click.option("--db", default="scanner.db")
+def program_scope_add(program_id: int, kind: str, target_type: str, value: str,
+                      db: str) -> None:
+    database = Database(db)
+    rid = database.add_scope_rule(program_id, kind, target_type, value)
+    console.print(f"[green]Rule {rid} added[/green]")
+    database.close()
+
+
+@program_scope.command("list")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def program_scope_list(program_id: int, db: str) -> None:
+    database = Database(db)
+    for r in database.list_scope_rules(program_id):
+        console.print(f"{r['id']:>3} {r['kind']:<5} {r['target_type']:<8} {r['value']}")
+    database.close()
+
+
+@program.group("note")
+def program_note() -> None:
+    """Research notes."""
+
+
+@program_note.command("add")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--body", required=True)
+@click.option("--tag", "tag", multiple=True)
+@click.option("--db", default="scanner.db")
+def program_note_add(program_id: int, body: str, tag: tuple[str, ...], db: str) -> None:
+    database = Database(db)
+    nid = database.add_note(program_id, body, list(tag))
+    console.print(f"[green]Note {nid} added[/green]")
+    database.close()
+
+
+@program_note.command("list")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def program_note_list(program_id: int, db: str) -> None:
+    database = Database(db)
+    for n in database.list_notes(program_id):
+        console.print(f"{n['id']:>3} {n['created_at']} tags={n['tags']} {n['body'][:80]}")
+    database.close()
+
+
+@program.command("history")
+@click.argument("program_id", type=int)
+@click.option("--db", default="scanner.db")
+def program_history(program_id: int, db: str) -> None:
+    database = Database(db)
+    for h in database.list_history(program_id):
+        console.print(f"{h['id']:>3} {h['created_at']} {h['event']} by {h['actor']}")
+    database.close()
+
+
+@program.group("member")
+def program_member() -> None:
+    """Program membership."""
+
+
+@program_member.command("add")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--user", "user_id", type=int, required=True)
+@click.option("--role", default="researcher",
+              type=click.Choice(["viewer", "researcher", "lead"]))
+@click.option("--db", default="scanner.db")
+def program_member_add(program_id: int, user_id: int, role: str, db: str) -> None:
+    database = Database(db)
+    mid = database.add_program_member(program_id, user_id, role)
+    console.print(f"[green]Member {mid} added[/green]")
+    database.close()
+
+
+@click.group()
+def intelligence() -> None:
+    """Attack surface intelligence layer."""
+
+
+@intelligence.command("ingest")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--results", "results_path", required=True,
+              help="JSON file containing a list of scan results")
+@click.option("--source", default="scan")
+@click.option("--db", default="scanner.db")
+def intelligence_ingest(program_id: int, results_path: str, source: str,
+                        db: str) -> None:
+    import json
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    data = json.loads(Path(results_path).read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        data = data.get("results", [])
+    store = IntelStore.for_program(database, program_id)
+    out = store.ingest_scan(data[0].get("root", "") if data else "", data, source)
+    console.print(f"[green]Intelligence ingested: {out}[/green]")
+    database.close()
+
+
+@intelligence.command("collect")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--no-http", is_flag=True, help="Skip HTTP technology probe.")
+@click.option("--db", default="scanner.db")
+def intelligence_collect(program_id: int, target: str, no_http: bool, db: str) -> None:
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    out = asyncio.run(IntelStore.for_program(database, program_id)
+                      .collect_target(target, do_http=not no_http))
+    console.print(f"[green]Collected: {out}[/green]")
+    database.close()
+
+
+@intelligence.command("show")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def intelligence_show(program_id: int, asset: str | None, db: str) -> None:
+    database = Database(db)
+    rows = database.list_intel(program_id, asset_value=asset)
+    for r in rows[:50]:
+        console.print(f"{r['kind']:<12} {r['source']:<12} {r['asset_value']} "
+                      f"conf={r['confidence']}")
+    database.close()
+
+
+@intelligence.command("score")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", required=True)
+@click.option("--db", default="scanner.db")
+def intelligence_score(program_id: int, asset: str, db: str) -> None:
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    out = IntelStore.for_program(database, program_id).score(asset)
+    console.print(out)
+    database.close()
+
+
+@intelligence.command("graph")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--out", required=True)
+@click.option("--db", default="scanner.db")
+def intelligence_graph(program_id: int, out: str, db: str) -> None:
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    graph = IntelStore.for_program(database, program_id).graph()
+    Path(out).write_text(json.dumps(graph, indent=2), encoding="utf-8")
+    console.print(f"[green]Graph written to {out}[/green]")
+    database.close()
+
+
+@intelligence.command("changes")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--since", default=None)
+@click.option("--db", default="scanner.db")
+def intelligence_changes(program_id: int, since: str | None, db: str) -> None:
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    for c in IntelStore.for_program(database, program_id).changes(since):
+        console.print(f"{c['created_at']} {c['asset_value']} {c['event']}")
+    database.close()
+
+
+@intelligence.command("report")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--out", required=True)
+@click.option("--format", "fmt", type=click.Choice(["json", "md", "html", "pdf"]),
+              default="json")
+@click.option("--db", default="scanner.db")
+def intelligence_report(program_id: int, out: str, fmt: str, db: str) -> None:
+    from .platform.intelligence import IntelStore, save_report
+    database = Database(db)
+    report = IntelStore.for_program(database, program_id).report()
+    path = save_report(report, out, fmt)
+    console.print(f"[green]Intelligence report written to {path}[/green]")
+    database.close()
+
+
+@intelligence.command("dns")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--out", default=None, help="Optional JSON output path.")
+@click.option("--db", default="scanner.db")
+def intelligence_dns(program_id: int, target: str, out: str | None, db: str) -> None:
+    """Collect DNS records with multi-resolver cache and history."""
+    import json as _json
+    from .platform.dns_intel import DNSEngine
+    database = Database(db)
+    engine = DNSEngine(database, program_id)
+    result = asyncio.run(engine.collect(target))
+    if out:
+        Path(out).write_text(_json.dumps(result, indent=2), encoding="utf-8")
+    console.print(f"[green]DNS collected: {result}[/green]")
+    database.close()
+
+
+@intelligence.command("targets")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--type", "type_", default=None)
+@click.option("--db", default="scanner.db")
+def intelligence_targets(program_id: int, type_: str | None, db: str) -> None:
+    """List normalized targets and criticality."""
+    database = Database(db)
+    for t in database.list_targets(program_id, type_):
+        console.print(f"{t['criticality']:>3} {t['type']:<10} {t['value']}")
+    database.close()
+
+
+@intelligence.command("cert")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", required=True)
+@click.option("--discover", is_flag=True, help="List SAN names for discovery.")
+@click.option("--db", default="scanner.db")
+def intelligence_cert(program_id: int, asset: str, discover: bool, db: str) -> None:
+    """Show certificate expiry status or SAN-derived candidates."""
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    store = IntelStore.for_program(database, program_id)
+    if discover:
+        for name in store.discover_from_cert(asset):
+            console.print(name)
+    else:
+        console.print(store.cert_status(asset))
+    database.close()
+
+
+@intelligence.command("infra")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def intelligence_infra(program_id: int, db: str) -> None:
+    """List observed IP infrastructure."""
+    database = Database(db)
+    for row in database.list_ip():
+        console.print(f"{row['ip']:<16} cloud={row['cloud'] or '-'} "
+                      f"cdn={row['cdn'] or '-'} org={row['org'] or '-'}")
+    database.close()
+
+
+@intelligence.command("crawl")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--seed", required=True)
+@click.option("--max-pages", default=100, type=int)
+@click.option("--db", default="scanner.db")
+def intelligence_crawl(program_id: int, seed: str, max_pages: int, db: str) -> None:
+    """Crawl a program-scoped web surface and store URLs/JS/API facts."""
+    from .platform.web_intel import WebCrawler
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    crawler = WebCrawler(database, program_id,
+                         IntelStore.for_program(database, program_id).scope,
+                         max_pages=max_pages)
+    result = asyncio.run(crawler.crawl(seed))
+    console.print(f"[green]Crawl complete: pages={result.pages} "
+                  f"endpoints={result.endpoints} js={result.js_files}[/green]")
+    database.close()
+
+
+@intelligence.command("apis")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--openapi", default=None, help="Optional OpenAPI JSON file to import.")
+@click.option("--db", default="scanner.db")
+def intelligence_apis(program_id: int, openapi: str | None, db: str) -> None:
+    """Discover API endpoints from crawled URLs/JS or import OpenAPI."""
+    import json as _json
+    from .platform.web_intel import APIDiscovery
+    database = Database(db)
+    api = APIDiscovery(database, program_id)
+    out = api.discover()
+    if openapi:
+        out["openapi_paths"] = api.import_openapi(
+            _json.loads(Path(openapi).read_text(encoding="utf-8")))
+    console.print(f"[green]API discovery: {out}[/green]")
+    database.close()
+
+
+@intelligence.command("neighbors")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", required=True)
+@click.option("--db", default="scanner.db")
+def intelligence_neighbors(program_id: int, asset: str, db: str) -> None:
+    """Show first-degree graph neighbors for an asset."""
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    graph = IntelStore.for_program(database, program_id).neighbors(asset)
+    console.print(f"[cyan]nodes={len(graph['nodes'])} edges={len(graph['edges'])}[/cyan]")
+    database.close()
+
+
+@intelligence.command("diff")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def intelligence_diff(program_id: int, db: str) -> None:
+    """Show asset lifecycle changes."""
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    out = IntelStore.for_program(database, program_id).diff_assets()
+    console.print(f"[green]targets={out['targets']} changes={len(out['changes'])}[/green]")
+    database.close()
+
+
+@click.group()
 def cli() -> None:
-    """Subdomain Takeover Scanner â€” enterprise CLI."""
+    """Subdomain Takeover Scanner — enterprise CLI."""
 
 
 @click.command()
@@ -873,13 +1245,15 @@ cli.add_command(validate)
 cli.add_command(claim)
 cli.add_command(fingerprints)
 cli.add_command(engagement)
+cli.add_command(program)
+cli.add_command(intelligence)
 
 
 if __name__ == "__main__":
     import sys
     known = {"scan", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "health", "interactive"}
+             "program", "intelligence", "health", "interactive"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     else:

@@ -274,3 +274,19 @@ Environment variables:
 | `db encrypt <file>` / `db decrypt <file>` | Encrypt/decrypt a file at rest (Fernet) |
 
 `settings.retention_days` purges scans older than N days at startup. `settings.auto_register` registers confirmed claims during `scan --auto-claim`.
+
+## Program & intelligence
+
+| Command | Effect |
+|---------|--------|
+| `program init --name X --platform bugcrowd` | Create a program workspace |
+| `program scope add --program 1 --kind deny --value bad.example.com` | Add scope rule (deny wins) |
+| `program note add --program 1 --body "..."` | Add research note |
+| `program history 1` | Program timeline |
+| `intelligence ingest --program 1 --results results.json` | Normalize scan results into intelligence records |
+| `intelligence score --program 1 --asset api.example.com` | Explainable asset risk score |
+| `intelligence graph --program 1 --out graph.json` | Relationship graph |
+| `intelligence changes --program 1 --since 2026-01-01` | Change timeline |
+| `intelligence report --program 1 --out report.json` | Intelligence report |
+| `intelligence collect --program 1 --target api.example.com` | Passive DNS + TLS + HTTP tech collection |
+| `intelligence report --program 1 --out r.pdf --format pdf` | JSON/MD/HTML/PDF intelligence report |

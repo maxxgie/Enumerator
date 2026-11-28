@@ -19,6 +19,7 @@ class Fingerprint:
     body_hash: str | None = None
     header_contains: str | None = None
     redirect_chain: str | None = None
+    verify_paths: list[str] | None = None
     version: str = "1.0"
 
     def cname_matches(self, target: str) -> bool:
@@ -64,6 +65,7 @@ class FingerprintDB:
                     body_hash=raw.get("body_hash"),
                     header_contains=raw.get("header_contains"),
                     redirect_chain=raw.get("redirect_chain"),
+                    verify_paths=raw.get("verify_paths"),
                 )
             )
         return cls(fps)

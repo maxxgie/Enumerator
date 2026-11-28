@@ -252,5 +252,5 @@ def test_api_metrics_and_sso_routes():
     db.close()
 
 
-def test_schema_version_is_4():
-    assert SCHEMA_VERSION == "4"
+def test_schema_version_is_8():
+    assert SCHEMA_VERSION == "8"

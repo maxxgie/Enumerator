@@ -1,4 +1,4 @@
-"""CLI entrypoint for the Subdomain Takeover Scanner (Phase 3)."""
+﻿"""CLI entrypoint for the Subdomain Takeover Scanner (Phase 3)."""
 
 from __future__ import annotations
 
@@ -10,23 +10,28 @@ from pathlib import Path
 import click
 from rich.console import Console
 
-from . import risk as risk_mod
-from .assets import AssetInventory
-from .audit import AuditLog
-from .config import load_config
-from .db import Database
-from .discovery import discover
-from .fingerprints import FingerprintDB
-from .metrics import Metrics
-from .monitor import Monitor
-from .notify import Notifier
-from .plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
-from .queue import ScanQueue, apply_speed
-from .report import Report
-from .resolver import Resolver
-from .scope import Scope, ScopeError
-from .state import ScanState
-from .verifier import Verifier
+from .platform import accuracy as accuracy_mod
+from .risk import risk as risk_mod
+from .platform.authorization import AuthorizationError, enforce
+from .verify.proof import ProofEngine
+from .verify.validate import Validator
+from .risk.assets import AssetInventory
+from .core.audit import AuditLog
+from .core.config import load_config
+from .core.db import Database
+from .discovery.discovery import discover
+from .verify.fingerprints import FingerprintDB
+from .core.metrics import Metrics
+from .risk.monitor import Monitor
+from .platform.notify import Notifier
+from .platform.plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
+from .platform.queue import ScanQueue, apply_speed
+from .reporting.report import Report
+from .discovery.resolver import Resolver
+from .core.scope import Scope, ScopeError
+from .core.state import ScanState
+from .verify.verifier import Verifier
+from rich.table import Table
 
 console = Console()
 
@@ -47,7 +52,7 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
     resolver = Resolver(cfg_dict)
     wildcard = await resolver.detect_wildcard(root)
     if wildcard:
-        console.print(f"[yellow]Wildcard DNS detected on {root} — ambiguous matches routed to manual review.[/yellow]")
+        console.print(f"[yellow]Wildcard DNS detected on {root} â€” ambiguous matches routed to manual review.[/yellow]")
 
     state = ScanState(root, settings["report_dir"])
     loaded = resume and state.load()
@@ -55,8 +60,28 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
         console.print(f"[dim]Resuming: {len(state.data['completed'])} hosts already done.[/dim]")
 
     hosts = await discover(root, cfg_dict, resolver, audit)
+    if settings.get("enable_dns_deep", False):
+        deep = await resolver.zone_transfer(root)
+        deep += await resolver.nsec_walk(root)
+        extra = {h.lower().rstrip(".") for h in deep if h.endswith(root)}
+        if extra:
+            console.print(f"[dim]DNS deep found {len(extra)} extra name(s).[/dim]")
+            hosts |= extra
     metrics.inc("subdomains_discovered", len(hosts))
     console.print(f"Discovered [green]{len(hosts)}[/green] subdomains.")
+    table = Table(title="Discovered Subdomains", show_lines=False)
+    table.add_column("#", style="dim", justify="right")
+    table.add_column("Subdomain", style="cyan")
+    for i, host in enumerate(sorted(hosts), 1):
+        table.add_row(str(i), host)
+    console.print(table)
+
+    shard_count = int(settings.get("shard_count", 1) or 1)
+    shard_index = int(settings.get("shard_index", 0) or 0)
+    if shard_count > 1:
+        ordered = sorted(hosts)
+        hosts = {h for i, h in enumerate(ordered) if i % shard_count == shard_index}
+        console.print(f"[dim]Shard {shard_index}/{shard_count}: {len(hosts)} host(s).[/dim]")
 
     pending = [h for h in hosts if not (resume and state.is_done(h))]
     queue = ScanQueue(hosts=pending)
@@ -83,6 +108,73 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 
     verifier = Verifier(cfg_dict, fpdb, audit, metrics)
     results = await verifier.run(records)
+
+    if settings.get("enable_san_promotion", True) and settings.get("enable_tls", True):
+        seen = {r["subdomain"] for r in results}
+        extra: set[str] = set()
+        for r in results:
+            for name in (r.get("tls") or {}).get("san", []) or []:
+                name = name.lower().strip().rstrip(".")
+                if name.endswith(root) and name not in seen and "*" not in name:
+                    extra.add(name)
+        if extra:
+            console.print(f"[dim]TLS SANs promoted {len(extra)} new host(s).[/dim]")
+            san_records = [await resolver.resolve_record(h) for h in sorted(extra)]
+            results.extend(await verifier.run(san_records))
+
+    if settings.get("enable_accuracy", True):
+        baseline = await accuracy_mod.Baseline.build(root, resolver)
+        scorer = accuracy_mod.AccuracyScorer(baseline)
+        for r in results:
+            scored = scorer.score(r)
+            r["status"] = scored["status"]
+            r["confidence"] = scored["confidence"]
+            r["risk_score"] = scored["risk_score"]
+            r["fp_reasons"] = scored["reasons"]
+        if settings.get("accuracy_second_pass", False):
+            results = await accuracy_mod.second_pass(results, verifier)
+        console.print(f"[dim]Accuracy: {sum(1 for r in results if r['status']=='needs_manual_verification')} manual, "
+                      f"{sum(1 for r in results if r.get('fp_reasons'))} adjusted.[/dim]")
+
+    if settings.get("enable_validation", True):
+        validator = Validator(
+            history_dir=str(Path(settings["report_dir"]) / "validation"),
+            repeats=int(settings.get("validation_repeats", 2)),
+            verifier=verifier)
+        validations = await validator.run(results)
+        val_dir = Path(settings["report_dir"]) / "validation"
+        val_dir.mkdir(parents=True, exist_ok=True)
+        for v in validations:
+            (val_dir / f"{v.subdomain.replace('/', '_')}.json").write_text(
+                json.dumps({"subdomain": v.subdomain, "status": v.status,
+                            "stable": v.stable, "repeats": v.repeats,
+                            "content_changed": v.content_changed,
+                            "evidence": v.evidence, "safe_poc": v.safe_poc,
+                            "digest": Validator.digest(v)}, indent=2),
+                encoding="utf-8")
+        by_host = {v.subdomain: v for v in validations}
+        for r in results:
+            v = by_host.get(r["subdomain"])
+            if v is not None:
+                r["validation"] = {
+                    "stable": v.stable, "repeats": v.repeats,
+                    "content_changed": v.content_changed,
+                    "evidence_digest": Validator.digest(v),
+                    "safe_poc": v.safe_poc,
+                }
+        if validations:
+            console.print(f"[dim]Validated {len(validations)} candidate(s); "
+                          f"{sum(1 for v in validations if v.stable)} stable.[/dim]")
+
+    proof_engine = ProofEngine()
+    for r in results:
+        proof = proof_engine.evaluate(r, r.get("validation"))
+        r["proof"] = {"level": proof.level, "score": proof.score,
+                      "reasons": proof.reasons}
+    confirmed = sum(1 for r in results if r.get("proof", {}).get("level") == "confirmed")
+    if results:
+        console.print(f"[dim]Proof: {confirmed} confirmed, "
+                      f"{sum(1 for r in results if r.get('proof',{}).get('level')=='probable')} probable.[/dim]")
 
     if settings.get("enable_risk", True):
         risk_mod.enrich(results)
@@ -113,6 +205,7 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 @click.argument("target")
 @click.option("--config", default="scanner/config.yaml", help="Path to config.yaml")
 @click.option("--passive", is_flag=True, help="Passive discovery only (public logs).")
+@click.option("--dns-deep", is_flag=True, help="Enable AXFR/NSEC DNS depth (best-effort).")
 @click.option("--output", default=None, help="Report output directory.")
 @click.option("--speed", type=click.Choice(["fast", "normal", "deep"]), default=None)
 @click.option("--proxy", default=None, help="HTTP proxy URL.")
@@ -121,13 +214,19 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 @click.option("--monitor", is_flag=True, help="Enable continuous-monitoring diff.")
 @click.option("--notify", is_flag=True, help="Enable notifications on confirmed vulns.")
 @click.option("--custom-fingerprints", default=None, help="Extra fingerprints YAML.")
+@click.option("--wordlist", default=None, help="Override wordlist file for active discovery.")
+@click.option("--authorize", is_flag=True, help="Assert you are authorized for the target.")
+@click.option("--shard-index", type=int, default=None, help="This shard's index (0-based).")
+@click.option("--shard-count", type=int, default=None, help="Total shards (1 = single node).")
+@click.option("--no-validate", is_flag=True, help="Disable takeover validation pass.")
 @click.option("--db", default="scanner.db", help="Database path (platform persistence).")
 @click.option("--dashboard", default=None, help="Write HTML dashboard to this path.")
 @click.option("--serve", type=int, default=None, help="Serve REST API on this port.")
-def main(target: str, config: str, passive: bool, output: str | None, speed: str | None,
-         proxy: str | None, no_resume: bool, metrics_port: int | None, monitor: bool,
-         notify: bool, custom_fingerprints: str | None, db: str, dashboard: str | None,
-         serve: int | None) -> None:
+def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | None,
+         speed: str | None, proxy: str | None, no_resume: bool, metrics_port: int | None,
+         monitor: bool, notify: bool, custom_fingerprints: str | None, wordlist: str | None, db: str,
+         dashboard: str | None, serve: int | None, authorize: bool,
+         shard_index: int | None, shard_count: int | None, no_validate: bool) -> None:
     try:
         cfg = load_config(config)
     except ValueError as exc:
@@ -137,12 +236,22 @@ def main(target: str, config: str, passive: bool, output: str | None, speed: str
     settings = cfg.settings
     if passive:
         settings.passive_only = True
+    if dns_deep:
+        settings.enable_dns_deep = True
     if output:
         settings.report_dir = output
     if speed:
         settings.speed = speed
     if proxy:
         settings.proxy = proxy
+    if wordlist:
+        settings.wordlist_file = wordlist
+    if shard_count:
+        settings.shard_count = shard_count
+    if shard_index is not None:
+        settings.shard_index = shard_index
+    if no_validate:
+        settings.enable_validation = False
     if monitor:
         settings.enable_monitor = True
     if notify:
@@ -166,7 +275,7 @@ def main(target: str, config: str, passive: bool, output: str | None, speed: str
     metrics = Metrics()
     metrics_server = None
     if metrics_port:
-        from .metrics import serve_metrics
+        from .core.metrics import serve_metrics
         metrics_server = serve_metrics(metrics, metrics_port)
         console.print(f"[green]Metrics on http://127.0.0.1:{metrics_port}/metrics[/green]")
     notifier = Notifier(cfg_dict, audit) if settings.enable_notify else None
@@ -178,9 +287,13 @@ def main(target: str, config: str, passive: bool, output: str | None, speed: str
         all_results = []
         for root in targets:
             try:
+                enforce(root, cfg_dict, "scan", authorized_flag=authorize)
                 all_results.extend(
                     await scan_root(root, cfg_dict, scope, fpdb, audit, report,
                                     metrics, resume, notifier))
+            except AuthorizationError as exc:
+                console.print(f"[bold red]AUTHORIZATION ERROR:[/bold red] {exc}")
+                audit.write("authorization_error", root=root, error=str(exc))
             except ScopeError as exc:
                 console.print(f"[bold red]SCOPE ERROR:[/bold red] {exc}")
                 audit.write("scope_error", root=root, error=str(exc))
@@ -204,19 +317,27 @@ def main(target: str, config: str, passive: bool, output: str | None, speed: str
         scan_id = database.record_scan(domain_id, saved["summary"],
                                        datetime.now(timezone.utc).isoformat())
         root_results = [r for r in results if r["subdomain"].endswith(root)]
-        for r in root_results:
-            database.upsert_subdomain(domain_id, r)
-            if r["status"] in ("vulnerable", "needs_manual_verification"):
-                database.record_finding(scan_id, r)
+        if settings.get("enable_bulk_persist", True):
+            for r in root_results:
+                r["domain_id"] = domain_id
+            database.bulk_add_subdomains(root_results)
+            for r in root_results:
+                if r["status"] in ("vulnerable", "needs_manual_verification"):
+                    database.record_finding(scan_id, r)
+        else:
+            for r in root_results:
+                database.upsert_subdomain(domain_id, r)
+                if r["status"] in ("vulnerable", "needs_manual_verification"):
+                    database.record_finding(scan_id, r)
     console.print(f"[dim]Persisted to DB: {db}[/dim]")
 
     if dashboard:
-        from . import web
+        from .reporting import web
         console.print(f"[dim]Dashboard: {web.save(database, dashboard)}[/dim]")
 
     if serve:
-        from .api import create_app, serve as serve_api
-        from .auth import Auth
+        from .platform.api import create_app, serve as serve_api
+        from .platform.auth import Auth
         app = create_app(database, Auth(database), audit)
         console.print(f"[green]API on http://127.0.0.1:{serve} (docs at /docs)[/green]")
         serve_api(app, port=serve)
@@ -264,7 +385,7 @@ def config_validate(config: str) -> None:
 @click.option("--config", default="scanner/config.yaml")
 @click.option("--out", required=True)
 def config_export(config: str, out: str) -> None:
-    from .config import export_config
+    from .core.config import export_config
     console.print(f"[green]Exported: {export_config(load_config(config), out)}[/green]")
 
 
@@ -273,7 +394,7 @@ def config_export(config: str, out: str) -> None:
 @click.option("--profile", required=True, type=click.Choice(["fast", "normal", "deep"]))
 @click.option("--kind", default="scan", type=click.Choice(["scan", "environment"]))
 def config_profile(config: str, profile: str, kind: str) -> None:
-    from .config import apply_profile
+    from .core.config import apply_profile
     import yaml
     data = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
     merged = apply_profile(data, profile, kind)
@@ -283,7 +404,7 @@ def config_profile(config: str, profile: str, kind: str) -> None:
 @config.command("backup")
 @click.option("--config", default="scanner/config.yaml")
 def config_backup(config: str) -> None:
-    from .config import backup_config
+    from .core.config import backup_config
     console.print(f"[green]Backup: {backup_config(config)}[/green]")
 
 
@@ -345,7 +466,7 @@ def report() -> None:
 @click.option("--db", default="scanner.db")
 @click.option("--out", required=True)
 def report_dashboard(db: str, out: str) -> None:
-    from . import web
+    from .reporting import web
     database = Database(db)
     console.print(f"[green]Dashboard: {web.save(database, out)}[/green]")
     database.close()
@@ -353,7 +474,7 @@ def report_dashboard(db: str, out: str) -> None:
 
 @click.group()
 def cli() -> None:
-    """Subdomain Takeover Scanner — enterprise CLI."""
+    """Subdomain Takeover Scanner â€” enterprise CLI."""
 
 
 @click.command()
@@ -362,8 +483,8 @@ def cli() -> None:
 @click.option("--port", default=8088, type=int)
 def serve(db: str, host: str, port: int) -> None:
     """Serve the REST API (FastAPI/uvicorn)."""
-    from .api import create_app, serve as serve_api
-    from .auth import Auth
+    from .platform.api import create_app, serve as serve_api
+    from .platform.auth import Auth
     database = Database(db)
     app = create_app(database, Auth(database), AuditLog("reports/audit.jsonl"))
     console.print(f"[green]API on http://{host}:{port} (docs at /docs)[/green]")
@@ -377,7 +498,7 @@ def serve(db: str, host: str, port: int) -> None:
 @click.option("--max-jobs", default=1000, type=int)
 def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
     """Run a distributed worker that drains the queued scan jobs."""
-    from .worker import Worker
+    from .platform.worker import Worker
     cfg = load_config(config)
     cfg_dict = cfg.model_dump()
     audit = AuditLog(cfg.settings.audit_log)
@@ -386,6 +507,8 @@ def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
     fpdb = FingerprintDB.from_config(cfg_dict)
     metrics = Metrics()
     database = Database(db)
+    if settings.get("enable_wal", True):
+        database.enable_sqlite_pragmas()
 
     async def runner(root: str):
         return await scan_root(root, cfg_dict, scope, fpdb, audit, report,
@@ -402,7 +525,7 @@ def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
 @click.option("--config", default="scanner/config.yaml", help="Config path.")
 def health(db: str, config: str) -> None:
     """Show local resource, database and schema health (no network)."""
-    from .resources import ResourceMonitor
+    from .core.resources import ResourceMonitor
     database = Database(db)
     mon = ResourceMonitor()
     sample = mon.sample()
@@ -428,8 +551,8 @@ def interactive(ctx: click.Context, config: str, db: str) -> None:
     passive = click.confirm("Passive discovery only?", default=True)
     output = click.prompt("Report output directory", default="reports")
     ctx.invoke(
-        main, target=target, config=config, passive=passive, output=output,
-        speed=profile, proxy=None, no_resume=False, metrics_port=None,
+        main, target=target, config=config, passive=passive, dns_deep=False,
+        output=output, speed=profile, proxy=None, no_resume=False, metrics_port=None,
         monitor=False, notify=False, custom_fingerprints=None, db=db,
         dashboard=None, serve=None)
 
@@ -447,8 +570,8 @@ def tasks() -> None:
 @click.option("--payload", default="{}")
 def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -> None:
     import json
-    from .db import Database
-    from .tasks import TaskQueue
+    from .core.db import Database
+    from .platform.tasks import TaskQueue
     database = Database(db)
     q = TaskQueue(database)
     tid = q.enqueue(name, json.loads(payload), queue, priority)
@@ -462,8 +585,8 @@ def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -
 @click.option("--name", default="worker-1")
 @click.option("--max-idle", type=int, default=1, help="Exit after N idle polls.")
 def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
-    from .db import Database
-    from .tasks import TaskQueue, TaskWorker
+    from .core.db import Database
+    from .platform.tasks import TaskQueue, TaskWorker
     database = Database(db)
     q = TaskQueue(database)
     w = TaskWorker(q, name)
@@ -476,8 +599,8 @@ def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
 @click.option("--db", default="scanner.db")
 def tasks_stats(db: str) -> None:
     import json
-    from .db import Database
-    from .tasks import TaskQueue
+    from .core.db import Database
+    from .platform.tasks import TaskQueue
     database = Database(db)
     click.echo(json.dumps(TaskQueue(database).stats(), indent=2))
     database.close()
@@ -489,8 +612,8 @@ def tasks_stats(db: str) -> None:
 @click.option("--cron", required=True, help="5-field cron: min hour dom mon dow")
 @click.option("--task", "task_name", required=True)
 def tasks_schedule_add(db: str, name: str, cron: str, task_name: str) -> None:
-    from .db import Database
-    from .tasks import Scheduler, TaskQueue
+    from .core.db import Database
+    from .platform.tasks import Scheduler, TaskQueue
     database = Database(db)
     sid = Scheduler(TaskQueue(database), database).add(name, cron, task_name)
     click.echo(f"schedule {sid} ({name}) -> {task_name} @ {cron}")
@@ -501,10 +624,33 @@ def tasks_schedule_add(db: str, name: str, cron: str, task_name: str) -> None:
 @click.option("--db", default="scanner.db")
 def tasks_schedule_list(db: str) -> None:
     import json
-    from .db import Database
+    from .core.db import Database
     database = Database(db)
     click.echo(json.dumps(database.list_schedules(), indent=2))
     database.close()
+
+
+@click.command()
+@click.option("--report", "report_path", required=True, help="Scan JSON report to re-validate.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--repeats", type=int, default=2)
+def validate(report_path: str, config: str, repeats: int) -> None:
+    """Re-verify findings from a JSON report and emit safe PoC bundles."""
+    cfg = load_config(config)
+    cfg_dict = cfg.model_dump()
+    data = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    results = data.get("results", [])
+    fpdb = FingerprintDB.from_config(cfg_dict)
+    audit = AuditLog(cfg.settings.audit_log)
+    verifier = Verifier(cfg_dict, fpdb, audit, Metrics())
+    out_dir = Path(cfg.settings.report_dir) / "validation"
+    validator = Validator(history_dir=out_dir, repeats=repeats, verifier=verifier)
+    validations = asyncio.run(validator.run(results))
+    for v in validations:
+        console.print(f"[bold]{v.subdomain}[/bold] stable={v.stable} "
+                      f"repeats={v.repeats} changed={v.content_changed} "
+                      f"digest={Validator.digest(v)[:12]}")
+    console.print(f"[green]Validated {len(validations)} finding(s); bundles in {out_dir}[/green]")
 
 
 @click.command()
@@ -515,8 +661,8 @@ def tasks_schedule_list(db: str) -> None:
 def intel(db: str, host: str, source: str | None, refresh: bool) -> None:
     """Query external intelligence sources for a host (opt-in)."""
     import json
-    from .db import Database
-    from .intel import Intel
+    from .core.db import Database
+    from .platform.intel import Intel
     database = Database(db)
     if refresh:
         database.clear_intel(host, source)
@@ -538,6 +684,7 @@ cli.add_command(health)
 cli.add_command(interactive)
 cli.add_command(tasks)
 cli.add_command(intel)
+cli.add_command(validate)
 
 
 if __name__ == "__main__":

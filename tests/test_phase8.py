@@ -18,13 +18,13 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.db import Database, SCHEMA_VERSION
-from scanner.intel import CrtSh, Intel
-from scanner.sso import (OIDCConfig, OIDCProvider, SAMLConfig, SAMLProvider,
+from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.platform.intel import CrtSh, Intel
+from scanner.platform.sso import (OIDCConfig, OIDCProvider, SAMLConfig, SAMLProvider,
                          SCIMClient, SSO, WebAuthnManager, SSOError)
-from scanner.tasks import (Scheduler, TaskQueue, TaskWorker, cron_matches,
+from scanner.platform.tasks import (Scheduler, TaskQueue, TaskWorker, cron_matches,
                            next_cron_run, parse_cron)
-from scanner.telemetry import (JsonFormatter, PrometheusRegistry, Telemetry,
+from scanner.platform.telemetry import (JsonFormatter, PrometheusRegistry, Telemetry,
                                OTelTracer, setup_logging)
 
 
@@ -237,8 +237,8 @@ def test_intel_crtsh_direct():
 # ------------------------------------------------------------- api wiring
 def test_api_metrics_and_sso_routes():
     from fastapi.testclient import TestClient
-    from scanner.api import create_app
-    from scanner.auth import Auth
+    from scanner.platform.api import create_app
+    from scanner.platform.auth import Auth
     d = tempfile.mkdtemp()
     db = _db(d)
     auth = Auth(db)

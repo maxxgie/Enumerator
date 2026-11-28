@@ -1,0 +1,14 @@
+subdomain,final_target,matched_service,status,confidence,http_status,severity
+beta.adselect.net,,,no_fingerprint_match,low,,informational
+staging.adselect.net,,,no_fingerprint_match,low,,informational
+old.adselect.net,,,no_fingerprint_match,low,,informational
+qa.adselect.net,,,no_fingerprint_match,low,,informational
+test.adselect.net,,,no_fingerprint_match,low,,informational
+uat.adselect.net,,,no_fingerprint_match,low,,informational
+production.adselect.net,,,no_fingerprint_match,low,,informational
+bak.adselect.net,,,no_fingerprint_match,low,,informational
+stage.adselect.net,,,no_fingerprint_match,low,,informational
+www.adselect.net,,,no_fingerprint_match,low,,informational
+dev.adselect.net,,,no_fingerprint_match,low,,informational
+prod.adselect.net,,,no_fingerprint_match,low,,informational
+backup.adselect.net,,,no_fingerprint_match,low,,informational

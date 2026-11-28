@@ -15,19 +15,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.assets import AssetInventory
-from scanner.audit import AuditLog, StructuredLogger
-from scanner.auth import (Auth, generate_totp_secret, totp_now, totp_uri,
+from scanner.risk.assets import AssetInventory
+from scanner.core.audit import AuditLog, StructuredLogger
+from scanner.platform.auth import (Auth, generate_totp_secret, totp_now, totp_uri,
                           validate_password_policy, verify_totp)
-from scanner.config import (apply_profile, export_config, load_config,
+from scanner.core.config import (apply_profile, export_config, load_config,
                             validate_config, backup_config)
-from scanner.db import Database
-from scanner.findings import FindingWorkflow, WorkflowError
-from scanner.fingerprints import Fingerprint, FingerprintDB
-from scanner.monitor import ScanScheduler
-from scanner.queue import ScanQueue, ScanStats, RetryableError, retry_delay
-from scanner.report import Report
-from scanner import web
+from scanner.core.db import Database
+from scanner.risk.findings import FindingWorkflow, WorkflowError
+from scanner.verify.fingerprints import Fingerprint, FingerprintDB
+from scanner.risk.monitor import ScanScheduler
+from scanner.platform.queue import ScanQueue, ScanStats, RetryableError, retry_delay
+from scanner.reporting.report import Report
+from scanner.reporting import web
 
 STRONG = "Str0ng!Passw0rd"
 

@@ -14,26 +14,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.aituning import AITuner
-from scanner.alerts import AlertEngine
-from scanner.api import create_app
-from scanner.assetext import AssetIntelligence
-from scanner.auth import Auth
-from scanner.cliutil import CLIError, CLIHistory, JSONOutput, diagnostics, theme
-from scanner.db import Database
-from scanner.findings import FindingWorkflow
-from scanner.fingerprints import Fingerprint, FingerprintDB
-from scanner.fpstats import FingerprintStats
-from scanner.ops import OpsCenter
-from scanner.perf import TTLCache, benchmark, profile_memory, stress_test
-from scanner.report import Report
-from scanner.reporting import ReportPlatform
-from scanner.sbom import SBOM
-from scanner.secrets import (SecretManager, decrypt_file, derive_key,
+from scanner.platform.aituning import AITuner
+from scanner.risk.alerts import AlertEngine
+from scanner.platform.api import create_app
+from scanner.risk.assetext import AssetIntelligence
+from scanner.platform.auth import Auth
+from scanner.platform.cliutil import CLIError, CLIHistory, JSONOutput, diagnostics, theme
+from scanner.core.db import Database
+from scanner.risk.findings import FindingWorkflow
+from scanner.verify.fingerprints import Fingerprint, FingerprintDB
+from scanner.reporting.fpstats import FingerprintStats
+from scanner.platform.ops import OpsCenter
+from scanner.platform.perf import TTLCache, benchmark, profile_memory, stress_test
+from scanner.reporting.report import Report
+from scanner.reporting.reporting import ReportPlatform
+from scanner.platform.sbom import SBOM
+from scanner.platform.secrets import (SecretManager, decrypt_file, derive_key,
                              encrypt_file, generate_key)
-from scanner.tenancy import TenantManager
-from scanner.trends import TrendAnalyzer
-from scanner.workers import ScanCoordinator, ScanLock, WorkerRegistry
+from scanner.core.tenancy import TenantManager
+from scanner.reporting.trends import TrendAnalyzer
+from scanner.platform.workers import ScanCoordinator, ScanLock, WorkerRegistry
 
 STRONG = "Str0ng!Passw0rd"
 
@@ -224,7 +224,7 @@ def test_asset_intelligence():
 
 def test_ai_tuning():
     d = tempfile.mkdtemp()
-    from scanner.ai import AI
+    from scanner.platform.ai import AI
     at = AITuner(AI(), d)
     at.configure(model="local")
     at.set_prompt("summarize", "Summarize {n} findings")
@@ -302,7 +302,7 @@ def test_api_and_dashboard():
     auth = Auth(db)
     app = create_app(db, auth)
     assert app.title
-    from scanner import web
+    from scanner.reporting import web
     html = web.render(db)
     assert "Risk Heatmap" in html and "data-theme" in html
     db.close()

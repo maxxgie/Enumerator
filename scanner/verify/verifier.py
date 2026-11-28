@@ -1,0 +1,168 @@
+"""HTTP verification of candidates with wildcard-aware, chain-aware classification, TLS, FP reduction."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+
+import httpx
+
+from . import tls as tls_mod
+from .fingerprints import FingerprintDB
+from ..platform.ratelimit import (Backoff, CircuitBreaker, ProxyRotator, RateLimiter,
+                        UserAgentRotator)
+from ..reporting.screenshots import Screenshotter
+
+CDN_HINTS = ("cloudflare", "akamai", "fastly", "cloudfront", "incapsula", "sucuri")
+PARKING_HINTS = ("domain is for sale", "buy this domain", "parked free", "sedo", "godaddy")
+DEFAULT_PAGE_HINTS = ("default web page", "welcome to nginx", "apache2 ubuntu default")
+
+
+class Verifier:
+    def __init__(self, cfg: dict, fingerprints: FingerprintDB, audit, metrics=None,
+                 transport: httpx.BaseTransport | None = None):
+        settings = cfg.get("settings", {})
+        self.concurrency = int(settings.get("concurrency", 50))
+        self.timeout = float(settings.get("http_timeout", 10.0))
+        self.verify_ssl = bool(settings.get("verify_ssl", True))
+        self.user_agent = settings.get("user_agent", "subdomain-takeover-scanner/0.3")
+        self.per_request_delay = float(settings.get("per_request_delay", 0.0))
+        self.max_retry_after = float(settings.get("max_retry_after", 120.0))
+        self.proxy = settings.get("proxy")
+        self.enable_tls = bool(settings.get("enable_tls", True))
+        self.enable_screenshots = bool(settings.get("enable_screenshots", False))
+        self.report_dir = settings.get("report_dir", "reports")
+        self.verify_paths = settings.get("verify_paths", ["/"])
+        self.http_fallback = bool(settings.get("verify_http_fallback", True))
+        self.max_body = int(settings.get("verify_max_body", 65536))
+        self.transport = transport
+        self.limiter = RateLimiter(
+            float(settings.get("rate_limit_global", 0.0)),
+            float(settings.get("rate_limit_per_host", 0.0)))
+        self.breaker = CircuitBreaker(
+            int(settings.get("circuit_threshold", 5)),
+            float(settings.get("circuit_cooldown", 30.0)))
+        self.ua = UserAgentRotator()
+        self.proxies = ProxyRotator(settings.get("proxies"))
+        self.backoff = Backoff(
+            base=float(settings.get("retry_backoff_base", 0.5)),
+            cap=float(settings.get("max_retry_after", 120.0)))
+        self.fingerprints = fingerprints
+        self.audit = audit
+        self.metrics = metrics
+        self._client: httpx.AsyncClient | None = None
+        self._shots: Screenshotter | None = None
+
+    async def _fetch(self, url: str) -> tuple[int, str, dict, str]:
+        host = url.split("://", 1)[-1].split("/", 1)[0]
+        if not self.breaker.allow(host):
+            return 0, "", {}, ""
+        self.limiter.wait(host)
+        for attempt in range(3):
+            try:
+                resp = await self._client.get(
+                    url, headers={"User-Agent": self.ua.next()})
+                if resp.status_code in (429, 503) and attempt < 2:
+                    if self.metrics:
+                        self.metrics.inc("http_429_total")
+                    retry_after = resp.headers.get("Retry-After")
+                    delay = self.backoff.delay(attempt + 1, resp.status_code,
+                                               retry_after)
+                    await asyncio.sleep(delay)
+                    continue
+                if resp.status_code in (401, 403):
+                    self.breaker.record(host, False)
+                else:
+                    self.breaker.record(host, True)
+                redirect = " -> ".join(str(r.url) for r in resp.history) if resp.history else ""
+                return resp.status_code, resp.text, dict(resp.headers), redirect
+            except Exception:  # noqa: BLE001
+                self.breaker.record(host, False)
+                if attempt == 2:
+                    return 0, "", {}, ""
+                await asyncio.sleep(0.5 * (2 ** attempt))
+        return 0, "", {}, ""
+
+    async def check(self, record: dict) -> dict:
+        host = record["host"]
+        chain = record.get("cname_chain", [])
+        fp = self.fingerprints.match_chain(chain) or self.fingerprints.match_cname(record.get("final_target"))
+        wildcard = record.get("wildcard", False)
+        result = {
+            "subdomain": host,
+            "cname_chain": chain,
+            "final_target": record.get("final_target"),
+            "matched_service": fp.service if fp else None,
+            "confidence": fp.confidence if fp else None,
+            "status": "no_fingerprint_match",
+            "http_status": None,
+        }
+        if not fp:
+            self.audit.write("verify_skip", host=host, reason="no_fingerprint_match")
+            return result
+
+        if self.per_request_delay:
+            await asyncio.sleep(self.per_request_delay)
+        schemes = ["https"] + (["http"] if self.http_fallback else [])
+        status, body, headers, redirect = 0, "", {}, ""
+        for scheme in schemes:
+            for path in self.verify_paths:
+                status, body, headers, redirect = await self._fetch(
+                    f"{scheme}://{host}{path}")
+                if status:
+                    break
+            if status:
+                break
+        result["http_status"] = status
+        result["status"] = self.fingerprints.classify(
+            fp, body, status, headers, redirect, wildcard=wildcard)
+        result["evidence"] = body[:2000]
+        result["content_hash"] = hashlib.sha256(
+            body[: self.max_body].encode("utf-8", "replace")).hexdigest()
+        result["redirect_chain"] = redirect
+
+        tl = body.lower()
+        result["fp_signals"] = {
+            "cdn": any(h in tl or h in str(headers).lower() for h in CDN_HINTS),
+            "parking": any(h in tl for h in PARKING_HINTS),
+            "default_page": any(h in tl for h in DEFAULT_PAGE_HINTS),
+        }
+        if any(result["fp_signals"].values()) and result["status"] == "vulnerable":
+            result["status"] = "needs_manual_verification"
+
+        if self.enable_tls:
+            result["tls"] = tls_mod.analyze(host, self.timeout)
+
+        if self.enable_screenshots and result["status"] in ("vulnerable", "needs_manual_verification"):
+            if self._shots is None:
+                self._shots = Screenshotter(self.report_dir)
+            shot = self._shots.capture(host)
+            if shot:
+                result["screenshot"] = shot
+
+        if self.metrics:
+            self.metrics.inc("candidates_checked")
+            if result["status"] == "vulnerable":
+                self.metrics.inc("confirmed_total")
+            elif result["status"] == "needs_manual_verification":
+                self.metrics.inc("manual_review_total")
+        self.audit.write(
+            "verify", host=host, service=fp.service, http_status=status,
+            classification=result["status"], confidence=fp.confidence, wildcard=wildcard)
+        return result
+
+    async def run(self, records: list[dict]) -> list[dict]:
+        sem = asyncio.Semaphore(self.concurrency)
+        limits = httpx.Limits(max_connections=self.concurrency,
+                              max_keepalive_connections=self.concurrency)
+        async with httpx.AsyncClient(verify=self.verify_ssl, timeout=self.timeout,
+                                     follow_redirects=True, proxy=self.proxy,
+                                     limits=limits,
+                                     transport=self.transport) as client:
+            self._client = client
+
+            async def guarded(rec: dict) -> dict:
+                async with sem:
+                    return await self.check(rec)
+
+            return await asyncio.gather(*(guarded(r) for r in records))

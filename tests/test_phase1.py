@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.fingerprints import FingerprintDB, Fingerprint
-from scanner.report import Report
-from scanner.scope import Scope, ScopeError
+from scanner.verify.fingerprints import FingerprintDB, Fingerprint
+from scanner.reporting.report import Report
+from scanner.core.scope import Scope, ScopeError
 
 
 def make_db() -> FingerprintDB:

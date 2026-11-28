@@ -1,0 +1,267 @@
+# Command Reference
+
+All commands are run from the project root (`C:\Users\maxwe\Downloads\projo\Enumerator`)
+inside the virtualenv, using the module form:
+
+```powershell
+python -m scanner.main <command> [options]
+```
+
+> **Legal / safety:** set `scope.allow` in `scanner/config.yaml` to a root you are
+> authorized to test. Start with `--passive`. Out-of-scope roots are rejected.
+
+---
+
+## 1. Scan
+
+Full scan pipeline: discovery → resolve → verify → fingerprint → risk → report → persist.
+
+```powershell
+# Passive (public logs only, no active probing)
+python -m scanner.main scan example.com --passive
+
+# Active with config, speed profile and DB
+python -m scanner.main scan example.com --config scanner/config.yaml --speed deep --db scanner.db
+
+# Custom output dir, no resume, JSON dashboard
+python -m scanner.main scan example.com --output reports/acme --no-resume --dashboard reports/acme/dash.html
+
+# With screenshots (requires: playwright install chromium)
+python -m scanner.main scan example.com --config scanner/config.yaml
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--config` | `scanner/config.yaml` | Config path |
+| `--passive` | off | Passive discovery only |
+| `--output` | config `report_dir` | Report output directory |
+| `--speed` | config | `fast` / `normal` / `deep` |
+| `--proxy` | none | HTTP proxy URL |
+| `--no-resume` | off | Ignore checkpoint, start fresh |
+| `--metrics-port` | none | Expose Prometheus `/metrics` on this port during scan |
+| `--monitor` | off | Continuous-monitoring diff |
+| `--notify` | off | Notify on confirmed vulns |
+| `--custom-fingerprints` | none | Extra fingerprints YAML |
+| `--db` | `scanner.db` | Platform DB path |
+| `--dashboard` | none | Write HTML dashboard to path |
+| `--serve` | none | Serve REST API on this port after scan |
+
+---
+
+## 2. Serve (REST API + dashboard)
+
+```powershell
+python -m scanner.main serve --db scanner.db --port 8000
+# API:  http://127.0.0.1:8000
+# Docs: http://127.0.0.1:8000/docs
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--db` | `scanner.db` | Database path |
+| `--host` | `0.0.0.0` | Bind host |
+| `--port` | `8088` | Bind port |
+
+### API endpoints
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/version` | Name + version |
+| GET | `/api/health` | DB health |
+| GET | `/metrics` | Prometheus exposition (when telemetry configured) |
+| GET | `/api/sso/providers` | Configured SSO providers |
+| POST | `/api/login` | Username/password → JWT |
+| GET | `/api/stats` | Scan stats |
+| GET | `/api/severity` | Severity breakdown |
+| GET | `/api/providers` | Fingerprint providers |
+| GET | `/api/domains` | Domains |
+| GET | `/api/assets` | Assets |
+| GET | `/api/findings` | Findings |
+| GET | `/api/findings/{finding_id}` | One finding |
+| GET | `/api/scans` | Scans |
+| POST | `/api/scans` | Enqueue a scan (202) |
+| GET | `/api/reports` | Reports |
+| GET | `/api/audit` | Audit log |
+| POST | `/api/webhook` | Incoming webhook |
+| GET | `/api/analytics` | Analytics |
+| WS | `/ws/live` | Live updates |
+
+Example with an API key:
+
+```powershell
+curl.exe -H "X-API-Key: <key>" http://127.0.0.1:8000/api/stats
+```
+
+---
+
+## 3. Configuration
+
+```powershell
+python -m scanner.main config show --config scanner/config.yaml
+python -m scanner.main config validate --config scanner/config.yaml
+python -m scanner.main config export --config scanner/config.yaml --out config.export.yaml
+python -m scanner.main config profile --config scanner/config.yaml --profile fast --kind scan
+python -m scanner.main config backup --config scanner/config.yaml
+```
+
+| Subcommand | Options | Meaning |
+|------------|---------|---------|
+| `show` | `--config` | Print resolved config |
+| `validate` | `--config` | Fail-fast validation |
+| `export` | `--config`, `--out` | Export to file |
+| `profile` | `--config`, `--profile`, `--kind` | Apply `fast/normal/deep`; kind `scan`/`environment` |
+| `backup` | `--config` | Backup config |
+
+---
+
+## 4. Database
+
+```powershell
+python -m scanner.main db stats --db scanner.db
+python -m scanner.main db health --db scanner.db
+python -m scanner.main db backup --db scanner.db --out scanner.backup.db
+python -m scanner.main db restore --db scanner.db --src scanner.backup.db
+python -m scanner.main db purge --db scanner.db --retention-days 90
+```
+
+| Subcommand | Options | Meaning |
+|------------|---------|---------|
+| `stats` | `--db` | Row counts |
+| `health` | `--db` | Integrity + schema version |
+| `backup` | `--db`, `--out` | Copy DB |
+| `restore` | `--db`, `--src` | Restore from copy |
+| `purge` | `--db`, `--retention-days` | Delete old records |
+
+---
+
+## 5. Platform (legacy backup/restore)
+
+```powershell
+python -m scanner.main platform --db scanner.db --backup scanner.backup.db
+python -m scanner.main platform --db scanner.db
+```
+
+---
+
+## 6. Health (no network)
+
+```powershell
+python -m scanner.main health --db scanner.db --config scanner/config.yaml
+```
+
+Shows CPU, memory, DB integrity and schema version.
+
+---
+
+## 7. Reports / dashboard
+
+```powershell
+python -m scanner.main report dashboard --db scanner.db --out reports/dashboard.html
+```
+
+---
+
+## 8. Distributed worker (drains queued scan jobs)
+
+```powershell
+python -m scanner.main worker --db scanner.db --config scanner/config.yaml --worker-id w1 --max-jobs 1000
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--db` | `scanner.db` | DB path |
+| `--config` | `scanner/config.yaml` | Config path |
+| `--worker-id` | hostname | Worker identity |
+| `--max-jobs` | `1000` | Stop after N jobs |
+
+---
+
+## 9. Task queue & scheduler (Phase 8)
+
+```powershell
+# Enqueue a task
+python -m scanner.main tasks enqueue --name scan --queue default --priority 5 --payload '{"root":"example.com"}'
+
+# Run a worker (exit after 1 idle poll)
+python -m scanner.main tasks worker --queue default --name worker-1 --max-idle 1
+
+# Queue statistics
+python -m scanner.main tasks stats --db scanner.db
+
+# Cron schedule (5-field: min hour dom mon dow)
+python -m scanner.main tasks schedule-add --name nightly --cron "0 0 * * *" --task scan
+
+# List schedules
+python -m scanner.main tasks schedule-list --db scanner.db
+```
+
+| Subcommand | Options | Meaning |
+|------------|---------|---------|
+| `enqueue` | `--name`, `--queue`, `--priority`, `--payload` | Add task |
+| `worker` | `--queue`, `--name`, `--max-idle` | Process tasks |
+| `stats` | `--db` | Queue counts by status |
+| `schedule-add` | `--name`, `--cron`, `--task` | Register cron |
+| `schedule-list` | `--db` | Show schedules |
+
+---
+
+## 10. External intelligence (Phase 8, opt-in)
+
+```powershell
+# crt.sh (no key)
+python -m scanner.main intel --host example.com --source crtsh
+
+# All configured sources, ignore cache
+python -m scanner.main intel --host example.com --refresh
+
+# Keyed sources (configure keys in cfg; source reports available:false without a key)
+python -m scanner.main intel --host example.com --source virustotal
+python -m scanner.main intel --host example.com --source shodan
+python -m scanner.main intel --host example.com --source censys
+python -m scanner.main intel --host example.com --source securitytrails
+```
+
+| Option | Meaning |
+|--------|---------|
+| `--host` | Target host (required) |
+| `--source` | `crtsh` / `virustotal` / `shodan` / `censys` / `securitytrails` |
+| `--refresh` | Ignore cached results |
+
+---
+
+## 11. Interactive wizard
+
+```powershell
+python -m scanner.main interactive --config scanner/config.yaml --db scanner.db
+```
+
+Prompts for target, speed profile, passive mode and output dir.
+
+---
+
+## 12. Tests
+
+```powershell
+python -m pytest tests/ -q          # full suite (77)
+python -m pytest tests/test_phase8.py -q
+```
+
+---
+
+## 13. Optional integrations
+
+Install only what you need; modules degrade gracefully when absent.
+
+```powershell
+pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-grpc  # tracing
+pip install prometheus-client                                          # metrics (optional)
+pip install redis                                                      # Redis queue backend
+pip install fido2 signxml                                              # WebAuthn / SAML signature
+playwright install chromium                                            # screenshots
+```
+
+Environment variables:
+
+| Variable | Effect |
+|----------|--------|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Enables OTLP span export in `telemetry.py` |

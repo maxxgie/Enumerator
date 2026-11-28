@@ -18,6 +18,23 @@ settings:
   speed: "normal"
   proxy: null
   checkpoint_every: 25
+  # Phase 10/11 production hardening
+  enable_accuracy: true
+  accuracy_second_pass: false
+  enable_bulk_persist: true
+  enable_wal: true
+  rate_limit_global: 20.0        # 0 = unlimited; set >0 for polite scanning
+  rate_limit_per_host: 5.0
+  circuit_threshold: 5
+  circuit_cooldown: 30.0
+  egress_guard: true            # true blocks private/loopback targets (SSRF)
+  allow_private: false
+  require_authorization: true   # true => fail-closed without authorization block
+  enable_validation: true       # re-verify + safe PoC + content diff
+  validation_repeats: 2
+  shard_count: 1
+  shard_index: 0
+  require_api_key: true
   max_retries_per_host: 3
   # Phase 3
   enable_tls: true
@@ -40,9 +57,20 @@ settings:
 scope:
   # Domains permitted to be touched. Empty list = no active scanning allowed.
   allow:
-    - example.com
+    - adselect.net
   # Substrings that always exclude a host, even if inside allow.
   exclude: []
+
+# Rules of engagement. With require_authorization: true the scanner refuses any
+# root not covered here unless you pass --authorize. Set your own program/roots.
+authorization:
+  program: "adselect-public"
+  roots:
+    - adselect.net
+  actions:
+    - scan
+  expires: null          # ISO-8601; null = no expiry
+  max_depth: 5
 
 fingerprints:
   # Cloud providers
@@ -101,11 +129,7 @@ fingerprints:
     http_status: 404
     confidence: medium
 
-  - service: Vercel
-    cname_pattern: "vercel.app"
-    fingerprint: "The deployment could not be found"
-    http_status: 404
-    confidence: medium
+
 
   - service: Firebase Hosting
     cname_pattern: "firebaseapp.com"
@@ -263,3 +287,93 @@ fingerprints:
     fingerprint: "For root URLs (like http://example.com/) you must provide an index.html file"
     http_status: 200
     confidence: medium
+
+  - service: Heroku
+    cname_pattern: "herokudns.com"
+    fingerprint: "No such app"
+    http_status: 404
+    confidence: high
+
+  - service: Netlify
+    cname_pattern: "netlify.app"
+    fingerprint: "Not Found - Request ID"
+    http_status: 404
+    confidence: medium
+
+  - service: Vercel
+    cname_pattern: "vercel.app"
+    fingerprint: "The deployment could not be found"
+    http_status: 404
+    confidence: high
+
+  - service: Webflow
+    cname_pattern: "webflow.io"
+    fingerprint: "The page you are looking for doesn't exist"
+    http_status: 404
+    confidence: high
+
+  - service: Pantheon
+    cname_pattern: "pantheonsite.io"
+    fingerprint: "The gods are wise"
+    http_status: 404
+    confidence: high
+
+  - service: Acquia
+    cname_pattern: "acquia-sites.com"
+    fingerprint: "If you are the site owner, click here to login"
+    http_status: 404
+    confidence: medium
+
+  - service: Zendesk
+    cname_pattern: "zendesk.com"
+    fingerprint: "Help Center Closed"
+    http_status: 404
+    confidence: medium
+
+  - service: Freshdesk
+    cname_pattern: "freshdesk.com"
+    fingerprint: "This page is not available"
+    http_status: 404
+    confidence: medium
+
+  - service: Helpjuice
+    cname_pattern: "helpjuice.com"
+    fingerprint: "We could not find that page"
+    http_status: 404
+    confidence: high
+
+  - service: Tilda
+    cname_pattern: "tilda.ws"
+    fingerprint: "Domain has been assigned"
+    http_status: 404
+    confidence: medium
+
+  - service: Unbounce
+    cname_pattern: "unbouncepages.com"
+    fingerprint: "The requested URL was not found"
+    http_status: 404
+    confidence: medium
+
+  - service: Fastly
+    cname_pattern: "fastly.net"
+    fingerprint: "Fastly error: unknown domain"
+    http_status: 404
+    confidence: high
+
+  - service: Shopify
+    cname_pattern: "myshopify.com"
+    fingerprint: "Sorry, this shop is currently unavailable"
+    http_status: 404
+    confidence: high
+
+  - service: Azure Web Apps
+    cname_pattern: "azurewebsites.net"
+    fingerprint: "404 Web Site not found"
+    http_status: 404
+    confidence: high
+
+  - service: Readme
+    cname_pattern: "readme.io"
+    fingerprint: "Project doesnt exist... yet"
+    http_status: 404
+    confidence: high

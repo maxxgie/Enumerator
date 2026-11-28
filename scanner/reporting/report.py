@@ -1,0 +1,288 @@
+"""Report export — JSON, CSV, Markdown, SARIF, HTML, XML, optional PDF/screenshots."""
+
+from __future__ import annotations
+
+import csv
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from jinja2 import Template
+
+MARKDOWN_TEMPLATE = """# Subdomain Takeover Scan Report
+
+**Root(s):** {{ roots | join(", ") }}
+**Generated:** {{ generated }}
+**Summary:** {{ summary.total }} subdomains · {{ summary.candidates }} candidates · {{ summary.confirmed }} confirmed · {{ summary.manual }} need review · {{ summary.elapsed }}
+
+{% if findings %}
+## Confirmed / Needs Review
+
+| Subdomain | Service | Target | Status | Confidence | HTTP | Severity |
+|-----------|---------|--------|--------|------------|------|----------|
+{% for f in findings %}
+| {{ f.subdomain }} | {{ f.matched_service }} | {{ f.final_target }} | {{ f.status }} | {{ f.confidence }} | {{ f.http_status }} | {{ f.risk.severity if f.risk else "-" }} |
+{% endfor %}
+{% else %}
+_No findings._
+{% endif %}
+
+{% if evidence %}
+## Evidence
+
+{% for e in evidence %}
+### {{ e.subdomain }} ({{ e.matched_service }})
+
+```
+{{ e.evidence }}
+```
+{% endfor %}
+{% endif %}
+"""
+
+HTML_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
+<title>Subdomain Takeover Report</title>
+<style>
+body{font-family:system-ui,Arial;margin:2rem;color:#111}
+table{border-collapse:collapse;width:100%;margin:1rem 0}
+th,td{border:1px solid #ccc;padding:6px 8px;font-size:14px;text-align:left}
+th{background:#f3f3f3}
+.crit{color:#7c0000;font-weight:bold}.high{color:#b00020}.med{color:#b06f00}.low{color:#555}
+pre{background:#f7f7f7;padding:8px;overflow:auto;border:1px solid #eee}
+</style></head><body>
+<h1>Subdomain Takeover Report</h1>
+<p><b>Roots:</b> {{ roots | join(", ") }}<br>
+<b>Generated:</b> {{ generated }}<br>
+<b>Summary:</b> {{ summary.total }} subdomains · {{ summary.candidates }} candidates ·
+{{ summary.confirmed }} confirmed · {{ summary.manual }} need review · {{ summary.elapsed }}s</p>
+{% if findings %}
+<table><tr><th>Subdomain</th><th>Service</th><th>Target</th><th>Status</th>
+<th>Confidence</th><th>HTTP</th><th>Severity</th></tr>
+{% for f in findings %}
+<tr><td>{{ f.subdomain }}</td><td>{{ f.matched_service }}</td><td>{{ f.final_target }}</td>
+<td>{{ f.status }}</td><td>{{ f.confidence }}</td><td>{{ f.http_status }}</td>
+<td class="{{ f.risk.severity if f.risk else '' }}">{{ f.risk.severity if f.risk else "-" }}</td></tr>
+{% endfor %}</table>
+{% else %}<p>No findings.</p>{% endif %}
+{% if evidence %}<h2>Evidence</h2>{% for e in evidence %}
+<h3>{{ e.subdomain }} ({{ e.matched_service }})</h3><pre>{{ e.evidence }}</pre>{% endfor %}{% endif %}
+</body></html>
+"""
+
+
+def _xml_report(roots: list[str], summary: dict, findings: list[dict]) -> str:
+    rows = []
+    for f in findings:
+        rows.append(
+            "    <finding>"
+            f"<subdomain>{escape(f['subdomain'])}</subdomain>"
+            f"<service>{escape(str(f.get('matched_service')))}</service>"
+            f"<target>{escape(str(f.get('final_target')))}</target>"
+            f"<status>{escape(f['status'])}</status>"
+            f"<confidence>{escape(str(f.get('confidence')))}</confidence>"
+            f"<severity>{escape((f.get('risk') or {}).get('severity', 'informational'))}</severity>"
+            "</finding>")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<report roots="{escape(",".join(roots))}" '
+        f'total="{summary["total"]}" confirmed="{summary["confirmed"]}" '
+        f'manual="{summary["manual"]}">\n'
+        + "\n".join(rows) + "\n</report>\n")
+
+
+class Report:
+    def __init__(self, report_dir: str | Path):
+        self.dir = Path(report_dir)
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def _stamp(self) -> str:
+        return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+    def save(self, roots: list[str], results: list[dict], elapsed: float) -> dict:
+        stamp = self._stamp()
+        findings = [r for r in results if r["status"] in ("vulnerable", "needs_manual_verification")]
+        confirmed = [r for r in results if r["status"] == "vulnerable"]
+        manual = [r for r in results if r["status"] == "needs_manual_verification"]
+        candidates = [r for r in results if r["matched_service"]]
+        summary = {
+            "total": len(results),
+            "candidates": len(candidates),
+            "confirmed": len(confirmed),
+            "manual": len(manual),
+            "elapsed": round(elapsed, 2),
+        }
+
+        json_path = self.dir / f"scan_{stamp}.json"
+        json_path.write_text(json.dumps(
+            {"roots": roots, "summary": summary, "results": results}, indent=2),
+            encoding="utf-8")
+
+        csv_path = self.dir / f"scan_{stamp}.csv"
+        with csv_path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["subdomain", "final_target", "matched_service", "status",
+                             "confidence", "http_status", "severity", "proof_level",
+                             "proof_score", "validated"])
+            for r in results:
+                proof = r.get("proof") or {}
+                val = r.get("validation") or {}
+                writer.writerow([r["subdomain"], r.get("final_target"), r.get("matched_service"),
+                                 r["status"], r.get("confidence"), r.get("http_status"),
+                                 (r.get("risk") or {}).get("severity", "informational"),
+                                 proof.get("level"), proof.get("score"),
+                                 val.get("stable")])
+
+        md_path = self.dir / f"scan_{stamp}.md"
+        md = Template(MARKDOWN_TEMPLATE).render(
+            roots=roots, generated=datetime.now(timezone.utc).isoformat(),
+            summary=summary, findings=findings,
+            evidence=[f for f in findings if f.get("evidence")])
+        md_path.write_text(md, encoding="utf-8")
+
+        html_path = self.dir / f"scan_{stamp}.html"
+        html_path.write_text(Template(HTML_TEMPLATE).render(
+            roots=roots, generated=datetime.now(timezone.utc).isoformat(),
+            summary=summary, findings=findings,
+            evidence=[f for f in findings if f.get("evidence")]), encoding="utf-8")
+
+        xml_path = self.dir / f"scan_{stamp}.xml"
+        xml_path.write_text(_xml_report(roots, summary, findings), encoding="utf-8")
+
+        sarif_path = self.dir / f"scan_{stamp}.sarif"
+        sarif_path.write_text(json.dumps(self._sarif(roots, findings), indent=2),
+                              encoding="utf-8")
+
+        out = {"json": str(json_path), "csv": str(csv_path), "markdown": str(md_path),
+               "html": str(html_path), "xml": str(xml_path), "sarif": str(sarif_path),
+               "summary": summary}
+
+        pdf = self._maybe_pdf(stamp, roots, summary, findings)
+        if pdf:
+            out["pdf"] = pdf
+        return out
+
+    def _maybe_pdf(self, stamp, roots, summary, findings) -> str | None:
+        try:
+            from reportlab.lib.pagesizes import letter
+            from reportlab.lib import colors
+            from reportlab.lib.styles import getSampleStyleSheet
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            pdf_path = self.dir / f"scan_{stamp}.pdf"
+            doc = SimpleDocTemplate(str(pdf_path), pagesize=letter)
+            styles = getSampleStyleSheet()
+            story = [
+                Paragraph("Subdomain Takeover Report", styles["Title"]),
+                Paragraph(f"Roots: {', '.join(roots)}", styles["Normal"]),
+                Paragraph(f"Confirmed: {summary['confirmed']} | "
+                          f"Manual review: {summary['manual']} | "
+                          f"Total: {summary['total']}", styles["Normal"]),
+                Spacer(1, 12),
+            ]
+            if findings:
+                data = [["Subdomain", "Service", "Status", "Severity", "HTTP"]]
+                for f in findings:
+                    data.append([f["subdomain"], str(f.get("matched_service")),
+                                 f["status"],
+                                 (f.get("risk") or {}).get("severity", "-"),
+                                 str(f.get("http_status"))])
+                tbl = Table(data, repeatRows=1)
+                tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f3f3")),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ]))
+                story.append(tbl)
+            doc.build(story)
+            return str(pdf_path)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _sarif(self, roots: list[str], findings: list[dict]) -> dict:
+        rules = sorted({f["matched_service"] for f in findings if f.get("matched_service")})
+        results = []
+        for f in findings:
+            level = "error" if f["status"] == "vulnerable" else "warning"
+            results.append({
+                "ruleId": f.get("matched_service") or "subdomain-takeover",
+                "level": level,
+                "message": {"text": f"{f['subdomain']} -> {f.get('final_target')} "
+                                    f"({f['status']}, confidence={f.get('confidence')})"},
+                "properties": {"subdomain": f["subdomain"], "status": f["status"],
+                               "confidence": f.get("confidence"),
+                               "http_status": f.get("http_status")},
+            })
+        return {
+            "version": "2.1.0",
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": [{
+                "tool": {"driver": {"name": "subdomain-takeover-scanner",
+                                    "version": "0.3",
+                                    "rules": [{"id": r, "name": r} for r in rules]}},
+                "results": results,
+                "invocations": [{"executionSuccessful": True}],
+                "properties": {"roots": roots},
+            }],
+        }
+
+    def save_executive(self, roots: list[str], results: list[dict],
+                       elapsed: float) -> str:
+        """Write an executive (non-technical) summary report and return its path."""
+        stamp = self._stamp()
+        confirmed = [r for r in results if r["status"] == "vulnerable"]
+        manual = [r for r in results if r["status"] == "needs_manual_verification"]
+        by_sev: dict[str, int] = {}
+        for r in confirmed:
+            sev = (r.get("risk") or {}).get("severity", "informational")
+            by_sev[sev] = by_sev.get(sev, 0) + 1
+        providers: dict[str, int] = {}
+        for r in confirmed:
+            svc = r.get("matched_service") or "unknown"
+            providers[svc] = providers.get(svc, 0) + 1
+        lines = [
+            "# Executive Summary — Subdomain Takeover Assessment",
+            "",
+            f"**Roots:** {', '.join(roots)}",
+            f"**Generated:** {datetime.now(timezone.utc).isoformat()}",
+            f"**Scan duration:** {round(elapsed, 2)}s",
+            "",
+            "## Key Figures",
+            f"- Subdomains analysed: {len(results)}",
+            f"- Confirmed takeovers: {len(confirmed)}",
+            f"- Awaiting manual review: {len(manual)}",
+            "",
+            "## Risk by Severity",
+        ]
+        for sev in ("critical", "high", "medium", "low", "informational"):
+            if by_sev.get(sev):
+                lines.append(f"- {sev.capitalize()}: {by_sev[sev]}")
+        lines.append("")
+        lines.append("## Affected Providers")
+        for svc, n in sorted(providers.items(), key=lambda x: -x[1]):
+            lines.append(f"- {svc}: {n}")
+        lines += ["", "## Recommended Actions",
+                  "1. Remove or re-claim dangling CNAME records for confirmed hosts.",
+                  "2. Review manual-verification hosts and validate ownership.",
+                  "3. Establish continuous monitoring to catch regressions."]
+        path = self.dir / f"executive_{stamp}.md"
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return str(path)
+
+    def compare(self, previous: list[dict], current: list[dict]) -> dict:
+        """Compare two result sets and return added/removed/changed/new-risk deltas."""
+        prev = {r["subdomain"]: r for r in previous}
+        curr = {r["subdomain"]: r for r in current}
+        added = [h for h in curr if h not in prev]
+        removed = [h for h in prev if h not in curr]
+        changed = [h for h in curr if h in prev
+                   and prev[h]["status"] != curr[h]["status"]]
+        new_risk = [h for h in curr
+                    if curr[h]["status"] in ("vulnerable", "needs_manual_verification")
+                    and prev.get(h, {}).get("status") not in
+                    ("vulnerable", "needs_manual_verification")]
+        return {"added": added, "removed": removed, "changed": changed,
+                "new_takeover_risk": new_risk,
+                "previous_total": len(prev), "current_total": len(curr)}

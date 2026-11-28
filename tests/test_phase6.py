@@ -13,15 +13,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.alerts import AlertEngine
-from scanner.auth import Auth
-from scanner.config import ConfigVersionStore
-from scanner.db import Database, SCHEMA_VERSION, User
-from scanner.findings import FindingWorkflow
-from scanner.resources import AdaptiveConcurrency, ResourceMonitor
-from scanner.sanitize import (redact_secrets, safe_host, sanitize_filename,
+from scanner.risk.alerts import AlertEngine
+from scanner.platform.auth import Auth
+from scanner.core.config import ConfigVersionStore
+from scanner.core.db import Database, SCHEMA_VERSION, User
+from scanner.risk.findings import FindingWorkflow
+from scanner.core.resources import AdaptiveConcurrency, ResourceMonitor
+from scanner.platform.sanitize import (redact_secrets, safe_host, sanitize_filename,
                               sanitize_html, sanitize_text)
-from scanner.worker import Worker
+from scanner.platform.worker import Worker
 
 STRONG = "Str0ng!Passw0rd"
 

@@ -8,12 +8,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.config import load_config, Config, Fingerprint, Settings
-from scanner.fingerprints import FingerprintDB, Fingerprint as FP
-from scanner.metrics import Metrics
-from scanner.report import Report
-from scanner.queue import apply_speed, ScanQueue, QueueControl
-from scanner.state import ScanState
+from scanner.core.config import load_config, Config, Fingerprint, Settings
+from scanner.verify.fingerprints import FingerprintDB, Fingerprint as FP
+from scanner.core.metrics import Metrics
+from scanner.reporting.report import Report
+from scanner.platform.queue import apply_speed, ScanQueue, QueueControl
+from scanner.core.state import ScanState
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 

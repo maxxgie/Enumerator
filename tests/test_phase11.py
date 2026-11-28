@@ -104,6 +104,10 @@ def test_proof_engine_levels():
     none = eng.evaluate({"subdomain": "z.example.com",
                          "status": "no_fingerprint_match"})
     assert none.level == "none"
+    claimed = eng.evaluate(
+        {"subdomain": "c.example.com", "status": "vulnerable",
+         "matched_service": "S3", "claim_confirmed": True})
+    assert claimed.level == "confirmed"
 
 
 def test_distributed_sharding_and_rebalance():
@@ -128,3 +132,35 @@ def test_rbac_roles_and_config_defaults():
     assert s.require_authorization is True
     assert s.rate_limit_global > 0
     assert s.egress_guard is True
+
+
+def test_claim_verification_dns_and_http():
+    from scanner.platform.claim import ClaimStore, ClaimVerifier
+    d = tempfile.mkdtemp()
+    store = ClaimStore(d)
+
+    class FakeResolver:
+        async def _query(self, name, rtype):
+            return ["some-txt"] if name == "x.example.com" else []
+
+    v = ClaimVerifier(store, resolver=FakeResolver())
+    c = v.new_claim("x.example.com")
+    ok = asyncio.run(v.verify("x.example.com"))
+    assert ok.status == "failed"
+    c.token = "tok123"
+    store.save(c)
+
+    class Resolver2:
+        async def _query(self, name, rtype):
+            return ["tok123"] if name == "x.example.com" else []
+
+    v2 = ClaimVerifier(store, resolver=Resolver2())
+    ok2 = asyncio.run(v2.verify("x.example.com"))
+    assert ok2.status == "confirmed" and ok2.method == "dns_txt"
+
+    async def transport(url):
+        return 200, "tok123", {}, ""
+
+    v3 = ClaimVerifier(store, transport=transport)
+    ok3 = asyncio.run(v3.verify("x.example.com"))
+    assert ok3.status == "confirmed" and ok3.method == "http"

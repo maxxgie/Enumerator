@@ -1,33 +1,60 @@
 services:
   scanner:
-    build: .
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
     image: takeover-scanner:latest
     container_name: takeover-scanner
     restart: unless-stopped
-    ports:
-      - "8088:8088"       # REST API (--serve 8088)
-      - "9108:9108"       # Prometheus metrics (--metrics-port 9108)
+    env_file: [.env]
     environment:
       SCANNER_DB: /data/scanner.db
       SCANNER_REPORT_DIR: /data/reports
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - scanner-data:/data
+    expose:
+      - "8088"
     command: ["serve", "--port", "8088"]
 
   worker:
-    build: .
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
     image: takeover-scanner:latest
-    container_name: takeover-worker
     restart: unless-stopped
-    depends_on:
-      - scanner
+    env_file: [.env]
+    depends_on: [scanner, redis]
     environment:
       SCANNER_DB: /data/scanner.db
       SCANNER_REPORT_DIR: /data/reports
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
     volumes:
       - scanner-data:/data
     command: ["worker"]
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}
+
+  redis:
+    image: redis:7-alpine
+    container_name: takeover-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: takeover-nginx
+    restart: unless-stopped
+    depends_on: [scanner]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
 
 volumes:
   scanner-data:
+  redis-data:

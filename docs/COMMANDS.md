@@ -265,3 +265,12 @@ Environment variables:
 | Variable | Effect |
 |----------|--------|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Enables OTLP span export in `telemetry.py` |
+## Engagement / registration / encryption
+
+| Command | Effect |
+|---------|--------|
+| `engagement init --client X --roots a.com,b.com --program P` | Writes a scoped per-client config |
+| `claim register --host x.example.com` | Runs credentialed auto-registration (S3/GitHub Pages) or reports manual |
+| `db encrypt <file>` / `db decrypt <file>` | Encrypt/decrypt a file at rest (Fernet) |
+
+`settings.retention_days` purges scans older than N days at startup. `settings.auto_register` registers confirmed claims during `scan --auto-claim`.

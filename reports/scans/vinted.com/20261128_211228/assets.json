@@ -1,0 +1,17 @@
+{
+  "domains": {
+    "vinted.com": {
+      "subdomains": {},
+      "tags": [],
+      "owner": null,
+      "groups": {}
+    }
+  },
+  "history": [
+    {
+      "ts": "2026-11-28T21:12:54.405135+00:00",
+      "root": "vinted.com",
+      "count": 0
+    }
+  ]
+}

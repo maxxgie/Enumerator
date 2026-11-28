@@ -1,0 +1,3584 @@
+{
+  "root": "vinted.com",
+  "completed": {
+    "api-dev.vinted.com": "no_fingerprint_match",
+    "qa-api.vinted.com": "no_fingerprint_match",
+    "s1tatic.vinted.com": "no_fingerprint_match",
+    "support.vinted.com": "no_fingerprint_match",
+    "api1.vinted.com": "no_fingerprint_match",
+    "www02.vinted.com": "no_fingerprint_match",
+    "sta0tic.vinted.com": "no_fingerprint_match",
+    "uat.vinted.com": "no_fingerprint_match",
+    "st0atic.vinted.com": "no_fingerprint_match",
+    "staging-api.vinted.com": "no_fingerprint_match",
+    "api0.vinted.com": "no_fingerprint_match",
+    "www1.vinted.com": "no_fingerprint_match",
+    "staging-www.vinted.com": "no_fingerprint_match",
+    "qa.vinted.com": "no_fingerprint_match",
+    "www-internal.vinted.com": "no_fingerprint_match",
+    "backup.vinted.com": "no_fingerprint_match",
+    "demo.vinted.com": "no_fingerprint_match",
+    "stati1c.vinted.com": "no_fingerprint_match",
+    "w1ww.vinted.com": "no_fingerprint_match",
+    "test-api.vinted.com": "no_fingerprint_match",
+    "uat-api.vinted.com": "no_fingerprint_match",
+    "demo-www.vinted.com": "no_fingerprint_match",
+    "api-test.vinted.com": "no_fingerprint_match",
+    "api-prod.vinted.com": "no_fingerprint_match",
+    "w0ww.vinted.com": "no_fingerprint_match",
+    "static02.vinted.com": "no_fingerprint_match",
+    "a0pi.vinted.com": "no_fingerprint_match",
+    "staging.vinted.com": "no_fingerprint_match",
+    "beta.vinted.com": "no_fingerprint_match",
+    "a1pi.vinted.com": "no_fingerprint_match",
+    "www-qa.vinted.com": "no_fingerprint_match",
+    "qa-www.vinted.com": "no_fingerprint_match",
+    "static-internal.vinted.com": "no_fingerprint_match",
+    "dev-api.vinted.com": "no_fingerprint_match",
+    "static-prod.vinted.com": "no_fingerprint_match",
+    "uat-www.vinted.com": "no_fingerprint_match",
+    "production.vinted.com": "no_fingerprint_match",
+    "stati0c.vinted.com": "no_fingerprint_match",
+    "www-prod.vinted.com": "no_fingerprint_match",
+    "static-test.vinted.com": "no_fingerprint_match",
+    "qa-static.vinted.com": "no_fingerprint_match",
+    "sta1tic.vinted.com": "no_fingerprint_match",
+    "www-test.vinted.com": "no_fingerprint_match",
+    "beta-api.vinted.com": "no_fingerprint_match",
+    "test-static.vinted.com": "no_fingerprint_match",
+    "test.vinted.com": "no_fingerprint_match",
+    "stat0ic.vinted.com": "no_fingerprint_match",
+    "api01.vinted.com": "no_fingerprint_match",
+    "www0.vinted.com": "no_fingerprint_match",
+    "www01.vinted.com": "no_fingerprint_match",
+    "beta-static.vinted.com": "no_fingerprint_match",
+    "staging-static.vinted.com": "no_fingerprint_match",
+    "api-qa.vinted.com": "no_fingerprint_match",
+    "dev-www.vinted.com": "no_fingerprint_match",
+    "uat-static.vinted.com": "no_fingerprint_match",
+    "api-staging.vinted.com": "no_fingerprint_match",
+    "ww1w.vinted.com": "no_fingerprint_match",
+    "demo-api.vinted.com": "no_fingerprint_match",
+    "api-internal.vinted.com": "no_fingerprint_match",
+    "static-dev.vinted.com": "no_fingerprint_match",
+    "ap0i.vinted.com": "no_fingerprint_match",
+    "dev.vinted.com": "no_fingerprint_match",
+    "demo-static.vinted.com": "no_fingerprint_match",
+    "static-qa.vinted.com": "no_fingerprint_match",
+    "static0.vinted.com": "no_fingerprint_match",
+    "stat1ic.vinted.com": "no_fingerprint_match",
+    "www-dev.vinted.com": "no_fingerprint_match",
+    "static1.vinted.com": "no_fingerprint_match",
+    "static01.vinted.com": "no_fingerprint_match",
+    "stage.vinted.com": "no_fingerprint_match",
+    "static-staging.vinted.com": "no_fingerprint_match",
+    "prod.vinted.com": "no_fingerprint_match",
+    "cmp.vinted.com": "no_fingerprint_match",
+    "dev-static.vinted.com": "no_fingerprint_match",
+    "beta-www.vinted.com": "no_fingerprint_match",
+    "api02.vinted.com": "no_fingerprint_match",
+    "ww0w.vinted.com": "no_fingerprint_match",
+    "ap1i.vinted.com": "no_fingerprint_match",
+    "www-staging.vinted.com": "no_fingerprint_match",
+    "test-www.vinted.com": "no_fingerprint_match",
+    "st1atic.vinted.com": "no_fingerprint_match",
+    "bak.vinted.com": "no_fingerprint_match",
+    "s0tatic.vinted.com": "no_fingerprint_match",
+    "api.vinted.com": "no_fingerprint_match",
+    "careers.vinted.com": "no_fingerprint_match",
+    "logs-ingress.svc.vinted.com": "no_fingerprint_match",
+    "vcarrier.svc.vinted.com": "no_fingerprint_match",
+    "shipping-sandbox.vinted.com": "no_fingerprint_match",
+    "vcarrier-admin.svc.vinted.com": "no_fingerprint_match",
+    "1pass-scim.it.vinted.com": "no_fingerprint_match",
+    "bounce.vinted.com": "no_fingerprint_match",
+    "metrics-ingress-web-sandbox.svc.vinted.com": "no_fingerprint_match",
+    "admin-careers.vinted.com": "no_fingerprint_match",
+    "vcarrier-sandbox.svc.vinted.com": "no_fingerprint_match",
+    "metrics-ingress.svc.vinted.com": "no_fingerprint_match",
+    "company.vinted.com": "no_fingerprint_match",
+    "pro-docs.svc.vinted.com": "no_fingerprint_match",
+    "books.svc.vinted.com": "no_fingerprint_match",
+    "tailors.vinted.com": "no_fingerprint_match",
+    "www.engineering.vinted.com": "no_fingerprint_match",
+    "static.vinted.com": "no_fingerprint_match",
+    "item-verification-images.vinted.com": "no_fingerprint_match",
+    "marketplace-web-assets-sandbox.vinted.com": "no_fingerprint_match",
+    "engineering.vinted.com": "no_fingerprint_match",
+    "www.careers.vinted.com": "no_fingerprint_match",
+    "press-center-static.vinted.com": "no_fingerprint_match",
+    "wwww.vinted.com": "no_fingerprint_match",
+    "old.vinted.com": "no_fingerprint_match",
+    "fraud-moderation.vinted.com": "no_fingerprint_match",
+    "moderation-platform-assets-sandbox.vinted.com": "no_fingerprint_match",
+    "www.vinted.com": "no_fingerprint_match",
+    "marketplace-web-assets.vinted.com": "no_fingerprint_match",
+    "static-assets.vinted.com": "no_fingerprint_match",
+    "web-ui-assets.vinted.com": "no_fingerprint_match",
+    "api.it.vinted.com": "no_fingerprint_match",
+    "pro-portal.svc.vinted.com": "no_fingerprint_match",
+    "lil1-midmile.vcarrier-sorting.svc.vinted.com": "no_fingerprint_match",
+    "van-creatives.vinted.com": "no_fingerprint_match",
+    "learning.vinted.com": "no_fingerprint_match",
+    "api-careers.vinted.com": "no_fingerprint_match",
+    "van-creatives-sandbox.vinted.com": "no_fingerprint_match",
+    "www.news.vinted.com": "no_fingerprint_match",
+    "moderation-platform-assets.vinted.com": "no_fingerprint_match",
+    "w.vinted.com": "no_fingerprint_match",
+    "carrier-assets.vinted.com": "no_fingerprint_match",
+    "ww.vinted.com": "no_fingerprint_match"
+  },
+  "records": {
+    "api-dev.vinted.com": {
+      "subdomain": "api-dev.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "qa-api.vinted.com": {
+      "subdomain": "qa-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "s1tatic.vinted.com": {
+      "subdomain": "s1tatic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "support.vinted.com": {
+      "subdomain": "support.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api1.vinted.com": {
+      "subdomain": "api1.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www02.vinted.com": {
+      "subdomain": "www02.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "sta0tic.vinted.com": {
+      "subdomain": "sta0tic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "uat.vinted.com": {
+      "subdomain": "uat.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "st0atic.vinted.com": {
+      "subdomain": "st0atic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "staging-api.vinted.com": {
+      "subdomain": "staging-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api0.vinted.com": {
+      "subdomain": "api0.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www1.vinted.com": {
+      "subdomain": "www1.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "staging-www.vinted.com": {
+      "subdomain": "staging-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "qa.vinted.com": {
+      "subdomain": "qa.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www-internal.vinted.com": {
+      "subdomain": "www-internal.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "backup.vinted.com": {
+      "subdomain": "backup.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "demo.vinted.com": {
+      "subdomain": "demo.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "stati1c.vinted.com": {
+      "subdomain": "stati1c.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "w1ww.vinted.com": {
+      "subdomain": "w1ww.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "test-api.vinted.com": {
+      "subdomain": "test-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "uat-api.vinted.com": {
+      "subdomain": "uat-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "demo-www.vinted.com": {
+      "subdomain": "demo-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api-test.vinted.com": {
+      "subdomain": "api-test.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api-prod.vinted.com": {
+      "subdomain": "api-prod.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "w0ww.vinted.com": {
+      "subdomain": "w0ww.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static02.vinted.com": {
+      "subdomain": "static02.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "a0pi.vinted.com": {
+      "subdomain": "a0pi.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "staging.vinted.com": {
+      "subdomain": "staging.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "beta.vinted.com": {
+      "subdomain": "beta.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "a1pi.vinted.com": {
+      "subdomain": "a1pi.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www-qa.vinted.com": {
+      "subdomain": "www-qa.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "qa-www.vinted.com": {
+      "subdomain": "qa-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-internal.vinted.com": {
+      "subdomain": "static-internal.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "dev-api.vinted.com": {
+      "subdomain": "dev-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-prod.vinted.com": {
+      "subdomain": "static-prod.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "uat-www.vinted.com": {
+      "subdomain": "uat-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "production.vinted.com": {
+      "subdomain": "production.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "stati0c.vinted.com": {
+      "subdomain": "stati0c.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www-prod.vinted.com": {
+      "subdomain": "www-prod.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-test.vinted.com": {
+      "subdomain": "static-test.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "qa-static.vinted.com": {
+      "subdomain": "qa-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "sta1tic.vinted.com": {
+      "subdomain": "sta1tic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www-test.vinted.com": {
+      "subdomain": "www-test.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "beta-api.vinted.com": {
+      "subdomain": "beta-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "test-static.vinted.com": {
+      "subdomain": "test-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "test.vinted.com": {
+      "subdomain": "test.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "stat0ic.vinted.com": {
+      "subdomain": "stat0ic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api01.vinted.com": {
+      "subdomain": "api01.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www0.vinted.com": {
+      "subdomain": "www0.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www01.vinted.com": {
+      "subdomain": "www01.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "beta-static.vinted.com": {
+      "subdomain": "beta-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "staging-static.vinted.com": {
+      "subdomain": "staging-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api-qa.vinted.com": {
+      "subdomain": "api-qa.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "dev-www.vinted.com": {
+      "subdomain": "dev-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "uat-static.vinted.com": {
+      "subdomain": "uat-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api-staging.vinted.com": {
+      "subdomain": "api-staging.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "ww1w.vinted.com": {
+      "subdomain": "ww1w.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "demo-api.vinted.com": {
+      "subdomain": "demo-api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api-internal.vinted.com": {
+      "subdomain": "api-internal.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-dev.vinted.com": {
+      "subdomain": "static-dev.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "ap0i.vinted.com": {
+      "subdomain": "ap0i.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "dev.vinted.com": {
+      "subdomain": "dev.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "demo-static.vinted.com": {
+      "subdomain": "demo-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-qa.vinted.com": {
+      "subdomain": "static-qa.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static0.vinted.com": {
+      "subdomain": "static0.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "stat1ic.vinted.com": {
+      "subdomain": "stat1ic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www-dev.vinted.com": {
+      "subdomain": "www-dev.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static1.vinted.com": {
+      "subdomain": "static1.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static01.vinted.com": {
+      "subdomain": "static01.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "stage.vinted.com": {
+      "subdomain": "stage.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-staging.vinted.com": {
+      "subdomain": "static-staging.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "prod.vinted.com": {
+      "subdomain": "prod.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "cmp.vinted.com": {
+      "subdomain": "cmp.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "dev-static.vinted.com": {
+      "subdomain": "dev-static.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "beta-www.vinted.com": {
+      "subdomain": "beta-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api02.vinted.com": {
+      "subdomain": "api02.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "ww0w.vinted.com": {
+      "subdomain": "ww0w.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "ap1i.vinted.com": {
+      "subdomain": "ap1i.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www-staging.vinted.com": {
+      "subdomain": "www-staging.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "test-www.vinted.com": {
+      "subdomain": "test-www.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "st1atic.vinted.com": {
+      "subdomain": "st1atic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "bak.vinted.com": {
+      "subdomain": "bak.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "s0tatic.vinted.com": {
+      "subdomain": "s0tatic.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api.vinted.com": {
+      "subdomain": "api.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "careers.vinted.com": {
+      "subdomain": "careers.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "logs-ingress.svc.vinted.com": {
+      "subdomain": "logs-ingress.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "vcarrier.svc.vinted.com": {
+      "subdomain": "vcarrier.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "shipping-sandbox.vinted.com": {
+      "subdomain": "shipping-sandbox.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "vcarrier-admin.svc.vinted.com": {
+      "subdomain": "vcarrier-admin.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "1pass-scim.it.vinted.com": {
+      "subdomain": "1pass-scim.it.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "bounce.vinted.com": {
+      "subdomain": "bounce.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "metrics-ingress-web-sandbox.svc.vinted.com": {
+      "subdomain": "metrics-ingress-web-sandbox.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "admin-careers.vinted.com": {
+      "subdomain": "admin-careers.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "vcarrier-sandbox.svc.vinted.com": {
+      "subdomain": "vcarrier-sandbox.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "metrics-ingress.svc.vinted.com": {
+      "subdomain": "metrics-ingress.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "company.vinted.com": {
+      "subdomain": "company.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "pro-docs.svc.vinted.com": {
+      "subdomain": "pro-docs.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "books.svc.vinted.com": {
+      "subdomain": "books.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "tailors.vinted.com": {
+      "subdomain": "tailors.vinted.com",
+      "cname_chain": [
+        "vinted.engineering"
+      ],
+      "final_target": "vinted.engineering",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www.engineering.vinted.com": {
+      "subdomain": "www.engineering.vinted.com",
+      "cname_chain": [
+        "vinted.engineering"
+      ],
+      "final_target": "vinted.engineering",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static.vinted.com": {
+      "subdomain": "static.vinted.com",
+      "cname_chain": [
+        "dd0jmzmjuvvt7.cloudfront.net"
+      ],
+      "final_target": "dd0jmzmjuvvt7.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "item-verification-images.vinted.com": {
+      "subdomain": "item-verification-images.vinted.com",
+      "cname_chain": [
+        "d12wh9bhj55f8x.cloudfront.net"
+      ],
+      "final_target": "d12wh9bhj55f8x.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "marketplace-web-assets-sandbox.vinted.com": {
+      "subdomain": "marketplace-web-assets-sandbox.vinted.com",
+      "cname_chain": [
+        "d1wtitrx6yye4y.cloudfront.net"
+      ],
+      "final_target": "d1wtitrx6yye4y.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "engineering.vinted.com": {
+      "subdomain": "engineering.vinted.com",
+      "cname_chain": [
+        "vinted.engineering"
+      ],
+      "final_target": "vinted.engineering",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www.careers.vinted.com": {
+      "subdomain": "www.careers.vinted.com",
+      "cname_chain": [
+        "careers.vinted.com"
+      ],
+      "final_target": "careers.vinted.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "press-center-static.vinted.com": {
+      "subdomain": "press-center-static.vinted.com",
+      "cname_chain": [
+        "dss6rzmnvhtv7.cloudfront.net"
+      ],
+      "final_target": "dss6rzmnvhtv7.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "wwww.vinted.com": {
+      "subdomain": "wwww.vinted.com",
+      "cname_chain": [
+        "vinted.com"
+      ],
+      "final_target": "vinted.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "old.vinted.com": {
+      "subdomain": "old.vinted.com",
+      "cname_chain": [
+        "d2kegwm9yvox8a.cloudfront.net"
+      ],
+      "final_target": "d2kegwm9yvox8a.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "fraud-moderation.vinted.com": {
+      "subdomain": "fraud-moderation.vinted.com",
+      "cname_chain": [
+        "d37pdxoz3r1xg3.cloudfront.net"
+      ],
+      "final_target": "d37pdxoz3r1xg3.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "moderation-platform-assets-sandbox.vinted.com": {
+      "subdomain": "moderation-platform-assets-sandbox.vinted.com",
+      "cname_chain": [
+        "dz583dftym2pr.cloudfront.net"
+      ],
+      "final_target": "dz583dftym2pr.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www.vinted.com": {
+      "subdomain": "www.vinted.com",
+      "cname_chain": [
+        "vinted.com"
+      ],
+      "final_target": "vinted.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "marketplace-web-assets.vinted.com": {
+      "subdomain": "marketplace-web-assets.vinted.com",
+      "cname_chain": [
+        "d2vr3jn6sqhcny.cloudfront.net"
+      ],
+      "final_target": "d2vr3jn6sqhcny.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "static-assets.vinted.com": {
+      "subdomain": "static-assets.vinted.com",
+      "cname_chain": [
+        "d16tawumup852n.cloudfront.net"
+      ],
+      "final_target": "d16tawumup852n.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "web-ui-assets.vinted.com": {
+      "subdomain": "web-ui-assets.vinted.com",
+      "cname_chain": [
+        "d1xd0is04chr3p.cloudfront.net"
+      ],
+      "final_target": "d1xd0is04chr3p.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api.it.vinted.com": {
+      "subdomain": "api.it.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "pro-portal.svc.vinted.com": {
+      "subdomain": "pro-portal.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "lil1-midmile.vcarrier-sorting.svc.vinted.com": {
+      "subdomain": "lil1-midmile.vcarrier-sorting.svc.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "van-creatives.vinted.com": {
+      "subdomain": "van-creatives.vinted.com",
+      "cname_chain": [
+        "d1tbb8gstwtmtb.cloudfront.net"
+      ],
+      "final_target": "d1tbb8gstwtmtb.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "learning.vinted.com": {
+      "subdomain": "learning.vinted.com",
+      "cname_chain": [
+        "vinted.docebosaas.com",
+        "eu-central-b.docebopaas.com"
+      ],
+      "final_target": "eu-central-b.docebopaas.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "api-careers.vinted.com": {
+      "subdomain": "api-careers.vinted.com",
+      "cname_chain": [],
+      "final_target": null,
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "van-creatives-sandbox.vinted.com": {
+      "subdomain": "van-creatives-sandbox.vinted.com",
+      "cname_chain": [
+        "d3e2kc24k1dbxj.cloudfront.net"
+      ],
+      "final_target": "d3e2kc24k1dbxj.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "www.news.vinted.com": {
+      "subdomain": "www.news.vinted.com",
+      "cname_chain": [
+        "api.elasticemail.com"
+      ],
+      "final_target": "api.elasticemail.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "moderation-platform-assets.vinted.com": {
+      "subdomain": "moderation-platform-assets.vinted.com",
+      "cname_chain": [
+        "dkocxngpepomy.cloudfront.net"
+      ],
+      "final_target": "dkocxngpepomy.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "w.vinted.com": {
+      "subdomain": "w.vinted.com",
+      "cname_chain": [
+        "vinted.com"
+      ],
+      "final_target": "vinted.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "carrier-assets.vinted.com": {
+      "subdomain": "carrier-assets.vinted.com",
+      "cname_chain": [
+        "d11dg4s9txw71p.cloudfront.net"
+      ],
+      "final_target": "d11dg4s9txw71p.cloudfront.net",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    },
+    "ww.vinted.com": {
+      "subdomain": "ww.vinted.com",
+      "cname_chain": [
+        "vinted.com"
+      ],
+      "final_target": "vinted.com",
+      "matched_service": null,
+      "confidence": "low",
+      "status": "no_fingerprint_match",
+      "http_status": null,
+      "risk_score": 0.0,
+      "fp_reasons": [
+        "nxdomain_baseline"
+      ],
+      "proof": {
+        "level": "none",
+        "score": 0.0,
+        "reasons": [
+          "no_fingerprint"
+        ]
+      },
+      "risk": {
+        "severity": "informational",
+        "confidence": 0,
+        "impact": 0,
+        "exploitability": 0,
+        "priority": 0
+      }
+    }
+  }
+}

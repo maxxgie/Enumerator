@@ -35,6 +35,8 @@ settings:
   shard_count: 1
   shard_index: 0
   require_api_key: true
+  per_scan_dirs: true           # each scan writes to reports/scans/<root>/<id>/
+  auto_claim: false             # create canary claims for confirmed results
   max_retries_per_host: 3
   # Phase 3
   enable_tls: true
@@ -377,3 +379,93 @@ fingerprints:
     fingerprint: "Project doesnt exist... yet"
     http_status: 404
     confidence: high
+
+  - service: GitHub Pages
+    cname_pattern: "github.io"
+    fingerprint: "There isn't a GitHub Pages site here"
+    http_status: 404
+    confidence: high
+
+  - service: Ghost
+    cname_pattern: "ghost.io"
+    fingerprint: "The thing you were looking for is no longer here"
+    http_status: 404
+    confidence: high
+
+  - service: Tumblr
+    cname_pattern: "domains.tumblr.com"
+    fingerprint: "Whatever you were looking for doesn't currently exist at this address"
+    http_status: 404
+    confidence: high
+
+  - service: WordPress
+    cname_pattern: "wordpress.com"
+    fingerprint: "Do you want to register"
+    http_status: 404
+    confidence: high
+
+  - service: Tumblr Custom
+    cname_pattern: "tumblr.com"
+    fingerprint: "This page is unavailable"
+    http_status: 404
+    confidence: medium
+
+  - service: Bitbucket
+    cname_pattern: "bitbucket.io"
+    fingerprint: "Repository not found"
+    http_status: 404
+    confidence: high
+
+  - service: Intercom
+    cname_pattern: "custom.intercom.help"
+    fingerprint: "This page is reserved for dogs"
+    http_status: 404
+    confidence: high
+
+  - service: Help Scout
+    cname_pattern: "helpscoutdocs.com"
+    fingerprint: "No settings were found for this company"
+    http_status: 404
+    confidence: high
+
+  - service: Cargocollective
+    cname_pattern: "cargocollective.com"
+    fingerprint: "404 Not Found"
+    http_status: 404
+    confidence: medium
+
+  - service: Statuspage
+    cname_pattern: "statuspage.io"
+    fingerprint: "You are being redirected"
+    http_status: 404
+    confidence: medium
+
+  - service: Unbounce
+    cname_pattern: "unbouncepages.com"
+    fingerprint: "The requested URL was not found on this server"
+    http_status: 404
+    confidence: medium
+
+  - service: Kinsta
+    cname_pattern: "kinsta.cloud"
+    fingerprint: "No site here, but maybe you're looking for one?"
+    http_status: 404
+    confidence: high
+
+  - service: Better Uptime
+    cname_pattern: "betteruptime.com"
+    fingerprint: "Page not found"
+    http_status: 404
+    confidence: medium
+
+  - service: Acquia
+    cname_pattern: "acquia-sites.com"
+    fingerprint: "The site you are looking for could not be found"
+    http_status: 404
+    confidence: high
+
+  - service: Zendesk
+    cname_pattern: "zendesk.com"
+    fingerprint: "Help Center Closed"
+    http_status: 404
+    confidence: medium

@@ -13,6 +13,7 @@ from rich.console import Console
 from .platform import accuracy as accuracy_mod
 from .risk import risk as risk_mod
 from .platform.authorization import AuthorizationError, enforce
+from .platform.claim import ClaimStore, ClaimVerifier
 from .verify.proof import ProofEngine
 from .verify.validate import Validator
 from .risk.assets import AssetInventory
@@ -45,10 +46,12 @@ def read_targets(target: str) -> list[str]:
 
 async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB,
                     audit: AuditLog, report: Report, metrics: Metrics, resume: bool,
-                    notifier: Notifier | None) -> list[dict]:
+                    notifier: Notifier | None, run_dir: Path | None = None) -> list[dict]:
     scope.enforce(root)
     console.print(f"[bold cyan]Scanning {root}[/bold cyan]")
     settings = cfg_dict["settings"]
+    out_dir = run_dir or Path(settings["report_dir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
     resolver = Resolver(cfg_dict)
     wildcard = await resolver.detect_wildcard(root)
     if wildcard:
@@ -69,12 +72,6 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
             hosts |= extra
     metrics.inc("subdomains_discovered", len(hosts))
     console.print(f"Discovered [green]{len(hosts)}[/green] subdomains.")
-    table = Table(title="Discovered Subdomains", show_lines=False)
-    table.add_column("#", style="dim", justify="right")
-    table.add_column("Subdomain", style="cyan")
-    for i, host in enumerate(sorted(hosts), 1):
-        table.add_row(str(i), host)
-    console.print(table)
 
     shard_count = int(settings.get("shard_count", 1) or 1)
     shard_index = int(settings.get("shard_index", 0) or 0)
@@ -83,12 +80,33 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
         hosts = {h for i, h in enumerate(ordered) if i % shard_count == shard_index}
         console.print(f"[dim]Shard {shard_index}/{shard_count}: {len(hosts)} host(s).[/dim]")
 
+    host_limit = settings.get("host_limit")
+    if host_limit:
+        hosts = set(sorted(hosts)[: int(host_limit)])
+        console.print(f"[dim]Limited to {len(hosts)} host(s).[/dim]")
+
+    table = Table(title="Discovered Subdomains", show_lines=False)
+    table.add_column("#", style="dim", justify="right")
+    table.add_column("Subdomain", style="cyan")
+    preview = sorted(hosts)
+    for i, host in enumerate(preview[:50], 1):
+        table.add_row(str(i), host)
+    console.print(table)
+    if len(preview) > 50:
+        console.print(f"[dim]... {len(preview) - 50} more not shown.[/dim]")
+
     pending = [h for h in hosts if not (resume and state.is_done(h))]
     queue = ScanQueue(hosts=pending)
 
+    progress_step = float(settings.get("progress_step", 1.0) or 1.0)
+    last_pct = [-1.0]
+
     def _progress(stats) -> None:
-        console.print(f"[dim]Progress: {stats.processed}/{stats.total} "
-                      f"({stats.progress_pct}%) failed={stats.failed}[/dim]")
+        pct = stats.progress_pct
+        if pct - last_pct[0] >= progress_step or stats.processed >= stats.total:
+            last_pct[0] = pct
+            console.print(f"[dim]Progress: {stats.processed}/{stats.total} "
+                          f"({pct}%) failed={stats.failed}[/dim]")
 
     queue.on_progress = _progress
     sem = asyncio.Semaphore(resolver.concurrency)
@@ -138,11 +156,11 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 
     if settings.get("enable_validation", True):
         validator = Validator(
-            history_dir=str(Path(settings["report_dir"]) / "validation"),
+            history_dir=str(out_dir / "validation"),
             repeats=int(settings.get("validation_repeats", 2)),
             verifier=verifier)
         validations = await validator.run(results)
-        val_dir = Path(settings["report_dir"]) / "validation"
+        val_dir = out_dir / "validation"
         val_dir.mkdir(parents=True, exist_ok=True)
         for v in validations:
             (val_dir / f"{v.subdomain.replace('/', '_')}.json").write_text(
@@ -175,6 +193,22 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
     if results:
         console.print(f"[dim]Proof: {confirmed} confirmed, "
                       f"{sum(1 for r in results if r.get('proof',{}).get('level')=='probable')} probable.[/dim]")
+        if confirmed:
+            metrics.inc("proof_confirmed_total", confirmed)
+
+    if settings.get("auto_claim", False):
+        store = ClaimStore(out_dir / "claims")
+        cver = ClaimVerifier(store, resolver=resolver)
+        for r in results:
+            if r.get("proof", {}).get("level") == "confirmed":
+                c = cver.new_claim(r["subdomain"], r.get("matched_service"))
+                r["claim"] = cver.instructions(c)
+                if settings.get("auto_register", False):
+                    from .platform.register import register as do_register
+                    res = do_register(c, r.get("matched_service"))
+                    r["claim"]["registration"] = res.__dict__
+                console.print(f"[yellow]Claim ready for {r['subdomain']}: "
+                              f"publish TXT {c.token}[/yellow]")
 
     if settings.get("enable_risk", True):
         risk_mod.enrich(results)
@@ -184,10 +218,10 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
     state.checkpoint()
 
     if settings.get("enable_assets", True):
-        AssetInventory(settings["report_dir"]).record(root, results)
+        AssetInventory(str(out_dir)).record(root, results)
 
     if settings.get("enable_monitor", False):
-        event = Monitor(settings["report_dir"]).diff(root, results)
+        event = Monitor(str(out_dir)).diff(root, results)
         if event["new_takeover_risk"]:
             console.print(f"[red]New takeover risk: {event['new_takeover_risk']}[/red]")
 
@@ -198,6 +232,10 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 
     confirmed = sum(1 for r in results if r["status"] == "vulnerable")
     console.print(f"[bold]Confirmed:[/bold] [green]{confirmed}[/green] vulnerable.")
+    if run_dir is not None:
+        local = Report(str(out_dir))
+        saved = local.save([root], results, 0.0)
+        console.print(f"[dim]Reports saved to {out_dir}[/dim]")
     return results
 
 
@@ -219,6 +257,7 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 @click.option("--shard-index", type=int, default=None, help="This shard's index (0-based).")
 @click.option("--shard-count", type=int, default=None, help="Total shards (1 = single node).")
 @click.option("--no-validate", is_flag=True, help="Disable takeover validation pass.")
+@click.option("--limit", type=int, default=None, help="Cap discovered hosts (small test runs).")
 @click.option("--db", default="scanner.db", help="Database path (platform persistence).")
 @click.option("--dashboard", default=None, help="Write HTML dashboard to this path.")
 @click.option("--serve", type=int, default=None, help="Serve REST API on this port.")
@@ -226,7 +265,8 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
          speed: str | None, proxy: str | None, no_resume: bool, metrics_port: int | None,
          monitor: bool, notify: bool, custom_fingerprints: str | None, wordlist: str | None, db: str,
          dashboard: str | None, serve: int | None, authorize: bool,
-         shard_index: int | None, shard_count: int | None, no_validate: bool) -> None:
+         shard_index: int | None, shard_count: int | None, no_validate: bool,
+         limit: int | None) -> None:
     try:
         cfg = load_config(config)
     except ValueError as exc:
@@ -252,6 +292,8 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         settings.shard_index = shard_index
     if no_validate:
         settings.enable_validation = False
+    if limit:
+        settings.host_limit = limit
     if monitor:
         settings.enable_monitor = True
     if notify:
@@ -282,15 +324,26 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
 
     targets = read_targets(target)
     start = time.perf_counter()
+    per_scan = bool(settings.get("per_scan_dirs", True))
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+    def _run_dir(root: str) -> Path | None:
+        if not per_scan:
+            return None
+        safe = root.lower().strip().rstrip(".").replace("/", "_").replace(":", "_")
+        return Path(settings.report_dir) / "scans" / safe / stamp
 
     async def run() -> list[dict]:
         all_results = []
         for root in targets:
             try:
-                enforce(root, cfg_dict, "scan", authorized_flag=authorize)
+                auth = enforce(root, cfg_dict, "scan", authorized_flag=authorize)
+                if auth is not None:
+                    console.print(f"[dim]Authorized by '{auth.program}' "
+                                  f"(roots={auth.roots}).[/dim]")
                 all_results.extend(
                     await scan_root(root, cfg_dict, scope, fpdb, audit, report,
-                                    metrics, resume, notifier))
+                                    metrics, resume, notifier, _run_dir(root)))
             except AuthorizationError as exc:
                 console.print(f"[bold red]AUTHORIZATION ERROR:[/bold red] {exc}")
                 audit.write("authorization_error", root=root, error=str(exc))
@@ -307,9 +360,19 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         metrics_server.shutdown()
         metrics_server.server_close()
 
-    saved = report.save(targets, results, elapsed)
-    console.print(f"[bold]Reports:[/bold] " + ", ".join(
-        saved[k] for k in ("json", "csv", "markdown", "html", "xml", "sarif") if k in saved))
+    if per_scan:
+        saved = {"summary": {
+            "total": len(results),
+            "candidates": sum(1 for r in results if r.get("matched_service")),
+            "confirmed": sum(1 for r in results if r["status"] == "vulnerable"),
+            "manual": sum(1 for r in results if r["status"] == "needs_manual_verification"),
+            "elapsed": round(elapsed, 2),
+        }}
+        console.print(f"[bold]Reports:[/bold] per-scan under {Path(settings.report_dir) / 'scans'}")
+    else:
+        saved = report.save(targets, results, elapsed)
+        console.print(f"[bold]Reports:[/bold] " + ", ".join(
+            saved[k] for k in ("json", "csv", "markdown", "html", "xml", "sarif") if k in saved))
 
     database = Database(db)
     for root in targets:
@@ -330,6 +393,11 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
                 if r["status"] in ("vulnerable", "needs_manual_verification"):
                     database.record_finding(scan_id, r)
     console.print(f"[dim]Persisted to DB: {db}[/dim]")
+
+    retention = settings.get("retention_days")
+    if retention:
+        purged = database.purge_old_scans(int(retention))
+        console.print(f"[dim]Retention: purged {purged}[/dim]")
 
     if dashboard:
         from .reporting import web
@@ -446,6 +514,22 @@ def db_restore(db: str, src: str) -> None:
     database.restore(src)
     console.print(f"[green]Restored from {src}[/green]")
     database.close()
+
+
+@db.command("encrypt")
+@click.option("--src", required=True)
+@click.option("--out", required=True)
+def db_encrypt(src: str, out: str) -> None:
+    from .core.crypto_store import encrypt_file
+    console.print(f"[green]Encrypted: {encrypt_file(src, out)}[/green]")
+
+
+@db.command("decrypt")
+@click.option("--src", required=True)
+@click.option("--out", required=True)
+def db_decrypt(src: str, out: str) -> None:
+    from .core.crypto_store import decrypt_file
+    console.print(f"[green]Decrypted: {decrypt_file(src, out)}[/green]")
 
 
 @db.command("purge")
@@ -630,6 +714,107 @@ def tasks_schedule_list(db: str) -> None:
     database.close()
 
 
+@click.group()
+def engagement() -> None:
+    """Generate a per-client engagement config."""
+
+
+@engagement.command("init")
+@click.option("--root", required=True, help="Authorized root domain.")
+@click.option("--program", default="engagement")
+@click.option("--out", required=True, help="Config file to write.")
+def engagement_init(root: str, program: str, out: str) -> None:
+    import yaml
+    cfg = {
+        "settings": {
+            "concurrency": 50, "report_dir": "reports",
+            "require_authorization": True, "require_api_key": True,
+            "enable_validation": True, "per_scan_dirs": True,
+            "rate_limit_global": 20.0, "rate_limit_per_host": 5.0,
+            "egress_guard": True,
+        },
+        "scope": {"allow": [root], "exclude": []},
+        "authorization": {"program": program, "roots": [root],
+                          "actions": ["scan"], "expires": None,
+                          "max_depth": 5},
+        "fingerprints": [],
+    }
+    Path(out).write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    console.print(f"[green]Engagement config written to {out}[/green]")
+
+
+@click.group()
+def fingerprints() -> None:
+    """Inspect fingerprint coverage."""
+
+
+@fingerprints.command("list")
+@click.option("--config", default="scanner/config.yaml")
+def fingerprints_list(config: str) -> None:
+    cfg = load_config(config)
+    fpdb = FingerprintDB.from_config(cfg.model_dump())
+    for fp in fpdb.fingerprints:
+        console.print(f"{fp.service} | {fp.cname_pattern} | {fp.confidence}")
+    console.print(f"[green]{len(fpdb.fingerprints)} fingerprint(s)[/green]")
+
+
+@click.group()
+def claim() -> None:
+    """Prove actual control of a dangling resource via canary."""
+
+
+@claim.command("init")
+@click.option("--host", required=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--service", default=None)
+def claim_init(host: str, config: str, service: str | None) -> None:
+    cfg = load_config(config)
+    store = ClaimStore(Path(cfg.settings.report_dir) / "claims")
+    v = ClaimVerifier(store, resolver=Resolver(cfg.model_dump()))
+    c = v.new_claim(host, service)
+    console.print(f"[green]Claim created for {host}[/green]")
+    console.print_json(json.dumps(v.instructions(c)))
+
+
+@claim.command("verify")
+@click.option("--host", required=True)
+@click.option("--token", default=None)
+@click.option("--config", default="scanner/config.yaml")
+def claim_verify(host: str, token: str | None, config: str) -> None:
+    cfg = load_config(config)
+    store = ClaimStore(Path(cfg.settings.report_dir) / "claims")
+    v = ClaimVerifier(store, resolver=Resolver(cfg.model_dump()))
+    c = asyncio.run(v.verify(host, token))
+    console.print(f"[bold]{host}[/bold] status={c.status} method={c.method}")
+
+
+@claim.command("register")
+@click.option("--host", required=True)
+@click.option("--token", default=None)
+@click.option("--config", default="scanner/config.yaml")
+def claim_register(host: str, token: str | None, config: str) -> None:
+    from .platform.register import register as do_register
+    cfg = load_config(config)
+    store = ClaimStore(Path(cfg.settings.report_dir) / "claims")
+    claim = store.get(host)
+    if claim is None:
+        v = ClaimVerifier(store)
+        claim = v.new_claim(host)
+    res = do_register(claim, claim.service)
+    console.print(f"[bold]{host}[/bold] provider={res.provider} "
+                  f"available={res.available} registered={res.registered} "
+                  f"detail={res.detail}")
+
+
+@claim.command("list")
+@click.option("--config", default="scanner/config.yaml")
+def claim_list(config: str) -> None:
+    cfg = load_config(config)
+    store = ClaimStore(Path(cfg.settings.report_dir) / "claims")
+    for c in store.all():
+        console.print(f"{c.host} {c.status} {c.method or ''}")
+
+
 @click.command()
 @click.option("--report", "report_path", required=True, help="Scan JSON report to re-validate.")
 @click.option("--config", default="scanner/config.yaml")
@@ -685,12 +870,16 @@ cli.add_command(interactive)
 cli.add_command(tasks)
 cli.add_command(intel)
 cli.add_command(validate)
+cli.add_command(claim)
+cli.add_command(fingerprints)
+cli.add_command(engagement)
 
 
 if __name__ == "__main__":
     import sys
     known = {"scan", "platform", "config", "db", "report", "serve", "worker",
-             "tasks", "intel"}
+             "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
+             "health", "interactive"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     else:

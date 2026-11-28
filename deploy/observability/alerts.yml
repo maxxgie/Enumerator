@@ -1,0 +1,27 @@
+groups:
+  - name: scanner-alerts
+    rules:
+      - alert: ScannerDown
+        expr: up{job="scanner"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Scanner API/worker is down"
+      - alert: High429Rate
+        expr: rate(http_429_total[5m]) > 5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Targets throttling scans (429/s high)"
+      - alert: ScanTooSlow
+        expr: scan_duration_seconds > 3600
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Scan exceeding 1h; consider sharding/limits"
+      - alert: ConfirmedTakeover
+        expr: increase(proof_confirmed_total[10m]) > 0
+        for: 0m
+        labels: {severity: high}
+        annotations:
+          summary: "New confirmed takeover proof — validate and claim"

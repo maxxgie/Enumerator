@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "takeover-scanner"
+version = "0.5.0"
+description = "Self-hosted subdomain takeover scanner for authorized bug-bounty programs"
+readme = "docs/FEATURES.md"
+requires-python = ">=3.11"
+license = {text = "Proprietary"}
+authors = [{name = "Takeover Scanner"}]
+dependencies = [
+  "fastapi", "uvicorn", "sqlalchemy>=2", "alembic", "reportlab",
+  "playwright", "passlib[bcrypt]", "cryptography", "PyJWT", "httpx",
+  "dnspython", "pydantic", "jinja2", "click", "rich", "PyYAML",
+]
+
+[project.optional-dependencies]
+sso = ["signxml", "fido2"]
+redis = ["redis"]
+otel = ["opentelemetry-api", "opentelemetry-sdk"]
+dev = ["pytest", "pytest-asyncio"]
+
+[project.scripts]
+takeover-scanner = "scanner.main:cli"
+
+[tool.setuptools]
+packages = {find = {include = ["scanner*"]}}
+
+[tool.setuptools.package-data]
+scanner = ["config.yaml", "wordlist.txt"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

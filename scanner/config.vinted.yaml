@@ -1,0 +1,23 @@
+settings:
+  concurrency: 50
+  report_dir: reports
+  require_authorization: true
+  require_api_key: true
+  enable_validation: true
+  per_scan_dirs: true
+  rate_limit_global: 20.0
+  rate_limit_per_host: 5.0
+  egress_guard: true
+scope:
+  allow:
+  - vinted.com
+  exclude: []
+authorization:
+  program: bugcrowd
+  roots:
+  - vinted.com
+  actions:
+  - scan
+  expires: null
+  max_depth: 5
+fingerprints: []

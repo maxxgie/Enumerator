@@ -97,6 +97,8 @@ class ProofEngine:
     @staticmethod
     def _level(status: str, matched: bool, validation: dict,
                result: dict) -> str:
+        if result.get("claim_confirmed"):
+            return "confirmed"
         if status == "vulnerable" and matched and validation.get("stable") \
                 and not _has_fp_signal(result) and not result.get("wildcard"):
             return "confirmed"

@@ -1,5 +1,5 @@
 # TYPE scan_subdomains_discovered counter
-scan_subdomains_discovered 1469
+scan_subdomains_discovered 126
 # TYPE scan_candidates_checked counter
 scan_candidates_checked 0
 # TYPE scan_confirmed_total counter
@@ -11,4 +11,4 @@ scan_resolve_failures 0
 # TYPE scan_http_429_total counter
 scan_http_429_total 0
 # TYPE scan_scan_duration_seconds gauge
-scan_scan_duration_seconds 164.78
+scan_scan_duration_seconds 41.29

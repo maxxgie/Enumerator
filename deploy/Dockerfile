@@ -27,7 +27,7 @@ ENV SCANNER_DB=/data/scanner.db \
     SCANNER_REPORT_DIR=/data/reports
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "from scanner.db import Database; import os; \
+    CMD python -c "from scanner.core.db import Database; import os; \
 db=Database(os.environ.get('SCANNER_DB','/data/scanner.db')); \
 assert db.health_check()['healthy']; db.close()" || exit 1
 

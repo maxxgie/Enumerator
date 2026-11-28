@@ -1,0 +1,17 @@
+{
+  "domains": {
+    "adselect.net": {
+      "subdomains": {},
+      "tags": [],
+      "owner": null,
+      "groups": {}
+    }
+  },
+  "history": [
+    {
+      "ts": "2026-11-28T20:35:42.417214+00:00",
+      "root": "adselect.net",
+      "count": 0
+    }
+  ]
+}

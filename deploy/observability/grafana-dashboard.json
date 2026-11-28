@@ -1,0 +1,39 @@
+{
+  "title": "Subdomain Takeover Scanner",
+  "uid": "scanner-overview",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Scan duration (s)",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [{"expr": "scan_duration_seconds", "legendFormat": "duration"}]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Subdomains discovered",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [{"expr": "subdomains_discovered", "legendFormat": "discovered"}]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP 429 rate",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [{"expr": "rate(http_429_total[5m])", "legendFormat": "429/s"}]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Confirmed takeover proofs",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [{"expr": "sum(proof_confirmed_total)", "legendFormat": "confirmed"}]
+    }
+  ]
+}

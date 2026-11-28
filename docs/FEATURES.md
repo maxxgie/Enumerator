@@ -787,3 +787,38 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 
 ## Tests
 `tests/test_phase11.py` — 10 tests; full suite **100 passed**.
+
+# Phase 12 — Should-have hardening
+
+## Fingerprints & playbooks
+- Expanded to **65 services** (GitHub Pages, Ghost, Tumblr, WordPress, Bitbucket,
+  Intercom, Help Scout, Cargocollective, Statuspage, Unbounce, Kinsta, Better
+  Uptime, Acquia, Zendesk, …).
+- `platform/playbooks.py`: per-provider claim steps; surfaced by `claim init`.
+
+## SSO integration tests
+- `tests/test_phase12.py`: OIDC login against a fake IdP (RSA JWKS + JWT),
+  SAML unsigned assertion parsing, WebAuthn graceful degradation.
+
+## API hardening
+- `deploy/nginx/tls.conf`: TLS termination, HSTS, rate limit, `/metrics` CIDR.
+- `docs/RUNBOOK_SECRETS.md`: rotation for JWT/DB/SSO/API keys.
+- `docs/RATE_LIMITS.md`: tuning guidance per profile.
+
+## Observability
+- `deploy/observability/grafana-dashboard.json` + `alerts.yml`.
+- Emits `proof_confirmed_total`; existing `subdomains_discovered`,
+  `scan_duration_seconds`, `http_429_total`.
+
+## Tests
+`tests/test_phase12.py` — 4 tests; full suite **105 passed**.
+
+## Production must-haves
+- **Per-engagement config** — `engagement init --client --roots --program` writes a scoped config (authorization gate on).
+- **Retention + encryption at rest** — `settings.retention_days` auto-purges old scans; `core/crypto_store.py` (Fernet, key from `SCANNER_ENCRYPTION_KEY`, passphrase derivation); `db encrypt/decrypt`.
+- **Packaging/CI** — `pyproject.toml` (`takeover-scanner` console script, extras), `requirements.lock`, `.github/workflows/ci.yml` (py3.12/3.13, pytest, config validate, distributed smoke, docker build), `deploy/docker-compose.ci.yml` (postgres+redis healthchecks).
+- **Automated registration** — `platform/register.py` (S3 via boto3, GitHub Pages via API; credential-gated, manual fallback); `claim register`; `auto_register`.
+- **E2E/failure injection** — `scripts/e2e_check.py` (Redis-down shard fallback, 429 storm, claim round-trip).
+
+## Tests
+`tests/test_phase13.py` — 4 tests; full suite **111 passed**.

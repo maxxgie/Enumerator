@@ -64,6 +64,12 @@ class Settings(BaseModel):
     shard_count: int = Field(1, ge=1)
     shard_index: int = Field(0, ge=0)
     require_api_key: bool = True
+    per_scan_dirs: bool = True
+    auto_claim: bool = False
+    progress_step: float = Field(1.0, ge=0.1)
+    host_limit: int | None = None
+    retention_days: int | None = None
+    auto_register: bool = False
     notify: dict = Field(default_factory=dict)
 
     @field_validator("speed")

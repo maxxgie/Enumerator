@@ -642,6 +642,340 @@ class IntelligenceRecord(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class WhoisRecord(Base):
+    __tablename__ = "whois_records"
+    __table_args__ = (Index("ix_whois_program_domain", "program_id", "domain"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    domain: Mapped[str] = mapped_column(String, nullable=False)
+    source: Mapped[str] = mapped_column(String, default="rdap")
+    registrar: Mapped[str] = mapped_column(String, default="")
+    registrant_org: Mapped[str] = mapped_column(String, default="")
+    registrant_country: Mapped[str] = mapped_column(String, default="")
+    abuse_email: Mapped[str] = mapped_column(String, default="")
+    abuse_phone: Mapped[str] = mapped_column(String, default="")
+    nameservers: Mapped[str] = mapped_column(Text, default="[]")
+    statuses: Mapped[str] = mapped_column(Text, default="[]")
+    events: Mapped[str] = mapped_column(Text, default="[]")
+    raw_data: Mapped[str] = mapped_column(Text, default="{}")
+    confidence: Mapped[int] = mapped_column(Integer, default=90)
+    fetched_at: Mapped[str] = mapped_column(String, default=_now)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class NetworkAsset(Base):
+    __tablename__ = "network_assets"
+    __table_args__ = (Index("ix_network_asset_program", "program_id", "asset_value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    asset_type: Mapped[str] = mapped_column(String, default="host")
+    asn: Mapped[str] = mapped_column(String, default="")
+    org: Mapped[str] = mapped_column(String, default="")
+    cloud: Mapped[str] = mapped_column(String, default="")
+    cdn: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="network")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    asset_metadata: Mapped[str] = mapped_column(Text, default="{}")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class PortObservation(Base):
+    __tablename__ = "port_observations"
+    __table_args__ = (Index("ix_port_asset", "program_id", "asset_value", "port"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    ip: Mapped[str] = mapped_column(String, default="")
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    protocol: Mapped[str] = mapped_column(String, default="tcp")
+    service: Mapped[str] = mapped_column(String, default="")
+    banner: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[str] = mapped_column(String, default="")
+    tls_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    tls_subject: Mapped[str] = mapped_column(String, default="")
+    tls_issuer: Mapped[str] = mapped_column(String, default="")
+    response_hash: Mapped[str] = mapped_column(String, default="")
+    raw_data: Mapped[str] = mapped_column(Text, default="{}")
+    source: Mapped[str] = mapped_column(String, default="network")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ServiceFingerprint(Base):
+    __tablename__ = "service_fingerprints"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    protocol: Mapped[str] = mapped_column(String, default="tcp")
+    service: Mapped[str] = mapped_column(String, default="")
+    version: Mapped[str] = mapped_column(String, default="")
+    fingerprint: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String, default="network")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class NetworkTimeline(Base):
+    __tablename__ = "network_timeline"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    event: Mapped[str] = mapped_column(String, nullable=False)
+    old_value: Mapped[str] = mapped_column(String, default="")
+    new_value: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="network")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class PortScan(Base):
+    __tablename__ = "port_scans"
+    __table_args__ = (Index("ix_port_scan_asset", "program_id", "asset_value", "ip", "port"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    ip: Mapped[str] = mapped_column(String, default="")
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    protocol: Mapped[str] = mapped_column(String, default="tcp")
+    state: Mapped[str] = mapped_column(String, default="open")
+    service: Mapped[str] = mapped_column(String, default="")
+    version: Mapped[str] = mapped_column(String, default="")
+    tls_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class NetworkService(Base):
+    __tablename__ = "network_services"
+    __table_args__ = (Index("ix_network_service_asset", "program_id", "asset_value", "service"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    ip: Mapped[str] = mapped_column(String, default="")
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    protocol: Mapped[str] = mapped_column(String, default="tcp")
+    service: Mapped[str] = mapped_column(String, default="")
+    category: Mapped[str] = mapped_column(String, default="other")
+    version: Mapped[str] = mapped_column(String, default="")
+    risk_level: Mapped[str] = mapped_column(String, default="informational")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    source: Mapped[str] = mapped_column(String, default="network")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class BannerEvidence(Base):
+    __tablename__ = "banner_evidence"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    ip: Mapped[str] = mapped_column(String, default="")
+    port: Mapped[int] = mapped_column(Integer, nullable=False)
+    protocol: Mapped[str] = mapped_column(String, default="tcp")
+    raw: Mapped[str] = mapped_column(Text, default="")
+    digest: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="network")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ServiceVersion(Base):
+    __tablename__ = "service_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    service: Mapped[str] = mapped_column(String, default="")
+    product: Mapped[str] = mapped_column(String, default="")
+    version: Mapped[str] = mapped_column(String, default="")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    source: Mapped[str] = mapped_column(String, default="network")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class NetworkExposure(Base):
+    __tablename__ = "network_exposures"
+    __table_args__ = (Index("ix_network_exposure_asset", "program_id", "asset_value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    exposure_type: Mapped[str] = mapped_column(String, nullable=False)
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    source: Mapped[str] = mapped_column(String, default="network")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EmailInfrastructure(Base):
+    __tablename__ = "email_infrastructure"
+    __table_args__ = (Index("ix_email_infra_domain", "program_id", "domain"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    domain: Mapped[str] = mapped_column(String, nullable=False)
+    mx: Mapped[str] = mapped_column(Text, default="[]")
+    spf: Mapped[str] = mapped_column(Text, default="")
+    dmarc: Mapped[str] = mapped_column(Text, default="")
+    dkim: Mapped[str] = mapped_column(Text, default="[]")
+    bimi: Mapped[str] = mapped_column(Text, default="")
+    provider: Mapped[str] = mapped_column(String, default="")
+    policy: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="dns")
+    confidence: Mapped[int] = mapped_column(Integer, default=80)
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class DomainMetadata(Base):
+    __tablename__ = "domain_metadata"
+    __table_args__ = (Index("ix_domain_metadata_domain", "program_id", "domain"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    domain: Mapped[str] = mapped_column(String, nullable=False)
+    registrar: Mapped[str] = mapped_column(String, default="")
+    registrant_org: Mapped[str] = mapped_column(String, default="")
+    country: Mapped[str] = mapped_column(String, default="")
+    asn: Mapped[str] = mapped_column(String, default="")
+    org: Mapped[str] = mapped_column(String, default="")
+    cloud: Mapped[str] = mapped_column(String, default="")
+    cdn: Mapped[str] = mapped_column(String, default="")
+    details: Mapped[str] = mapped_column(Text, default="{}")
+    source: Mapped[str] = mapped_column(String, default="rdap+dns")
+    confidence: Mapped[int] = mapped_column(Integer, default=80)
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class WhoisHistory(Base):
+    __tablename__ = "whois_history"
+    __table_args__ = (Index("ix_whois_history_domain", "program_id", "domain"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    domain: Mapped[str] = mapped_column(String, nullable=False)
+    registrar: Mapped[str] = mapped_column(String, default="")
+    registrant_org: Mapped[str] = mapped_column(String, default="")
+    country: Mapped[str] = mapped_column(String, default="")
+    nameservers: Mapped[str] = mapped_column(Text, default="[]")
+    statuses: Mapped[str] = mapped_column(Text, default="[]")
+    events: Mapped[str] = mapped_column(Text, default="[]")
+    source: Mapped[str] = mapped_column(String, default="rdap")
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class MailSecurityFinding(Base):
+    __tablename__ = "mail_security_findings"
+    __table_args__ = (Index("ix_mail_finding_domain", "program_id", "domain", "check"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    domain: Mapped[str] = mapped_column(String, nullable=False)
+    check: Mapped[str] = mapped_column(String, nullable=False)
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    source: Mapped[str] = mapped_column(String, default="dns")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class WebParameter(Base):
+    __tablename__ = "web_parameters"
+    __table_args__ = (
+        Index("ix_web_parameter_asset", "program_id", "asset_value"),
+        Index("ix_web_parameter_class", "program_id", "parameter_type"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    url: Mapped[str] = mapped_column(Text, default="")
+    method: Mapped[str] = mapped_column(String, default="GET")
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    location: Mapped[str] = mapped_column(String, default="query")
+    parameter_type: Mapped[str] = mapped_column(String, default="other")
+    value_hash: Mapped[str] = mapped_column(String, default="")
+    sample: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="web")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class RobotsEntry(Base):
+    __tablename__ = "robots_entries"
+    __table_args__ = (
+        Index("ix_robots_entry_asset", "program_id", "asset_value"),
+        UniqueConstraint("program_id", "asset_value", "path", "entry_type"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    path: Mapped[str] = mapped_column(Text, default="")
+    entry_type: Mapped[str] = mapped_column(String, default="disallow")
+    description: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="robots")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SitemapURL(Base):
+    __tablename__ = "sitemap_urls"
+    __table_args__ = (
+        Index("ix_sitemap_url_asset", "program_id", "asset_value"),
+        UniqueConstraint("program_id", "asset_value", "url"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    priority: Mapped[str] = mapped_column(String, default="")
+    lastmod: Mapped[str] = mapped_column(String, default="")
+    change_frequency: Mapped[str] = mapped_column(String, default="")
+    change_type: Mapped[str] = mapped_column(String, default="new")
+    previous_lastmod: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="sitemap")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class FaviconFingerprint(Base):
+    __tablename__ = "favicon_fingerprints"
+    __table_args__ = (
+        Index("ix_favicon_asset", "program_id", "asset_value"),
+        UniqueConstraint("program_id", "asset_value", "sha256"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    url: Mapped[str] = mapped_column(Text, default="")
+    sha256: Mapped[str] = mapped_column(String, default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String, default="")
+    technology: Mapped[str] = mapped_column(Text, default="[]")
+    related_domains: Mapped[str] = mapped_column(Text, default="[]")
+    source: Mapped[str] = mapped_column(String, default="favicon")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TechnologyStack(Base):
+    __tablename__ = "technology_stacks"
+    __table_args__ = (
+        Index("ix_technology_stack_asset", "program_id", "asset_value"),
+        UniqueConstraint("program_id", "asset_value", "name", "category"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    category: Mapped[str] = mapped_column(String, default="framework")
+    version: Mapped[str] = mapped_column(String, default="")
+    method: Mapped[str] = mapped_column(String, default="signature")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    source: Mapped[str] = mapped_column(String, default="web")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+
+
 class DnsRecord(Base):
     __tablename__ = "dns_records"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -819,7 +1153,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "9"
+SCHEMA_VERSION = "14"
 
 
 class Database:
@@ -1461,6 +1795,825 @@ class Database:
                 "fetched_at": r["fetched_at"],
             })
         return apps
+
+    def record_whois(self, program_id: int, domain: str, data: dict,
+                     source: str = "rdap", confidence: int = 90) -> int:
+        payload = json.dumps(data, sort_keys=True, default=str)
+        with self.session() as s:
+            r = WhoisRecord(
+                program_id=program_id, domain=domain, source=source,
+                registrar=data.get("registrar", ""),
+                registrant_org=data.get("registrant_org", ""),
+                registrant_country=data.get("registrant_country", ""),
+                abuse_email=data.get("abuse_email", ""),
+                abuse_phone=data.get("abuse_phone", ""),
+                nameservers=json.dumps(data.get("nameservers", [])),
+                statuses=json.dumps(data.get("statuses", [])),
+                events=json.dumps(data.get("events", [])),
+                raw_data=payload, confidence=confidence)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_whois(self, program_id: int, domain: str | None = None,
+                   limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            stmt = select(WhoisRecord).where(WhoisRecord.program_id == program_id)
+            if domain:
+                stmt = stmt.where(WhoisRecord.domain == domain)
+            rows = s.execute(stmt.order_by(WhoisRecord.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "domain": r.domain, "source": r.source,
+                     "registrar": r.registrar,
+                     "registrant_org": r.registrant_org,
+                     "registrant_country": r.registrant_country,
+                     "abuse_email": r.abuse_email, "abuse_phone": r.abuse_phone,
+                     "nameservers": json.loads(r.nameservers or "[]"),
+                     "statuses": json.loads(r.statuses or "[]"),
+                     "events": json.loads(r.events or "[]"),
+                     "raw_data": json.loads(r.raw_data or "{}"),
+                     "confidence": r.confidence, "fetched_at": r.fetched_at}
+                    for r in rows]
+
+    def latest_whois(self, program_id: int, domain: str) -> dict | None:
+        rows = self.list_whois(program_id, domain, limit=1)
+        return rows[0] if rows else None
+
+    def record_network_asset(self, program_id: int, asset_value: str,
+                             asset_type: str = "host", asn: str = "",
+                             org: str = "", cloud: str = "", cdn: str = "",
+                             source: str = "network", confidence: int = 50,
+                             metadata: dict | None = None) -> int:
+        payload = json.dumps(metadata or {}, sort_keys=True, default=str)
+        with self.session() as s:
+            r = s.execute(select(NetworkAsset).where(
+                NetworkAsset.program_id == program_id,
+                NetworkAsset.asset_value == asset_value,
+                NetworkAsset.asset_type == asset_type)).scalar_one_or_none()
+            if r is None:
+                r = NetworkAsset(program_id=program_id, asset_value=asset_value,
+                                 asset_type=asset_type, asn=asn, org=org,
+                                 cloud=cloud, cdn=cdn, source=source,
+                                 confidence=confidence,
+                                 asset_metadata=payload)
+                s.add(r)
+            else:
+                r.asn = asn or r.asn
+                r.org = org or r.org
+                r.cloud = cloud or r.cloud
+                r.cdn = cdn or r.cdn
+                r.source = source
+                r.confidence = confidence
+                r.asset_metadata = payload
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_port_observation(self, program_id: int, asset_value: str,
+                                ip: str, port: int, protocol: str = "tcp",
+                                service: str = "", banner: str = "",
+                                version: str = "", tls_enabled: bool = False,
+                                tls_subject: str = "", tls_issuer: str = "",
+                                response_hash: str = "", raw_data: dict | None = None,
+                                source: str = "network") -> int:
+        payload = json.dumps(raw_data or {}, sort_keys=True, default=str)
+        with self.session() as s:
+            r = s.execute(select(PortObservation).where(
+                PortObservation.program_id == program_id,
+                PortObservation.asset_value == asset_value,
+                PortObservation.ip == ip,
+                PortObservation.port == port,
+                PortObservation.protocol == protocol)).scalar_one_or_none()
+            if r is None:
+                r = PortObservation(program_id=program_id, asset_value=asset_value,
+                                    ip=ip, port=port, protocol=protocol,
+                                    service=service, banner=banner,
+                                    version=version, tls_enabled=tls_enabled,
+                                    tls_subject=tls_subject, tls_issuer=tls_issuer,
+                                    response_hash=response_hash, raw_data=payload,
+                                    source=source)
+                s.add(r)
+            else:
+                r.service = service or r.service
+                r.banner = banner or r.banner
+                r.version = version or r.version
+                r.tls_enabled = tls_enabled
+                r.tls_subject = tls_subject or r.tls_subject
+                r.tls_issuer = tls_issuer or r.tls_issuer
+                r.response_hash = response_hash or r.response_hash
+                r.raw_data = payload
+                r.source = source
+                r.last_seen = _now()
+                r.observed_at = r.last_seen
+            s.commit()
+            return r.id
+
+    def record_service_fingerprint(self, program_id: int, asset_value: str,
+                                   port: int, protocol: str = "tcp",
+                                   service: str = "", version: str = "",
+                                   fingerprint: str = "", source: str = "network",
+                                   confidence: int = 50) -> int:
+        with self.session() as s:
+            r = s.execute(select(ServiceFingerprint).where(
+                ServiceFingerprint.program_id == program_id,
+                ServiceFingerprint.asset_value == asset_value,
+                ServiceFingerprint.port == port,
+                ServiceFingerprint.protocol == protocol,
+                ServiceFingerprint.service == service)).scalar_one_or_none()
+            if r is None:
+                r = ServiceFingerprint(program_id=program_id,
+                                       asset_value=asset_value, port=port,
+                                       protocol=protocol, service=service,
+                                       version=version, fingerprint=fingerprint,
+                                       source=source, confidence=confidence)
+                s.add(r)
+            else:
+                r.version = version or r.version
+                r.fingerprint = fingerprint or r.fingerprint
+                r.source = source
+                r.confidence = confidence
+            s.commit()
+            return r.id
+
+    def add_network_timeline(self, program_id: int, asset_value: str, event: str,
+                             old_value: str = "", new_value: str = "",
+                             source: str = "network") -> int:
+        with self.session() as s:
+            r = NetworkTimeline(program_id=program_id, asset_value=asset_value,
+                                event=event, old_value=old_value,
+                                new_value=new_value, source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_network_assets(self, program_id: int,
+                            asset_type: str | None = None,
+                            limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(NetworkAsset).where(NetworkAsset.program_id == program_id)
+            if asset_type:
+                stmt = stmt.where(NetworkAsset.asset_type == asset_type)
+            rows = s.execute(stmt.order_by(NetworkAsset.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value,
+                     "asset_type": r.asset_type, "asn": r.asn, "org": r.org,
+                     "cloud": r.cloud, "cdn": r.cdn, "source": r.source,
+                     "confidence": r.confidence,
+                     "metadata": json.loads(r.asset_metadata or "{}"),
+                     "first_seen": r.first_seen, "last_seen": r.last_seen}
+                    for r in rows]
+
+    def list_port_observations(self, program_id: int,
+                               asset_value: str | None = None,
+                               limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(PortObservation).where(
+                PortObservation.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(PortObservation.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(PortObservation.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "ip": r.ip,
+                     "port": r.port, "protocol": r.protocol, "service": r.service,
+                     "banner": r.banner, "version": r.version,
+                     "tls_enabled": r.tls_enabled, "tls_subject": r.tls_subject,
+                     "tls_issuer": r.tls_issuer, "response_hash": r.response_hash,
+                     "raw_data": json.loads(r.raw_data or "{}"),
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen, "observed_at": r.observed_at}
+                    for r in rows]
+
+    def list_service_fingerprints(self, program_id: int,
+                                  asset_value: str | None = None,
+                                  limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ServiceFingerprint).where(
+                ServiceFingerprint.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(ServiceFingerprint.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(ServiceFingerprint.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "port": r.port,
+                     "protocol": r.protocol, "service": r.service,
+                     "version": r.version, "fingerprint": r.fingerprint,
+                     "source": r.source, "confidence": r.confidence,
+                     "created_at": r.created_at} for r in rows]
+
+    def list_network_timeline(self, program_id: int,
+                              asset_value: str | None = None,
+                              limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(NetworkTimeline).where(
+                NetworkTimeline.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(NetworkTimeline.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(NetworkTimeline.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "event": r.event,
+                     "old_value": r.old_value, "new_value": r.new_value,
+                     "source": r.source, "created_at": r.created_at}
+                    for r in rows]
+
+    def record_port_scan(self, program_id: int, asset_value: str, ip: str,
+                         port: int, protocol: str = "tcp", state: str = "open",
+                         service: str = "", version: str = "",
+                         tls_enabled: bool = False) -> int:
+        with self.session() as s:
+            r = s.execute(select(PortScan).where(
+                PortScan.program_id == program_id,
+                PortScan.asset_value == asset_value,
+                PortScan.ip == ip, PortScan.port == port,
+                PortScan.protocol == protocol)).scalar_one_or_none()
+            if r is None:
+                r = PortScan(program_id=program_id, asset_value=asset_value,
+                             ip=ip, port=port, protocol=protocol, state=state,
+                             service=service, version=version,
+                             tls_enabled=tls_enabled)
+                s.add(r)
+            else:
+                r.state = state
+                r.service = service or r.service
+                r.version = version or r.version
+                r.tls_enabled = tls_enabled
+                r.last_seen = _now()
+                r.observed_at = r.last_seen
+            s.commit()
+            return r.id
+
+    def record_network_service(self, program_id: int, asset_value: str,
+                               ip: str, port: int, protocol: str = "tcp",
+                               service: str = "", category: str = "other",
+                               version: str = "", risk_level: str = "informational",
+                               confidence: int = 50,
+                               source: str = "network") -> int:
+        with self.session() as s:
+            r = s.execute(select(NetworkService).where(
+                NetworkService.program_id == program_id,
+                NetworkService.asset_value == asset_value,
+                NetworkService.ip == ip, NetworkService.port == port,
+                NetworkService.protocol == protocol,
+                NetworkService.service == service)).scalar_one_or_none()
+            if r is None:
+                r = NetworkService(program_id=program_id,
+                                   asset_value=asset_value, ip=ip, port=port,
+                                   protocol=protocol, service=service,
+                                   category=category, version=version,
+                                   risk_level=risk_level, confidence=confidence,
+                                   source=source)
+                s.add(r)
+            else:
+                r.category = category or r.category
+                r.version = version or r.version
+                r.risk_level = risk_level or r.risk_level
+                r.confidence = confidence
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_banner_evidence(self, program_id: int, asset_value: str,
+                               ip: str, port: int, protocol: str,
+                               raw: str, digest: str,
+                               source: str = "network") -> int:
+        with self.session() as s:
+            r = BannerEvidence(program_id=program_id, asset_value=asset_value,
+                               ip=ip, port=port, protocol=protocol, raw=raw,
+                               digest=digest, source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def record_service_version(self, program_id: int, asset_value: str,
+                               service: str, product: str, version: str,
+                               confidence: int = 50,
+                               source: str = "network") -> int:
+        with self.session() as s:
+            r = ServiceVersion(program_id=program_id, asset_value=asset_value,
+                               service=service, product=product, version=version,
+                               confidence=confidence, source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def record_network_exposure(self, program_id: int, asset_value: str,
+                                exposure_type: str, severity: str,
+                                score: int, evidence: dict | None = None,
+                                source: str = "network") -> int:
+        payload = json.dumps(evidence or {}, sort_keys=True, default=str)
+        with self.session() as s:
+            r = s.execute(select(NetworkExposure).where(
+                NetworkExposure.program_id == program_id,
+                NetworkExposure.asset_value == asset_value,
+                NetworkExposure.exposure_type == exposure_type)).scalar_one_or_none()
+            if r is None:
+                r = NetworkExposure(program_id=program_id,
+                                    asset_value=asset_value,
+                                    exposure_type=exposure_type,
+                                    severity=severity, score=score,
+                                    evidence=payload, source=source)
+                s.add(r)
+            else:
+                r.severity = severity
+                r.score = score
+                r.evidence = payload
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def list_port_scans(self, program_id: int, asset_value: str | None = None,
+                        limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(PortScan).where(PortScan.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(PortScan.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(PortScan.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "ip": r.ip,
+                     "port": r.port, "protocol": r.protocol, "state": r.state,
+                     "service": r.service, "version": r.version,
+                     "tls_enabled": r.tls_enabled, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen, "observed_at": r.observed_at}
+                    for r in rows]
+
+    def list_network_services(self, program_id: int,
+                              asset_value: str | None = None,
+                              limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(NetworkService).where(
+                NetworkService.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(NetworkService.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(NetworkService.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "ip": r.ip,
+                     "port": r.port, "protocol": r.protocol, "service": r.service,
+                     "category": r.category, "version": r.version,
+                     "risk_level": r.risk_level, "confidence": r.confidence,
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def list_banner_evidence(self, program_id: int,
+                             asset_value: str | None = None,
+                             limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(BannerEvidence).where(
+                BannerEvidence.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(BannerEvidence.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(BannerEvidence.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "ip": r.ip,
+                     "port": r.port, "protocol": r.protocol, "raw": r.raw,
+                     "digest": r.digest, "source": r.source,
+                     "created_at": r.created_at} for r in rows]
+
+    def list_service_versions(self, program_id: int,
+                              asset_value: str | None = None,
+                              limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ServiceVersion).where(
+                ServiceVersion.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(ServiceVersion.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(ServiceVersion.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value,
+                     "service": r.service, "product": r.product,
+                     "version": r.version, "confidence": r.confidence,
+                     "source": r.source, "created_at": r.created_at}
+                    for r in rows]
+
+    def list_network_exposures(self, program_id: int,
+                               asset_value: str | None = None,
+                               limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(NetworkExposure).where(
+                NetworkExposure.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(NetworkExposure.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(NetworkExposure.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value,
+                     "exposure_type": r.exposure_type, "severity": r.severity,
+                     "score": r.score, "evidence": json.loads(r.evidence or "{}"),
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def record_email_infrastructure(self, program_id: int, domain: str,
+                                    mx: list[str] | None = None,
+                                    spf: str = "", dmarc: str = "",
+                                    dkim: list[str] | None = None,
+                                    bimi: str = "", provider: str = "",
+                                    policy: str = "", source: str = "dns",
+                                    confidence: int = 80) -> int:
+        mx_payload = json.dumps(mx or [])
+        dkim_payload = json.dumps(dkim or [])
+        with self.session() as s:
+            r = s.execute(select(EmailInfrastructure).where(
+                EmailInfrastructure.program_id == program_id,
+                EmailInfrastructure.domain == domain)).scalar_one_or_none()
+            if r is None:
+                r = EmailInfrastructure(
+                    program_id=program_id, domain=domain, mx=mx_payload,
+                    spf=spf, dmarc=dmarc, dkim=dkim_payload, bimi=bimi,
+                    provider=provider, policy=policy, source=source,
+                    confidence=confidence)
+                s.add(r)
+            else:
+                r.mx = mx_payload
+                r.spf = spf
+                r.dmarc = dmarc
+                r.dkim = dkim_payload
+                r.bimi = bimi
+                r.provider = provider or r.provider
+                r.policy = policy or r.policy
+                r.source = source
+                r.confidence = confidence
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_domain_metadata(self, program_id: int, domain: str,
+                               registrar: str = "", registrant_org: str = "",
+                               country: str = "", asn: str = "", org: str = "",
+                               cloud: str = "", cdn: str = "",
+                               metadata: dict | None = None,
+                               source: str = "rdap+dns",
+                               confidence: int = 80) -> int:
+        payload = json.dumps(metadata or {}, sort_keys=True, default=str)
+        with self.session() as s:
+            r = s.execute(select(DomainMetadata).where(
+                DomainMetadata.program_id == program_id,
+                DomainMetadata.domain == domain)).scalar_one_or_none()
+            if r is None:
+                r = DomainMetadata(
+                    program_id=program_id, domain=domain, registrar=registrar,
+                    registrant_org=registrant_org, country=country, asn=asn,
+                    org=org, cloud=cloud, cdn=cdn, details=payload,
+                    source=source, confidence=confidence)
+                s.add(r)
+            else:
+                r.registrar = registrar or r.registrar
+                r.registrant_org = registrant_org or r.registrant_org
+                r.country = country or r.country
+                r.asn = asn or r.asn
+                r.org = org or r.org
+                r.cloud = cloud or r.cloud
+                r.cdn = cdn or r.cdn
+                r.details = payload
+                r.source = source
+                r.confidence = confidence
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_whois_history(self, program_id: int, domain: str,
+                             registrar: str = "", registrant_org: str = "",
+                             country: str = "", nameservers: list[str] | None = None,
+                             statuses: list[str] | None = None,
+                             events: list[dict] | None = None,
+                             source: str = "rdap") -> int:
+        with self.session() as s:
+            r = WhoisHistory(
+                program_id=program_id, domain=domain, registrar=registrar,
+                registrant_org=registrant_org, country=country,
+                nameservers=json.dumps(nameservers or []),
+                statuses=json.dumps(statuses or []),
+                events=json.dumps(events or []), source=source)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def record_mail_security_finding(self, program_id: int, domain: str,
+                                     check: str, severity: str, score: int,
+                                     evidence: dict | None = None,
+                                     source: str = "dns") -> int:
+        payload = json.dumps(evidence or {}, sort_keys=True, default=str)
+        with self.session() as s:
+            r = s.execute(select(MailSecurityFinding).where(
+                MailSecurityFinding.program_id == program_id,
+                MailSecurityFinding.domain == domain,
+                MailSecurityFinding.check == check)).scalar_one_or_none()
+            if r is None:
+                r = MailSecurityFinding(
+                    program_id=program_id, domain=domain, check=check,
+                    severity=severity, score=score, evidence=payload,
+                    source=source)
+                s.add(r)
+            else:
+                r.severity = severity
+                r.score = score
+                r.evidence = payload
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def list_email_infrastructure(self, program_id: int,
+                                  domain: str | None = None,
+                                  limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(EmailInfrastructure).where(
+                EmailInfrastructure.program_id == program_id)
+            if domain:
+                stmt = stmt.where(EmailInfrastructure.domain == domain)
+            rows = s.execute(stmt.order_by(EmailInfrastructure.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "domain": r.domain,
+                     "mx": json.loads(r.mx or "[]"), "spf": r.spf,
+                     "dmarc": r.dmarc, "dkim": json.loads(r.dkim or "[]"),
+                     "bimi": r.bimi, "provider": r.provider,
+                     "policy": r.policy, "source": r.source,
+                     "confidence": r.confidence, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def latest_email_infrastructure(self, program_id: int,
+                                    domain: str) -> dict | None:
+        rows = self.list_email_infrastructure(program_id, domain, limit=1)
+        return rows[0] if rows else None
+
+    def list_domain_metadata(self, program_id: int, domain: str | None = None,
+                             limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(DomainMetadata).where(
+                DomainMetadata.program_id == program_id)
+            if domain:
+                stmt = stmt.where(DomainMetadata.domain == domain)
+            rows = s.execute(stmt.order_by(DomainMetadata.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "domain": r.domain, "registrar": r.registrar,
+                     "registrant_org": r.registrant_org, "country": r.country,
+                     "asn": r.asn, "org": r.org, "cloud": r.cloud,
+                     "cdn": r.cdn, "metadata": json.loads(r.details or "{}"),
+                     "source": r.source, "confidence": r.confidence,
+                     "first_seen": r.first_seen, "last_seen": r.last_seen}
+                    for r in rows]
+
+    def latest_domain_metadata(self, program_id: int,
+                               domain: str) -> dict | None:
+        rows = self.list_domain_metadata(program_id, domain, limit=1)
+        return rows[0] if rows else None
+
+    def list_whois_history(self, program_id: int, domain: str | None = None,
+                           limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(WhoisHistory).where(
+                WhoisHistory.program_id == program_id)
+            if domain:
+                stmt = stmt.where(WhoisHistory.domain == domain)
+            rows = s.execute(stmt.order_by(WhoisHistory.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "domain": r.domain, "registrar": r.registrar,
+                     "registrant_org": r.registrant_org, "country": r.country,
+                     "nameservers": json.loads(r.nameservers or "[]"),
+                     "statuses": json.loads(r.statuses or "[]"),
+                     "events": json.loads(r.events or "[]"),
+                     "source": r.source, "observed_at": r.observed_at}
+                    for r in rows]
+
+    def list_mail_security_findings(self, program_id: int,
+                                    domain: str | None = None,
+                                    limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(MailSecurityFinding).where(
+                MailSecurityFinding.program_id == program_id)
+            if domain:
+                stmt = stmt.where(MailSecurityFinding.domain == domain)
+            rows = s.execute(stmt.order_by(MailSecurityFinding.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "domain": r.domain, "check": r.check,
+                     "severity": r.severity, "score": r.score,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def record_web_parameter(self, program_id: int, asset_value: str,
+                             url: str, method: str, name: str,
+                             location: str = "query",
+                             parameter_type: str = "other",
+                             value_hash: str = "", sample: str = "",
+                             source: str = "web") -> int:
+        with self.session() as s:
+            r = s.execute(select(WebParameter).where(
+                WebParameter.program_id == program_id,
+                WebParameter.asset_value == asset_value,
+                WebParameter.url == url,
+                WebParameter.method == method,
+                WebParameter.name == name,
+                WebParameter.location == location)).scalar_one_or_none()
+            if r is None:
+                r = WebParameter(
+                    program_id=program_id, asset_value=asset_value, url=url,
+                    method=method, name=name, location=location,
+                    parameter_type=parameter_type, value_hash=value_hash,
+                    sample=sample, source=source)
+                s.add(r)
+            else:
+                r.parameter_type = parameter_type or r.parameter_type
+                r.value_hash = value_hash or r.value_hash
+                r.sample = sample or r.sample
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_robots_entry(self, program_id: int, asset_value: str,
+                            path: str, entry_type: str = "disallow",
+                            description: str = "",
+                            source: str = "robots") -> int:
+        with self.session() as s:
+            r = s.execute(select(RobotsEntry).where(
+                RobotsEntry.program_id == program_id,
+                RobotsEntry.asset_value == asset_value,
+                RobotsEntry.path == path,
+                RobotsEntry.entry_type == entry_type)).scalar_one_or_none()
+            if r is None:
+                r = RobotsEntry(
+                    program_id=program_id, asset_value=asset_value, path=path,
+                    entry_type=entry_type, description=description,
+                    source=source)
+                s.add(r)
+            else:
+                r.description = description or r.description
+                r.source = source
+            s.commit()
+            return r.id
+
+    def record_sitemap_url(self, program_id: int, asset_value: str,
+                           url: str, priority: str = "",
+                           lastmod: str = "", change_frequency: str = "",
+                           source: str = "sitemap") -> int:
+        with self.session() as s:
+            r = s.execute(select(SitemapURL).where(
+                SitemapURL.program_id == program_id,
+                SitemapURL.asset_value == asset_value,
+                SitemapURL.url == url)).scalar_one_or_none()
+            if r is None:
+                r = SitemapURL(
+                    program_id=program_id, asset_value=asset_value, url=url,
+                    priority=priority, lastmod=lastmod,
+                    change_frequency=change_frequency, change_type="new",
+                    source=source)
+                s.add(r)
+            else:
+                changed = bool(lastmod and r.lastmod and lastmod != r.lastmod)
+                r.change_type = "updated" if changed else r.change_type
+                r.previous_lastmod = r.lastmod if changed else r.previous_lastmod
+                r.priority = priority or r.priority
+                r.lastmod = lastmod or r.lastmod
+                r.change_frequency = change_frequency or r.change_frequency
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_favicon_fingerprint(self, program_id: int, asset_value: str,
+                                   url: str, sha256: str, size: int = 0,
+                                   content_type: str = "",
+                                   technology: list[str] | None = None,
+                                   related_domains: list[str] | None = None,
+                                   source: str = "favicon") -> int:
+        tech_payload = json.dumps(technology or [])
+        domains_payload = json.dumps(related_domains or [])
+        with self.session() as s:
+            r = s.execute(select(FaviconFingerprint).where(
+                FaviconFingerprint.program_id == program_id,
+                FaviconFingerprint.asset_value == asset_value,
+                FaviconFingerprint.sha256 == sha256)).scalar_one_or_none()
+            if r is None:
+                r = FaviconFingerprint(
+                    program_id=program_id, asset_value=asset_value, url=url,
+                    sha256=sha256, size=size, content_type=content_type,
+                    technology=tech_payload, related_domains=domains_payload,
+                    source=source)
+                s.add(r)
+            else:
+                r.url = url or r.url
+                r.size = size or r.size
+                r.content_type = content_type or r.content_type
+                r.technology = tech_payload
+                r.related_domains = domains_payload
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def record_technology_stack(self, program_id: int, asset_value: str,
+                                name: str, category: str = "framework",
+                                version: str = "", method: str = "signature",
+                                confidence: int = 50,
+                                source: str = "web") -> int:
+        with self.session() as s:
+            r = s.execute(select(TechnologyStack).where(
+                TechnologyStack.program_id == program_id,
+                TechnologyStack.asset_value == asset_value,
+                TechnologyStack.name == name,
+                TechnologyStack.category == category)).scalar_one_or_none()
+            if r is None:
+                r = TechnologyStack(
+                    program_id=program_id, asset_value=asset_value, name=name,
+                    category=category, version=version, method=method,
+                    confidence=confidence, source=source)
+                s.add(r)
+            else:
+                r.version = version or r.version
+                r.method = method or r.method
+                r.confidence = confidence or r.confidence
+                r.source = source
+                r.last_seen = _now()
+            s.commit()
+            return r.id
+
+    def list_web_parameters(self, program_id: int,
+                            asset_value: str | None = None,
+                            parameter_type: str | None = None,
+                            limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(WebParameter).where(
+                WebParameter.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(WebParameter.asset_value == asset_value)
+            if parameter_type:
+                stmt = stmt.where(WebParameter.parameter_type == parameter_type)
+            rows = s.execute(stmt.order_by(WebParameter.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "url": r.url,
+                     "method": r.method, "name": r.name,
+                     "location": r.location, "parameter_type": r.parameter_type,
+                     "value_hash": r.value_hash, "sample": r.sample,
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def list_robots_entries(self, program_id: int,
+                            asset_value: str | None = None,
+                            limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(RobotsEntry).where(
+                RobotsEntry.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(RobotsEntry.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(RobotsEntry.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "path": r.path,
+                     "entry_type": r.entry_type, "description": r.description,
+                     "source": r.source, "created_at": r.created_at}
+                    for r in rows]
+
+    def list_sitemap_urls(self, program_id: int,
+                          asset_value: str | None = None,
+                          limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SitemapURL).where(
+                SitemapURL.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(SitemapURL.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(SitemapURL.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "url": r.url,
+                     "priority": r.priority, "lastmod": r.lastmod,
+                     "change_frequency": r.change_frequency,
+                     "change_type": r.change_type,
+                     "previous_lastmod": r.previous_lastmod,
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def list_favicon_fingerprints(self, program_id: int,
+                                  asset_value: str | None = None,
+                                  limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(FaviconFingerprint).where(
+                FaviconFingerprint.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(FaviconFingerprint.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(FaviconFingerprint.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "url": r.url,
+                     "sha256": r.sha256, "size": r.size,
+                     "content_type": r.content_type,
+                     "technology": json.loads(r.technology or "[]"),
+                     "related_domains": json.loads(r.related_domains or "[]"),
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
+
+    def list_technology_stacks(self, program_id: int,
+                               asset_value: str | None = None,
+                               category: str | None = None,
+                               limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(TechnologyStack).where(
+                TechnologyStack.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(TechnologyStack.asset_value == asset_value)
+            if category:
+                stmt = stmt.where(TechnologyStack.category == category)
+            rows = s.execute(stmt.order_by(TechnologyStack.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "name": r.name,
+                     "category": r.category, "version": r.version,
+                     "method": r.method, "confidence": r.confidence,
+                     "source": r.source, "first_seen": r.first_seen,
+                     "last_seen": r.last_seen} for r in rows]
 
     def record_dns(self, asset_value: str, record_type: str, name: str,
                    value: str, ttl: int = 0, source: str = "resolver",

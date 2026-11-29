@@ -16,14 +16,104 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 
 | Area | Built |
 |------|-------|
-| Modules | **31** (`scanner/*.py`) + `config.yaml` |
-| Database entities | **20** (SQLAlchemy 2.0 ORM) |
-| Fingerprint signatures | **36** (YAML, extensible) |
+| Modules | **30+** (`scanner/**`) + `config.yaml` |
+| Database entities | **82** (SQLAlchemy 2.0 ORM, schema v14) |
+| Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
-| CLI commands | **9** (`scan`, `config`, `db`, `report`, `serve`, `worker`, `platform`, `health`, `interactive`) |
+| CLI groups | **22** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `security` under `scan`, `config`, `db`, `report`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **50 passing** across 6 suites |
-| External services required | **none** (offline-capable) |
+| Tests | **159 passing** |
+| External services required | **none** (offline-capable; external intel is opt-in) |
+
+> **Current state (Spec 22 complete + Web Content Intelligence):** schema v14,
+> modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
+> application inventory, queue/async-worker collection, binary-safe PDF
+> intelligence export, network discovery, email/domain metadata intelligence,
+> web content intelligence, and a full Target Intelligence dashboard.
+
+---
+
+## 1a. Current Platform — Spec 22 Delivery
+
+### Attack Surface Intelligence (Spec 22)
+- Program-scoped collection, normalization, scoring, relations, timeline, graph,
+  change diff, and source attribution.
+- Sources: DNS, crt.sh, TLS/HTTP, local tech signatures, crawl/JS/API collectors,
+  and opt-in VirusTotal/Shodan/Censys/SecurityTrails via `--external`.
+- CLI: `intelligence run|collect|show|score|graph|changes|report|dns|whois|targets|
+  applications|cert|infra|crawl|apis|neighbors|diff`.
+- API: `/api/intelligence/*` including records, assets, graph, changes, scores,
+  report, targets, applications, WHOIS, DNS, certificates, infrastructure, web, JS,
+  APIs, neighbors, and diff.
+- Dashboard: full Target Intelligence pages for domains, DNS, certificates,
+  technologies, applications, APIs, JavaScript, graph, timeline, and risk ranking.
+- Collection uses the durable DB queue + async worker by default; `--no-queue`
+  falls back to direct async collection.
+- PDF intelligence reports are binary-safe (`%PDF...`).
+
+### Network Intelligence
+- Enterprise TCP discovery plus optional UDP probes, banner grabbing, protocol
+  detection, TLS analysis, version extraction, service fingerprinting, and
+  explainable network exposure scoring.
+- Components live in `scanner/platform/network/`: `port_scanner.py`,
+  `service_detector.py`, `banner.py`, `protocols.py`, `network_risk.py`,
+  `scanner.py`.
+- Stores `NetworkAsset`, `PortScan`, `NetworkService`, `BannerEvidence`,
+  `ServiceVersion`, `NetworkExposure`, `PortObservation`,
+  `ServiceFingerprint`, and `NetworkTimeline`; relations feed the graph and
+  risk scoring.
+- CLI: `network scan|services|exposures` and legacy `recon ports`;
+  API: `/api/network/*`; workflow module: `network`.
+- Config: `network_enabled`, `network_timeout`, `network_max_hosts`,
+  `network_max_ports`, `network_ports`, `udp_enabled`, `network_udp_ports`.
+
+### Email and Domain Metadata Intelligence
+- Correlates RDAP registration facts with MX routing, SPF, DKIM selectors,
+  DMARC policy, BIMI, mail-provider attribution, and hosting metadata.
+- Persists `EmailInfrastructure`, `DomainMetadata`, `WhoisHistory`, and
+  `MailSecurityFinding`; WHOIS history is recorded only when registration facts
+  change. Findings feed risk scoring and reports.
+- CLI: `email scan|infrastructure|findings|metadata|history`;
+  API: `/api/email/*`; workflow module: `email`.
+- Config: `email_enabled`, `email_timeout`, `email_dkim_selectors`.
+
+### Web Content Intelligence
+- Collects `robots.txt` allow/disallow rules, hidden directories, and sensitive
+  locations; `sitemap.xml` URLs with priority/last-modified/change tracking;
+  favicon hashes with technology and related-domain fingerprints; framework,
+  CMS, JavaScript-framework, and server detection; and GET/POST/API/hidden
+  parameters classified as authentication, file, redirect, ID, search, or other.
+- Persists `WebParameter`, `RobotsEntry`, `SitemapURL`,
+  `FaviconFingerprint`, and `TechnologyStack`; sensitive parameters and robots
+  locations feed risk scoring and reports.
+- CLI: `web-intel scan|parameters|robots|sitemap|favicons|technologies`;
+  API: `/api/web/*`; workflow module: `web`.
+- Config: `web_intel_enabled`, `web_intel_timeout`,
+  `web_intel_max_sitemap_urls`, `web_intel_fetch_favicon`.
+
+### Security Checks V2
+- Modular engine with independent `auth`, `authz`, `misconfig`, `disclosure`,
+  `headers`, `tls`, `csp`, and `cors` checks.
+- Persists check definitions, runs, evidence, findings, recommendations, rules,
+  and attachments.
+- CLI: `scan security <module|all>`.
+- API: `/api/security/modules|runs|evidence|findings|run`.
+- Workflow integration with persistent skip/force behavior.
+
+### Workflow Engine
+- Persistent, resumable modules: `recon`, `crawl`, `network`, `email`, `web`,
+  `intelligence`, `takeover`, `security`, `report`, `full`.
+- State is stored per program/root/module in `Meta`; completed modules are skipped
+  unless `--force`.
+- CLI: `workflow status` and `scan <module>`; legacy scan remains `scan full`.
+
+### Platform Hardening Included
+- Schema v14 with Alembic baseline.
+- Persistent JWT secret and hashed API keys with legacy upgrade path.
+- DB-backed queue and async worker with heartbeat/graceful shutdown.
+- Report content signing, Jinja autoescape, dashboard autoescape.
+- Per-engagement config, retention, encryption at rest, CI, Docker, SBOM,
+  observability, SSO/WebAuthn, tasks/scheduler, and distributed worker support.
 
 ---
 
@@ -34,7 +124,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | `main.py` | CLI (click) + scan orchestration (`scan_root`) |
 | `scope.py` | Legal scope gate (allow/exclude, hard-fail) |
 | `config.py` | pydantic config, validation, profiles, version store |
-| `config.yaml` | 36 fingerprints + settings + scope |
+| `config.yaml` | 65 fingerprints + settings + scope |
 | `discovery.py` | Passive + active subdomain enumeration |
 | `resolver.py` | DNS resolution + CNAME chain (dnspython) |
 | `fingerprints.py` | Signature DB, matching, validation, versioning |
@@ -50,7 +140,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | `monitor.py` | Change detection (`diff`) + `ScanScheduler` |
 | `notify.py` | Slack/Discord/webhook/email notifications |
 | `plugins.py` | Entry-point + custom-YAML fingerprint plugins |
-| `db.py` | SQLAlchemy ORM (20 entities) + `Database` facade |
+| `db.py` | SQLAlchemy ORM (82 entities, schema v14) + `Database` facade |
 | `auth.py` | bcrypt, JWT, API keys, RBAC, TOTP, lockout, reset |
 | `orgs.py` | Orgs/teams/projects multi-tenancy |
 | `api.py` | FastAPI app + router, rate limit, security headers |
@@ -63,6 +153,9 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | `resources.py` | CPU/memory monitor + adaptive concurrency |
 | `alerts.py` | Internal rule-based alert engine |
 | `sanitize.py` | Input/output sanitization helpers |
+| `workflow/` | Persistent modular workflow engine (`recon`, `crawl`, `network`, `email`, `intelligence`, `takeover`, `security`, `report`, `full`) |
+| `security/` | Security Checks V2 engine and independent modules |
+| `platform/` | API, auth, DB, intelligence, WHOIS/domain RDAP, email/domain metadata, `network/` port and service discovery, DNS, web/API/JS collectors, queue, reporting, external intel |
 
 ---
 
@@ -178,17 +271,30 @@ YAML; `merge(base, extra)` combines DBs. Wired via `--custom-fingerprints`.
 
 ---
 
-## 12. Database (`db.py`)
+## 12. Database (`core/db.py`)
 
-**SQLAlchemy 2.0 ORM, 20 entities:**
+**SQLAlchemy 2.0 ORM, 82 entities, schema v14:**
 `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`, `FindingEvent`,
 `Fingerprint`, `User`, `Role`, `AuthSession`, `PasswordReset`, `Report`,
-`Notification`, `Org`, `Team`, `Project`, `Membership`, `Job`, `Meta`, `Alert`.
+`Notification`, `Org`, `Team`, `Project`, `Membership`, `Job`, `Meta`, `Alert`,
+`WorkerNode`, `LoginHistory`, `ApiKeyMeta`, `EvidenceAttachment`, `ReportMeta`,
+`Tenant`, `TenantUsage`, `FingerprintHistory`, `AlertRule`, `Task`, `TaskRun`,
+`Schedule`, `SsoConfig`, `WebAuthnCredential`, `IntelCache`, `Organization`,
+`Program`, `ScopeRule`, `ResearchNote`, `ProgramHistory`, `ProgramMember`,
+`IntelligenceRecord`, `WhoisRecord`, `NetworkAsset`, `PortObservation`,
+`ServiceFingerprint`, `NetworkTimeline`, `PortScan`, `NetworkService`,
+`BannerEvidence`, `ServiceVersion`, `NetworkExposure`, `EmailInfrastructure`,
+`DomainMetadata`, `WhoisHistory`, `MailSecurityFinding`, `WebParameter`,
+`RobotsEntry`, `SitemapURL`, `FaviconFingerprint`, `TechnologyStack`, `DnsRecord`, `CertRecord`, `TechHit`, `AssetRelation`,
+`AssetTimeline`, `IntelligenceScore`, `Target`, `DnsCache`, `IpInfo`, `WebUrl`,
+`JsFile`, `ApiEndpoint`, `TechSignature`, `SecurityCheck`, `SecurityCheckRun`,
+`SecurityEvidence`, `SecurityFinding`, `SecurityRecommendation`, `SecurityRule`,
+`CheckResult`, `SecurityEvidenceAttachment`.
 
 - **Indexes** on hot columns (subdomains, findings, scans, users, jobs, alerts).
 - **Dialects**: SQLite (default) and **PostgreSQL/MySQL** via URL with connection
   pooling (`pool_size`, `pool_pre_ping`, `pool_recycle`).
-- **Schema versioning**: `Meta` table + `schema_version()` (`SCHEMA_VERSION = "2"`).
+- **Schema versioning**: `Meta` table + `schema_version()` (`SCHEMA_VERSION = "14"`).
 - **Integrity**: `integrity_check()` (SQLite `PRAGMA integrity_check`; server
   `SELECT 1`).
 - **`Database` facade**: domain/scan/subdomain/finding writers, `stats`,
@@ -252,6 +358,15 @@ DENY, no-referrer, CSP, HSTS, no-store) and standardized `{ok, error}` envelopes
 | GET | `/api/reports` | key | Report records (paginated) |
 | GET | `/api/audit` | `scan:read` | Recent audit events |
 | POST | `/api/webhook` | key | Inbound webhook receiver |
+| GET | `/api/network/*` | key | Services, scans, exposures, banners |
+| GET | `/api/email/*` | key | Infrastructure, findings, metadata, WHOIS history |
+| POST | `/api/email/scan` | `scan:run` | Collect email/domain metadata |
+| GET | `/api/recon/ports` | key | Network assets, port observations, service fingerprints, network timeline |
+| GET | `/api/intelligence/*` | key | Records, assets, graph, changes, scores, report, targets, applications, WHOIS, DNS, certs, infra, web, JS, APIs, neighbors, diff |
+| GET | `/api/security/*` | key | Modules, runs, evidence, findings |
+| POST | `/api/security/run` | `scan:run` | Execute Security Checks V2 modules |
+| GET | `/api/workflow/*` | key | Workflow state and module execution |
+| GET | `/dashboard` | key | Self-hosted dashboard |
 
 `serve(app, host, port)` runs uvicorn (`--serve`).
 
@@ -260,8 +375,11 @@ DENY, no-referrer, CSP, HSTS, no-store) and standardized `{ok, error}` envelopes
 ## 16. Web Dashboard (`web.py`)
 
 Self-contained, **self-hosted, zero CDN** (air-gap safe) HTML with inline SVG
-doughnut + bar charts. Sections: Overview, Findings, Scans, Assets, Reports,
-Users, Roles, Settings. `render(db)` / `save(db, path)`; wired to `--dashboard`.
+charts. Sections: Overview, Attack Surface Intelligence, Domains, DNS,
+Certificates, Technologies, Applications, WHOIS, Email, Network, APIs, JavaScript, Intelligence Graph,
+Timeline, Risk Ranking, Workflows, Security Checks V2, Findings, Scans, Assets,
+Reports, Users, Roles, Settings. `render(db)` / `save(db, path)`; wired to
+`--dashboard` and `/dashboard`.
 
 ---
 
@@ -298,16 +416,19 @@ pydantic `Config` (settings/scope/fingerprints) with `load_config`,
 (save/list/restore with pre-restore backup). Settings include concurrency,
 delays/timeouts, DNS retries, resume, passive-only, TLS/risk/assets/monitor/notify
 toggles, recursive, screenshots, report dir, audit log, speed, proxy, checkpoint
-interval, notify config.
+interval, notify config, network discovery, and email/DKIM settings.
 
 ---
 
 ## 21. CLI (`main.py`)
 
-9 commands: `scan` (default when no subcommand), `config`
-(show/validate/export/profile/backup), `db` (stats/health/backup/restore/purge),
-`report` (dashboard), `serve`, `worker`, `platform`, **`health`**
-(CPU/memory/DB/schema), **`interactive`** (scan wizard).
+21 command groups: `scan` (legacy full scan is `scan full`; modules are
+`recon|crawl|network|email|intelligence|takeover|security|report|full`), `workflow`
+(status/module runs), `program`, `intelligence`, `recon`, `network`, `email`, `config`, `db`, `report`,
+`serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`,
+`fingerprints`, `claim`, `validate`, and `intel`.
+`email` exposes `scan|infrastructure|findings|metadata|history`.
+`scan security` exposes `auth|authz|misconfig|disclosure|headers|tls|csp|cors|all`.
 
 ---
 
@@ -331,17 +452,22 @@ interval, notify config.
 
 ## 24. Testing
 
-**50 passing** across 6 suites (`python -m pytest tests/ -q`), plus
-`tests/mock_server.py` (real local HTTP server) and `tests/fixtures/`:
+**159 passing** (`python -m pytest -q`), including the current Spec 22,
+network, email, web content, and Security Checks V2 suites. `tests/mock_server.py` provides a
+real local HTTP server and `tests/fixtures/` holds offline fixtures.
 
-| Suite | Tests | Covers |
-|-------|-------|--------|
-| `test_phase1` | 4 | scope, fingerprint matching, report |
-| `test_phase2` | 8 | config, state/resume, queue, metrics |
-| `test_phase3` | 6 | risk, assets, monitor, plugins, FP reduction, formats |
-| `test_phase4` | 8 | DB, auth/RBAC, orgs, API, integrations, AI, dashboard, worker |
-| `test_phase5` | 13 | engine stats, DB health/restore, auth+TOTP, assets, workflow, logging, profiles, fingerprints, report, scheduler, dashboard |
-| `test_phase6` | 11 | resources, DB hardening, auth extensions, findings extensions, alerts, config versioning, worker health, sanitization, CLI health |
+| Suite | Covers |
+|-------|--------|
+| `test_phase1`–`test_phase12` | Foundation, scanning, reporting, DB, auth, API, dashboard, workers, validation, hardening, SSO, packaging |
+| `test_workflow.py` | Persistent modular workflow engine and skip/force behavior |
+| `test_security_v2.py` | Security Checks V2 evidence, findings, persistence, skip/force |
+| `test_module22.py` | Intelligence normalization, scoring, graph, changes, applications, PDF bytes, queued collection, external opt-in |
+| `test_intel_engine.py` | DNS diff, infrastructure classification, cert/neighbor/change intelligence |
+| `test_domain_intel.py` | RDAP/WHOIS collection, persistence, scope rejection, schema version |
+| `test_network_intel.py` | Port/service collection, TLS metadata, graph relations, scope rejection |
+| `test_network_components.py` | Protocol detection, risk scoring, connector-based port scanning |
+| `test_email_intel.py` | MX/SPF/DKIM/DMARC/BIMI collection, findings, metadata, WHOIS history, API routes, scope rejection |
+| `test_web_content_intel.py` | Robots, sitemap, favicon, technology, parameter collection, API routes, CLI, scope rejection |
 
 ---
 
@@ -547,9 +673,13 @@ Signatures are shown as `name(args) -> return`.
 | `load_custom_fingerprints(path) -> list[Fingerprint]` | Extra YAML signatures. |
 | `merge(base, extra) -> FingerprintDB` | Combine DBs. |
 
-## `db.py` — Persistence (20 entities)
+## `db.py` — Persistence (82 entities, schema v14)
 Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 `FindingEvent`, `Fingerprint`, `User`, `Role`, `AuthSession`, `PasswordReset`,
+`WhoisRecord`, `NetworkAsset`, `PortObservation`, `ServiceFingerprint`,
+`NetworkTimeline`, `PortScan`, `NetworkService`, `BannerEvidence`,
+`ServiceVersion`, `NetworkExposure`, `EmailInfrastructure`, `DomainMetadata`,
+`WhoisHistory`, `MailSecurityFinding`,
 `Report`, `Notification`, `Org`, `Team`, `Project`, `Membership`, `Job`, `Meta`,
 `Alert`.
 
@@ -667,7 +797,7 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 |--------|----------|
 | `read_targets(target) -> list[str]` | Read roots from file/arg. |
 | `scan_root(root, cfg_dict, scope, fpdb, audit, report, metrics, resume, notifier) -> list[dict]` | Full scan pipeline. |
-| CLI commands | `scan`, `config` (show/validate/export/profile/backup), `db` (stats/health/backup/restore/purge), `report`, `serve`, `worker`, `platform`, `health`, `interactive` |
+| CLI commands | `scan`, `config` (show/validate/export/profile/backup), `db` (stats/health/backup/restore/purge), `report`, `serve`, `worker`, `platform`, `health`, `interactive`, `network`, `email` |
 
 ---
 

@@ -217,6 +217,40 @@ class IntelStore:
         tech_risk = min(30, sum(t.get("confidence", 0) // 10 for t in tech))
         if tech_risk:
             reasons.append("technology exposure")
+        ports = self.db.list_port_observations(self.program_id, asset, limit=100)
+        sensitive = {"ftp", "ssh", "telnet", "smtp", "smb", "rdp",
+                     "mssql", "oracle", "mysql", "postgresql", "redis", "vnc"}
+        network_risk = min(25, sum(5 for p in ports
+                                   if (p.get("service") or "").lower() in sensitive))
+        if network_risk:
+            tech_risk = min(30, tech_risk + network_risk)
+            reasons.append("network service exposure")
+        exposures = self.db.list_network_exposures(
+            self.program_id, asset, limit=100)
+        exposure_risk = min(30, sum(int(e.get("score", 0)) // 10
+                                    for e in exposures))
+        if exposure_risk:
+            tech_risk = min(30, tech_risk + exposure_risk)
+            reasons.append("network exposure")
+        mail_findings = self.db.list_mail_security_findings(
+            self.program_id, asset, limit=100)
+        mail_risk = min(20, sum(int(f.get("score", 0)) // 10
+                                for f in mail_findings))
+        if mail_risk:
+            tech_risk = min(30, tech_risk + mail_risk)
+            reasons.append("email security exposure")
+        web_params = self.db.list_web_parameters(
+            self.program_id, asset, limit=200)
+        sensitive_params = [p for p in web_params
+                            if p.get("parameter_type") in ("auth", "file")]
+        web_risk = min(20, len(sensitive_params) * 3)
+        robots = self.db.list_robots_entries(self.program_id, asset, limit=200)
+        sensitive_robots = [r for r in robots
+                            if "sensitive" in (r.get("description") or "")]
+        web_risk = min(20, web_risk + len(sensitive_robots) * 2)
+        if web_risk:
+            tech_risk = min(30, tech_risk + web_risk)
+            reasons.append("web content exposure")
         sensitivity = 15 if any(k in low for k in ("upload", "admin", "payment")) else 0
         cert = self.cert_status(asset)
         if cert.get("status") in ("expired", "expiring"):
@@ -374,6 +408,30 @@ class IntelStore:
             "scores": self.db.list_scores(self.program_id),
             "relations": self.db.list_relations(self.program_id),
             "timeline": self.db.list_timeline(self.program_id, limit=100),
+            "network": {
+                "assets": self.db.list_network_assets(self.program_id),
+                "scans": self.db.list_port_scans(self.program_id),
+                "services": self.db.list_network_services(self.program_id),
+                "banners": self.db.list_banner_evidence(self.program_id),
+                "versions": self.db.list_service_versions(self.program_id),
+                "exposures": self.db.list_network_exposures(self.program_id),
+                "ports": self.db.list_port_observations(self.program_id),
+                "fingerprints": self.db.list_service_fingerprints(self.program_id),
+                "timeline": self.db.list_network_timeline(self.program_id),
+            },
+            "email": {
+                "infrastructure": self.db.list_email_infrastructure(self.program_id),
+                "findings": self.db.list_mail_security_findings(self.program_id),
+                "metadata": self.db.list_domain_metadata(self.program_id),
+                "whois_history": self.db.list_whois_history(self.program_id),
+            },
+            "web": {
+                "robots": self.db.list_robots_entries(self.program_id),
+                "sitemap": self.db.list_sitemap_urls(self.program_id),
+                "parameters": self.db.list_web_parameters(self.program_id),
+                "favicons": self.db.list_favicon_fingerprints(self.program_id),
+                "technologies": self.db.list_technology_stacks(self.program_id),
+            },
             "graph": self.graph(),
         }
 
@@ -397,6 +455,33 @@ def render_report(report: dict, fmt: str = "json") -> str | bytes:
     lines += ["", "## Timeline"]
     for t in report.get("timeline", []):
         lines.append(f"- {t['created_at']} {t['asset_value']} {t['event']}")
+    network = report.get("network") or {}
+    lines += ["", "## Network exposure"]
+    for p in network.get("ports", []):
+        lines.append(f"- {p['asset_value']} {p['ip']}:{p['port']}/{p['protocol']} "
+                     f"{p['service'] or 'unknown'} {p['version'] or ''}".rstrip())
+    for e in network.get("exposures", []):
+        lines.append(f"- {e['asset_value']} {e['exposure_type']} "
+                     f"{e['severity']} ({e['score']})")
+    email = report.get("email") or {}
+    lines += ["", "## Email security"]
+    for e in email.get("infrastructure", []):
+        lines.append(f"- {e['domain']} provider={e['provider'] or 'unknown'} "
+                     f"policy={e['policy'] or 'none'} mx={len(e['mx'])}")
+    for f in email.get("findings", []):
+        lines.append(f"- {f['domain']} {f['check']} {f['severity']} "
+                     f"({f['score']})")
+    web = report.get("web") or {}
+    lines += ["", "## Web intelligence"]
+    for r in web.get("robots", []):
+        lines.append(f"- {r['asset_value']} robots {r['entry_type']} "
+                     f"{r['path']} {r['description']}".rstrip())
+    for p in web.get("parameters", []):
+        lines.append(f"- {p['asset_value']} {p['method']} {p['name']} "
+                     f"{p['parameter_type']} ({p['location']})")
+    for t in web.get("technologies", []):
+        lines.append(f"- {t['asset_value']} {t['name']} {t['category']} "
+                     f"{t['version'] or ''}".rstrip())
     md = "\n".join(lines)
     if fmt == "md":
         return md

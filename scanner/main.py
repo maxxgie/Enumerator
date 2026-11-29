@@ -703,6 +703,265 @@ def program_member_add(program_id: int, user_id: int, role: str, db: str) -> Non
 
 
 @click.group()
+def network() -> None:
+    """Enterprise network intelligence."""
+
+
+@network.command("scan")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--queue/--no-queue", "use_queue", default=True,
+              help="Use the durable DB queue and async worker path.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def network_scan(program_id: int, target: str, use_queue: bool,
+                 config: str, db: str) -> None:
+    """Run the full TCP/UDP network discovery engine."""
+    from .platform.network import NetworkScanner
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = NetworkScanner.for_program(database, program_id, cfg)
+    if use_queue:
+        out = asyncio.run(engine.collect_queued(target))
+    else:
+        out = asyncio.run(engine.collect(target))
+    console.print(f"[green]Network scan collected: {out}[/green]")
+    database.close()
+
+
+@network.command("services")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def network_services(program_id: int, asset: str | None, db: str) -> None:
+    """List discovered network services."""
+    database = Database(db)
+    for row in database.list_network_services(program_id, asset):
+        console.print(f"{row['asset_value']:<32} {row['ip']:<16} "
+                      f"{row['port']}/{row['protocol']:<3} "
+                      f"{row['service']:<14} {row['risk_level']}")
+    database.close()
+
+
+@network.command("exposures")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def network_exposures(program_id: int, asset: str | None, db: str) -> None:
+    """List scored network exposures."""
+    database = Database(db)
+    for row in database.list_network_exposures(program_id, asset):
+        console.print(f"{row['asset_value']:<32} {row['exposure_type']:<24} "
+                      f"{row['severity']:<12} {row['score']}")
+    database.close()
+
+
+@click.group()
+def email() -> None:
+    """Email and domain metadata intelligence."""
+
+
+@email.command("scan")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--queue/--no-queue", "use_queue", default=True,
+              help="Use the durable DB queue and async worker path.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def email_scan(program_id: int, target: str, use_queue: bool,
+               config: str, db: str) -> None:
+    """Collect mail routing, email authentication, and domain metadata."""
+    from .platform.email_intel import EmailIntelligenceEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = EmailIntelligenceEngine.for_program(database, program_id, cfg)
+    if use_queue:
+        out = asyncio.run(engine.collect_queued(target))
+    else:
+        out = asyncio.run(engine.collect(target))
+    console.print(f"[green]Email intelligence collected: {out}[/green]")
+    database.close()
+
+
+@email.command("infrastructure")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", default=None)
+@click.option("--db", default="scanner.db")
+def email_infrastructure(program_id: int, domain: str | None, db: str) -> None:
+    """List stored email infrastructure records."""
+    database = Database(db)
+    for row in database.list_email_infrastructure(program_id, domain):
+        console.print(f"{row['domain']:<32} provider={row['provider'] or '-'} "
+                      f"policy={row['policy'] or '-'} mx={len(row['mx'])}")
+    database.close()
+
+
+@email.command("findings")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", default=None)
+@click.option("--db", default="scanner.db")
+def email_findings(program_id: int, domain: str | None, db: str) -> None:
+    """List scored email security findings."""
+    database = Database(db)
+    for row in database.list_mail_security_findings(program_id, domain):
+        console.print(f"{row['domain']:<32} {row['check']:<20} "
+                      f"{row['severity']:<12} {row['score']}")
+    database.close()
+
+
+@email.command("metadata")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", default=None)
+@click.option("--db", default="scanner.db")
+def email_metadata(program_id: int, domain: str | None, db: str) -> None:
+    """List correlated domain metadata."""
+    database = Database(db)
+    for row in database.list_domain_metadata(program_id, domain):
+        console.print(f"{row['domain']:<32} {row['registrar'] or '-':<24} "
+                      f"{row['country'] or '-':<3} {row['asn'] or '-'}")
+    database.close()
+
+
+@email.command("history")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", required=True)
+@click.option("--db", default="scanner.db")
+def email_history(program_id: int, domain: str, db: str) -> None:
+    """List WHOIS history observations."""
+    database = Database(db)
+    for row in database.list_whois_history(program_id, domain):
+        console.print(f"{row['observed_at']} registrar={row['registrar'] or '-'} "
+                      f"country={row['country'] or '-'}")
+    database.close()
+
+
+@click.group("web-intel")
+def web_intel() -> None:
+    """Web content intelligence."""
+
+
+@web_intel.command("scan")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--queue/--no-queue", "use_queue", default=True,
+              help="Use the durable DB queue and async worker path.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def web_intel_scan(program_id: int, target: str, use_queue: bool,
+                   config: str, db: str) -> None:
+    """Collect robots, sitemap, favicon, technology, and parameter facts."""
+    from .platform.web_content_intel import WebContentIntelligenceEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = WebContentIntelligenceEngine.for_program(database, program_id, cfg)
+    if use_queue:
+        out = asyncio.run(engine.collect_queued(target))
+    else:
+        out = asyncio.run(engine.collect(target))
+    console.print(f"[green]Web intelligence collected: {out}[/green]")
+    database.close()
+
+
+@web_intel.command("parameters")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--type", "parameter_type", default=None)
+@click.option("--db", default="scanner.db")
+def web_intel_parameters(program_id: int, asset: str | None,
+                         parameter_type: str | None, db: str) -> None:
+    """List extracted and classified web parameters."""
+    database = Database(db)
+    for row in database.list_web_parameters(program_id, asset, parameter_type):
+        console.print(f"{row['asset_value']:<24} {row['method']:<4} "
+                      f"{row['name']:<24} {row['parameter_type']:<10} "
+                      f"{row['location']}")
+    database.close()
+
+
+@web_intel.command("robots")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def web_intel_robots(program_id: int, asset: str | None, db: str) -> None:
+    """List robots.txt allow/disallow entries."""
+    database = Database(db)
+    for row in database.list_robots_entries(program_id, asset):
+        console.print(f"{row['asset_value']:<24} {row['entry_type']:<10} "
+                      f"{row['path']:<32} {row['description']}")
+    database.close()
+
+
+@web_intel.command("sitemap")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def web_intel_sitemap(program_id: int, asset: str | None, db: str) -> None:
+    """List sitemap URLs and change metadata."""
+    database = Database(db)
+    for row in database.list_sitemap_urls(program_id, asset):
+        console.print(f"{row['asset_value']:<24} {row['change_type']:<8} "
+                      f"{row['url']}")
+    database.close()
+
+
+@web_intel.command("favicons")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def web_intel_favicons(program_id: int, asset: str | None, db: str) -> None:
+    """List favicon fingerprints and related domains."""
+    database = Database(db)
+    for row in database.list_favicon_fingerprints(program_id, asset):
+        console.print(f"{row['asset_value']:<24} {row['sha256'][:16]} "
+                      f"size={row['size']} tech={len(row['technology'])} "
+                      f"related={len(row['related_domains'])}")
+    database.close()
+
+
+@web_intel.command("technologies")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--category", default=None)
+@click.option("--db", default="scanner.db")
+def web_intel_technologies(program_id: int, asset: str | None,
+                           category: str | None, db: str) -> None:
+    """List detected frameworks, CMS, JavaScript frameworks, and servers."""
+    database = Database(db)
+    for row in database.list_technology_stacks(program_id, asset, category):
+        console.print(f"{row['asset_value']:<24} {row['category']:<22} "
+                      f"{row['name']:<20} {row['version'] or '-'} "
+                      f"confidence={row['confidence']}")
+    database.close()
+
+
+@click.group()
+def recon() -> None:
+    """Reconnaissance intelligence modules."""
+
+
+@recon.command("ports")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--queue/--no-queue", "use_queue", default=True,
+              help="Use the durable DB queue and async worker path.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def recon_ports(program_id: int, target: str, use_queue: bool,
+                config: str, db: str) -> None:
+    """Collect port, service, TLS, and network exposure facts."""
+    from .platform.network_intel import NetworkEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = NetworkEngine.for_program(database, program_id, cfg)
+    if use_queue:
+        out = asyncio.run(engine.collect_queued(target))
+    else:
+        out = asyncio.run(engine.collect(target))
+    console.print(f"[green]Network intelligence collected: {out}[/green]")
+    database.close()
+
+
+@click.group()
 def intelligence() -> None:
     """Attack surface intelligence layer."""
 
@@ -866,6 +1125,25 @@ def intelligence_dns(program_id: int, target: str, out: str | None, db: str) -> 
     if out:
         Path(out).write_text(_json.dumps(result, indent=2), encoding="utf-8")
     console.print(f"[green]DNS collected: {result}[/green]")
+    database.close()
+
+
+@intelligence.command("whois")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--out", default=None, help="Optional JSON output path.")
+@click.option("--db", default="scanner.db")
+def intelligence_whois(program_id: int, target: str, out: str | None,
+                       db: str) -> None:
+    """Collect domain registration facts from RDAP."""
+    import json as _json
+    from .platform.domain_intel import DomainIntelEngine
+    database = Database(db)
+    engine = DomainIntelEngine.for_program(database, program_id)
+    result = asyncio.run(engine.collect(target))
+    if out:
+        Path(out).write_text(_json.dumps(result, indent=2), encoding="utf-8")
+    console.print(f"[green]WHOIS collected: {result}[/green]")
     database.close()
 
 
@@ -1494,13 +1772,17 @@ cli.add_command(fingerprints)
 cli.add_command(engagement)
 cli.add_command(program)
 cli.add_command(intelligence)
+cli.add_command(recon)
+cli.add_command(network)
+cli.add_command(email)
+cli.add_command(web_intel)
 
 
 if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "health", "interactive"}
+             "program", "intelligence", "recon", "network", "email", "web-intel", "health", "interactive"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     else:

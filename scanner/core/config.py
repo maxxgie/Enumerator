@@ -57,6 +57,25 @@ class Settings(BaseModel):
     proxies: list[str] = Field(default_factory=list)
     egress_guard: bool = True
     allow_private: bool = False
+    network_enabled: bool = True
+    network_timeout: float = Field(3.0, gt=0.0)
+    network_max_hosts: int = Field(5, ge=1)
+    network_max_ports: int = Field(50, ge=1)
+    network_ports: list[int] = Field(default_factory=lambda: [
+        21, 22, 23, 25, 53, 80, 110, 143, 443, 445, 993, 995,
+        1433, 1521, 3306, 3389, 5432, 5900, 6379, 8080, 8443,
+    ])
+    udp_enabled: bool = False
+    network_udp_ports: list[int] = Field(default_factory=lambda: [53, 123, 161])
+    email_enabled: bool = True
+    email_timeout: float = Field(5.0, gt=0.0)
+    email_dkim_selectors: list[str] = Field(default_factory=lambda: [
+        "google", "selector1", "selector2", "facebook", "default",
+    ])
+    web_intel_enabled: bool = True
+    web_intel_timeout: float = Field(10.0, gt=0.0)
+    web_intel_max_sitemap_urls: int = Field(500, ge=1)
+    web_intel_fetch_favicon: bool = True
     # Phase 11 production validation
     require_authorization: bool = True
     enable_validation: bool = True

@@ -217,6 +217,90 @@ class API:
                 b.get("checks") or None, b.get("assets") or None,
                 force=bool(b.get("force")))
             return 200, {"results": results}
+        if method == "GET" and path == "/api/network/services":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"services": self.db.list_network_services(pid, asset)}
+        if method == "GET" and path == "/api/network/scans":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"scans": self.db.list_port_scans(pid, asset)}
+        if method == "GET" and path == "/api/network/exposures":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"exposures": self.db.list_network_exposures(pid, asset)}
+        if method == "GET" and path == "/api/network/banners":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"banners": self.db.list_banner_evidence(pid, asset)}
+        if method == "POST" and path == "/api/network/scan":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.network import NetworkScanner
+            b = body or {}
+            engine = NetworkScanner.for_program(self.db, int(b["program_id"]))
+            result = asyncio.run(engine.collect(b["target"]))
+            return 200, {"result": result}
+        if method == "GET" and path == "/api/email/infrastructure":
+            pid = int((query.get("program_id") or ["0"])[0])
+            domain = (query.get("domain") or [None])[0]
+            return 200, {"infrastructure": self.db.list_email_infrastructure(pid, domain)}
+        if method == "GET" and path == "/api/email/findings":
+            pid = int((query.get("program_id") or ["0"])[0])
+            domain = (query.get("domain") or [None])[0]
+            return 200, {"findings": self.db.list_mail_security_findings(pid, domain)}
+        if method == "GET" and path == "/api/email/metadata":
+            pid = int((query.get("program_id") or ["0"])[0])
+            domain = (query.get("domain") or [None])[0]
+            return 200, {"metadata": self.db.list_domain_metadata(pid, domain)}
+        if method == "GET" and path == "/api/email/whois-history":
+            pid = int((query.get("program_id") or ["0"])[0])
+            domain = (query.get("domain") or [None])[0]
+            return 200, {"history": self.db.list_whois_history(pid, domain)}
+        if method == "POST" and path == "/api/email/scan":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.email_intel import EmailIntelligenceEngine
+            b = body or {}
+            engine = EmailIntelligenceEngine.for_program(self.db, int(b["program_id"]))
+            result = asyncio.run(engine.collect(b["target"]))
+            return 200, {"result": result}
+        if method == "GET" and path == "/api/web/parameters":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            ptype = (query.get("parameter_type") or [None])[0]
+            return 200, {"parameters": self.db.list_web_parameters(
+                pid, asset, ptype)}
+        if method == "GET" and path == "/api/web/robots":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"robots": self.db.list_robots_entries(pid, asset)}
+        if method == "GET" and path == "/api/web/sitemap":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"sitemap": self.db.list_sitemap_urls(pid, asset)}
+        if method == "GET" and path == "/api/web/favicons":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"favicons": self.db.list_favicon_fingerprints(pid, asset)}
+        if method == "GET" and path == "/api/web/technologies":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = (query.get("asset") or [None])[0]
+            category = (query.get("category") or [None])[0]
+            return 200, {"technologies": self.db.list_technology_stacks(
+                pid, asset, category)}
+        if method == "POST" and path == "/api/web/scan":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.web_content_intel import WebContentIntelligenceEngine
+            b = body or {}
+            engine = WebContentIntelligenceEngine.for_program(
+                self.db, int(b["program_id"]))
+            result = asyncio.run(engine.collect(b["target"]))
+            return 200, {"result": result}
         if method == "POST" and path == "/api/webhook":
             return 200, {"received": True, "data": body}
         return 404, {"error": "not found"}
@@ -432,6 +516,116 @@ def create_app(db: Database, auth, audit=None,
     def intelligence_applications(program_id: int = Query(...),
                                   user=Depends(require_key)):
         return {"applications": db.list_applications(program_id)}
+
+    @app.get("/api/network/services")
+    def network_services(program_id: int = Query(...),
+                         asset: str | None = Query(default=None),
+                         user=Depends(require_key)):
+        return {"services": db.list_network_services(program_id, asset)}
+
+    @app.get("/api/network/scans")
+    def network_scans(program_id: int = Query(...),
+                      asset: str | None = Query(default=None),
+                      user=Depends(require_key)):
+        return {"scans": db.list_port_scans(program_id, asset)}
+
+    @app.get("/api/network/exposures")
+    def network_exposures(program_id: int = Query(...),
+                          asset: str | None = Query(default=None),
+                          user=Depends(require_key)):
+        return {"exposures": db.list_network_exposures(program_id, asset)}
+
+    @app.get("/api/network/banners")
+    def network_banners(program_id: int = Query(...),
+                        asset: str | None = Query(default=None),
+                        user=Depends(require_key)):
+        return {"banners": db.list_banner_evidence(program_id, asset)}
+
+    @app.get("/api/email/infrastructure")
+    def email_infrastructure(program_id: int = Query(...),
+                             domain: str | None = Query(default=None),
+                             user=Depends(require_key)):
+        return {"infrastructure": db.list_email_infrastructure(program_id, domain)}
+
+    @app.get("/api/email/findings")
+    def email_findings(program_id: int = Query(...),
+                       domain: str | None = Query(default=None),
+                       user=Depends(require_key)):
+        return {"findings": db.list_mail_security_findings(program_id, domain)}
+
+    @app.get("/api/email/metadata")
+    def email_metadata(program_id: int = Query(...),
+                       domain: str | None = Query(default=None),
+                       user=Depends(require_key)):
+        return {"metadata": db.list_domain_metadata(program_id, domain)}
+
+    @app.get("/api/email/whois-history")
+    def email_whois_history(program_id: int = Query(...),
+                            domain: str | None = Query(default=None),
+                            user=Depends(require_key)):
+        return {"history": db.list_whois_history(program_id, domain)}
+
+    @app.post("/api/email/scan")
+    async def email_scan(body: dict, user=Depends(require_perm("scan:run"))):
+        from .email_intel import EmailIntelligenceEngine
+        engine = EmailIntelligenceEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.collect(body["target"])}
+
+    @app.get("/api/web/parameters")
+    def web_parameters(program_id: int = Query(...),
+                       asset: str | None = Query(default=None),
+                       parameter_type: str | None = Query(default=None),
+                       user=Depends(require_key)):
+        return {"parameters": db.list_web_parameters(
+            program_id, asset, parameter_type)}
+
+    @app.get("/api/web/robots")
+    def web_robots(program_id: int = Query(...),
+                   asset: str | None = Query(default=None),
+                   user=Depends(require_key)):
+        return {"robots": db.list_robots_entries(program_id, asset)}
+
+    @app.get("/api/web/sitemap")
+    def web_sitemap(program_id: int = Query(...),
+                    asset: str | None = Query(default=None),
+                    user=Depends(require_key)):
+        return {"sitemap": db.list_sitemap_urls(program_id, asset)}
+
+    @app.get("/api/web/favicons")
+    def web_favicons(program_id: int = Query(...),
+                     asset: str | None = Query(default=None),
+                     user=Depends(require_key)):
+        return {"favicons": db.list_favicon_fingerprints(program_id, asset)}
+
+    @app.get("/api/web/technologies")
+    def web_technologies(program_id: int = Query(...),
+                         asset: str | None = Query(default=None),
+                         category: str | None = Query(default=None),
+                         user=Depends(require_key)):
+        return {"technologies": db.list_technology_stacks(
+            program_id, asset, category)}
+
+    @app.post("/api/web/scan")
+    async def web_scan(body: dict, user=Depends(require_perm("scan:run"))):
+        from .web_content_intel import WebContentIntelligenceEngine
+        engine = WebContentIntelligenceEngine.for_program(
+            db, int(body["program_id"]))
+        return {"result": await engine.collect(body["target"])}
+
+    @app.get("/api/recon/ports")
+    def recon_ports(program_id: int = Query(...),
+                    asset: str | None = Query(default=None),
+                    user=Depends(require_key)):
+        return {"assets": db.list_network_assets(program_id),
+                "ports": db.list_port_observations(program_id, asset),
+                "fingerprints": db.list_service_fingerprints(program_id, asset),
+                "timeline": db.list_network_timeline(program_id, asset)}
+
+    @app.get("/api/intelligence/whois")
+    def intelligence_whois(program_id: int = Query(...),
+                           domain: str | None = Query(default=None),
+                           user=Depends(require_key)):
+        return {"whois": db.list_whois(program_id, domain)}
 
     @app.get("/api/intelligence/dns")
     def intelligence_dns(asset: str = Query(...), user=Depends(require_key)):

@@ -61,6 +61,63 @@ async def crawl(ctx: WorkflowContext) -> dict:
             "urls": len(db.list_web_urls(pid))}
 
 
+async def network(ctx: WorkflowContext) -> dict:
+    db, pid = ctx.db, ctx.program_id
+    if db.list_network_assets(pid) and not ctx.force:
+        return {"skipped": True, "assets": len(db.list_network_assets(pid)),
+                "reason": "network assets exist"}
+    from ..platform.network_intel import NetworkEngine
+    engine = NetworkEngine.for_program(db, pid, ctx.cfg_dict)
+    targets = _targets(db, pid)
+    collected = 0
+    for target in targets:
+        await engine.collect(target["value"])
+        collected += 1
+    return {"assets": len(db.list_network_assets(pid)),
+            "ports": len(db.list_port_observations(pid)),
+            "collected": collected}
+
+
+async def email(ctx: WorkflowContext) -> dict:
+    db, pid, root = ctx.db, ctx.program_id, ctx.root
+    if db.list_email_infrastructure(pid) and not ctx.force:
+        return {"skipped": True,
+                "domains": len(db.list_email_infrastructure(pid)),
+                "reason": "email infrastructure exists"}
+    from ..platform.email_intel import EmailIntelligenceEngine
+    engine = EmailIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
+    candidates = {root.lower().rstrip(".")}
+    for target in db.list_targets(pid):
+        if target.get("type") in ("domain", "subdomain"):
+            candidates.add(target["value"].lower().rstrip("."))
+    collected = 0
+    for domain in sorted(candidates):
+        await engine.collect(domain)
+        collected += 1
+    return {"domains": len(db.list_email_infrastructure(pid)),
+            "findings": len(db.list_mail_security_findings(pid)),
+            "collected": collected}
+
+
+async def web(ctx: WorkflowContext) -> dict:
+    db, pid = ctx.db, ctx.program_id
+    if db.list_robots_entries(pid) and not ctx.force:
+        return {"skipped": True, "robots": len(db.list_robots_entries(pid)),
+                "reason": "web content facts exist"}
+    from ..platform.web_content_intel import WebContentIntelligenceEngine
+    engine = WebContentIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
+    targets = _targets(db, pid)
+    collected = 0
+    for target in targets:
+        await engine.collect(target["value"])
+        collected += 1
+    return {"robots": len(db.list_robots_entries(pid)),
+            "sitemap": len(db.list_sitemap_urls(pid)),
+            "parameters": len(db.list_web_parameters(pid)),
+            "technologies": len(db.list_technology_stacks(pid)),
+            "collected": collected}
+
+
 async def intelligence(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
     if db.list_scores(pid) and not ctx.force:
@@ -213,6 +270,12 @@ MODULES = [
     ModuleSpec("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
                [], recon),
     ModuleSpec("crawl", "Build an application map from recon assets.", ["recon"], crawl),
+    ModuleSpec("network", "Collect port, service, and network exposure facts.",
+               ["recon"], network),
+    ModuleSpec("email", "Collect mail routing, email authentication, and domain metadata.",
+               ["recon"], email),
+    ModuleSpec("web", "Collect robots, sitemap, favicon, technology, and parameters.",
+               ["recon"], web),
     ModuleSpec("intelligence", "Correlate assets and rank risk.", ["recon"], intelligence),
     ModuleSpec("takeover", "Verify takeover candidates from stored recon data.",
                ["recon"], takeover),

@@ -58,11 +58,15 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <nav>
 <a href="#overview" class="active">Overview</a>
 <a href="#intelligence">Intelligence</a>
+<a href="#network">Network</a>
 <a href="#domains">Domains</a>
 <a href="#dns">DNS</a>
 <a href="#certificates">Certificates</a>
 <a href="#technologies">Technologies</a>
 <a href="#applications">Applications</a>
+<a href="#whois">WHOIS</a>
+<a href="#email">Email</a>
+<a href="#web">Web</a>
 <a href="#apis">APIs</a>
 <a href="#javascript">JavaScript</a>
 <a href="#timeline">Timeline</a>
@@ -118,6 +122,37 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <td>{{ t.owner or "-" }}</td><td>{{ t.criticality }}</td></tr>{% endfor %}</table>
 </section>
 
+<section id="network"><h2>Network Intelligence</h2>
+<h3>Network Assets</h3>
+<table><tr><th>Asset</th><th>Type</th><th>ASN</th><th>Organization</th><th>Cloud</th><th>CDN</th><th>Last Seen</th></tr>
+{% for n in network_assets %}
+<tr><td>{{ n.asset_value }}</td><td>{{ n.asset_type }}</td><td>{{ n.asn or "-" }}</td>
+<td>{{ n.org or "-" }}</td><td>{{ n.cloud or "-" }}</td><td>{{ n.cdn or "-" }}</td>
+<td>{{ n.last_seen }}</td></tr>{% endfor %}</table>
+<h3>Discovered Services</h3>
+<table><tr><th>Asset</th><th>IP</th><th>Port</th><th>Service</th><th>Category</th><th>Version</th><th>Risk</th></tr>
+{% for s in network_services %}
+<tr><td>{{ s.asset_value }}</td><td>{{ s.ip }}</td><td>{{ s.port }}/{{ s.protocol }}</td>
+<td>{{ s.service }}</td><td>{{ s.category }}</td><td>{{ s.version or "-" }}</td>
+<td>{{ s.risk_level }}</td></tr>{% endfor %}</table>
+<h3>Network Exposures</h3>
+<table><tr><th>Asset</th><th>Exposure</th><th>Severity</th><th>Score</th><th>Last Seen</th></tr>
+{% for e in network_exposures %}
+<tr><td>{{ e.asset_value }}</td><td>{{ e.exposure_type }}</td><td>{{ e.severity }}</td>
+<td>{{ e.score }}</td><td>{{ e.last_seen }}</td></tr>{% endfor %}</table>
+<h3>Open Ports</h3>
+<table><tr><th>Asset</th><th>IP</th><th>Port</th><th>Service</th><th>Version</th><th>TLS</th><th>Banner</th></tr>
+{% for p in port_rows %}
+<tr><td>{{ p.asset_value }}</td><td>{{ p.ip }}</td><td>{{ p.port }}/{{ p.protocol }}</td>
+<td>{{ p.service or "-" }}</td><td>{{ p.version or "-" }}</td>
+<td>{{ "yes" if p.tls_enabled else "no" }}</td><td>{{ p.banner[:120] }}</td></tr>{% endfor %}</table>
+<h3>Service Fingerprints</h3>
+<table><tr><th>Asset</th><th>Port</th><th>Service</th><th>Version</th><th>Confidence</th></tr>
+{% for s in service_rows %}
+<tr><td>{{ s.asset_value }}</td><td>{{ s.port }}</td><td>{{ s.service or "-" }}</td>
+<td>{{ s.version or "-" }}</td><td>{{ s.confidence }}</td></tr>{% endfor %}</table>
+</section>
+
 <section id="domains"><h2>Domains</h2>
 <table><tr><th>Program</th><th>Domain</th><th>Owner</th><th>Criticality</th><th>Last Seen</th></tr>
 {% for d in domains %}
@@ -147,6 +182,69 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 {% for a in applications %}
 <tr><td>{{ a.asset_value }}</td><td>{{ a.name }}</td><td>{{ a.version or "-" }}</td>
 <td>{{ a.category }}</td><td>{{ a.source }}</td><td>{{ a.confidence }}</td></tr>{% endfor %}</table></section>
+
+<section id="whois"><h2>Domain Registration</h2>
+<table><tr><th>Domain</th><th>Registrar</th><th>Registrant</th><th>Country</th><th>Abuse</th><th>Nameservers</th><th>Fetched</th></tr>
+{% for w in whois_rows %}
+<tr><td>{{ w.domain }}</td><td>{{ w.registrar or "-" }}</td>
+<td>{{ w.registrant_org or "-" }}</td><td>{{ w.registrant_country or "-" }}</td>
+<td>{{ w.abuse_email or "-" }}</td><td>{{ w.nameservers | join(", ") }}</td>
+<td>{{ w.fetched_at }}</td></tr>{% endfor %}</table></section>
+
+<section id="email"><h2>Email Security Intelligence</h2>
+<h3>Mail Infrastructure</h3>
+<table><tr><th>Domain</th><th>Provider</th><th>Policy</th><th>MX</th><th>SPF</th><th>DMARC</th><th>DKIM</th><th>BIMI</th><th>Last Seen</th></tr>
+{% for e in email_infrastructure %}
+<tr><td>{{ e.domain }}</td><td>{{ e.provider or "-" }}</td><td>{{ e.policy or "-" }}</td>
+<td>{{ e.mx | join(", ") }}</td><td>{{ "yes" if e.spf else "no" }}</td>
+<td>{{ "yes" if e.dmarc else "no" }}</td><td>{{ e.dkim | length }}</td>
+<td>{{ "yes" if e.bimi else "no" }}</td><td>{{ e.last_seen }}</td></tr>{% endfor %}</table>
+<h3>Mail Security Findings</h3>
+<table><tr><th>Domain</th><th>Check</th><th>Severity</th><th>Score</th><th>Last Seen</th></tr>
+{% for f in email_findings %}
+<tr><td>{{ f.domain }}</td><td>{{ f.check }}</td><td>{{ f.severity }}</td>
+<td>{{ f.score }}</td><td>{{ f.last_seen }}</td></tr>{% endfor %}</table>
+<h3>Domain Metadata</h3>
+<table><tr><th>Domain</th><th>Registrar</th><th>Registrant</th><th>Country</th><th>ASN</th><th>Cloud</th><th>CDN</th></tr>
+{% for m in domain_metadata %}
+<tr><td>{{ m.domain }}</td><td>{{ m.registrar or "-" }}</td>
+<td>{{ m.registrant_org or "-" }}</td><td>{{ m.country or "-" }}</td>
+<td>{{ m.asn or "-" }}</td><td>{{ m.cloud or "-" }}</td><td>{{ m.cdn or "-" }}</td></tr>{% endfor %}</table>
+<h3>WHOIS History</h3>
+<table><tr><th>Domain</th><th>Registrar</th><th>Country</th><th>Nameservers</th><th>Observed</th></tr>
+{% for h in whois_history %}
+<tr><td>{{ h.domain }}</td><td>{{ h.registrar or "-" }}</td>
+<td>{{ h.country or "-" }}</td><td>{{ h.nameservers | join(", ") }}</td>
+<td>{{ h.observed_at }}</td></tr>{% endfor %}</table>
+</section>
+
+<section id="web"><h2>Web Intelligence</h2>
+<h3>Robots Entries</h3>
+<table><tr><th>Asset</th><th>Type</th><th>Path</th><th>Description</th></tr>
+{% for r in robots_entries %}
+<tr><td>{{ r.asset_value }}</td><td>{{ r.entry_type }}</td><td>{{ r.path }}</td>
+<td>{{ r.description or "-" }}</td></tr>{% endfor %}</table>
+<h3>Sitemap URLs</h3>
+<table><tr><th>Asset</th><th>URL</th><th>Priority</th><th>Last Modified</th><th>Change</th></tr>
+{% for u in sitemap_urls %}
+<tr><td>{{ u.asset_value }}</td><td>{{ u.url }}</td><td>{{ u.priority or "-" }}</td>
+<td>{{ u.lastmod or "-" }}</td><td>{{ u.change_type }}</td></tr>{% endfor %}</table>
+<h3>Parameters</h3>
+<table><tr><th>Asset</th><th>Method</th><th>Name</th><th>Class</th><th>Location</th></tr>
+{% for p in web_parameters %}
+<tr><td>{{ p.asset_value }}</td><td>{{ p.method }}</td><td>{{ p.name }}</td>
+<td>{{ p.parameter_type }}</td><td>{{ p.location }}</td></tr>{% endfor %}</table>
+<h3>Favicon Fingerprints</h3>
+<table><tr><th>Asset</th><th>SHA256</th><th>Size</th><th>Technology</th><th>Related Domains</th></tr>
+{% for f in favicon_fingerprints %}
+<tr><td>{{ f.asset_value }}</td><td>{{ f.sha256[:16] }}</td><td>{{ f.size }}</td>
+<td>{{ f.technology | join(", ") }}</td><td>{{ f.related_domains | join(", ") }}</td></tr>{% endfor %}</table>
+<h3>Technology Stack</h3>
+<table><tr><th>Asset</th><th>Name</th><th>Category</th><th>Version</th><th>Confidence</th></tr>
+{% for t in technology_stacks %}
+<tr><td>{{ t.asset_value }}</td><td>{{ t.name }}</td><td>{{ t.category }}</td>
+<td>{{ t.version or "-" }}</td><td>{{ t.confidence }}</td></tr>{% endfor %}</table>
+</section>
 
 <section id="apis"><h2>API Endpoints</h2>
 <table><tr><th>Method</th><th>Path</th><th>Auth</th><th>Source</th></tr>
@@ -367,10 +465,26 @@ def render(db) -> str:
     users = db.list_users()
     targets = []
     domains = []
+    network_assets = []
+    network_services = []
+    network_exposures = []
+    port_rows = []
+    service_rows = []
+    network_timeline = []
     dns_rows = []
     cert_rows = []
     tech_rows = []
     applications = []
+    whois_rows = []
+    email_infrastructure = []
+    email_findings = []
+    domain_metadata = []
+    whois_history = []
+    robots_entries = []
+    sitemap_urls = []
+    web_parameters = []
+    favicon_fingerprints = []
+    technology_stacks = []
     api_endpoints = []
     js_files = []
     relations = []
@@ -392,6 +506,22 @@ def render(db) -> str:
             for tech in db.list_tech(asset, limit=20):
                 tech_rows.append({**tech, "asset": asset})
         applications.extend(db.list_applications(pid, limit=100))
+        whois_rows.extend(db.list_whois(pid, limit=100))
+        email_infrastructure.extend(db.list_email_infrastructure(pid, limit=100))
+        email_findings.extend(db.list_mail_security_findings(pid, limit=200))
+        domain_metadata.extend(db.list_domain_metadata(pid, limit=100))
+        whois_history.extend(db.list_whois_history(pid, limit=100))
+        robots_entries.extend(db.list_robots_entries(pid, limit=200))
+        sitemap_urls.extend(db.list_sitemap_urls(pid, limit=300))
+        web_parameters.extend(db.list_web_parameters(pid, limit=300))
+        favicon_fingerprints.extend(db.list_favicon_fingerprints(pid, limit=100))
+        technology_stacks.extend(db.list_technology_stacks(pid, limit=300))
+        network_assets.extend(db.list_network_assets(pid, limit=100))
+        network_services.extend(db.list_network_services(pid, limit=200))
+        network_exposures.extend(db.list_network_exposures(pid, limit=200))
+        port_rows.extend(db.list_port_observations(pid, limit=200))
+        service_rows.extend(db.list_service_fingerprints(pid, limit=200))
+        network_timeline.extend(db.list_network_timeline(pid, limit=100))
         api_endpoints.extend(db.list_api_endpoints(pid, limit=100))
         js_files.extend(db.list_js_files(pid, limit=100))
         relations.extend(db.list_relations(pid, limit=200))
@@ -403,6 +533,22 @@ def render(db) -> str:
     cert_rows = cert_rows[:100]
     tech_rows = tech_rows[:200]
     applications = applications[:100]
+    whois_rows = whois_rows[:100]
+    email_infrastructure = email_infrastructure[:100]
+    email_findings = email_findings[:200]
+    domain_metadata = domain_metadata[:100]
+    whois_history = whois_history[:100]
+    robots_entries = robots_entries[:200]
+    sitemap_urls = sitemap_urls[:300]
+    web_parameters = web_parameters[:300]
+    favicon_fingerprints = favicon_fingerprints[:100]
+    technology_stacks = technology_stacks[:300]
+    network_assets = network_assets[:100]
+    network_services = network_services[:200]
+    network_exposures = network_exposures[:200]
+    port_rows = port_rows[:200]
+    service_rows = service_rows[:200]
+    network_timeline = network_timeline[:100]
     api_endpoints = api_endpoints[:200]
     js_files = js_files[:100]
     relations = relations[:300]
@@ -426,7 +572,17 @@ def render(db) -> str:
         intel_graph_svg=Markup(_intel_graph_svg(relations)),
         findings=findings, scans=scans, assets=assets, reports=reports, users=users,
         targets=targets, domains=domains, dns_rows=dns_rows, cert_rows=cert_rows,
-        tech_rows=tech_rows, applications=applications, api_endpoints=api_endpoints,
+        network_assets=network_assets, network_services=network_services,
+        network_exposures=network_exposures, port_rows=port_rows,
+        service_rows=service_rows, network_timeline=network_timeline,
+        tech_rows=tech_rows, applications=applications, whois_rows=whois_rows,
+        email_infrastructure=email_infrastructure,
+        email_findings=email_findings, domain_metadata=domain_metadata,
+        whois_history=whois_history, api_endpoints=api_endpoints,
+        robots_entries=robots_entries, sitemap_urls=sitemap_urls,
+        web_parameters=web_parameters,
+        favicon_fingerprints=favicon_fingerprints,
+        technology_stacks=technology_stacks,
         js_files=js_files, relations=relations, timeline=timeline, scores=scores,
         workflows=workflows,
         security_modules=security_modules, security_runs=security_runs,

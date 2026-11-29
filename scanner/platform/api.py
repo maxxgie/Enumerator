@@ -90,6 +90,14 @@ class WorkflowRunIn(BaseModel):
     checks: list[str] = Field(default_factory=list)
 
 
+class SecurityRunIn(BaseModel):
+    program_id: int
+    root: str
+    checks: list[str] = Field(default_factory=list)
+    assets: list[str] = Field(default_factory=list)
+    force: bool = False
+
+
 class RateLimiter:
     """Thread-safe fixed-window rate limiter keyed by API key.
 
@@ -184,6 +192,30 @@ class API:
                                   FingerprintDB.from_config(cfg.model_dump()),
                                   force=bool(b.get("force")),
                                   checks=b.get("checks") or None)
+            return 200, {"results": results}
+        if method == "GET" and path == "/api/security/modules":
+            from ..security import SecurityEngine
+            return 200, {"modules": SecurityEngine(self.db, 0, "").list_modules()}
+        if method == "GET" and path == "/api/security/runs":
+            pid = int((query.get("program_id") or ["0"])[0])
+            root = (query.get("root") or [""])[0]
+            check = (query.get("check") or [None])[0]
+            return 200, {"runs": self.db.list_security_runs(pid, root, check)}
+        if method == "GET" and path == "/api/security/evidence":
+            run_id = int((query.get("run_id") or ["0"])[0])
+            return 200, {"evidence": self.db.list_security_evidence(run_id or None)}
+        if method == "GET" and path == "/api/security/findings":
+            run_id = int((query.get("run_id") or ["0"])[0])
+            return 200, {"findings": self.db.list_security_findings(run_id or None)}
+        if method == "POST" and path == "/api/security/run":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..security import run_security_checks
+            b = body or {}
+            results = run_security_checks(
+                self.db, int(b["program_id"]), b["root"],
+                b.get("checks") or None, b.get("assets") or None,
+                force=bool(b.get("force")))
             return 200, {"results": results}
         if method == "POST" and path == "/api/webhook":
             return 200, {"received": True, "data": body}
@@ -510,6 +542,34 @@ def create_app(db: Database, auth, audit=None,
         results = await engine.run(body.modules or ["recon"])
         return {"results": [{"module": r.module, "status": r.status,
                              "result": r.result, "error": r.error} for r in results]}
+
+    @app.get("/api/security/modules")
+    def security_modules(user=Depends(require_key)):
+        from ..security import SecurityEngine
+        return {"modules": SecurityEngine(db, 0, "").list_modules()}
+
+    @app.get("/api/security/runs")
+    def security_runs(program_id: int = Query(...), root: str = Query(""),
+                      check: str | None = Query(default=None),
+                      user=Depends(require_key)):
+        return {"runs": db.list_security_runs(program_id, root, check)}
+
+    @app.get("/api/security/evidence")
+    def security_evidence(run_id: int = Query(...), user=Depends(require_key)):
+        return {"evidence": db.list_security_evidence(run_id)}
+
+    @app.get("/api/security/findings")
+    def security_findings(run_id: int = Query(...), user=Depends(require_key)):
+        return {"findings": db.list_security_findings(run_id)}
+
+    @app.post("/api/security/run")
+    async def security_run(body: SecurityRunIn,
+                           user=Depends(require_perm("scan:run"))):
+        from ..security import SecurityEngine
+        engine = SecurityEngine(db, body.program_id, body.root)
+        results = await engine.run(body.checks or list(engine.modules),
+                                   body.assets or None, force=body.force)
+        return {"results": results}
 
     @app.get("/api/reports")
     def reports(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),

@@ -59,6 +59,7 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <a href="#overview" class="active">Overview</a>
 <a href="#intelligence">Intelligence</a>
 <a href="#workflows">Workflows</a>
+<a href="#security">Security Checks</a>
 <a href="#findings">Findings</a>
 <a href="#scans">Scans</a>
 <a href="#assets">Assets</a>
@@ -108,6 +109,24 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 {% for w in workflows %}
 <tr><td>{{ w.program_id }}</td><td>{{ w.root }}</td><td>{{ w.module }}</td>
 <td>{{ w.status }}</td><td>{{ w.updated_at }}</td></tr>{% endfor %}</table></section>
+
+<section id="security"><h2>Security Checks V2</h2>
+<h3>Available Modules</h3>
+<table><tr><th>Module</th><th>Version</th><th>Risk</th><th>Description</th></tr>
+{% for m in security_modules %}
+<tr><td>{{ m.name }}</td><td>{{ m.version }}</td><td>{{ m.risk_category }}</td>
+<td>{{ m.description }}</td></tr>{% endfor %}</table>
+<h3>Recent Runs</h3>
+<table><tr><th>Check</th><th>Asset</th><th>Status</th><th>Progress</th><th>Started</th></tr>
+{% for r in security_runs %}
+<tr><td>{{ r.check_name }}</td><td>{{ r.asset }}</td><td>{{ r.status }}</td>
+<td>{{ r.progress }}</td><td>{{ r.started_at }}</td></tr>{% endfor %}</table>
+<h3>Findings and Evidence</h3>
+<table><tr><th>Check</th><th>Asset</th><th>Finding</th><th>Severity</th></tr>
+{% for f in security_findings %}
+<tr><td>{{ f.check_name }}</td><td>{{ f.asset }}</td><td>{{ f.title }}</td>
+<td>{{ f.severity }}</td></tr>{% endfor %}</table>
+</section>
 
 <section id="findings"><h2>Recent Findings</h2>
 <table><tr><th>Subdomain</th><th>Service</th><th>Status</th><th>Severity</th>
@@ -249,6 +268,10 @@ def render(db) -> str:
         targets.extend(db.list_targets(p["id"], limit=50))
     targets = targets[:100]
     workflows = db.workflow_states()
+    security_modules = db.list_security_checks()
+    security_runs = db.list_security_runs(limit=50)
+    security_findings = db.list_security_findings(limit=50)
+    security_evidence = db.list_security_evidence(limit=50)
     sev_pairs = sorted(severity.items(), key=lambda x: -x[1])
     prov_pairs = sorted(providers.items(), key=lambda x: -x[1])
     stats = dict(stats)
@@ -261,6 +284,8 @@ def render(db) -> str:
         graph_svg=Markup(_graph_svg(findings)),
         findings=findings, scans=scans, assets=assets, reports=reports, users=users,
         targets=targets, workflows=workflows,
+        security_modules=security_modules, security_runs=security_runs,
+        security_findings=security_findings, security_evidence=security_evidence,
         roles={k: sorted(v) for k, v in ROLES.items()},
         settings_json=json.dumps(stats, indent=2))
 

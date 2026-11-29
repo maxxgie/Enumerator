@@ -1319,18 +1319,52 @@ def workflow_takeover(target, config, db, program_id, force, output, authorize):
     _workflow_run(target, config, db, program_id, force, (), output, ["takeover"], authorize)
 
 
-@workflow.command("security")
-@click.argument("target")
-@click.option("--config", default="scanner/config.yaml")
-@click.option("--db", default="scanner.db")
-@click.option("--program", "program_id", type=int, default=None)
-@click.option("--force", is_flag=True)
-@click.option("--check", "check", multiple=True,
-              type=click.Choice(["headers", "tls", "cors", "csp", "info"]))
-@click.option("--output", default=None)
-@click.option("--authorize", is_flag=True)
-def workflow_security(target, config, db, program_id, force, check, output, authorize):
-    _workflow_run(target, config, db, program_id, force, check, output, ["security"], authorize)
+def _security_run(target: str, config: str, db: str, program_id: int | None,
+                  force: bool, checks: list[str], authorize: bool) -> None:
+    from .security import run_security_checks
+    try:
+        cfg = load_config(config)
+    except ValueError as exc:
+        console.print(f"[bold red]CONFIG ERROR:[/bold red]\n{exc}")
+        raise SystemExit(1)
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    try:
+        enforce(target, cfg.model_dump(), "scan", authorized_flag=authorize)
+        results = run_security_checks(database, pid, target, checks or None,
+                                      force=force)
+    except (AuthorizationError, ScopeError) as exc:
+        console.print(f"[bold red]AUTHORIZATION/SCOPE ERROR:[/bold red] {exc}")
+        raise SystemExit(1)
+    finally:
+        database.close()
+    for r in results:
+        console.print(f"[bold]{r.get('check')}[/bold] {r.get('asset')}: "
+                      f"{r.get('status')} {r.get('details') or r.get('error') or ''}")
+
+
+@click.group("security")
+def security_cli() -> None:
+    """Run individual Security Checks V2 modules."""
+
+
+def _security_command(name: str):
+    @click.command()
+    @click.argument("target")
+    @click.option("--config", default="scanner/config.yaml")
+    @click.option("--db", default="scanner.db")
+    @click.option("--program", "program_id", type=int, default=None)
+    @click.option("--force", is_flag=True)
+    @click.option("--authorize", is_flag=True)
+    def _cmd(target, config, db, program_id, force, authorize):
+        checks = None if name == "all" else [name]
+        _security_run(target, config, db, program_id, force, checks, authorize)
+    return _cmd
+
+
+for _name in ("auth", "authz", "misconfig", "disclosure", "headers", "tls",
+              "csp", "cors", "all"):
+    security_cli.add_command(_security_command(_name), name=_name)
 
 
 @workflow.command("report")
@@ -1382,7 +1416,7 @@ scan.add_command(workflow_recon, name="recon")
 scan.add_command(workflow_crawl, name="crawl")
 scan.add_command(workflow_intelligence, name="intelligence")
 scan.add_command(workflow_takeover, name="takeover")
-scan.add_command(workflow_security, name="security")
+scan.add_command(security_cli, name="security")
 scan.add_command(workflow_report, name="report")
 
 cli.add_command(scan)

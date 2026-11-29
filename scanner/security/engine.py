@@ -1,0 +1,192 @@
+"""Security Checks V2 engine.
+
+Independent, database-backed security modules. Each module can run alone or as
+part of a set, reuses recon assets, and emits standardized evidence, findings,
+recommendations, and check results.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from ..core.db import Database
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class SecurityContext:
+    db: Database
+    program_id: int
+    root: str
+    asset: str
+    run_id: int
+    scan_id: int
+    transport: object | None = None
+    timeout: float = 15.0
+
+
+@dataclass
+class ModuleOutput:
+    status: str = "unknown"
+    score: int = 0
+    details: dict = field(default_factory=dict)
+    evidence: list[dict] = field(default_factory=list)
+    findings: list[dict] = field(default_factory=list)
+    recommendations: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class SecurityModule:
+    name: str
+    description: str
+    version: str
+    dependencies: list[str]
+    required_input: list[str]
+    risk_category: str
+    asset_types: list[str]
+    runner: object
+
+
+class SecurityEngine:
+    def __init__(self, db: Database, program_id: int, root: str):
+        self.db = db
+        self.program_id = program_id
+        self.root = root
+        self.modules = {m.name: m for m in self._default_modules()}
+        self._register_defaults()
+
+    def _default_modules(self) -> list[SecurityModule]:
+        from .modules import MODULES
+        return MODULES
+
+    def _register_defaults(self) -> None:
+        for m in self.modules.values():
+            self.db.register_security_check(
+                m.name, m.description, m.version, m.dependencies,
+                m.required_input, m.risk_category, m.asset_types)
+            for rule in getattr(m.runner, "rules", []):
+                self.db.add_security_rule(m.name, rule["id"], rule["title"],
+                                          rule.get("description", ""),
+                                          rule.get("severity", "informational"),
+                                          rule.get("remediation", ""),
+                                          rule.get("cwe", ""),
+                                          rule.get("cvss", ""),
+                                          rule.get("references"))
+
+    def list_modules(self) -> list[dict]:
+        return self.db.list_security_checks()
+
+    def status(self, check_name: str | None = None) -> list[dict]:
+        return self.db.list_security_runs(self.program_id, self.root, check_name)
+
+    def _assets(self) -> list[str]:
+        rows = [t for t in self.db.list_targets(self.program_id)
+                if t["type"] == "subdomain"]
+        return [t["value"] for t in rows]
+
+    async def run(self, check_names: list[str], assets: list[str] | None = None,
+                  transport=None, force: bool = False) -> list[dict]:
+        names = check_names or list(self.modules)
+        selected_assets = assets or self._assets()
+        if not selected_assets:
+            raise ValueError("no recon assets; run recon first")
+        domain_id = self.db.upsert_domain(self.root)
+        scan_id = self.db.record_scan(domain_id, {"total": len(selected_assets)},
+                                      _now())
+        results = []
+        for name in names:
+            module = self.modules.get(name)
+            if module is None:
+                results.append({"check": name, "status": "failed",
+                                "error": "unknown module"})
+                continue
+            for asset in selected_assets:
+                existing = self.db.list_security_runs(
+                    self.program_id, self.root, name)
+                if (not force and existing
+                        and any(r["asset"] == asset and r["status"] == "completed"
+                                for r in existing)):
+                    results.append({"check": name, "asset": asset,
+                                    "status": "skipped"})
+                    continue
+                results.append(await self._run_one(module, asset, scan_id,
+                                                   transport))
+        return results
+
+    async def _run_one(self, module: SecurityModule, asset: str, scan_id: int,
+                       transport) -> dict:
+        run_id = self.db.create_security_run(module.name, self.program_id,
+                                             self.root, asset)
+        ctx = SecurityContext(self.db, self.program_id, self.root, asset,
+                              run_id, scan_id, transport)
+        try:
+            if transport is not None:
+                import httpx
+                async with httpx.AsyncClient(timeout=ctx.timeout,
+                                             follow_redirects=True,
+                                             transport=transport) as client:
+                    out = await module.runner.run(ctx, client)
+            else:
+                import httpx
+                async with httpx.AsyncClient(timeout=ctx.timeout,
+                                             follow_redirects=True) as client:
+                    out = await module.runner.run(ctx, client)
+            evidence_ids = []
+            for ev in out.evidence:
+                evidence_ids.append(self.db.add_security_evidence(
+                    run_id, module.name, asset, ev.get("url", ""),
+                    ev.get("source", "security"), ev.get("description", ""),
+                    ev.get("raw_data", ""), ev.get("parsed_data"),
+                    ev.get("severity", "informational"),
+                    int(ev.get("confidence", 50))))
+            finding_ids = []
+            for f in out.findings:
+                ev_id = evidence_ids[f.get("evidence_index", 0)] if evidence_ids else None
+                payload = {
+                    "subdomain": asset, "status": "vulnerable",
+                    "service": f.get("title"), "severity": f.get("severity"),
+                    "confidence": f.get("confidence", 50),
+                    "evidence": f.get("description", ""),
+                    "risk": {"severity": f.get("severity", "informational")},
+                }
+                existing_id = self.db.record_finding(scan_id, payload,
+                                                     self.program_id)
+                finding_ids.append(self.db.add_security_finding(
+                    run_id, f["title"], asset, f.get("description", ""),
+                    f.get("severity", "informational"),
+                    int(f.get("confidence", 50)), f.get("endpoint", ""),
+                    ev_id, f.get("cwe", ""), f.get("cvss", ""),
+                    f.get("remediation", ""), f.get("references"),
+                    existing_id))
+            for rec in out.recommendations:
+                self.db.add_security_recommendation(
+                    module.name, asset, rec["title"], rec.get("body", ""),
+                    rec.get("priority", "medium"))
+            self.db.add_check_result(run_id, module.name, asset, out.status,
+                                     out.score, out.details)
+            result = {"check": module.name, "asset": asset, "status": "completed",
+                      "score": out.score, "evidence": len(evidence_ids),
+                      "findings": len(finding_ids),
+                      "details": out.details}
+            self.db.update_security_run(run_id, "completed", 100, result)
+            return result
+        except Exception as exc:  # noqa: BLE001
+            self.db.update_security_run(run_id, "failed", 0,
+                                        {"error": str(exc)}, str(exc))
+            return {"check": module.name, "asset": asset, "status": "failed",
+                    "error": str(exc)}
+
+
+def run_security_checks(db: Database, program_id: int, root: str,
+                        checks: list[str] | None = None,
+                        assets: list[str] | None = None,
+                        transport=None, force: bool = False) -> list[dict]:
+    engine = SecurityEngine(db, program_id, root)
+    return asyncio.run(engine.run(checks or list(engine.modules), assets,
+                                  transport, force))

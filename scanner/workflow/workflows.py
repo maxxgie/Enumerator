@@ -125,7 +125,7 @@ async def takeover(ctx: WorkflowContext) -> dict:
 SECURITY_CHECKS = ["headers", "tls", "cors", "csp", "info"]
 
 
-async def security(ctx: WorkflowContext) -> dict:
+async def security_legacy(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
     checks = ctx.checks or SECURITY_CHECKS
     if db.list_intel(pid, kind="security") and not ctx.force:
@@ -194,6 +194,19 @@ async def reporting(ctx: WorkflowContext) -> dict:
     from ..reporting import web
     dash = web.save(db, str(__import__("pathlib").Path(out) / "dashboard.html"))
     return {"reports": saved, "dashboard": dash, "findings": len(findings)}
+
+
+async def security(ctx: WorkflowContext) -> dict:
+    from ..security import run_security_checks
+    db, pid = ctx.db, ctx.program_id
+    if db.list_security_runs(pid, ctx.root) and not ctx.force:
+        return {"skipped": True, "reason": "security runs exist"}
+    checks = ctx.checks or None
+    results = run_security_checks(db, pid, ctx.root, checks,
+                                  force=ctx.force)
+    return {"runs": len(results), "checks": checks or "all",
+            "findings": len(db.list_security_findings()),
+            "evidence": len(db.list_security_evidence())}
 
 
 MODULES = [

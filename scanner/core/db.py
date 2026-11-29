@@ -249,6 +249,125 @@ class Job(Base):
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class SecurityCheck(Base):
+    __tablename__ = "security_checks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    version: Mapped[str] = mapped_column(String, default="1.0")
+    dependencies: Mapped[str] = mapped_column(Text, default="[]")
+    required_input: Mapped[str] = mapped_column(Text, default="[]")
+    risk_category: Mapped[str] = mapped_column(String, default="")
+    asset_types: Mapped[str] = mapped_column(Text, default="[]")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SecurityCheckRun(Base):
+    __tablename__ = "security_check_runs"
+    __table_args__ = (Index("ix_security_run_program", "program_id"),
+                      Index("ix_security_run_check", "check_name"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    check_name: Mapped[str] = mapped_column(String, nullable=False)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    root: Mapped[str] = mapped_column(String, default="")
+    asset: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="running")
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class SecurityEvidence(Base):
+    __tablename__ = "security_evidence"
+    __table_args__ = (Index("ix_security_evidence_run", "run_id"),
+                      Index("ix_security_evidence_asset", "asset"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(Integer, ForeignKey("security_check_runs.id"))
+    check_name: Mapped[str] = mapped_column(String, default="")
+    asset: Mapped[str] = mapped_column(String, default="")
+    url: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="security")
+    description: Mapped[str] = mapped_column(Text, default="")
+    raw_data: Mapped[str] = mapped_column(Text, default="")
+    parsed_data: Mapped[str] = mapped_column(Text, default="{}")
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SecurityFinding(Base):
+    __tablename__ = "security_findings"
+    __table_args__ = (Index("ix_security_finding_run", "run_id"),
+                      Index("ix_security_finding_severity", "severity"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(Integer, ForeignKey("security_check_runs.id"))
+    finding_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str] = mapped_column(String, nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    asset: Mapped[str] = mapped_column(String, default="")
+    endpoint: Mapped[str] = mapped_column(String, default="")
+    evidence_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cwe: Mapped[str] = mapped_column(String, default="")
+    cvss: Mapped[str] = mapped_column(String, default="")
+    remediation: Mapped[str] = mapped_column(Text, default="")
+    references: Mapped[str] = mapped_column(Text, default="[]")
+    workflow_status: Mapped[str] = mapped_column(String, default="new")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SecurityRecommendation(Base):
+    __tablename__ = "security_recommendations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    check_name: Mapped[str] = mapped_column(String, default="")
+    asset: Mapped[str] = mapped_column(String, default="")
+    title: Mapped[str] = mapped_column(String, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[str] = mapped_column(String, default="medium")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SecurityRule(Base):
+    __tablename__ = "security_rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    check_name: Mapped[str] = mapped_column(String, default="")
+    rule_id: Mapped[str] = mapped_column(String, default="")
+    title: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    remediation: Mapped[str] = mapped_column(Text, default="")
+    cwe: Mapped[str] = mapped_column(String, default="")
+    cvss: Mapped[str] = mapped_column(String, default="")
+    references: Mapped[str] = mapped_column(Text, default="[]")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class CheckResult(Base):
+    __tablename__ = "security_check_results"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(Integer, ForeignKey("security_check_runs.id"))
+    check_name: Mapped[str] = mapped_column(String, default="")
+    asset: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="unknown")
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    details: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SecurityEvidenceAttachment(Base):
+    __tablename__ = "security_evidence_attachments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    evidence_id: Mapped[int] = mapped_column(Integer, ForeignKey("security_evidence.id"))
+    kind: Mapped[str] = mapped_column(String, default="file")
+    path: Mapped[str] = mapped_column(String, default="")
+    digest: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class Meta(Base):
     __tablename__ = "meta"
     key: Mapped[str] = mapped_column(String, primary_key=True)
@@ -700,7 +819,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "8"
+SCHEMA_VERSION = "9"
 
 
 class Database:
@@ -872,6 +991,257 @@ class Database:
                                  "module": parts[3]})
                     out.append(item)
         return out
+
+    def register_security_check(self, name: str, description: str = "",
+                                version: str = "1.0",
+                                dependencies: list[str] | None = None,
+                                required_input: list[str] | None = None,
+                                risk_category: str = "",
+                                asset_types: list[str] | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(SecurityCheck).where(
+                SecurityCheck.name == name)).scalar_one_or_none()
+            if row:
+                row.description = description
+                row.version = version
+                row.dependencies = json.dumps(dependencies or [])
+                row.required_input = json.dumps(required_input or [])
+                row.risk_category = risk_category
+                row.asset_types = json.dumps(asset_types or [])
+                s.commit()
+                return row.id
+            row = SecurityCheck(name=name, description=description,
+                                version=version,
+                                dependencies=json.dumps(dependencies or []),
+                                required_input=json.dumps(required_input or []),
+                                risk_category=risk_category,
+                                asset_types=json.dumps(asset_types or []))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_security_checks(self) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(SecurityCheck).order_by(
+                SecurityCheck.name)).scalars().all()
+            return [{"id": r.id, "name": r.name, "description": r.description,
+                     "version": r.version,
+                     "dependencies": json.loads(r.dependencies or "[]"),
+                     "required_input": json.loads(r.required_input or "[]"),
+                     "risk_category": r.risk_category,
+                     "asset_types": json.loads(r.asset_types or "[]"),
+                     "enabled": r.enabled} for r in rows]
+
+    def create_security_run(self, check_name: str, program_id: int,
+                            root: str = "", asset: str = "") -> int:
+        with self.session() as s:
+            r = SecurityCheckRun(check_name=check_name, program_id=program_id,
+                                 root=root, asset=asset, status="running",
+                                 started_at=_now())
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def update_security_run(self, run_id: int, status: str,
+                            progress: int | None = None,
+                            result: dict | None = None,
+                            error: str | None = None) -> None:
+        with self.session() as s:
+            r = s.get(SecurityCheckRun, run_id)
+            if not r:
+                return
+            r.status = status
+            if progress is not None:
+                r.progress = progress
+            if result is not None:
+                r.result = json.dumps(result, default=str)
+            if error is not None:
+                r.error = error[:4000]
+            if status in ("completed", "failed"):
+                r.finished_at = _now()
+            r.updated_at = _now() if hasattr(r, "updated_at") else r.started_at
+            s.commit()
+
+    def add_security_evidence(self, run_id: int, check_name: str, asset: str,
+                              url: str, source: str, description: str,
+                              raw_data: str = "", parsed_data: dict | None = None,
+                              severity: str = "informational",
+                              confidence: int = 50) -> int:
+        with self.session() as s:
+            e = SecurityEvidence(run_id=run_id, check_name=check_name,
+                                 asset=asset, url=url, source=source,
+                                 description=description,
+                                 raw_data=raw_data[:20000],
+                                 parsed_data=json.dumps(parsed_data or {}, default=str),
+                                 severity=severity, confidence=confidence)
+            s.add(e)
+            s.commit()
+            return e.id
+
+    def add_security_finding(self, run_id: int, title: str, asset: str,
+                             description: str = "", severity: str = "informational",
+                             confidence: int = 50, endpoint: str = "",
+                             evidence_id: int | None = None, cwe: str = "",
+                             cvss: str = "", remediation: str = "",
+                             references: list[str] | None = None,
+                             finding_id: int | None = None) -> int:
+        with self.session() as s:
+            f = SecurityFinding(run_id=run_id, finding_id=finding_id,
+                                title=title, description=description,
+                                severity=severity, confidence=confidence,
+                                asset=asset, endpoint=endpoint,
+                                evidence_id=evidence_id, cwe=cwe, cvss=cvss,
+                                remediation=remediation,
+                                references=json.dumps(references or []))
+            s.add(f)
+            s.commit()
+            return f.id
+
+    def add_security_recommendation(self, check_name: str, asset: str,
+                                    title: str, body: str,
+                                    priority: str = "medium") -> int:
+        with self.session() as s:
+            r = SecurityRecommendation(check_name=check_name, asset=asset,
+                                       title=title, body=body, priority=priority)
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def add_security_rule(self, check_name: str, rule_id: str, title: str,
+                          description: str = "", severity: str = "informational",
+                          remediation: str = "", cwe: str = "", cvss: str = "",
+                          references: list[str] | None = None) -> int:
+        with self.session() as s:
+            r = SecurityRule(check_name=check_name, rule_id=rule_id,
+                             title=title, description=description,
+                             severity=severity, remediation=remediation,
+                             cwe=cwe, cvss=cvss,
+                             references=json.dumps(references or []))
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def list_security_rules(self, check_name: str | None = None) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SecurityRule)
+            if check_name:
+                stmt = stmt.where(SecurityRule.check_name == check_name)
+            rows = s.execute(stmt.order_by(SecurityRule.id)).scalars().all()
+            return [{"id": r.id, "check_name": r.check_name, "rule_id": r.rule_id,
+                     "title": r.title, "description": r.description,
+                     "severity": r.severity, "remediation": r.remediation,
+                     "cwe": r.cwe, "cvss": r.cvss,
+                     "references": json.loads(r.references or "[]"),
+                     "enabled": r.enabled} for r in rows]
+
+    def add_check_result(self, run_id: int, check_name: str, asset: str,
+                         status: str, score: int = 0,
+                         details: dict | None = None) -> int:
+        with self.session() as s:
+            r = CheckResult(run_id=run_id, check_name=check_name, asset=asset,
+                            status=status, score=score,
+                            details=json.dumps(details or {}, default=str))
+            s.add(r)
+            s.commit()
+            return r.id
+
+    def add_evidence_attachment(self, evidence_id: int, kind: str, path: str,
+                                digest: str = "") -> int:
+        with self.session() as s:
+            a = SecurityEvidenceAttachment(evidence_id=evidence_id, kind=kind,
+                                           path=path, digest=digest)
+            s.add(a)
+            s.commit()
+            return a.id
+
+    def list_security_runs(self, program_id: int | None = None,
+                           root: str | None = None,
+                           check_name: str | None = None,
+                           limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SecurityCheckRun)
+            if program_id is not None:
+                stmt = stmt.where(SecurityCheckRun.program_id == program_id)
+            if root:
+                stmt = stmt.where(SecurityCheckRun.root == root)
+            if check_name:
+                stmt = stmt.where(SecurityCheckRun.check_name == check_name)
+            rows = s.execute(stmt.order_by(SecurityCheckRun.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "check_name": r.check_name,
+                     "program_id": r.program_id, "root": r.root, "asset": r.asset,
+                     "status": r.status, "progress": r.progress,
+                     "result": json.loads(r.result or "{}"), "error": r.error,
+                     "started_at": r.started_at, "finished_at": r.finished_at}
+                    for r in rows]
+
+    def list_security_evidence(self, run_id: int | None = None,
+                               asset: str | None = None,
+                               check_name: str | None = None,
+                               limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SecurityEvidence)
+            if run_id is not None:
+                stmt = stmt.where(SecurityEvidence.run_id == run_id)
+            if asset:
+                stmt = stmt.where(SecurityEvidence.asset == asset)
+            if check_name:
+                stmt = stmt.where(SecurityEvidence.check_name == check_name)
+            rows = s.execute(stmt.order_by(SecurityEvidence.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "run_id": r.run_id, "check_name": r.check_name,
+                     "asset": r.asset, "url": r.url, "source": r.source,
+                     "description": r.description, "raw_data": r.raw_data,
+                     "parsed_data": json.loads(r.parsed_data or "{}"),
+                     "severity": r.severity, "confidence": r.confidence,
+                     "created_at": r.created_at} for r in rows]
+
+    def list_security_findings(self, run_id: int | None = None,
+                               asset: str | None = None,
+                               limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SecurityFinding)
+            if run_id is not None:
+                stmt = stmt.where(SecurityFinding.run_id == run_id)
+            if asset:
+                stmt = stmt.where(SecurityFinding.asset == asset)
+            rows = s.execute(stmt.order_by(SecurityFinding.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "run_id": r.run_id, "finding_id": r.finding_id,
+                     "title": r.title, "description": r.description,
+                     "severity": r.severity, "confidence": r.confidence,
+                     "asset": r.asset, "endpoint": r.endpoint,
+                     "evidence_id": r.evidence_id, "cwe": r.cwe, "cvss": r.cvss,
+                     "remediation": r.remediation,
+                     "references": json.loads(r.references or "[]"),
+                     "workflow_status": r.workflow_status,
+                     "created_at": r.created_at, "updated_at": r.updated_at}
+                    for r in rows]
+
+    def list_security_recommendations(self, asset: str | None = None,
+                                      limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SecurityRecommendation)
+            if asset:
+                stmt = stmt.where(SecurityRecommendation.asset == asset)
+            rows = s.execute(stmt.order_by(SecurityRecommendation.id.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": r.id, "check_name": r.check_name, "asset": r.asset,
+                     "title": r.title, "body": r.body, "priority": r.priority,
+                     "created_at": r.created_at} for r in rows]
+
+    def search_security_evidence(self, query: str, limit: int = 100) -> list[dict]:
+        like = f"%{query.lower()}%"
+        with self.session() as s:
+            rows = s.execute(select(SecurityEvidence).where(
+                func.lower(SecurityEvidence.description).like(like) |
+                func.lower(SecurityEvidence.raw_data).like(like) |
+                func.lower(SecurityEvidence.asset).like(like)).order_by(
+                SecurityEvidence.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "run_id": r.run_id, "check_name": r.check_name,
+                     "asset": r.asset, "description": r.description,
+                     "severity": r.severity, "created_at": r.created_at}
+                    for r in rows]
 
     def stats(self) -> dict:
         with self.session() as s:

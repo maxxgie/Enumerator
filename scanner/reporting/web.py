@@ -57,8 +57,10 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 </header>
 <nav>
 <a href="#overview" class="active">Overview</a>
+<a href="#asset-intel">Asset Intel</a>
 <a href="#intelligence">Intelligence</a>
 <a href="#network">Network</a>
+<a href="#recon">Recon</a>
 <a href="#domains">Domains</a>
 <a href="#dns">DNS</a>
 <a href="#certificates">Certificates</a>
@@ -66,6 +68,7 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <a href="#applications">Applications</a>
 <a href="#whois">WHOIS</a>
 <a href="#email">Email</a>
+<a href="#crawl">Crawl</a>
 <a href="#web">Web</a>
 <a href="#apis">APIs</a>
 <a href="#javascript">JavaScript</a>
@@ -109,6 +112,15 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <input id="q" placeholder="filter findings (e.g. high)"><button onclick="saveSearch()">Save</button>
 <div id="savedList"></div>
 </div>
+</section>
+
+<section id="asset-intel"><h2>Asset Intelligence</h2>
+<table><tr><th>ID</th><th>Asset</th><th>Type</th><th>Criticality</th><th>Owner</th><th>Status</th><th>Tags</th><th>Last Seen</th></tr>
+{% for a in asset_intel_rows %}
+<tr><td>{{ a.id }}</td><td>{{ a.value }}</td><td>{{ a.type }}</td>
+<td>{{ a.criticality }}</td><td>{{ a.owner or "-" }}</td>
+<td>{{ a.status }}</td><td>{{ a.tags | join(", ") }}</td>
+<td>{{ a.last_seen }}</td></tr>{% endfor %}</table>
 </section>
 
 <section id="intelligence"><h2>Attack Surface Intelligence</h2>
@@ -216,6 +228,56 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <tr><td>{{ h.domain }}</td><td>{{ h.registrar or "-" }}</td>
 <td>{{ h.country or "-" }}</td><td>{{ h.nameservers | join(", ") }}</td>
 <td>{{ h.observed_at }}</td></tr>{% endfor %}</table>
+</section>
+
+<section id="recon"><h2>Reconnaissance</h2>
+<h3>Source Runs</h3>
+<table><tr><th>ID</th><th>Kind</th><th>Query</th><th>Status</th><th>Results</th><th>Finished</th></tr>
+{% for s in recon_sources %}
+<tr><td>{{ s.id }}</td><td>{{ s.kind }}</td><td>{{ s.query }}</td>
+<td>{{ s.status }}</td><td>{{ s.result_count }}</td>
+<td>{{ s.finished_at or "-" }}</td></tr>{% endfor %}</table>
+<h3>Assets</h3>
+<table><tr><th>Asset</th><th>Source</th><th>Confidence</th></tr>
+{% for r in recon_results %}
+<tr><td>{{ r.asset_value }}</td><td>{{ r.source_id }}</td>
+<td>{{ r.confidence }}</td></tr>{% endfor %}</table>
+<h3>IP Assets</h3>
+<table><tr><th>IP</th><th>ASN</th><th>Organization</th><th>Ports</th><th>Services</th><th>Source</th></tr>
+{% for i in ip_assets %}
+<tr><td>{{ i.ip }}</td><td>{{ i.asn or "-" }}</td><td>{{ i.org or "-" }}</td>
+<td>{{ i.ports | join(", ") }}</td><td>{{ i.services | join(", ") }}</td>
+<td>{{ i.source }}</td></tr>{% endfor %}</table>
+<h3>Technology Hits</h3>
+<table><tr><th>Asset</th><th>Technology</th><th>Version</th><th>Source</th><th>Confidence</th></tr>
+{% for t in tech_hits %}
+<tr><td>{{ t.asset_value }}</td><td>{{ t.technology }}</td>
+<td>{{ t.version or "-" }}</td><td>{{ t.source }}</td>
+<td>{{ t.confidence }}</td></tr>{% endfor %}</table>
+</section>
+
+<section id="crawl"><h2>Crawl Inventory</h2>
+<h3>Jobs</h3>
+<table><tr><th>ID</th><th>Seed</th><th>Status</th><th>Pages</th><th>URLs</th><th>Params</th><th>Forms</th><th>Finished</th></tr>
+{% for j in crawl_jobs %}
+<tr><td>{{ j.id }}</td><td>{{ j.seed }}</td><td>{{ j.status }}</td>
+<td>{{ j.pages }}</td><td>{{ j.urls }}</td><td>{{ j.params }}</td>
+<td>{{ j.forms }}</td><td>{{ j.finished_at or "-" }}</td></tr>{% endfor %}</table>
+<h3>URLs</h3>
+<table><tr><th>ID</th><th>Job</th><th>Depth</th><th>Priority</th><th>Status</th><th>URL</th><th>Error</th></tr>
+{% for u in crawl_urls %}
+<tr><td>{{ u.id }}</td><td>{{ u.job_id }}</td><td>{{ u.depth }}</td>
+<td>{{ u.priority }}</td><td>{{ u.status }}</td><td>{{ u.url }}</td>
+<td>{{ u.error or "-" }}</td></tr>{% endfor %}</table>
+<h3>Parameters</h3>
+<table><tr><th>URL ID</th><th>Location</th><th>Name</th></tr>
+{% for p in crawl_params %}
+<tr><td>{{ p.url_id }}</td><td>{{ p.location }}</td><td>{{ p.name }}</td></tr>{% endfor %}</table>
+<h3>Forms</h3>
+<table><tr><th>URL ID</th><th>Method</th><th>Action</th><th>Fields</th></tr>
+{% for f in crawl_forms %}
+<tr><td>{{ f.url_id }}</td><td>{{ f.method }}</td><td>{{ f.action }}</td>
+<td>{{ f.fields | length }}</td></tr>{% endfor %}</table>
 </section>
 
 <section id="web"><h2>Web Intelligence</h2>
@@ -480,6 +542,14 @@ def render(db) -> str:
     email_findings = []
     domain_metadata = []
     whois_history = []
+    crawl_jobs = []
+    crawl_urls = []
+    crawl_params = []
+    crawl_forms = []
+    recon_sources = []
+    recon_results = []
+    ip_assets = []
+    tech_hits = []
     robots_entries = []
     sitemap_urls = []
     web_parameters = []
@@ -490,6 +560,7 @@ def render(db) -> str:
     relations = []
     timeline = []
     scores = []
+    asset_intel_rows = []
     programs = db.list_programs()
     for p in programs:
         pid = p["id"]
@@ -511,6 +582,14 @@ def render(db) -> str:
         email_findings.extend(db.list_mail_security_findings(pid, limit=200))
         domain_metadata.extend(db.list_domain_metadata(pid, limit=100))
         whois_history.extend(db.list_whois_history(pid, limit=100))
+        crawl_jobs.extend(db.list_crawl_jobs(pid, limit=50))
+        crawl_urls.extend(db.list_crawl_urls(pid, limit=200))
+        crawl_params.extend(db.list_crawl_params(pid, limit=300))
+        crawl_forms.extend(db.list_crawl_forms(pid, limit=200))
+        recon_sources.extend(db.list_recon_sources(pid, limit=50))
+        recon_results.extend(db.list_recon_results(pid, limit=300))
+        ip_assets.extend(db.list_ip_assets(pid, limit=100))
+        tech_hits.extend(db.list_tech_hits(pid, limit=300))
         robots_entries.extend(db.list_robots_entries(pid, limit=200))
         sitemap_urls.extend(db.list_sitemap_urls(pid, limit=300))
         web_parameters.extend(db.list_web_parameters(pid, limit=300))
@@ -527,6 +606,10 @@ def render(db) -> str:
         relations.extend(db.list_relations(pid, limit=200))
         timeline.extend(db.list_timeline(pid, limit=100))
         scores.extend(db.list_scores(pid, limit=100))
+        tags = db.list_asset_tags(pid, limit=1000)
+        for target in db.list_targets(pid, limit=500):
+            asset_intel_rows.append({**target, "tags": [
+                t["tag"] for t in tags if t["asset_value"] == target["value"]]})
     targets = targets[:100]
     domains = domains[:100]
     dns_rows = dns_rows[:200]
@@ -538,6 +621,14 @@ def render(db) -> str:
     email_findings = email_findings[:200]
     domain_metadata = domain_metadata[:100]
     whois_history = whois_history[:100]
+    crawl_jobs = crawl_jobs[:50]
+    crawl_urls = crawl_urls[:200]
+    crawl_params = crawl_params[:300]
+    crawl_forms = crawl_forms[:200]
+    recon_sources = recon_sources[:50]
+    recon_results = recon_results[:300]
+    ip_assets = ip_assets[:100]
+    tech_hits = tech_hits[:300]
     robots_entries = robots_entries[:200]
     sitemap_urls = sitemap_urls[:300]
     web_parameters = web_parameters[:300]
@@ -554,6 +645,7 @@ def render(db) -> str:
     relations = relations[:300]
     timeline = timeline[:200]
     scores = scores[:100]
+    asset_intel_rows = asset_intel_rows[:500]
     workflows = db.workflow_states()
     security_modules = db.list_security_checks()
     security_runs = db.list_security_runs(limit=50)
@@ -571,6 +663,7 @@ def render(db) -> str:
         graph_svg=Markup(_graph_svg(findings)),
         intel_graph_svg=Markup(_intel_graph_svg(relations)),
         findings=findings, scans=scans, assets=assets, reports=reports, users=users,
+        asset_intel_rows=asset_intel_rows,
         targets=targets, domains=domains, dns_rows=dns_rows, cert_rows=cert_rows,
         network_assets=network_assets, network_services=network_services,
         network_exposures=network_exposures, port_rows=port_rows,
@@ -579,6 +672,10 @@ def render(db) -> str:
         email_infrastructure=email_infrastructure,
         email_findings=email_findings, domain_metadata=domain_metadata,
         whois_history=whois_history, api_endpoints=api_endpoints,
+        crawl_jobs=crawl_jobs, crawl_urls=crawl_urls,
+        crawl_params=crawl_params, crawl_forms=crawl_forms,
+        recon_sources=recon_sources, recon_results=recon_results,
+        ip_assets=ip_assets, tech_hits=tech_hits,
         robots_entries=robots_entries, sitemap_urls=sitemap_urls,
         web_parameters=web_parameters,
         favicon_fingerprints=favicon_fingerprints,

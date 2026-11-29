@@ -28,37 +28,33 @@ async def recon(ctx: WorkflowContext) -> dict:
     existing = _targets(db, pid)
     if existing and not ctx.force:
         return {"skipped": True, "targets": len(existing), "reason": "targets exist"}
-    from ..discovery.discovery import discover
-    from ..discovery.resolver import Resolver
-    resolver = Resolver(ctx.cfg_dict)
-    hosts = await discover(root, ctx.cfg_dict, resolver, ctx.audit)
-    hosts.add(root.lower().rstrip("."))
-    store = IntelStore.for_program(db, pid)
-    collected = 0
-    for host in sorted(hosts):
-        store.ingest_scan(root, [{"subdomain": host}], source="recon")
-        await store.collect_target(host, do_http=True)
-        collected += 1
-    return {"targets": len(_targets(db, pid)), "collected": collected,
-            "dns": sum(len(db.list_dns(t["value"])) for t in _targets(db, pid))}
+    from ..platform.recon_intel import ReconEngine
+    if ctx.scope is None:
+        raise ValueError("scope is required for reconnaissance")
+    engine = ReconEngine(db=db, program_id=pid, scope=ctx.scope,
+                         cfg=ctx.cfg_dict)
+    return await engine.run(root, ctx.cfg_dict.get("recon_mode", "passive"))
 
 
 async def crawl(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
-    if db.list_web_urls(pid) and not ctx.force:
-        return {"skipped": True, "urls": len(db.list_web_urls(pid)),
-                "reason": "web urls exist"}
-    from ..platform.web_intel import WebCrawler
+    if db.list_crawl_jobs(pid) and not ctx.force:
+        return {"skipped": True, "jobs": len(db.list_crawl_jobs(pid)),
+                "reason": "crawl jobs exist"}
+    from ..platform.crawl import CrawlEngine
     if ctx.scope is None:
         raise ValueError("scope is required for crawling")
-    crawler = WebCrawler(db, pid, ctx.scope, max_pages=100)
+    engine = CrawlEngine(db=db, program_id=pid, scope=ctx.scope,
+                         cfg=ctx.cfg_dict)
     pages = js = 0
+    jobs = 0
     for target in _targets(db, pid):
-        res = await crawler.crawl(f"https://{target['value']}/")
-        pages += res.pages
-        js += res.js_files
-    return {"pages": pages, "js_files": js,
-            "urls": len(db.list_web_urls(pid))}
+        res = await engine.crawl(f"https://{target['value']}/")
+        pages += res["pages"]
+        js += res["js_files"]
+        jobs += 1
+    return {"pages": pages, "js_files": js, "jobs": jobs,
+            "urls": len(db.list_crawl_urls(pid))}
 
 
 async def network(ctx: WorkflowContext) -> dict:

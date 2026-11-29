@@ -17,15 +17,15 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Area | Built |
 |------|-------|
 | Modules | **30+** (`scanner/**`) + `config.yaml` |
-| Database entities | **82** (SQLAlchemy 2.0 ORM, schema v14) |
+| Database entities | **92** (SQLAlchemy 2.0 ORM, schema v17) |
 | Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
-| CLI groups | **22** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `security` under `scan`, `config`, `db`, `report`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
+| CLI groups | **23** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **159 passing** |
+| Tests | **184 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 22 complete + Web Content Intelligence):** schema v14,
+> **Current state (Spec 22 complete + Web Content + Professional Crawler + Recon Engine):** schema v17,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
@@ -77,6 +77,36 @@ local heuristic fallback, and notifications/integrations degrade to local files.
   API: `/api/email/*`; workflow module: `email`.
 - Config: `email_enabled`, `email_timeout`, `email_dkim_selectors`.
 
+### Asset Intelligence
+
+- Enriches every target with type, owner, tags, cloud/CDN, criticality, and
+  explainable reasons.
+- Builds deduplicated CNAME/IP/certificate/technology relationships and
+  queryable asset history.
+- Passive cloud inference from CNAME, certificate issuer, and IP metadata.
+- JSON/CSV graph export and asset snapshot evidence.
+- CLI: `asset list|show|tag|criticality|relations|history|export`;
+  API: `/api/assets`, `/api/assets/relations|history|export|enrich`;
+  dashboard Asset Intelligence section.
+
+### Advanced Reconnaissance Engine
+
+- Passive sources: crt.sh, Anubis, RapidDNS, BufferOver, Wayback CDX, URLScan,
+  HackerTarget, mnemonic DNS history, and local cache.
+- Active sources: resolver wordlist, permutation expansion, and vhost probing.
+- Full mode adds opt-in technology enrichment and authorization-gated port
+  scanning; results carry source provenance and confidence.
+- Parallel source execution, per-source enable/disable toggles, top-20 TCP
+  connect scans with `recon_rate`, egress-guard enforcement, ASN/IP mapping,
+  nmap XML/grepable import, confidence merge, and run-to-run diff manifests.
+- Queue submission via `recon run --queue` or `queue: true` in the API.
+- Persists `ReconSource`, `ReconResult`, and `IpAsset` records with graph and
+  timeline integration.
+- CLI: `recon run|sources|import|import-nmap`; API:
+  `/api/recon/jobs|results|run|import-nmap`; workflow module: `recon`.
+- Config: `recon_mode`, `recon_port_scan`, `recon_rate`, `recon_top_ports`,
+  `recon_enrich`, `recon_enabled_sources`, `recon_disabled_sources`.
+
 ### Web Content Intelligence
 - Collects `robots.txt` allow/disallow rules, hidden directories, and sensitive
   locations; `sitemap.xml` URLs with priority/last-modified/change tracking;
@@ -90,6 +120,20 @@ local heuristic fallback, and notifications/integrations degrade to local files.
   API: `/api/web/*`; workflow module: `web`.
 - Config: `web_intel_enabled`, `web_intel_timeout`,
   `web_intel_max_sitemap_urls`, `web_intel_fetch_favicon`.
+
+### Professional Web Crawler
+- Job-backed async crawler with canonical URL deduplication, priority
+  queueing, depth/host caps, robots respect, sitemap seeds, concurrent
+  fetching, and optional Playwright rendering.
+- Extracts links, forms, query/body/hidden parameters, JavaScript files,
+  response evidence, and DOM snapshots; stores `CrawlJob`, `CrawlUrl`,
+  `CrawlParam`, `CrawlForm`, and encrypted `CrawlSession` records.
+- CLI: `crawl run|import|jobs|urls|params|forms`; API:
+  `/api/crawl/jobs|urls|params|forms` and POST `/api/crawl/run`; workflow
+  module: `crawl`.
+- Config: `crawl_enabled`, `crawl_max_pages`, `crawl_max_depth`,
+  `crawl_max_hosts`, `crawl_concurrency`, `crawl_timeout`,
+  `crawl_respect_robots`, `crawl_render_js`.
 
 ### Security Checks V2
 - Modular engine with independent `auth`, `authz`, `misconfig`, `disclosure`,
@@ -108,7 +152,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 - CLI: `workflow status` and `scan <module>`; legacy scan remains `scan full`.
 
 ### Platform Hardening Included
-- Schema v14 with Alembic baseline.
+- Schema v17 with Alembic baseline.
 - Persistent JWT secret and hashed API keys with legacy upgrade path.
 - DB-backed queue and async worker with heartbeat/graceful shutdown.
 - Report content signing, Jinja autoescape, dashboard autoescape.
@@ -140,7 +184,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | `monitor.py` | Change detection (`diff`) + `ScanScheduler` |
 | `notify.py` | Slack/Discord/webhook/email notifications |
 | `plugins.py` | Entry-point + custom-YAML fingerprint plugins |
-| `db.py` | SQLAlchemy ORM (82 entities, schema v14) + `Database` facade |
+| `db.py` | SQLAlchemy ORM (92 entities, schema v17) + `Database` facade |
 | `auth.py` | bcrypt, JWT, API keys, RBAC, TOTP, lockout, reset |
 | `orgs.py` | Orgs/teams/projects multi-tenancy |
 | `api.py` | FastAPI app + router, rate limit, security headers |
@@ -273,7 +317,7 @@ YAML; `merge(base, extra)` combines DBs. Wired via `--custom-fingerprints`.
 
 ## 12. Database (`core/db.py`)
 
-**SQLAlchemy 2.0 ORM, 82 entities, schema v14:**
+**SQLAlchemy 2.0 ORM, 92 entities, schema v17:**
 `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`, `FindingEvent`,
 `Fingerprint`, `User`, `Role`, `AuthSession`, `PasswordReset`, `Report`,
 `Notification`, `Org`, `Team`, `Project`, `Membership`, `Job`, `Meta`, `Alert`,
@@ -287,6 +331,7 @@ YAML; `merge(base, extra)` combines DBs. Wired via `--custom-fingerprints`.
 `DomainMetadata`, `WhoisHistory`, `MailSecurityFinding`, `WebParameter`,
 `RobotsEntry`, `SitemapURL`, `FaviconFingerprint`, `TechnologyStack`, `DnsRecord`, `CertRecord`, `TechHit`, `AssetRelation`,
 `AssetTimeline`, `IntelligenceScore`, `Target`, `DnsCache`, `IpInfo`, `WebUrl`,
+`CrawlJob`, `CrawlUrl`, `CrawlParam`, `CrawlForm`, `CrawlSession`,
 `JsFile`, `ApiEndpoint`, `TechSignature`, `SecurityCheck`, `SecurityCheckRun`,
 `SecurityEvidence`, `SecurityFinding`, `SecurityRecommendation`, `SecurityRule`,
 `CheckResult`, `SecurityEvidenceAttachment`.
@@ -294,7 +339,7 @@ YAML; `merge(base, extra)` combines DBs. Wired via `--custom-fingerprints`.
 - **Indexes** on hot columns (subdomains, findings, scans, users, jobs, alerts).
 - **Dialects**: SQLite (default) and **PostgreSQL/MySQL** via URL with connection
   pooling (`pool_size`, `pool_pre_ping`, `pool_recycle`).
-- **Schema versioning**: `Meta` table + `schema_version()` (`SCHEMA_VERSION = "14"`).
+- **Schema versioning**: `Meta` table + `schema_version()` (`SCHEMA_VERSION = "15"`).
 - **Integrity**: `integrity_check()` (SQLite `PRAGMA integrity_check`; server
   `SELECT 1`).
 - **`Database` facade**: domain/scan/subdomain/finding writers, `stats`,
@@ -452,7 +497,7 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 24. Testing
 
-**159 passing** (`python -m pytest -q`), including the current Spec 22,
+**184 passing** (`python -m pytest -q`), including the current Spec 22,
 network, email, web content, and Security Checks V2 suites. `tests/mock_server.py` provides a
 real local HTTP server and `tests/fixtures/` holds offline fixtures.
 
@@ -468,6 +513,7 @@ real local HTTP server and `tests/fixtures/` holds offline fixtures.
 | `test_network_components.py` | Protocol detection, risk scoring, connector-based port scanning |
 | `test_email_intel.py` | MX/SPF/DKIM/DMARC/BIMI collection, findings, metadata, WHOIS history, API routes, scope rejection |
 | `test_web_content_intel.py` | Robots, sitemap, favicon, technology, parameter collection, API routes, CLI, scope rejection |
+| `test_crawl_engine.py` | Canonicalization, priority, robots, job-backed crawl, params/forms/evidence, API, CLI, encrypted sessions, scope rejection |
 
 ---
 
@@ -673,7 +719,7 @@ Signatures are shown as `name(args) -> return`.
 | `load_custom_fingerprints(path) -> list[Fingerprint]` | Extra YAML signatures. |
 | `merge(base, extra) -> FingerprintDB` | Combine DBs. |
 
-## `db.py` — Persistence (82 entities, schema v14)
+## `db.py` — Persistence (92 entities, schema v17)
 Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 `FindingEvent`, `Fingerprint`, `User`, `Role`, `AuthSession`, `PasswordReset`,
 `WhoisRecord`, `NetworkAsset`, `PortObservation`, `ServiceFingerprint`,

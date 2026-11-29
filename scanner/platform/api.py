@@ -301,6 +301,95 @@ class API:
                 self.db, int(b["program_id"]))
             result = asyncio.run(engine.collect(b["target"]))
             return 200, {"result": result}
+        if method == "GET" and path == "/api/crawl/jobs":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"jobs": self.db.list_crawl_jobs(pid)}
+        if method == "GET" and path == "/api/crawl/urls":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_job = (query.get("job_id") or [None])[0]
+            job_id = int(raw_job) if raw_job else None
+            return 200, {"urls": self.db.list_crawl_urls(pid, job_id)}
+        if method == "GET" and path == "/api/crawl/params":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_job = (query.get("job_id") or [None])[0]
+            job_id = int(raw_job) if raw_job else None
+            return 200, {"params": self.db.list_crawl_params(pid, job_id)}
+        if method == "GET" and path == "/api/crawl/forms":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_job = (query.get("job_id") or [None])[0]
+            job_id = int(raw_job) if raw_job else None
+            return 200, {"forms": self.db.list_crawl_forms(pid, job_id)}
+        if method == "POST" and path == "/api/crawl/run":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.crawl import CrawlEngine
+            b = body or {}
+            engine = CrawlEngine.for_program(self.db, int(b["program_id"]))
+            result = asyncio.run(engine.crawl(
+                b["seed"], auth_profile=b.get("auth_profile"),
+                max_pages=b.get("max_pages"), max_depth=b.get("max_depth"),
+                respect_robots=b.get("respect_robots"),
+                render_js=b.get("render_js")))
+            return 200, {"result": result}
+        if method == "GET" and path == "/api/recon/jobs":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"sources": self.db.list_recon_sources(pid)}
+        if method == "GET" and path == "/api/recon/results":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_source = (query.get("source_id") or [None])[0]
+            source_id = int(raw_source) if raw_source else None
+            return 200, {"results": self.db.list_recon_results(pid, source_id),
+                         "ips": self.db.list_ip_assets(pid),
+                         "technologies": self.db.list_tech_hits(pid)}
+        if method == "POST" and path == "/api/recon/run":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.recon_intel import ReconEngine
+            b = body or {}
+            engine = ReconEngine.for_program(self.db, int(b["program_id"]))
+            result = asyncio.run(engine.run(
+                b["root"], b.get("mode", "passive"),
+                use_queue=bool(b.get("queue", False))))
+            return 200, {"result": result}
+        if method == "POST" and path == "/api/recon/import-nmap":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.recon_intel import ReconEngine
+            b = body or {}
+            engine = ReconEngine.for_program(self.db, int(b["program_id"]))
+            result = asyncio.run(engine.import_nmap(b["path"]))
+            return 200, {"result": result}
+        if method == "GET" and path == "/api/assets":
+            pid = int((query.get("program_id") or ["0"])[0])
+            type_ = (query.get("type") or [None])[0]
+            return 200, {"assets": self.db.list_targets(pid, type_)}
+        if method == "GET" and path == "/api/assets/relations":
+            pid = int((query.get("program_id") or ["0"])[0])
+            value = (query.get("asset") or [None])[0]
+            return 200, {"relations": self.db.list_relations(
+                pid, asset_value=value)}
+        if method == "GET" and path == "/api/assets/history":
+            pid = int((query.get("program_id") or ["0"])[0])
+            value = (query.get("asset") or [None])[0]
+            return 200, {"history": self.db.list_asset_history(pid, value),
+                         "timeline": self.db.list_timeline(pid, value)}
+        if method == "GET" and path == "/api/assets/export":
+            pid = int((query.get("program_id") or ["0"])[0])
+            from .asset_intel import AssetIntelligenceEngine
+            engine = AssetIntelligenceEngine.for_program(self.db, pid)
+            return 200, {"graph": engine.snapshot()}
+        if method == "POST" and path == "/api/assets/enrich":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from .asset_intel import AssetIntelligenceEngine
+            b = body or {}
+            engine = AssetIntelligenceEngine.for_program(
+                self.db, int(b["program_id"]))
+            return 200, {"result": asyncio.run(engine.enrich(b["root"]))}
         if method == "POST" and path == "/api/webhook":
             return 200, {"received": True, "data": body}
         return 404, {"error": "not found"}
@@ -612,6 +701,65 @@ def create_app(db: Database, auth, audit=None,
             db, int(body["program_id"]))
         return {"result": await engine.collect(body["target"])}
 
+    @app.get("/api/crawl/jobs")
+    def crawl_jobs(program_id: int = Query(...), user=Depends(require_key)):
+        return {"jobs": db.list_crawl_jobs(program_id)}
+
+    @app.get("/api/crawl/urls")
+    def crawl_urls(program_id: int = Query(...),
+                   job_id: int | None = Query(default=None),
+                   user=Depends(require_key)):
+        return {"urls": db.list_crawl_urls(program_id, job_id)}
+
+    @app.get("/api/crawl/params")
+    def crawl_params(program_id: int = Query(...),
+                     job_id: int | None = Query(default=None),
+                     user=Depends(require_key)):
+        return {"params": db.list_crawl_params(program_id, job_id)}
+
+    @app.get("/api/crawl/forms")
+    def crawl_forms(program_id: int = Query(...),
+                    job_id: int | None = Query(default=None),
+                    user=Depends(require_key)):
+        return {"forms": db.list_crawl_forms(program_id, job_id)}
+
+    @app.post("/api/crawl/run")
+    async def crawl_run(body: dict, user=Depends(require_perm("scan:run"))):
+        from .crawl import CrawlEngine
+        engine = CrawlEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.crawl(
+            body["seed"], auth_profile=body.get("auth_profile"),
+            max_pages=body.get("max_pages"), max_depth=body.get("max_depth"),
+            respect_robots=body.get("respect_robots"),
+            render_js=body.get("render_js"))}
+
+    @app.get("/api/recon/jobs")
+    def recon_jobs(program_id: int = Query(...), user=Depends(require_key)):
+        return {"sources": db.list_recon_sources(program_id)}
+
+    @app.get("/api/recon/results")
+    def recon_results(program_id: int = Query(...),
+                      source_id: int | None = Query(default=None),
+                      user=Depends(require_key)):
+        return {"results": db.list_recon_results(program_id, source_id),
+                "ips": db.list_ip_assets(program_id),
+                "technologies": db.list_tech_hits(program_id)}
+
+    @app.post("/api/recon/run")
+    async def recon_run(body: dict, user=Depends(require_perm("scan:run"))):
+        from .recon_intel import ReconEngine
+        engine = ReconEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.run(
+            body["root"], body.get("mode", "passive"),
+            use_queue=bool(body.get("queue", False)))}
+
+    @app.post("/api/recon/import-nmap")
+    async def recon_import_nmap(body: dict,
+                                user=Depends(require_perm("scan:run"))):
+        from .recon_intel import ReconEngine
+        engine = ReconEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.import_nmap(body["path"])}
+
     @app.get("/api/recon/ports")
     def recon_ports(program_id: int = Query(...),
                     asset: str | None = Query(default=None),
@@ -667,10 +815,38 @@ def create_app(db: Database, auth, audit=None,
         return IntelStore.for_program(db, program_id).diff_assets()
 
     @app.get("/api/assets")
-    def assets(domain_id: int | None = Query(default=None),
-               limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+    def assets(program_id: int = Query(...),
+               type_: str | None = Query(default=None, alias="type"),
+               limit: int = Query(100, ge=1, le=2000),
                user=Depends(require_key)):
-        return {"subdomains": db.list_subdomains(domain_id=domain_id, limit=limit, offset=offset)}
+        return {"assets": db.list_targets(program_id, type_, limit)}
+
+    @app.get("/api/assets/relations")
+    def asset_relations(program_id: int = Query(...),
+                        asset: str | None = Query(default=None),
+                        user=Depends(require_key)):
+        return {"relations": db.list_relations(program_id, asset_value=asset)}
+
+    @app.get("/api/assets/history")
+    def asset_history(program_id: int = Query(...),
+                      asset: str | None = Query(default=None),
+                      user=Depends(require_key)):
+        return {"history": db.list_asset_history(program_id, asset),
+                "timeline": db.list_timeline(program_id, asset)}
+
+    @app.get("/api/assets/export")
+    def asset_export(program_id: int = Query(...),
+                     user=Depends(require_key)):
+        from .asset_intel import AssetIntelligenceEngine
+        engine = AssetIntelligenceEngine.for_program(db, program_id)
+        return {"graph": engine.snapshot()}
+
+    @app.post("/api/assets/enrich")
+    async def asset_enrich(body: dict,
+                           user=Depends(require_perm("scan:run"))):
+        from .asset_intel import AssetIntelligenceEngine
+        engine = AssetIntelligenceEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.enrich(body["root"])}
 
     @app.get("/api/findings")
     def findings(severity: str | None = Query(default=None),

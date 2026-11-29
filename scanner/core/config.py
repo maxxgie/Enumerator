@@ -76,6 +76,21 @@ class Settings(BaseModel):
     web_intel_timeout: float = Field(10.0, gt=0.0)
     web_intel_max_sitemap_urls: int = Field(500, ge=1)
     web_intel_fetch_favicon: bool = True
+    crawl_enabled: bool = True
+    crawl_max_pages: int = Field(100, ge=1)
+    crawl_max_depth: int = Field(3, ge=0)
+    crawl_max_hosts: int = Field(10, ge=1)
+    crawl_concurrency: int = Field(10, ge=1)
+    crawl_timeout: float = Field(15.0, gt=0.0)
+    crawl_respect_robots: bool = True
+    crawl_render_js: bool = False
+    recon_port_scan: bool = False
+    recon_mode: str = "passive"
+    recon_rate: float = Field(10.0, ge=0.0)
+    recon_top_ports: int = Field(20, ge=1, le=65535)
+    recon_enrich: bool = True
+    recon_disabled_sources: list[str] = Field(default_factory=list)
+    recon_enabled_sources: list[str] = Field(default_factory=list)
     # Phase 11 production validation
     require_authorization: bool = True
     enable_validation: bool = True

@@ -1071,6 +1071,30 @@ class Target(Base):
     last_seen: Mapped[str] = mapped_column(String, default=_now)
 
 
+class AssetTag(Base):
+    __tablename__ = "asset_tags"
+    __table_args__ = (UniqueConstraint("program_id", "asset_value", "tag",
+                                       "source"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    tag: Mapped[str] = mapped_column(String, nullable=False)
+    source: Mapped[str] = mapped_column(String, default="manual")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AssetHistory(Base):
+    __tablename__ = "asset_history"
+    __table_args__ = (Index("ix_ahistory_program", "program_id",
+                            "asset_value"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    event: Mapped[str] = mapped_column(String, nullable=False)
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class DnsCache(Base):
     __tablename__ = "dns_cache"
     __table_args__ = (UniqueConstraint("host", "rtype", "value"),)
@@ -1114,6 +1138,130 @@ class WebUrl(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class CrawlJob(Base):
+    __tablename__ = "crawl_jobs"
+    __table_args__ = (Index("ix_crawljob_program", "program_id", "status"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    seed: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="queued")
+    config: Mapped[str] = mapped_column(Text, default="{}")
+    pages: Mapped[int] = mapped_column(Integer, default=0)
+    urls: Mapped[int] = mapped_column(Integer, default=0)
+    params: Mapped[int] = mapped_column(Integer, default=0)
+    forms: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class CrawlUrl(Base):
+    __tablename__ = "crawl_urls"
+    __table_args__ = (
+        UniqueConstraint("job_id", "url", name="uq_crawlurl_job_url"),
+        Index("ix_crawlurl_job", "job_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("crawl_jobs.id"), nullable=False)
+    url: Mapped[str] = mapped_column(String, nullable=False)
+    method: Mapped[str] = mapped_column(String, default="GET")
+    status: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String, default="")
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    discovered_from: Mapped[str] = mapped_column(String, default="seed")
+    response_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    request_headers: Mapped[str] = mapped_column(Text, default="{}")
+    response_headers: Mapped[str] = mapped_column(Text, default="{}")
+    body_sha256: Mapped[str] = mapped_column(String, default="")
+    body_size: Mapped[int] = mapped_column(Integer, default=0)
+    dom_snapshot: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    fetched_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class CrawlParam(Base):
+    __tablename__ = "crawl_params"
+    __table_args__ = (
+        UniqueConstraint("url_id", "name", "location",
+                         name="uq_crawlparam_url_name_location"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url_id: Mapped[int] = mapped_column(ForeignKey("crawl_urls.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    location: Mapped[str] = mapped_column(String, default="query")
+    value_sample: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class CrawlForm(Base):
+    __tablename__ = "crawl_forms"
+    __table_args__ = (
+        UniqueConstraint("url_id", "action", "method", name="uq_crawlform"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url_id: Mapped[int] = mapped_column(ForeignKey("crawl_urls.id"), nullable=False)
+    action: Mapped[str] = mapped_column(String, default="")
+    method: Mapped[str] = mapped_column(String, default="GET")
+    fields: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class CrawlSession(Base):
+    __tablename__ = "crawl_sessions"
+    __table_args__ = (UniqueConstraint("program_id", "name",
+                                       name="uq_crawlsession_program_name"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    cookies_encrypted: Mapped[str] = mapped_column(Text, default="")
+    storage_state_encrypted: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ReconSource(Base):
+    __tablename__ = "recon_sources"
+    __table_args__ = (Index("ix_reconsource_program", "program_id", "kind"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    query: Mapped[str] = mapped_column(String, default="")
+    result_count: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String, default="running")
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
+class ReconResult(Base):
+    __tablename__ = "recon_results"
+    __table_args__ = (Index("ix_reconresult_source", "source_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("recon_sources.id"),
+                                           nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    asset_value: Mapped[str] = mapped_column(String, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    raw: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IpAsset(Base):
+    __tablename__ = "ip_assets"
+    __table_args__ = (Index("ix_ipasset_program", "program_id", "ip"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    ip: Mapped[str] = mapped_column(String, nullable=False)
+    asn: Mapped[str] = mapped_column(String, default="")
+    org: Mapped[str] = mapped_column(String, default="")
+    ports: Mapped[str] = mapped_column(Text, default="[]")
+    services: Mapped[str] = mapped_column(Text, default="[]")
+    source: Mapped[str] = mapped_column(String, default="recon")
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class JsFile(Base):
     __tablename__ = "js_files"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1153,7 +1301,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "14"
+SCHEMA_VERSION = "17"
 
 
 class Database:
@@ -2690,11 +2838,17 @@ class Database:
             s.commit()
             return r.id
 
-    def list_relations(self, program_id: int, limit: int = 500) -> list[dict]:
+    def list_relations(self, program_id: int, limit: int = 500,
+                       asset_value: str | None = None) -> list[dict]:
         with self.session() as s:
-            rows = s.execute(select(AssetRelation).where(
+            stmt = select(AssetRelation).where(
                 AssetRelation.program_id == program_id)
-                .order_by(AssetRelation.id.desc()).limit(limit)).scalars().all()
+            if asset_value:
+                stmt = stmt.where(
+                    (AssetRelation.src_value == asset_value) |
+                    (AssetRelation.dst_value == asset_value))
+            rows = s.execute(stmt.order_by(AssetRelation.id.desc())
+                             .limit(limit)).scalars().all()
             return [{"id": r.id, "src_type": r.src_type, "src_value": r.src_value,
                      "dst_type": r.dst_type, "dst_value": r.dst_value,
                      "relation": r.relation, "confidence": r.confidence}
@@ -2799,6 +2953,112 @@ class Database:
                      "first_seen": t.first_seen, "last_seen": t.last_seen}
                     for t in rows]
 
+    def get_target(self, program_id: int, value: str) -> dict | None:
+        value = value.strip().lower().rstrip(".")
+        with self.session() as s:
+            t = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == value)).scalar_one_or_none()
+            if t is None:
+                return None
+            return {"id": t.id, "value": t.value, "type": t.type,
+                    "owner": t.owner, "criticality": t.criticality,
+                    "status": t.status,
+                    "metadata": json.loads(t.details or "{}"),
+                    "first_seen": t.first_seen, "last_seen": t.last_seen}
+
+    def update_target(self, program_id: int, value: str,
+                      owner: str | None = None, criticality: int | None = None,
+                      status: str | None = None, details: dict | None = None,
+                      event: str = "asset_updated") -> int:
+        value = value.strip().lower().rstrip(".")
+        with self.session() as s:
+            t = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == value)).scalar_one_or_none()
+            if t is None:
+                return 0
+            old = t.criticality
+            if owner is not None:
+                t.owner = owner
+            if criticality is not None:
+                t.criticality = max(0, min(100, int(criticality)))
+            if status is not None:
+                t.status = status
+            if details is not None:
+                t.details = json.dumps(details, default=str)
+            t.last_seen = _now()
+            if criticality is not None and old != t.criticality:
+                s.add(AssetTimeline(
+                    program_id=program_id, asset_value=value,
+                    event="criticality_changed", old_value=str(old),
+                    new_value=str(t.criticality), source="asset_intel"))
+            s.add(AssetHistory(program_id=program_id, asset_value=value,
+                               event=event,
+                               payload=json.dumps({
+                                   "owner": t.owner,
+                                   "criticality": t.criticality,
+                                   "status": t.status,
+                                   "details": json.loads(t.details or "{}")},
+                                   default=str)))
+            s.commit()
+            return t.id
+
+    def add_asset_tag(self, program_id: int, asset_value: str, tag: str,
+                      source: str = "manual") -> int:
+        asset_value = asset_value.strip().lower().rstrip(".")
+        tag = tag.strip().lower()
+        with self.session() as s:
+            row = s.execute(select(AssetTag).where(
+                AssetTag.program_id == program_id,
+                AssetTag.asset_value == asset_value,
+                AssetTag.tag == tag, AssetTag.source == source)).scalar_one_or_none()
+            if row:
+                return row.id
+            row = AssetTag(program_id=program_id, asset_value=asset_value,
+                           tag=tag, source=source)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_asset_tags(self, program_id: int,
+                        asset_value: str | None = None,
+                        limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AssetTag).where(AssetTag.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(AssetTag.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(AssetTag.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value, "tag": r.tag,
+                     "source": r.source, "created_at": r.created_at}
+                    for r in rows]
+
+    def record_asset_history(self, program_id: int, asset_value: str,
+                             event: str, payload: dict | None = None) -> int:
+        with self.session() as s:
+            row = AssetHistory(
+                program_id=program_id, asset_value=asset_value, event=event,
+                payload=json.dumps(payload or {}, default=str))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_asset_history(self, program_id: int,
+                           asset_value: str | None = None,
+                           limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AssetHistory).where(
+                AssetHistory.program_id == program_id)
+            if asset_value:
+                stmt = stmt.where(AssetHistory.asset_value == asset_value)
+            rows = s.execute(stmt.order_by(AssetHistory.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "asset_value": r.asset_value,
+                     "event": r.event,
+                     "payload": json.loads(r.payload or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
     def cache_dns(self, host: str, rtype: str, value: str, ttl: int = 0,
                   source: str = "resolver") -> None:
         with self.session() as s:
@@ -2867,6 +3127,381 @@ class Database:
                      "status": r.status, "params": json.loads(r.params or "[]"),
                      "forms": json.loads(r.forms or "[]"),
                      "source": r.source} for r in rows]
+
+    def create_crawl_job(self, program_id: int, seed: str,
+                         config: dict | None = None,
+                         status: str = "queued") -> int:
+        with self.session() as s:
+            row = CrawlJob(program_id=program_id, seed=seed, status=status,
+                           config=json.dumps(config or {}, default=str),
+                           started_at=_now() if status == "running" else None)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def update_crawl_job(self, job_id: int, status: str,
+                         stats: dict | None = None) -> None:
+        with self.session() as s:
+            row = s.get(CrawlJob, job_id)
+            if row is None:
+                return
+            row.status = status
+            stats = stats or {}
+            row.pages = int(stats.get("pages", row.pages))
+            row.urls = int(stats.get("urls", row.urls))
+            row.params = int(stats.get("params", row.params))
+            row.forms = int(stats.get("forms", row.forms))
+            if status == "running" and not row.started_at:
+                row.started_at = _now()
+            if status in ("completed", "failed", "cancelled"):
+                row.finished_at = _now()
+            s.commit()
+
+    def get_crawl_job(self, job_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.get(CrawlJob, job_id)
+            if row is None:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "seed": row.seed, "status": row.status,
+                    "config": json.loads(row.config or "{}"),
+                    "pages": row.pages, "urls": row.urls,
+                    "params": row.params, "forms": row.forms,
+                    "started_at": row.started_at,
+                    "finished_at": row.finished_at,
+                    "created_at": row.created_at}
+
+    def list_crawl_jobs(self, program_id: int, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(CrawlJob).where(
+                CrawlJob.program_id == program_id)
+                .order_by(CrawlJob.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "seed": r.seed,
+                     "status": r.status,
+                     "config": json.loads(r.config or "{}"),
+                     "pages": r.pages, "urls": r.urls, "params": r.params,
+                     "forms": r.forms, "started_at": r.started_at,
+                     "finished_at": r.finished_at,
+                     "created_at": r.created_at} for r in rows]
+
+    def record_crawl_url(self, job_id: int, url: str, method: str = "GET",
+                         status: int = 0, content_type: str = "",
+                         depth: int = 0, priority: int = 50,
+                         discovered_from: str = "seed",
+                         response_id: int | None = None,
+                         request_headers: dict | None = None,
+                         response_headers: dict | None = None,
+                         body_sha256: str = "", body_size: int = 0,
+                         dom_snapshot: str = "", error: str = "",
+                         fetched_at: str | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlUrl).where(
+                CrawlUrl.job_id == job_id, CrawlUrl.url == url)).scalar_one_or_none()
+            if row is None:
+                row = CrawlUrl(job_id=job_id, url=url)
+                s.add(row)
+            row.method = method
+            row.status = status
+            row.content_type = content_type
+            row.depth = depth
+            row.priority = priority
+            row.discovered_from = discovered_from
+            row.response_id = response_id
+            row.request_headers = json.dumps(request_headers or {}, default=str)
+            row.response_headers = json.dumps(response_headers or {}, default=str)
+            row.body_sha256 = body_sha256
+            row.body_size = body_size
+            row.dom_snapshot = dom_snapshot
+            row.error = error
+            row.fetched_at = fetched_at or _now()
+            s.commit()
+            return row.id
+
+    def list_crawl_urls(self, program_id: int, job_id: int | None = None,
+                        limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(CrawlUrl).join(CrawlJob).where(
+                CrawlJob.program_id == program_id)
+            if job_id is not None:
+                stmt = stmt.where(CrawlUrl.job_id == job_id)
+            rows = s.execute(stmt.order_by(CrawlUrl.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "job_id": r.job_id, "url": r.url,
+                     "method": r.method, "status": r.status,
+                     "content_type": r.content_type, "depth": r.depth,
+                     "priority": r.priority,
+                     "discovered_from": r.discovered_from,
+                     "response_id": r.response_id,
+                     "body_sha256": r.body_sha256, "body_size": r.body_size,
+                     "dom_snapshot": r.dom_snapshot, "error": r.error,
+                     "fetched_at": r.fetched_at} for r in rows]
+
+    def record_crawl_param(self, url_id: int, name: str,
+                           location: str = "query",
+                           value_sample: str = "") -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlParam).where(
+                CrawlParam.url_id == url_id, CrawlParam.name == name,
+                CrawlParam.location == location)).scalar_one_or_none()
+            if row is None:
+                row = CrawlParam(url_id=url_id, name=name,
+                                 location=location,
+                                 value_sample=(value_sample or "")[:200])
+                s.add(row)
+            else:
+                row.value_sample = (value_sample or "")[:200]
+            s.commit()
+            return row.id
+
+    def record_crawl_form(self, url_id: int, action: str, method: str,
+                          fields: list | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlForm).where(
+                CrawlForm.url_id == url_id, CrawlForm.action == action,
+                CrawlForm.method == method)).scalar_one_or_none()
+            if row is None:
+                row = CrawlForm(url_id=url_id, action=action, method=method,
+                                fields=json.dumps(fields or []))
+                s.add(row)
+            else:
+                row.fields = json.dumps(fields or [])
+            s.commit()
+            return row.id
+
+    def record_crawl_param_for_url(self, job_id: int, url: str, name: str,
+                                   location: str = "query",
+                                   value_sample: str = "") -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlUrl).where(
+                CrawlUrl.job_id == job_id, CrawlUrl.url == url)).scalar_one_or_none()
+            if row is None:
+                row = CrawlUrl(job_id=job_id, url=url)
+                s.add(row)
+                s.flush()
+            param = s.execute(select(CrawlParam).where(
+                CrawlParam.url_id == row.id, CrawlParam.name == name,
+                CrawlParam.location == location)).scalar_one_or_none()
+            if param is None:
+                param = CrawlParam(url_id=row.id, name=name,
+                                   location=location,
+                                   value_sample=(value_sample or "")[:200])
+                s.add(param)
+            else:
+                param.value_sample = (value_sample or "")[:200]
+            s.commit()
+            return param.id
+
+    def record_crawl_form_for_url(self, job_id: int, url: str, action: str,
+                                  method: str,
+                                  fields: list | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlUrl).where(
+                CrawlUrl.job_id == job_id, CrawlUrl.url == url)).scalar_one_or_none()
+            if row is None:
+                row = CrawlUrl(job_id=job_id, url=url)
+                s.add(row)
+                s.flush()
+            form = s.execute(select(CrawlForm).where(
+                CrawlForm.url_id == row.id, CrawlForm.action == action,
+                CrawlForm.method == method)).scalar_one_or_none()
+            if form is None:
+                form = CrawlForm(url_id=row.id, action=action, method=method,
+                                 fields=json.dumps(fields or []))
+                s.add(form)
+            else:
+                form.fields = json.dumps(fields or [])
+            s.commit()
+            return form.id
+
+    def list_crawl_params(self, program_id: int, job_id: int | None = None,
+                          limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(CrawlParam).join(CrawlUrl).join(CrawlJob).where(
+                CrawlJob.program_id == program_id)
+            if job_id is not None:
+                stmt = stmt.where(CrawlUrl.job_id == job_id)
+            rows = s.execute(stmt.order_by(CrawlParam.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "url_id": r.url_id, "name": r.name,
+                     "location": r.location, "value_sample": r.value_sample}
+                    for r in rows]
+
+    def list_crawl_forms(self, program_id: int, job_id: int | None = None,
+                         limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(CrawlForm).join(CrawlUrl).join(CrawlJob).where(
+                CrawlJob.program_id == program_id)
+            if job_id is not None:
+                stmt = stmt.where(CrawlUrl.job_id == job_id)
+            rows = s.execute(stmt.order_by(CrawlForm.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "url_id": r.url_id, "action": r.action,
+                     "method": r.method,
+                     "fields": json.loads(r.fields or "[]")} for r in rows]
+
+    def put_crawl_session(self, program_id: int, name: str,
+                          cookies_encrypted: str,
+                          storage_state_encrypted: str = "") -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlSession).where(
+                CrawlSession.program_id == program_id,
+                CrawlSession.name == name)).scalar_one_or_none()
+            if row is None:
+                row = CrawlSession(program_id=program_id, name=name)
+                s.add(row)
+            row.cookies_encrypted = cookies_encrypted
+            row.storage_state_encrypted = storage_state_encrypted
+            row.updated_at = _now()
+            s.commit()
+            return row.id
+
+    def get_crawl_session(self, program_id: int, name: str) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(CrawlSession).where(
+                CrawlSession.program_id == program_id,
+                CrawlSession.name == name)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "name": row.name,
+                    "cookies_encrypted": row.cookies_encrypted,
+                    "storage_state_encrypted": row.storage_state_encrypted,
+                    "created_at": row.created_at,
+                    "updated_at": row.updated_at}
+
+    def list_crawl_sessions(self, program_id: int,
+                            limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(CrawlSession).where(
+                CrawlSession.program_id == program_id)
+                .order_by(CrawlSession.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "name": r.name,
+                     "created_at": r.created_at, "updated_at": r.updated_at}
+                    for r in rows]
+
+    def create_recon_source(self, program_id: int, kind: str, query: str,
+                            status: str = "running") -> int:
+        with self.session() as s:
+            row = ReconSource(program_id=program_id, kind=kind, query=query,
+                              status=status)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def finish_recon_source(self, source_id: int, status: str,
+                            result_count: int, error: str = "") -> None:
+        with self.session() as s:
+            row = s.get(ReconSource, source_id)
+            if row is None:
+                return
+            row.status = status
+            row.result_count = result_count
+            row.error = error
+            row.finished_at = _now()
+            s.commit()
+
+    def record_recon_result(self, source_id: int, asset_value: str,
+                            confidence: float = 0.5,
+                            raw: dict | None = None,
+                            asset_id: int | None = None) -> int:
+        with self.session() as s:
+            row = ReconResult(source_id=source_id, asset_value=asset_value,
+                              confidence=confidence,
+                              raw=json.dumps(raw or {}, default=str),
+                              asset_id=asset_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_recon_sources(self, program_id: int,
+                           limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ReconSource).where(
+                ReconSource.program_id == program_id)
+                .order_by(ReconSource.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "kind": r.kind,
+                     "query": r.query, "result_count": r.result_count,
+                     "status": r.status, "started_at": r.started_at,
+                     "finished_at": r.finished_at, "error": r.error}
+                    for r in rows]
+
+    def list_recon_results(self, program_id: int,
+                           source_id: int | None = None,
+                           limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ReconResult).join(ReconSource).where(
+                ReconSource.program_id == program_id)
+            if source_id is not None:
+                stmt = stmt.where(ReconResult.source_id == source_id)
+            rows = s.execute(stmt.order_by(ReconResult.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "source_id": r.source_id,
+                     "asset_id": r.asset_id, "asset_value": r.asset_value,
+                     "confidence": r.confidence,
+                     "raw": json.loads(r.raw or "{}")} for r in rows]
+
+    def record_ip_asset(self, program_id: int, ip: str, asn: str = "",
+                        org: str = "", ports: list | None = None,
+                        services: list | None = None,
+                        source: str = "recon") -> int:
+        with self.session() as s:
+            row = s.execute(select(IpAsset).where(
+                IpAsset.program_id == program_id,
+                IpAsset.ip == ip)).scalar_one_or_none()
+            if row is None:
+                row = IpAsset(program_id=program_id, ip=ip)
+                s.add(row)
+            row.asn = asn or row.asn
+            row.org = org or row.org
+            row.ports = json.dumps(ports or [])
+            row.services = json.dumps(services or [])
+            row.source = source
+            row.observed_at = _now()
+            s.commit()
+            return row.id
+
+    def list_ip_assets(self, program_id: int,
+                       limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(IpAsset).where(
+                IpAsset.program_id == program_id)
+                .order_by(IpAsset.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "ip": r.ip,
+                     "asn": r.asn, "org": r.org,
+                     "ports": json.loads(r.ports or "[]"),
+                     "services": json.loads(r.services or "[]"),
+                     "source": r.source, "observed_at": r.observed_at}
+                    for r in rows]
+
+    def record_tech_hit(self, program_id: int, asset_value: str,
+                        technology: str, version: str = "",
+                        source: str = "recon", confidence: float = 0.5,
+                        asset_id: int | None = None) -> int:
+        with self.session() as s:
+            row = TechHit(asset_value=asset_value, name=technology,
+                          version=version, method=source,
+                          confidence=int(confidence * 100))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_tech_hits(self, program_id: int, asset_value: str | None = None,
+                       limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            values = [t["value"] for t in self.list_targets(program_id)]
+            stmt = select(TechHit)
+            if asset_value:
+                stmt = stmt.where(TechHit.asset_value == asset_value)
+            elif values:
+                stmt = stmt.where(TechHit.asset_value.in_(values))
+            rows = s.execute(stmt.order_by(TechHit.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "asset_id": None,
+                     "asset_value": r.asset_value,
+                     "technology": r.name, "version": r.version,
+                     "source": r.method,
+                     "confidence": r.confidence / 100.0}
+                    for r in rows]
 
     def add_js_file(self, program_id: int, url: str, sha256: str, size: int,
                     source_map: str = "", endpoints: list | None = None,

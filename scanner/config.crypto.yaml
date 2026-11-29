@@ -1,0 +1,498 @@
+# Subdomain Takeover Scanner — fingerprint DB + settings (Phase 3)
+
+settings:
+  concurrency: 50
+  per_request_delay: 0.0
+  http_timeout: 10.0
+  dns_timeout: 5.0
+  dns_retries: 2
+  retry_backoff_base: 0.5
+  max_retry_after: 120.0
+  resume: true
+  passive_only: false
+  verify_ssl: true
+  user_agent: "subdomain-takeover-scanner/0.3"
+  wordlist_file: "scanner/wordlist.txt"
+  report_dir: "reports"
+  audit_log: "reports/audit.jsonl"
+  speed: "normal"
+  proxy: null
+  checkpoint_every: 25
+  # Phase 10/11 production hardening
+  enable_accuracy: true
+  accuracy_second_pass: false
+  enable_bulk_persist: true
+  enable_wal: true
+  rate_limit_global: 20.0        # 0 = unlimited; set >0 for polite scanning
+  rate_limit_per_host: 5.0
+  circuit_threshold: 5
+  circuit_cooldown: 30.0
+  egress_guard: true            # true blocks private/loopback targets (SSRF)
+  allow_private: false
+  email_enabled: true
+  email_timeout: 5.0
+  email_dkim_selectors:
+    - google
+    - selector1
+    - selector2
+    - facebook
+    - default
+  web_intel_enabled: true
+  web_intel_timeout: 10.0
+  web_intel_max_sitemap_urls: 500
+  web_intel_fetch_favicon: true
+  crawl_enabled: true
+  crawl_max_pages: 100
+  crawl_max_depth: 3
+  crawl_max_hosts: 10
+  crawl_concurrency: 10
+  crawl_timeout: 15.0
+  crawl_respect_robots: true
+  crawl_render_js: false
+  recon_port_scan: false
+  recon_mode: passive
+  recon_rate: 10.0
+  recon_top_ports: 20
+  recon_enrich: true
+  recon_disabled_sources: []
+  recon_enabled_sources: []
+  require_authorization: true   # true => fail-closed without authorization block
+  enable_validation: true       # re-verify + safe PoC + content diff
+  validation_repeats: 2
+  shard_count: 1
+  shard_index: 0
+  require_api_key: true
+  per_scan_dirs: true           # each scan writes to reports/scans/<root>/<id>/
+  auto_claim: false             # create canary claims for confirmed results
+  max_retries_per_host: 3
+  # Phase 3
+  enable_tls: true
+  enable_risk: true
+  enable_assets: true
+  enable_monitor: false
+  enable_notify: false
+  recursive: false
+  enable_screenshots: false
+  notify:
+    slack_webhook: null
+    discord_webhook: null
+    smtp_host: null
+    smtp_port: 587
+    smtp_user: null
+    smtp_pass: null
+    email_to: null
+    webhook_url: null
+
+scope:
+  # Domains permitted to be touched. Empty list = no active scanning allowed.
+  allow:
+    - adselect.net
+  # Substrings that always exclude a host, even if inside allow.
+  exclude: []
+
+# Rules of engagement. With require_authorization: true the scanner refuses any
+# root not covered here unless you pass --authorize. Set your own program/roots.
+authorization:
+  program: "adselect-public"
+  roots:
+    - adselect.net
+  actions:
+    - scan
+  expires: null          # ISO-8601; null = no expiry
+  max_depth: 5
+
+fingerprints:
+  # Cloud providers
+  - service: AWS S3
+    cname_pattern: "s3.amazonaws.com"
+    fingerprint: "NoSuchBucket"
+    http_status: 404
+    confidence: high
+
+  - service: AWS CloudFront
+    cname_pattern: "cloudfront.net"
+    fingerprint: "The request could not be satisfied"
+    http_status: 403
+    confidence: medium
+
+  - service: Azure App Service
+    cname_pattern: "azurewebsites.net"
+    fingerprint: "404 Web Site not found"
+    http_status: 404
+    confidence: high
+
+  - service: Azure Blob Storage
+    cname_pattern: "blob.core.windows.net"
+    fingerprint: "The specified container does not exist"
+    http_status: 404
+    confidence: high
+
+  - service: Google Cloud Storage
+    cname_pattern: "storage.googleapis.com"
+    fingerprint: "NoSuchBucket"
+    http_status: 404
+    confidence: high
+
+  # Hosting platforms
+  - service: GitHub Pages
+    cname_pattern: "github.io"
+    fingerprint: "There isn't a GitHub Pages site here"
+    http_status: 404
+    confidence: high
+
+  - service: GitLab Pages
+    cname_pattern: "gitlab.io"
+    fingerprint: "The page you're looking for could not be found"
+    http_status: 404
+    confidence: medium
+
+  - service: Heroku
+    cname_pattern: "herokuapp.com"
+    fingerprint: "No such app"
+    http_status: 404
+    confidence: medium
+
+  - service: Netlify
+    cname_pattern: "netlify.app"
+    fingerprint: "Not Found - Request ID"
+    http_status: 404
+    confidence: medium
+
+
+
+  - service: Firebase Hosting
+    cname_pattern: "firebaseapp.com"
+    fingerprint: "Site Not Found"
+    http_status: 404
+    confidence: high
+
+  - service: Fastly
+    cname_pattern: "fastly.net"
+    fingerprint: "Fastly error: unknown domain"
+    http_status: 500
+    confidence: medium
+
+  - service: Pantheon
+    cname_pattern: "pantheonsite.io"
+    fingerprint: "The gods are wise, but do not know of the site which you seek"
+    http_status: 404
+    confidence: high
+
+  # SaaS platforms
+  - service: Shopify
+    cname_pattern: "myshopify.com"
+    fingerprint: "Sorry, this shop is currently unavailable"
+    http_status: 404
+    confidence: high
+
+  - service: Zendesk
+    cname_pattern: "zendesk.com"
+    fingerprint: "Help Center Closed"
+    http_status: 404
+    confidence: medium
+
+  - service: Salesforce
+    cname_pattern: "salesforce.com"
+    fingerprint: "The page you were looking for doesn't exist"
+    http_status: 404
+    confidence: low
+
+  - service: HelpScout
+    cname_pattern: "helpscoutdocs.com"
+    fingerprint: "No settings were found for this company"
+    http_status: 404
+    confidence: high
+
+  - service: Statuspage
+    cname_pattern: "statuspage.io"
+    fingerprint: "You are being redirected"
+    http_status: 404
+    confidence: low
+
+  - service: Intercom
+    cname_pattern: "custom.intercom.help"
+    fingerprint: "This Intercom page is unavailable"
+    http_status: 404
+    confidence: medium
+
+  - service: Ghost
+    cname_pattern: "ghost.io"
+    fingerprint: "The thing you were looking for is no longer here"
+    http_status: 404
+    confidence: high
+
+  - service: Tumblr
+    cname_pattern: "domains.tumblr.com"
+    fingerprint: "Whatever you were looking for doesn't currently exist at this address"
+    http_status: 404
+    confidence: high
+
+  - service: WordPress
+    cname_pattern: "wordpress.com"
+    fingerprint: "Do you want to register"
+    http_status: 200
+    confidence: medium
+
+  - service: Bitbucket
+    cname_pattern: "bitbucket.io"
+    fingerprint: "Repository not found"
+    http_status: 404
+    confidence: high
+
+  - service: Surge.sh
+    cname_pattern: "surge.sh"
+    fingerprint: "project not found"
+    http_status: 404
+    confidence: high
+
+  - service: Readthedocs
+    cname_pattern: "readthedocs.io"
+    fingerprint: "unknown to Read the Docs"
+    http_status: 404
+    confidence: high
+
+  - service: Webflow
+    cname_pattern: "proxy-ssl.webflow.com"
+    fingerprint: "The page you are looking for doesn't exist or has been moved"
+    http_status: 404
+    confidence: medium
+
+  - service: Kinsta
+    cname_pattern: "kinsta.cloud"
+    fingerprint: "No Site For Domain"
+    http_status: 404
+    confidence: high
+
+  - service: Cargo
+    cname_pattern: "cargocollective.com"
+    fingerprint: "404 Not Found"
+    http_status: 404
+    confidence: low
+
+  - service: Uptimerobot
+    cname_pattern: "stats.uptimerobot.com"
+    fingerprint: "page not found"
+    http_status: 404
+    confidence: low
+
+  - service: Acquia
+    cname_pattern: "acquia-sites.com"
+    fingerprint: "If you are seeing this page, it is because the site you are looking for is not currently available"
+    http_status: 404
+    confidence: high
+
+  - service: Tilda
+    cname_pattern: "tilda.ws"
+    fingerprint: "Domain has been assigned"
+    http_status: 404
+    confidence: medium
+
+  - service: Unbounce
+    cname_pattern: "unbouncepages.com"
+    fingerprint: "The requested URL was not found on this server"
+    http_status: 404
+    confidence: medium
+
+  - service: Helpjuice
+    cname_pattern: "helpjuice.com"
+    fingerprint: "We could not find what you're looking for"
+    http_status: 404
+    confidence: high
+
+  - service: Desk
+    cname_pattern: "desk.com"
+    fingerprint: "Please try again or try Desk.com free for 30 days"
+    http_status: 404
+    confidence: medium
+
+  - service: HatenaBlog
+    cname_pattern: "hatenablog.com"
+    fingerprint: "404 Blog is not found"
+    http_status: 404
+    confidence: high
+
+  - service: Github Pages (custom domain)
+    cname_pattern: "github.io"
+    fingerprint: "For root URLs (like http://example.com/) you must provide an index.html file"
+    http_status: 200
+    confidence: medium
+
+  - service: Heroku
+    cname_pattern: "herokudns.com"
+    fingerprint: "No such app"
+    http_status: 404
+    confidence: high
+
+  - service: Netlify
+    cname_pattern: "netlify.app"
+    fingerprint: "Not Found - Request ID"
+    http_status: 404
+    confidence: medium
+
+  - service: Vercel
+    cname_pattern: "vercel.app"
+    fingerprint: "The deployment could not be found"
+    http_status: 404
+    confidence: high
+
+  - service: Webflow
+    cname_pattern: "webflow.io"
+    fingerprint: "The page you are looking for doesn't exist"
+    http_status: 404
+    confidence: high
+
+  - service: Pantheon
+    cname_pattern: "pantheonsite.io"
+    fingerprint: "The gods are wise"
+    http_status: 404
+    confidence: high
+
+  - service: Acquia
+    cname_pattern: "acquia-sites.com"
+    fingerprint: "If you are the site owner, click here to login"
+    http_status: 404
+    confidence: medium
+
+  - service: Zendesk
+    cname_pattern: "zendesk.com"
+    fingerprint: "Help Center Closed"
+    http_status: 404
+    confidence: medium
+
+  - service: Freshdesk
+    cname_pattern: "freshdesk.com"
+    fingerprint: "This page is not available"
+    http_status: 404
+    confidence: medium
+
+  - service: Helpjuice
+    cname_pattern: "helpjuice.com"
+    fingerprint: "We could not find that page"
+    http_status: 404
+    confidence: high
+
+  - service: Tilda
+    cname_pattern: "tilda.ws"
+    fingerprint: "Domain has been assigned"
+    http_status: 404
+    confidence: medium
+
+  - service: Unbounce
+    cname_pattern: "unbouncepages.com"
+    fingerprint: "The requested URL was not found"
+    http_status: 404
+    confidence: medium
+
+  - service: Fastly
+    cname_pattern: "fastly.net"
+    fingerprint: "Fastly error: unknown domain"
+    http_status: 404
+    confidence: high
+
+  - service: Shopify
+    cname_pattern: "myshopify.com"
+    fingerprint: "Sorry, this shop is currently unavailable"
+    http_status: 404
+    confidence: high
+
+  - service: Azure Web Apps
+    cname_pattern: "azurewebsites.net"
+    fingerprint: "404 Web Site not found"
+    http_status: 404
+    confidence: high
+
+  - service: Readme
+    cname_pattern: "readme.io"
+    fingerprint: "Project doesnt exist... yet"
+    http_status: 404
+    confidence: high
+
+  - service: GitHub Pages
+    cname_pattern: "github.io"
+    fingerprint: "There isn't a GitHub Pages site here"
+    http_status: 404
+    confidence: high
+
+  - service: Ghost
+    cname_pattern: "ghost.io"
+    fingerprint: "The thing you were looking for is no longer here"
+    http_status: 404
+    confidence: high
+
+  - service: Tumblr
+    cname_pattern: "domains.tumblr.com"
+    fingerprint: "Whatever you were looking for doesn't currently exist at this address"
+    http_status: 404
+    confidence: high
+
+  - service: WordPress
+    cname_pattern: "wordpress.com"
+    fingerprint: "Do you want to register"
+    http_status: 404
+    confidence: high
+
+  - service: Tumblr Custom
+    cname_pattern: "tumblr.com"
+    fingerprint: "This page is unavailable"
+    http_status: 404
+    confidence: medium
+
+  - service: Bitbucket
+    cname_pattern: "bitbucket.io"
+    fingerprint: "Repository not found"
+    http_status: 404
+    confidence: high
+
+  - service: Intercom
+    cname_pattern: "custom.intercom.help"
+    fingerprint: "This page is reserved for dogs"
+    http_status: 404
+    confidence: high
+
+  - service: Help Scout
+    cname_pattern: "helpscoutdocs.com"
+    fingerprint: "No settings were found for this company"
+    http_status: 404
+    confidence: high
+
+  - service: Cargocollective
+    cname_pattern: "cargocollective.com"
+    fingerprint: "404 Not Found"
+    http_status: 404
+    confidence: medium
+
+  - service: Statuspage
+    cname_pattern: "statuspage.io"
+    fingerprint: "You are being redirected"
+    http_status: 404
+    confidence: medium
+
+  - service: Unbounce
+    cname_pattern: "unbouncepages.com"
+    fingerprint: "The requested URL was not found on this server"
+    http_status: 404
+    confidence: medium
+
+  - service: Kinsta
+    cname_pattern: "kinsta.cloud"
+    fingerprint: "No site here, but maybe you're looking for one?"
+    http_status: 404
+    confidence: high
+
+  - service: Better Uptime
+    cname_pattern: "betteruptime.com"
+    fingerprint: "Page not found"
+    http_status: 404
+    confidence: medium
+
+  - service: Acquia
+    cname_pattern: "acquia-sites.com"
+    fingerprint: "The site you are looking for could not be found"
+    http_status: 404
+    confidence: high
+
+  - service: Zendesk
+    cname_pattern: "zendesk.com"
+    fingerprint: "Help Center Closed"
+    http_status: 404
+    confidence: medium

@@ -41,6 +41,21 @@ settings:
   web_intel_timeout: 10.0
   web_intel_max_sitemap_urls: 500
   web_intel_fetch_favicon: true
+  crawl_enabled: true
+  crawl_max_pages: 100
+  crawl_max_depth: 3
+  crawl_max_hosts: 10
+  crawl_concurrency: 10
+  crawl_timeout: 15.0
+  crawl_respect_robots: true
+  crawl_render_js: false
+  recon_port_scan: false
+  recon_mode: passive
+  recon_rate: 10.0
+  recon_top_ports: 20
+  recon_enrich: true
+  recon_disabled_sources: []
+  recon_enabled_sources: []
   require_authorization: true   # true => fail-closed without authorization block
   enable_validation: true       # re-verify + safe PoC + content diff
   validation_repeats: 2

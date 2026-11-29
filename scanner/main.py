@@ -935,6 +935,105 @@ def web_intel_technologies(program_id: int, asset: str | None,
 
 
 @click.group()
+def crawl() -> None:
+    """Professional job-backed web crawler."""
+
+
+@crawl.command("run")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--seed", required=True)
+@click.option("--auth-profile", default=None)
+@click.option("--max-pages", type=int, default=None)
+@click.option("--max-depth", type=int, default=None)
+@click.option("--render-js/--no-render-js", default=None)
+@click.option("--respect-robots/--ignore-robots", default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def crawl_run(program_id: int, seed: str, auth_profile: str | None,
+              max_pages: int | None, max_depth: int | None,
+              render_js: bool | None, respect_robots: bool | None,
+              config: str, db: str) -> None:
+    """Crawl a program-scoped seed with durable job records."""
+    from .platform.crawl import CrawlEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = CrawlEngine.for_program(database, program_id, cfg)
+    out = asyncio.run(engine.crawl(
+        seed, auth_profile=auth_profile, max_pages=max_pages,
+        max_depth=max_depth, respect_robots=respect_robots,
+        render_js=render_js))
+    console.print(f"[green]Crawl complete: {out}[/green]")
+    database.close()
+
+
+@crawl.command("import")
+@click.argument("kind", type=click.Choice(["sitemap", "archive"]),
+                required=False, default="archive")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--path", required=True)
+@click.option("--db", default="scanner.db")
+def crawl_import(kind: str, program_id: int, path: str, db: str) -> None:
+    """Import URLs from an archive JSON or sitemap XML."""
+    from .platform.crawl import CrawlEngine
+    database = Database(db)
+    engine = CrawlEngine.for_program(database, program_id)
+    out = (asyncio.run(engine.import_sitemap(path)) if kind == "sitemap"
+           else asyncio.run(engine.import_archive(path)))
+    console.print(f"[green]Crawl import complete: {out}[/green]")
+    database.close()
+
+
+@crawl.command("jobs")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def crawl_jobs(program_id: int, db: str) -> None:
+    """List crawl jobs."""
+    database = Database(db)
+    for row in database.list_crawl_jobs(program_id):
+        console.print(f"{row['id']:<6} {row['status']:<10} "
+                      f"pages={row['pages']} urls={row['urls']} {row['seed']}")
+    database.close()
+
+
+@crawl.command("urls")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def crawl_urls(program_id: int, job_id: int | None, db: str) -> None:
+    """List crawled URLs and evidence metadata."""
+    database = Database(db)
+    for row in database.list_crawl_urls(program_id, job_id):
+        console.print(f"{row['id']:<6} d={row['depth']} p={row['priority']} "
+                      f"{row['status']} {row['url']}")
+    database.close()
+
+
+@crawl.command("params")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def crawl_params(program_id: int, job_id: int | None, db: str) -> None:
+    """List extracted parameters."""
+    database = Database(db)
+    for row in database.list_crawl_params(program_id, job_id):
+        console.print(f"{row['url_id']:<6} {row['location']:<8} {row['name']}")
+    database.close()
+
+
+@crawl.command("forms")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def crawl_forms(program_id: int, job_id: int | None, db: str) -> None:
+    """List extracted forms."""
+    database = Database(db)
+    for row in database.list_crawl_forms(program_id, job_id):
+        console.print(f"{row['url_id']:<6} {row['method']:<6} "
+                      f"{row['action']} fields={len(row['fields'])}")
+    database.close()
+
+
+@click.group()
 def recon() -> None:
     """Reconnaissance intelligence modules."""
 
@@ -958,6 +1057,183 @@ def recon_ports(program_id: int, target: str, use_queue: bool,
     else:
         out = asyncio.run(engine.collect(target))
     console.print(f"[green]Network intelligence collected: {out}[/green]")
+    database.close()
+
+
+@recon.command("run")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True)
+@click.option("--mode", type=click.Choice(["passive", "active", "full"]),
+              default="passive")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--queue", is_flag=True, default=False)
+def recon_run(program_id: int, root: str, mode: str, config: str,
+              db: str, queue: bool) -> None:
+    """Run multi-source reconnaissance with provenance."""
+    from .platform.recon_intel import ReconEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = ReconEngine.for_program(database, program_id, cfg)
+    out = asyncio.run(engine.run(root, mode, use_queue=queue))
+    console.print(f"[green]Recon complete: {out}[/green]")
+    database.close()
+
+
+@recon.command("sources")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def recon_sources(program_id: int, db: str) -> None:
+    """List reconnaissance source runs."""
+    database = Database(db)
+    for row in database.list_recon_sources(program_id):
+        console.print(f"{row['id']:<6} {row['kind']:<14} {row['status']:<10} "
+                      f"results={row['result_count']} {row['query']}")
+    database.close()
+
+
+@recon.command("import")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--path", required=True)
+@click.option("--db", default="scanner.db")
+def recon_import(program_id: int, path: str, db: str) -> None:
+    """Import reconnaissance assets from JSON."""
+    from .platform.recon_intel import ReconEngine
+    database = Database(db)
+    engine = ReconEngine.for_program(database, program_id)
+    out = asyncio.run(engine.import_results(path))
+    console.print(f"[green]Recon import complete: {out}[/green]")
+    database.close()
+
+
+@recon.command("import-nmap")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--path", required=True)
+@click.option("--db", default="scanner.db")
+def recon_import_nmap(program_id: int, path: str, db: str) -> None:
+    """Import nmap-compatible XML or grepable output."""
+    from .platform.recon_intel import ReconEngine
+    database = Database(db)
+    engine = ReconEngine.for_program(database, program_id)
+    out = asyncio.run(engine.import_nmap(path))
+    console.print(f"[green]Nmap import complete: {out}[/green]")
+    database.close()
+
+
+@click.group()
+def asset() -> None:
+    """Asset intelligence and attack-surface graph."""
+
+
+@asset.command("list")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--type", "type_", default=None)
+@click.option("--db", default="scanner.db")
+def asset_list(program_id: int, type_: str | None, db: str) -> None:
+    """List enriched assets."""
+    database = Database(db)
+    for row in database.list_targets(program_id, type_):
+        console.print(f"{row['id']:<6} {row['type']:<10} "
+                      f"crit={row['criticality']:<3} {row['value']}")
+    database.close()
+
+
+@asset.command("show")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", required=True)
+@click.option("--db", default="scanner.db")
+def asset_show(program_id: int, value: str, db: str) -> None:
+    """Show one asset with tags, relations, and history."""
+    database = Database(db)
+    row = database.get_target(program_id, value)
+    if row is None:
+        console.print("[yellow]asset not found[/yellow]")
+        return
+    console.print(row)
+    console.print("tags", database.list_asset_tags(program_id, value))
+    console.print("relations", database.list_relations(
+        program_id, asset_value=value))
+    console.print("history", database.list_asset_history(program_id, value))
+    database.close()
+
+
+@asset.command("tag")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", required=True)
+@click.option("--tag", required=True)
+@click.option("--source", default="manual")
+@click.option("--db", default="scanner.db")
+def asset_tag(program_id: int, value: str, tag: str, source: str,
+              db: str) -> None:
+    """Add a tag to an asset."""
+    database = Database(db)
+    tid = database.add_asset_tag(program_id, value, tag, source)
+    console.print(f"[green]tagged asset tag_id={tid}[/green]")
+    database.close()
+
+
+@asset.command("criticality")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", required=True)
+@click.option("--score", type=int, required=True)
+@click.option("--owner", default=None)
+@click.option("--status", default=None)
+@click.option("--db", default="scanner.db")
+def asset_criticality(program_id: int, value: str, score: int,
+                      owner: str | None, status: str | None,
+                      db: str) -> None:
+    """Set asset criticality, owner, or status."""
+    database = Database(db)
+    database.update_target(program_id, value, owner=owner,
+                           criticality=score, status=status)
+    console.print(f"[green]updated {value}[/green]")
+    database.close()
+
+
+@asset.command("relations")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", default=None)
+@click.option("--db", default="scanner.db")
+def asset_relations(program_id: int, value: str | None, db: str) -> None:
+    """List asset relationships."""
+    database = Database(db)
+    for row in database.list_relations(program_id, asset_value=value):
+        console.print(f"{row['src_value']} -> {row['relation']} -> "
+                      f"{row['dst_value']} ({row['confidence']})")
+    database.close()
+
+
+@asset.command("history")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", default=None)
+@click.option("--db", default="scanner.db")
+def asset_history(program_id: int, value: str | None, db: str) -> None:
+    """List asset history."""
+    database = Database(db)
+    for row in database.list_asset_history(program_id, value):
+        console.print(f"{row['created_at']} {row['asset_value']} "
+                      f"{row['event']} {row['payload']}")
+    database.close()
+
+
+@asset.command("export")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--format", "fmt", type=click.Choice(["json", "csv"]),
+              default="json")
+@click.option("--output", default=None)
+@click.option("--db", default="scanner.db")
+def asset_export(program_id: int, fmt: str, output: str | None,
+                 db: str) -> None:
+    """Export the asset graph as JSON or CSV."""
+    from .platform.asset_intel import AssetIntelligenceEngine
+    database = Database(db)
+    engine = AssetIntelligenceEngine.for_program(database, program_id)
+    data = engine.export_graph(fmt)
+    if output:
+        open(output, "w", encoding="utf-8").write(data)
+        console.print(f"[green]exported {output}[/green]")
+    else:
+        console.print(data)
     database.close()
 
 
@@ -1776,13 +2052,14 @@ cli.add_command(recon)
 cli.add_command(network)
 cli.add_command(email)
 cli.add_command(web_intel)
+cli.add_command(crawl)
 
 
 if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "recon", "network", "email", "web-intel", "health", "interactive"}
+             "program", "intelligence", "asset", "recon", "network", "email", "web-intel", "crawl", "health", "interactive"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     else:

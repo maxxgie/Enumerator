@@ -6,12 +6,9 @@ are recorded as errors, not invented results.
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
-import json
 import re
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlparse, parse_qs
+from urllib.parse import urlparse
 
 import httpx
 
@@ -47,67 +44,16 @@ class WebCrawler:
         self.concurrency = concurrency
         self.transport = transport
 
-    def _in_scope(self, url: str) -> bool:
-        host = urlparse(url).hostname or ""
-        return not self.scope.rules or self.scope.is_in_scope(host)
-
     async def crawl(self, seed: str) -> CrawlResult:
-        seen: set[str] = set()
-        queue = [seed]
-        pages = endpoints = js_files = 0
-        sem = asyncio.Semaphore(self.concurrency)
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True,
-                                     headers={"User-Agent": "takeover-scanner/0.5"},
-                                     transport=self.transport) as client:
-            while queue and pages < self.max_pages:
-                url = queue.pop(0)
-                if url in seen or not self._in_scope(url):
-                    continue
-                seen.add(url)
-                async with sem:
-                    try:
-                        r = await client.get(url)
-                    except Exception as exc:  # noqa: BLE001
-                        self.db.record_intel(self.program_id, url, "web_error",
-                                             "crawl", 10, {"error": str(exc)})
-                        continue
-                pages += 1
-                params = parse_qs(urlparse(url).query)
-                forms = re.findall(r"<form[^>]*>", r.text, re.I)
-                self.db.add_web_url(self.program_id, url, "GET", r.status_code,
-                                    r.headers.get("content-type", ""), len(seen),
-                                    params, forms, dict(r.headers),
-                                    hashlib.sha256(r.text.encode("utf-8", "ignore")).hexdigest())
-                endpoints += len(params)
-                for href in re.findall(r"""href=["']([^"']+)["']""", r.text, re.I):
-                    nxt = urljoin(url, href)
-                    if self._in_scope(nxt) and nxt not in seen:
-                        queue.append(nxt)
-                for src in re.findall(r"""src=["']([^"']+\.js[^"']*)["']""", r.text, re.I):
-                    js_url = urljoin(url, src)
-                    if self._in_scope(js_url):
-                        js_files += await self._collect_js(client, js_url)
-        return CrawlResult(pages=pages, endpoints=endpoints, js_files=js_files)
-
-    async def _collect_js(self, client: httpx.AsyncClient, url: str) -> int:
-        try:
-            r = await client.get(url)
-        except Exception:  # noqa: BLE001
-            return 0
-        body = r.text
-        endpoints = sorted(set(JS_ENDPOINT_RE.findall(body)))[:200]
-        secrets = []
-        for kind, pat in SECRET_PATTERNS.items():
-            m = pat.search(body)
-            if m:
-                raw = m.group(0)
-                secrets.append({"kind": kind, "hash": hashlib.sha256(raw.encode()).hexdigest(),
-                                "preview": raw[:6] + "***"})
-        libs = sorted({f"{m.group(1)}@{m.group(2)}" if m.group(2) else m.group(1)
-                       for m in LIB_RE.finditer(body)})
-        self.db.add_js_file(self.program_id, url, hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest(),
-                            len(body), "", endpoints, secrets, libs)
-        return 1
+        from .crawl import CrawlEngine
+        engine = CrawlEngine(
+            db=self.db, program_id=self.program_id, scope=self.scope,
+            cfg={"crawl_max_pages": self.max_pages,
+                 "crawl_concurrency": self.concurrency},
+            transport=self.transport)
+        out = await engine.crawl(seed, max_pages=self.max_pages)
+        return CrawlResult(pages=out["pages"], endpoints=out["params"],
+                           js_files=out["js_files"])
 
 
 class APIDiscovery:

@@ -29,6 +29,8 @@ from .platform.notify import Notifier
 from .platform.plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
 from .platform.queue import ScanQueue, apply_speed
 from .reporting.report import Report
+from .cli.operations import (attack_paths, cloud, evidence, findings, graphql,
+                             historical, reports, storage, timeline)
 from .discovery.resolver import Resolver
 from .core.scope import Scope, ScopeError
 from .core.state import ScanState
@@ -1227,6 +1229,24 @@ def asset() -> None:
     """Asset intelligence and attack-surface graph."""
 
 
+@asset.command("add")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", required=True)
+@click.option("--type", "type_", default="subdomain",
+              type=click.Choice(["domain", "subdomain", "ip", "api", "storage"]))
+@click.option("--owner", default="")
+@click.option("--criticality", type=int, default=0)
+@click.option("--db", default="scanner.db")
+def asset_add(program_id: int, value: str, type_: str, owner: str,
+              criticality: int, db: str) -> None:
+    """Create or update a program asset."""
+    database = Database(db)
+    asset_id = database.upsert_target(program_id, value, type_, owner,
+                                      criticality)
+    console.print(f"[green]asset {asset_id}: {value}[/green]")
+    database.close()
+
+
 @asset.command("list")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--type", "type_", default=None)
@@ -1641,6 +1661,76 @@ def intelligence_diff(program_id: int, db: str) -> None:
     database.close()
 
 
+@click.command()
+@click.option("--db", default="scanner.db")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--host", default="127.0.0.1")
+@click.option("--port", default=8090, type=int)
+def gui(db: str, config: str, host: str, port: int) -> None:
+    """Serve the local operations GUI (FastAPI/uvicorn)."""
+    from .gui import create_gui_app, serve as serve_gui
+    from .platform.auth import Auth
+    try:
+        cfg = load_config(config)
+    except ValueError as exc:
+        console.print(f"[bold red]CONFIG ERROR:[/bold red]\n{exc}")
+        raise SystemExit(1)
+    database = Database(db)
+    app = create_gui_app(database, Auth(database), AuditLog(cfg.settings.audit_log),
+                         cfg, host=host, port=port)
+    console.print(f"[green]GUI on http://{host}:{port}/gui[/green]")
+    serve_gui(app, host=host, port=port)
+
+
+@click.command()
+@click.argument("target", required=False)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--modules", default="recon,takeover,report",
+              help="Comma-separated workflow modules.")
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+@click.option("--force", is_flag=True)
+def assess(target: str | None, config: str, db: str, program_id: int | None,
+           modules: str, output: str | None, authorize: bool, force: bool) -> None:
+    """Run a guided assessment (prompts for a target when omitted)."""
+    from .workflow.engine import run_modules
+    if not target:
+        target = click.prompt("Target root domain")
+    target = target.strip().lower().rstrip(".")
+    try:
+        cfg = load_config(config)
+    except ValueError as exc:
+        console.print(f"[bold red]CONFIG ERROR:[/bold red]\n{exc}")
+        raise SystemExit(1)
+    data = cfg.model_dump()
+    data["settings"] = apply_speed(data["settings"], data["settings"].get("speed", "normal"))
+    data.setdefault("recon_mode", "passive")
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    try:
+        enforce(target, data, "scan", authorized_flag=authorize)
+        database.upsert_target(pid, target, "domain")
+        audit = AuditLog(cfg.settings.audit_log)
+        scope = Scope.from_config(data)
+        fpdb = FingerprintDB.from_config(data)
+        out = output or str(Path(cfg.settings.report_dir) / "assessments" /
+                            datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
+        selected = [m.strip() for m in modules.split(",") if m.strip()]
+        results = run_modules(database, pid, target, selected, data, scope, audit,
+                              Metrics(), fpdb, output_dir=out, force=force)
+        for row in results:
+            console.print(f"[bold]{row['module']}[/bold]: {row['status']} "
+                          f"{row.get('error') or ''}")
+        console.print(f"[dim]Assessment output: {out}[/dim]")
+    except (AuthorizationError, ScopeError) as exc:
+        console.print(f"[bold red]AUTHORIZATION/SCOPE ERROR:[/bold red] {exc}")
+        raise SystemExit(1)
+    finally:
+        database.close()
+
+
 @click.group()
 def cli() -> None:
     """Subdomain Takeover Scanner — enterprise CLI."""
@@ -1676,7 +1766,7 @@ def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
     fpdb = FingerprintDB.from_config(cfg_dict)
     metrics = Metrics()
     database = Database(db)
-    if settings.get("enable_wal", True):
+    if cfg.settings.enable_wal:
         database.enable_sqlite_pragmas()
 
     async def runner(root: str):
@@ -2156,13 +2246,25 @@ cli.add_command(email)
 cli.add_command(web_intel)
 cli.add_command(crawl)
 cli.add_command(asset)
+cli.add_command(findings)
+cli.add_command(evidence)
+cli.add_command(reports)
+cli.add_command(timeline)
+cli.add_command(attack_paths)
+cli.add_command(cloud)
+cli.add_command(storage)
+cli.add_command(graphql)
+cli.add_command(historical)
+cli.add_command(gui)
+cli.add_command(assess)
 
 
 if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "asset", "recon", "network", "email", "web-intel", "crawl", "health", "interactive"}
+             "program", "intelligence", "asset", "recon", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
+             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

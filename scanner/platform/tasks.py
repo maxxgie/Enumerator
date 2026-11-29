@@ -150,6 +150,12 @@ class TaskQueue:
             return {"backend": "redis"}
         return {"backend": "db", **self.db.task_stats()}
 
+    def set_status(self, task_id: int, status: str) -> bool:
+        if self._redis is not None:
+            self._redis.hset(f"tasks:{task_id}", status=status)
+            return True
+        return self.db.set_task_status(task_id, status)
+
 
 class Scheduler:
     """Cron scheduler that enqueues tasks when their schedule is due."""

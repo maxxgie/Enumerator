@@ -102,6 +102,39 @@ curl.exe -H "X-API-Key: <key>" http://127.0.0.1:8000/api/stats
 
 ---
 
+## 2a. GUI (local operations console)
+
+```powershell
+python -m scanner.main gui --db scanner.db --config scanner/config.yaml --port 8090
+# Console: http://127.0.0.1:8090/gui
+```
+
+The GUI is served locally by FastAPI/uvicorn. HTML, CSS, JavaScript, charts and
+themes are bundled in `scanner/gui/`; no CDN or external network asset is used.
+The first run creates an administrator account, then the console exposes 35
+pages backed by the existing database, workflow engine, queue, crawler, reports,
+metrics and RBAC.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--db` | `scanner.db` | Database path |
+| `--config` | `scanner/config.yaml` | Config path |
+| `--host` | `127.0.0.1` | Bind host |
+| `--port` | `8090` | Bind port |
+
+### Guided assessment
+
+```powershell
+python -m scanner.main assess example.com --authorize --modules recon,takeover,report
+python -m scanner.main assess
+```
+
+`assess` prompts for a target when omitted, enforces scope/authorization, creates
+a domain target, and runs the selected workflow modules through the existing
+engine.
+
+---
+
 ## 3. Configuration
 
 ```powershell
@@ -264,9 +297,59 @@ See `docs/CRAWLER.md` for the full crawler CLI/API reference.
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (193)
+python -m pytest tests/ -q          # full suite (204)
 python -m pytest tests/test_phase8.py -q
 ```
+
+---
+
+## 13a. Findings, evidence, reports, and timelines
+
+```powershell
+# Finding lifecycle
+python -m scanner.main findings list --db scanner.db --program 1
+python -m scanner.main findings show 42 --db scanner.db
+python -m scanner.main findings transition 42 reviewing --db scanner.db
+python -m scanner.main findings assign 42 alice --team red --db scanner.db
+python -m scanner.main findings severity 42 high --reason "confirmed" --db scanner.db
+python -m scanner.main findings comment 42 "triaged" --db scanner.db
+python -m scanner.main findings board --db scanner.db
+python -m scanner.main findings timeline 42 --db scanner.db
+
+# Evidence
+python -m scanner.main evidence attach --finding-id 42 --file proof.txt --db scanner.db
+python -m scanner.main evidence list --finding-id 42 --db scanner.db
+python -m scanner.main evidence verify --finding-id 42 --db scanner.db
+
+# Reports
+python -m scanner.main reports generate --program 1 --out reports --format all --db scanner.db
+python -m scanner.main reports executive --program 1 --out reports --db scanner.db
+python -m scanner.main reports list --db scanner.db
+python -m scanner.main reports compare --previous reports/scan_a.json --current reports/scan_b.json
+python -m scanner.main reports approve 1 --approver alice --dir reports --db scanner.db
+python -m scanner.main reports sign 1 --dir reports --db scanner.db
+python -m scanner.main reports verify 1 --dir reports --db scanner.db
+
+# Timeline and derived attack paths
+python -m scanner.main timeline list --program 1 --db scanner.db
+python -m scanner.main timeline network --program 1 --db scanner.db
+python -m scanner.main timeline export --program 1 --out timeline.json --db scanner.db
+python -m scanner.main attack-paths list --program 1 --max-depth 4 --db scanner.db
+python -m scanner.main attack-paths graph --program 1 --out graph.json --db scanner.db
+
+# Cloud, storage, GraphQL candidates, historical data
+python -m scanner.main cloud list --program 1 --db scanner.db
+python -m scanner.main storage list --program 1 --db scanner.db
+python -m scanner.main graphql endpoints --program 1 --db scanner.db
+python -m scanner.main historical urls --program 1 --db scanner.db
+python -m scanner.main historical changes --program 1 --since 2026-01-01 --db scanner.db
+```
+
+`findings` commands use the persisted lifecycle state machine and append immutable
+events. `evidence attach` stores a SHA-256 digest and `evidence verify` recomputes
+it. `reports generate` renders from persisted findings; `reports sign/verify` use
+the report-platform HMAC metadata. `attack-paths` are derived from stored asset
+relationships and criticality, not fabricated records.
 
 ---
 

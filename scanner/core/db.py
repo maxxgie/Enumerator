@@ -3759,8 +3759,15 @@ class Database:
             return [{"id": f.id, "scan_id": f.scan_id, "program_id": f.program_id,
                      "subdomain": f.subdomain,
                      "service": f.service, "target": f.target, "status": f.status,
+                     "workflow_status": f.workflow_status,
                      "severity": f.severity, "confidence": f.confidence,
-                     "http_status": f.http_status, "evidence": f.evidence}
+                     "http_status": f.http_status, "evidence": f.evidence,
+                     "assignee": f.assignee, "team": f.team,
+                     "remediation": f.remediation, "due_at": f.due_at,
+                     "sla_state": f.sla_state, "escalated": f.escalated,
+                     "risk_accepted": f.risk_accepted,
+                     "approved_by": f.approved_by, "fp_confirmed": f.fp_confirmed,
+                     "created_at": f.created_at, "updated_at": f.updated_at}
                     for f in rows]
 
     def get_finding(self, finding_id: int) -> dict | None:
@@ -3768,10 +3775,97 @@ class Database:
             f = s.get(Finding, finding_id)
             if not f:
                 return None
-            return {"id": f.id, "scan_id": f.scan_id, "subdomain": f.subdomain,
-                    "service": f.service, "target": f.target, "status": f.status,
+            return {"id": f.id, "scan_id": f.scan_id, "program_id": f.program_id,
+                    "subdomain": f.subdomain, "service": f.service,
+                    "target": f.target, "status": f.status,
+                    "workflow_status": f.workflow_status,
                     "severity": f.severity, "confidence": f.confidence,
-                    "http_status": f.http_status, "evidence": f.evidence}
+                    "http_status": f.http_status, "evidence": f.evidence,
+                    "assignee": f.assignee, "team": f.team,
+                    "remediation": f.remediation, "due_at": f.due_at,
+                    "sla_state": f.sla_state, "escalated": f.escalated,
+                    "risk_accepted": f.risk_accepted,
+                    "approved_by": f.approved_by, "fp_confirmed": f.fp_confirmed,
+                    "created_at": f.created_at, "updated_at": f.updated_at}
+
+    def update_finding(self, finding_id: int, fields: dict,
+                       actor: str = "gui") -> dict | None:
+        allowed = {"status", "workflow_status", "severity", "assignee", "team",
+                   "remediation", "due_at", "sla_state", "escalated",
+                   "risk_accepted", "approved_by", "fp_confirmed"}
+        with self.session() as s:
+            f = s.get(Finding, finding_id)
+            if not f:
+                return None
+            changed = []
+            for key, value in fields.items():
+                if key in allowed and value is not None:
+                    setattr(f, key, value)
+                    changed.append(key)
+            if changed:
+                f.updated_at = _now()
+                s.add(FindingEvent(finding_id=finding_id, event="updated",
+                                   detail="changed: " + ", ".join(changed),
+                                   actor=actor, created_at=_now()))
+            s.commit()
+            return self.get_finding(finding_id)
+
+    def add_finding_comment(self, finding_id: int, author: str, body: str,
+                            internal: bool = True) -> int:
+        with self.session() as s:
+            row = FindingComment(finding_id=finding_id, author=author,
+                                 body=body, internal=internal, created_at=_now())
+            s.add(row)
+            s.add(FindingEvent(finding_id=finding_id, event="comment",
+                               detail=body[:500], actor=author, created_at=_now()))
+            s.commit()
+            return row.id
+
+    def list_finding_comments(self, finding_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(FindingComment).where(
+                FindingComment.finding_id == finding_id)
+                .order_by(FindingComment.id)).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id, "author": r.author,
+                     "body": r.body, "internal": r.internal,
+                     "created_at": r.created_at} for r in rows]
+
+    def list_finding_events(self, finding_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(FindingEvent).where(
+                FindingEvent.finding_id == finding_id)
+                .order_by(FindingEvent.id)).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id, "event": r.event,
+                     "detail": r.detail, "actor": r.actor,
+                     "created_at": r.created_at} for r in rows]
+
+    def list_notifications(self, limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Notification).order_by(
+                Notification.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id, "channel": r.channel,
+                     "payload": r.payload, "created_at": r.created_at}
+                    for r in rows]
+
+    def list_tasks(self, limit: int = 100, status: str | None = None) -> list[dict]:
+        with self.session() as s:
+            stmt = select(Task)
+            if status:
+                stmt = stmt.where(Task.status == status)
+            rows = s.execute(stmt.order_by(Task.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "name": r.name, "queue": r.queue,
+                     "status": r.status, "attempts": r.attempts,
+                     "max_attempts": r.max_attempts, "worker": r.worker,
+                     "payload": r.payload, "result": r.result,
+                     "error": r.error, "created_at": r.created_at,
+                     "updated_at": r.updated_at} for r in rows]
+
+    def list_roles(self) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Role).order_by(Role.name)).scalars().all()
+            return [{"id": r.id, "name": r.name,
+                     "permissions": json.loads(r.permissions or "[]"),
+                     "created_at": r.created_at} for r in rows]
 
     def list_scans(self, limit: int = 100, offset: int = 0,
                    domain_id: int | None = None) -> list[dict]:
@@ -4375,6 +4469,18 @@ class Database:
             return {"id": t.id, "name": t.name, "status": t.status,
                     "attempts": t.attempts, "max_attempts": t.max_attempts,
                     "queue": t.queue, "result": t.result, "error": t.error}
+
+    def set_task_status(self, task_id: int, status: str) -> bool:
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if not t:
+                return False
+            t.status = status
+            t.updated_at = _now()
+            if status == "queued":
+                t.worker = None
+            s.commit()
+            return True
 
     def task_stats(self) -> dict:
         with self.session() as s:

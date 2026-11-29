@@ -1,0 +1,594 @@
+"""Workstation module registry and real-data adapters for the GUI.
+
+Every workspace is a thin, read-only projection of existing database records.
+The module metadata tells the SPA which controls and sub-tabs to render; the
+loader returns only rows that exist in the platform database.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..core.config import Config
+
+EMPTY = "No data collected. Run module to collect intelligence."
+
+
+def _module(module_id: str, label: str, group: str, description: str,
+            start: dict | None = None, options: dict | None = None) -> dict:
+    return {
+        "id": module_id,
+        "label": label,
+        "group": group,
+        "description": description,
+        "start": start,
+        "options": options or {},
+        "controls": ["start", "stop", "pause", "resume", "refresh", "export",
+                     "clear", "history"] if start else
+                    ["refresh", "export", "clear", "history"],
+    }
+
+
+MODULES: list[dict] = [
+    _module("dashboard", "Dashboard", "Overview", "Live program posture and queue state."),
+    _module("target", "Target", "Engagement", "Program, scope rules and target inventory.",
+            {"kind": "workflow", "modules": ["recon"], "label": "Run Recon"}),
+    _module("recon", "Recon", "Collection", "Passive and active reconnaissance results.",
+            {"kind": "workflow", "modules": ["recon"], "label": "Run Recon"}),
+    _module("attack-surface", "Attack Surface", "Correlation", "Domains, subdomains, applications, APIs and risk.",
+            {"kind": "workflow", "modules": ["intelligence"], "label": "Run Correlation"}),
+    _module("discovery", "Discovery", "Collection", "Subdomain and asset discovery results.",
+            {"kind": "workflow", "modules": ["recon"], "label": "Run Discovery"}),
+    _module("dns", "DNS", "Collection", "DNS records and certificate intelligence.",
+            {"kind": "workflow", "modules": ["recon"], "label": "Run DNS Collection"}),
+    _module("network", "Network", "Infrastructure", "Ports, services and network exposures.",
+            {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
+    _module("crawler", "Web Crawler", "Application", "Crawl jobs, URLs, endpoints and forms.",
+            {"kind": "crawler", "label": "Start Crawl"}),
+    _module("technologies", "Technologies", "Collection", "Detected technology stacks.",
+            {"kind": "workflow", "modules": ["web"], "label": "Run Web"}),
+    _module("api", "APIs", "Application", "REST endpoints and parameters.",
+            {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
+    _module("javascript", "JavaScript", "Application", "JavaScript files and extracted secrets.",
+            {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
+    _module("parameters", "Parameters", "Application", "Parameters discovered in URLs and forms.",
+            {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
+    _module("graphql", "GraphQL", "Application", "GraphQL endpoint candidates from stored APIs.",
+            {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
+    _module("cloud", "Cloud", "Infrastructure", "Cloud and CDN assets from network records.",
+            {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
+    _module("storage", "Storage", "Infrastructure", "Storage-related exposures and assets.",
+            {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
+    _module("email", "Email Intelligence", "Collection", "Mail routing, authentication and metadata.",
+            {"kind": "workflow", "modules": ["email"], "label": "Run Email"}),
+    _module("historical", "Historical Data", "Application", "First/last seen web URLs and changes.",
+            {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
+    _module("security", "Security Checks", "Security", "Security check runs, evidence and findings.",
+            {"kind": "workflow", "modules": ["security"], "label": "Run All Checks"}),
+    _module("auth", "Authentication", "Security", "Authentication check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["auth"],
+             "label": "Run Auth Check"}),
+    _module("authz", "Authorization", "Security", "Authorization check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["authz"],
+             "label": "Run Authz Check"}),
+    _module("misconfig", "Misconfiguration", "Security", "Misconfiguration check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["misconfig"],
+             "label": "Run Misconfig Check"}),
+    _module("disclosure", "Information Disclosure", "Security", "Information disclosure check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["disclosure"],
+             "label": "Run Disclosure Check"}),
+    _module("headers", "Headers", "Security", "Security header check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["headers"],
+             "label": "Run Headers Check"}),
+    _module("tls", "TLS", "Security", "TLS configuration check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["tls"],
+             "label": "Run TLS Check"}),
+    _module("csp", "CSP", "Security", "Content Security Policy check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["csp"],
+             "label": "Run CSP Check"}),
+    _module("cors", "CORS", "Security", "Cross-origin resource sharing check results.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["cors"],
+             "label": "Run CORS Check"}),
+    _module("takeover", "Takeover", "Security", "Takeover candidates and confirmed findings.",
+            {"kind": "workflow", "modules": ["takeover"], "label": "Run Takeover"}),
+    _module("attack-paths", "Attack Paths", "Correlation", "Relationship graph from stored assets.",
+            {"kind": "workflow", "modules": ["intelligence"], "label": "Run Correlation"}),
+    _module("findings", "Findings", "Management", "Vulnerability and workflow findings."),
+    _module("evidence", "Evidence", "Management", "Central evidence repository."),
+    _module("reports", "Reports", "Management", "Generated reports and export formats.",
+            {"kind": "report", "label": "Generate Report"}),
+    _module("timeline", "Timeline", "Management", "Asset and scan timeline."),
+    _module("assets", "Assets", "Correlation", "Asset inventory and relationships.",
+            {"kind": "workflow", "modules": ["intelligence"], "label": "Run Correlation"}),
+    _module("workers", "Workers", "Operations", "Worker nodes and queue tasks."),
+    _module("settings", "Settings", "Operations", "Runtime configuration and RBAC."),
+]
+
+MODULE_BY_ID = {m["id"]: m for m in MODULES}
+
+
+def _limit(value: int | None, default: int = 500) -> int:
+    try:
+        return max(1, min(int(value or default), 5000))
+    except (TypeError, ValueError):
+        return default
+
+
+def _program_rows(db, pid: int | None, name: str, *args, **kwargs) -> list[dict]:
+    if not pid:
+        return []
+    method = getattr(db, name)
+    return method(pid, *args, **kwargs)
+
+
+def _scope_match(row: dict, scope: str) -> bool:
+    if not scope:
+        return True
+    needle = scope.lower().strip().rstrip(".")
+    for key in ("value", "asset_value", "host", "domain", "url", "asset",
+                "path", "name", "ip"):
+        candidate = str(row.get(key, "")).lower()
+        if candidate and (needle in candidate or candidate.endswith("." + needle)):
+            return True
+    return False
+
+
+def _filter(rows: list[dict], scope: str | None) -> list[dict]:
+    return [r for r in rows if _scope_match(r, scope or "")]
+
+
+def _result(columns: list[list[str]], rows: list[dict], empty: str = EMPTY) -> dict:
+    return {"columns": columns, "rows": rows, "empty": empty}
+
+
+def _subtab(tab_id: str, label: str, columns: list[list[str]], rows: list[dict],
+            empty: str = EMPTY) -> dict:
+    return {"id": tab_id, "label": label,
+            "result": _result(columns, rows, empty)}
+
+
+def _root(db, pid: int | None) -> str:
+    rows = db.list_targets(int(pid), "domain", limit=1) if pid else []
+    return rows[0]["value"] if rows else ""
+
+
+def _config(db, pid: int | None, cfg: Config | dict | None, scope: str | None) -> dict:
+    data = cfg.model_dump() if isinstance(cfg, Config) else (cfg or {})
+    settings = data.get("settings", {}) or {}
+    rules = db.list_scope_rules(int(pid)) if pid else []
+    return {
+        "target": _root(db, pid),
+        "scope": scope or "",
+        "scope_rules": rules,
+        "depth": settings.get("crawl_depth", settings.get("depth", 3)),
+        "timeout": settings.get("crawl_timeout", settings.get("network_timeout", 10)),
+        "concurrency": settings.get("crawl_concurrency", settings.get("concurrency", 10)),
+        "options": settings,
+    }
+
+
+def _tasks(db, module_id: str) -> list[dict]:
+    rows = db.list_tasks(limit=300)
+    matched = []
+    for row in rows:
+        try:
+            payload = json.loads(row.get("payload") or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        if payload.get("module") == module_id or str(row.get("name", "")).endswith(module_id):
+            matched.append(row)
+    return matched
+
+
+def _status(db, module_id: str) -> dict:
+    tasks = _tasks(db, module_id)
+    active = next((t for t in tasks if t.get("status") in ("queued", "running", "paused")), None)
+    done = [t for t in tasks if t.get("status") == "done"]
+    queued = [t for t in tasks if t.get("status") == "queued"]
+    position = queued.index(active) + 1 if active in queued else None
+    total = len(tasks)
+    completed = len(done)
+    return {
+        "state": active.get("status") if active else ("idle" if not tasks else tasks[0].get("status")),
+        "progress": (completed / total * 100.0) if total else 0.0,
+        "jobs_running": sum(1 for t in tasks if t.get("status") == "running"),
+        "queue_position": position,
+        "errors": next((t.get("error") for t in tasks if t.get("error")), ""),
+        "completion_time": done[0].get("updated_at") if done else None,
+        "task_id": active.get("id") if active else None,
+        "tasks": tasks[:20],
+    }
+
+
+def _evidence(db, pid: int | None) -> list[dict]:
+    rows: list[dict] = []
+    for item in db.list_security_evidence(limit=500):
+        rows.append({"kind": "security", "asset": item.get("asset", ""),
+                     "detail": item.get("description", ""),
+                     "source": item.get("source", "security"),
+                     "created_at": item.get("created_at", ""),
+                     "raw": item.get("raw_data", "")[:2000]})
+    for finding in db.list_findings(limit=1000):
+        if pid and finding.get("program_id") not in (None, pid):
+            continue
+        if finding.get("evidence"):
+            rows.append({"kind": "finding", "asset": finding.get("subdomain", ""),
+                         "detail": finding.get("evidence", "")[:2000],
+                         "source": "finding", "created_at": finding.get("created_at", ""),
+                         "raw": finding.get("evidence", "")[:2000]})
+    for target in _program_rows(db, pid, "list_targets", limit=200):
+        for cert in db.list_certs(target["value"], limit=50):
+            rows.append({"kind": "certificate", "asset": target["value"],
+                         "detail": cert.get("subject", ""),
+                         "source": "tls", "created_at": cert.get("observed_at", ""),
+                         "raw": json.dumps(cert, default=str)[:2000]})
+    return rows[:1000]
+
+
+def _history(db, pid: int | None) -> list[dict]:
+    return _program_rows(db, pid, "list_timeline", limit=200)
+
+
+def _base(module_id: str, db, pid, cfg, scope: str | None) -> dict:
+    spec = MODULE_BY_ID[module_id]
+    return {
+        "id": module_id,
+        "label": spec["label"],
+        "group": spec["group"],
+        "description": spec["description"],
+        "controls": spec["controls"],
+        "start": spec["start"],
+        "config": _config(db, pid, cfg, scope),
+        "status": _status(db, module_id),
+        "subtabs": [],
+        "cards": [],
+        "charts": [],
+        "evidence": [],
+        "history": _history(db, pid),
+        "empty": EMPTY,
+    }
+
+
+def _security_rows(db, check: str | None = None) -> tuple[list[dict], list[dict]]:
+    evidence = db.list_security_evidence(limit=1000)
+    findings = db.list_security_findings(limit=1000)
+    if check:
+        evidence = [e for e in evidence if e.get("check_name") == check]
+        findings = [f for f in findings if check in str(f.get("title", "")).lower()
+                    or check in str(f.get("description", "")).lower()]
+    return evidence, findings
+
+
+def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
+         scope: str | None = None) -> dict:
+    if module_id not in MODULE_BY_ID:
+        raise KeyError(module_id)
+    out = _base(module_id, db, pid, cfg, scope)
+    s = scope or ""
+
+    if module_id == "dashboard":
+        stats = dict(db.stats())
+        findings = _filter(db.list_findings(limit=5000), s)
+        out["cards"] = [
+            {"label": "Assets", "value": len(_filter(_program_rows(db, pid, "list_targets", limit=5000), s))},
+            {"label": "Findings", "value": len(findings)},
+            {"label": "Open", "value": sum(1 for f in findings if f.get("status") not in ("resolved", "closed", "false_positive"))},
+            {"label": "Queued", "value": db.task_stats().get("queued", 0)},
+            {"label": "Workers", "value": len(db.list_workers())},
+        ]
+        out["subtabs"] = [
+            _subtab("findings", "Latest Findings",
+                    [["subdomain", "Asset"], ["severity", "Severity"], ["status", "Status"]],
+                    findings[:20]),
+            _subtab("tasks", "Queue",
+                    [["id", "ID"], ["name", "Task"], ["status", "Status"], ["queue", "Queue"]],
+                    db.list_tasks(limit=20)),
+        ]
+        return out
+
+    if module_id == "target":
+        programs = db.list_programs()
+        targets = _filter(_program_rows(db, pid, "list_targets", limit=5000), s)
+        rules = db.list_scope_rules(int(pid)) if pid else []
+        out["cards"] = [
+            {"label": "Programs", "value": len(programs)},
+            {"label": "Targets", "value": len(targets)},
+            {"label": "Scope Rules", "value": len(rules)},
+        ]
+        out["subtabs"] = [
+            _subtab("programs", "Programs",
+                    [["id", "ID"], ["name", "Program"], ["status", "Status"]], programs),
+            _subtab("targets", "Targets",
+                    [["id", "ID"], ["value", "Target"], ["type", "Type"], ["criticality", "Criticality"]], targets),
+            _subtab("scope", "Scope Rules",
+                    [["id", "ID"], ["rule_type", "Type"], ["value", "Value"]], rules),
+        ]
+        return out
+
+    if module_id == "discovery":
+        subs = _filter(db.list_subdomains(limit=5000), s)
+        results = _filter(_program_rows(db, pid, "list_recon_results", limit=2000), s)
+        targets = _filter(_program_rows(db, pid, "list_targets", limit=2000), s)
+        out["subtabs"] = [
+            _subtab("subdomains", "Subdomains",
+                    [["host", "Host"], ["service", "Service"], ["status", "Status"], ["last_seen", "Last Seen"]], subs),
+            _subtab("recon", "Recon Assets",
+                    [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], results),
+            _subtab("assets", "Discovered Assets",
+                    [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),
+        ]
+        return out
+
+    if module_id == "attack-surface":
+        targets = _filter(_program_rows(db, pid, "list_targets", limit=5000), s)
+        subs = _filter(db.list_subdomains(limit=5000), s)
+        apps = _filter(_program_rows(db, pid, "list_applications", limit=2000), s)
+        apis = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
+        tech = _filter(_program_rows(db, pid, "list_technology_stacks", limit=3000), s)
+        relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        findings = _filter(db.list_findings(limit=5000), s)
+        out["subtabs"] = [
+            _subtab("domains", "Domains", [["value", "Domain"], ["type", "Type"], ["criticality", "Criticality"]],
+                    [t for t in targets if t.get("type") == "domain"]),
+            _subtab("subdomains", "Subdomains", [["host", "Host"], ["service", "Service"], ["status", "Status"]], subs),
+            _subtab("applications", "Applications", [["name", "Application"], ["asset_value", "Asset"], ["tech", "Technology"]], apps),
+            _subtab("apis", "APIs", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], apis),
+            _subtab("technologies", "Technologies", [["asset_value", "Asset"], ["name", "Technology"], ["version", "Version"]], tech),
+            _subtab("relationships", "Relationships", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
+            _subtab("risk", "Risk Ranking", [["id", "ID"], ["subdomain", "Asset"], ["severity", "Severity"], ["score", "Score"]],
+                    sorted(findings, key=lambda f: float(f.get("risk_score") or 0), reverse=True)),
+        ]
+        out["graph"] = {"nodes": targets, "edges": relations}
+        return out
+
+    if module_id == "assets":
+        targets = _filter(_program_rows(db, pid, "list_targets", limit=5000), s)
+        network = _filter(_program_rows(db, pid, "list_network_assets", limit=5000), s)
+        apps = _filter(_program_rows(db, pid, "list_applications", limit=2000), s)
+        relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        out["subtabs"] = [
+            _subtab("all", "All Assets", [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),
+            _subtab("network", "Network Assets", [["asset_value", "Asset"], ["ip", "IP"], ["asn", "ASN"], ["org", "Organization"]], network),
+            _subtab("applications", "Applications", [["name", "Application"], ["asset_value", "Asset"]], apps),
+            _subtab("relationships", "Relationships", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
+        ]
+        out["graph"] = {"nodes": targets, "edges": relations}
+        return out
+
+    if module_id == "takeover":
+        subs = [x for x in db.list_subdomains(limit=5000)
+                if "takeover" in str(x.get("service", "")).lower()
+                or "vulnerable" in str(x.get("status", "")).lower()]
+        findings = [f for f in db.list_findings(limit=5000)
+                    if "takeover" in str(f.get("title", "")).lower()
+                    or "takeover" in str(f.get("service", "")).lower()]
+        subs = _filter(subs, s)
+        findings = _filter(findings, s)
+        out["cards"] = [{"label": "Candidates", "value": len(subs)},
+                        {"label": "Findings", "value": len(findings)}]
+        out["subtabs"] = [
+            _subtab("candidates", "Candidates",
+                    [["host", "Host"], ["service", "Service"], ["status", "Status"], ["severity", "Severity"]], subs),
+            _subtab("findings", "Findings",
+                    [["id", "ID"], ["subdomain", "Asset"], ["severity", "Severity"], ["status", "Status"]], findings),
+        ]
+        return out
+
+    if module_id == "recon":
+        data = {
+            "sources": _program_rows(db, pid, "list_recon_sources", limit=500),
+            "results": _program_rows(db, pid, "list_recon_results", limit=1000),
+            "tech": _program_rows(db, pid, "list_tech_hits", limit=1000),
+            "ips": _program_rows(db, pid, "list_ip_assets", limit=500),
+        }
+        out["subtabs"] = [
+            _subtab("passive", "Passive Discovery", [["id", "ID"], ["kind", "Kind"], ["query", "Query"], ["status", "Status"]], _filter(data["sources"], s)),
+            _subtab("active", "Active Discovery", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
+            _subtab("dns", "DNS", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
+            _subtab("certs", "Certificates", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
+            _subtab("subdomains", "Subdomains", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
+            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"]], _filter(data["tech"], s)),
+        ]
+        return out
+
+    if module_id == "subdomains":
+        rows = _filter(db.list_subdomains(limit=5000), s)
+        out["subtabs"] = [_subtab("all", "Subdomains",
+            [["host", "Host"], ["service", "Service"], ["status", "Status"], ["severity", "Severity"], ["last_seen", "Last Seen"]], rows)]
+        return out
+
+    if module_id in ("dns", "certificates"):
+        rows: list[dict] = []
+        certs: list[dict] = []
+        for target in _program_rows(db, pid, "list_targets", limit=500):
+            rows.extend(db.list_dns(target["value"], limit=200))
+            certs.extend(db.list_certs(target["value"], limit=100))
+        if module_id == "dns":
+            out["subtabs"] = [
+                _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),
+                _subtab("certs", "Certificates", [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"]], _filter(certs, s)),
+            ]
+        else:
+            out["subtabs"] = [_subtab("certs", "Certificates",
+                [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"], ["sans", "SANs"]], _filter(certs, s))]
+        return out
+
+    if module_id in ("network", "ports", "cloud", "storage"):
+        assets = _filter(_program_rows(db, pid, "list_network_assets", limit=2000), s)
+        ports = _filter(_program_rows(db, pid, "list_port_observations", limit=2000), s)
+        exposures = _filter(_program_rows(db, pid, "list_network_exposures", limit=2000), s)
+        if module_id == "network":
+            out["subtabs"] = [
+                _subtab("ports", "Ports", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["service", "Service"], ["version", "Version"]], ports),
+                _subtab("services", "Services", [["asset_value", "Asset"], ["port", "Port"], ["service", "Service"], ["banner", "Banner"]], _filter(_program_rows(db, pid, "list_network_services", limit=2000), s)),
+                _subtab("exposures", "Exposures", [["asset_value", "Asset"], ["exposure_type", "Type"], ["severity", "Severity"], ["score", "Score"]], exposures),
+                _subtab("assets", "Network Assets", [["asset_value", "Asset"], ["ip", "IP"], ["asn", "ASN"], ["org", "Organization"]], assets),
+            ]
+        elif module_id == "ports":
+            out["subtabs"] = [
+                _subtab("ports", "Open Ports", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["service", "Service"], ["version", "Version"]], ports),
+                _subtab("services", "Services", [["asset_value", "Asset"], ["port", "Port"], ["service", "Service"], ["banner", "Banner"]], _filter(_program_rows(db, pid, "list_network_services", limit=2000), s)),
+            ]
+        elif module_id == "cloud":
+            cloud = [a for a in assets if a.get("cloud")]
+            out["subtabs"] = [_subtab("cloud", "Cloud Assets",
+                [["asset_value", "Asset"], ["cloud", "Cloud"], ["asn", "ASN"], ["org", "Organization"]], cloud)]
+        else:
+            storage = [e for e in exposures if "storage" in str(e.get("exposure_type", "")).lower()
+                       or "bucket" in str(e.get("evidence", "")).lower()]
+            out["subtabs"] = [_subtab("storage", "Storage Exposures",
+                [["asset_value", "Asset"], ["exposure_type", "Type"], ["severity", "Severity"], ["score", "Score"]], storage)]
+        return out
+
+    if module_id in ("technologies", "javascript", "api", "graphql", "parameters", "historical"):
+        if module_id == "technologies":
+            out["subtabs"] = [_subtab("stacks", "Stacks",
+                [["asset_value", "Asset"], ["name", "Technology"], ["category", "Category"], ["version", "Version"]],
+                _filter(_program_rows(db, pid, "list_technology_stacks", limit=2000), s))]
+        elif module_id == "javascript":
+            files = _filter(_program_rows(db, pid, "list_js_files", limit=1000), s)
+            secrets = [{"file": f["url"], "secret": x} for f in files for x in (f.get("secrets") or [])]
+            out["subtabs"] = [
+                _subtab("files", "Files", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"]], files),
+                _subtab("secrets", "Secret Candidates", [["file", "File"], ["secret", "Secret"]], secrets),
+            ]
+        elif module_id == "api":
+            out["subtabs"] = [
+                _subtab("rest", "REST", [["method", "Method"], ["path", "Path"], ["auth", "Auth"], ["source", "Source"]],
+                        _filter(_program_rows(db, pid, "list_api_endpoints", limit=2000), s)),
+                _subtab("params", "Parameters", [["name", "Name"], ["location", "Location"], ["value", "Value"]],
+                        _filter(_program_rows(db, pid, "list_parameters", limit=2000), s)),
+            ]
+        elif module_id == "graphql":
+            endpoints = [e for e in _program_rows(db, pid, "list_api_endpoints", limit=2000)
+                         if "graphql" in str(e.get("path", "")).lower()]
+            out["subtabs"] = [_subtab("graphql", "GraphQL Endpoints",
+                [["method", "Method"], ["path", "Path"], ["auth", "Auth"], ["source", "Source"]], _filter(endpoints, s))]
+        elif module_id == "parameters":
+            out["subtabs"] = [_subtab("params", "Parameters",
+                [["name", "Name"], ["location", "Location"], ["value", "Value"], ["source", "Source"]],
+                _filter(_program_rows(db, pid, "list_web_parameters", limit=3000), s))]
+        else:
+            urls = _filter(_program_rows(db, pid, "list_web_urls", limit=3000), s)
+            out["subtabs"] = [_subtab("historical", "Historical URLs",
+                [["url", "URL"], ["method", "Method"], ["status", "Status"], ["first_seen", "First Seen"], ["last_seen", "Last Seen"]], urls)]
+        return out
+
+    if module_id in ("crawler", "robots"):
+        if module_id == "crawler":
+            jobs = _filter(_program_rows(db, pid, "list_crawl_jobs", limit=500), s)
+            urls = _filter(_program_rows(db, pid, "list_crawl_urls", limit=3000), s)
+            endpoints = _filter(_program_rows(db, pid, "list_endpoints", limit=2000), s)
+            params = _filter(_program_rows(db, pid, "list_parameters", limit=2000), s)
+            forms = _filter(_program_rows(db, pid, "list_crawl_forms", limit=1000), s)
+            js = _filter(_program_rows(db, pid, "list_js_files", limit=1000), s)
+            out["subtabs"] = [
+                _subtab("urls", "URLs", [["url", "URL"], ["method", "Method"], ["status", "Status"]], urls),
+                _subtab("endpoints", "Endpoints", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], endpoints),
+                _subtab("params", "Parameters", [["name", "Name"], ["location", "Location"], ["value", "Value"]], params),
+                _subtab("js", "JavaScript", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"]], js),
+                _subtab("forms", "Forms", [["url", "URL"], ["method", "Method"], ["action", "Action"]], forms),
+                _subtab("jobs", "Jobs", [["id", "ID"], ["seed", "Seed"], ["status", "Status"], ["pages", "Pages"]], jobs),
+            ]
+        else:
+            robots = _filter(_program_rows(db, pid, "list_robots_entries", limit=2000), s)
+            sitemaps = _filter(_program_rows(db, pid, "list_sitemap_urls", limit=3000), s)
+            out["subtabs"] = [
+                _subtab("robots", "Robots", [["asset_value", "Asset"], ["path", "Path"], ["entry_type", "Type"]], robots),
+                _subtab("sitemap", "Sitemap", [["asset_value", "Asset"], ["url", "URL"], ["priority", "Priority"], ["lastmod", "Last Mod"]], sitemaps),
+            ]
+        return out
+
+    if module_id in ("metadata", "email"):
+        data = {
+            "infra": _program_rows(db, pid, "list_email_infrastructure", limit=1000),
+            "findings": _program_rows(db, pid, "list_mail_security_findings", limit=1000),
+            "meta": _program_rows(db, pid, "list_domain_metadata", limit=1000),
+            "whois": _program_rows(db, pid, "list_whois", limit=1000),
+        }
+        if module_id == "metadata":
+            out["subtabs"] = [
+                _subtab("meta", "Domain Metadata", [["domain", "Domain"], ["registrar", "Registrar"], ["country", "Country"], ["asn", "ASN"]], _filter(data["meta"], s)),
+                _subtab("whois", "WHOIS", [["domain", "Domain"], ["registrar", "Registrar"], ["registrant_org", "Registrant"]], _filter(data["whois"], s)),
+            ]
+        else:
+            out["subtabs"] = [
+                _subtab("infra", "Mail Infrastructure", [["domain", "Domain"], ["provider", "Provider"], ["mx", "MX"], ["spf", "SPF"], ["dmarc", "DMARC"]], _filter(data["infra"], s)),
+                _subtab("findings", "Mail Findings", [["domain", "Domain"], ["check", "Check"], ["severity", "Severity"], ["score", "Score"]], _filter(data["findings"], s)),
+                _subtab("meta", "Domain Metadata", [["domain", "Domain"], ["registrar", "Registrar"], ["country", "Country"], ["asn", "ASN"]], _filter(data["meta"], s)),
+                _subtab("whois", "WHOIS", [["domain", "Domain"], ["registrar", "Registrar"], ["registrant_org", "Registrant"]], _filter(data["whois"], s)),
+            ]
+        return out
+
+    if module_id in ("attack-paths", "asset-graph"):
+        targets = _filter(_program_rows(db, pid, "list_targets", limit=2000), s)
+        relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        out["subtabs"] = [
+            _subtab("graph", "Relationship Graph", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
+            _subtab("assets", "Assets", [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),
+        ]
+        out["graph"] = {"nodes": targets, "edges": relations}
+        return out
+
+    if module_id in ("security", "auth", "authz", "misconfig", "disclosure",
+                     "headers", "tls", "csp", "cors"):
+        check = None if module_id == "security" else module_id
+        evidence, findings = _security_rows(db, check)
+        evidence = _filter(evidence, s)
+        findings = _filter(findings, s)
+        out["subtabs"] = [
+            _subtab("findings", "Findings", [["id", "ID"], ["title", "Title"], ["asset", "Asset"], ["severity", "Severity"], ["confidence", "Confidence"]], findings),
+            _subtab("evidence", "Evidence", [["id", "ID"], ["check_name", "Check"], ["asset", "Asset"], ["description", "Description"], ["created_at", "Created"]], evidence),
+        ]
+        out["evidence"] = [{"kind": "security", "asset": e.get("asset", ""),
+                            "detail": e.get("description", ""), "source": e.get("check_name", "security"),
+                            "created_at": e.get("created_at", ""), "raw": e.get("raw_data", "")[:2000]}
+                           for e in evidence]
+        return out
+
+    if module_id == "findings":
+        rows = _filter(db.list_findings(limit=5000), s)
+        out["subtabs"] = [_subtab("findings", "Findings",
+            [["id", "ID"], ["subdomain", "Asset"], ["service", "Service"], ["severity", "Severity"],
+             ["confidence", "Confidence"], ["status", "Status"], ["assignee", "Assignee"],
+             ["evidence", "Evidence"], ["created_at", "Created"], ["updated_at", "Updated"]], rows)]
+        return out
+
+    if module_id == "evidence":
+        rows = _filter(_evidence(db, pid), s)
+        out["subtabs"] = [_subtab("evidence", "Evidence",
+            [["kind", "Kind"], ["asset", "Asset"], ["detail", "Detail"], ["source", "Source"], ["created_at", "Created"]], rows)]
+        out["evidence"] = rows
+        return out
+
+    if module_id == "reports":
+        reports = db.list_reports(limit=500)
+        out["subtabs"] = [_subtab("reports", "Reports",
+            [["id", "ID"], ["scan_id", "Scan"], ["format", "Format"], ["path", "Path"], ["created_at", "Created"]], reports)]
+        return out
+
+    if module_id == "timeline":
+        rows = _filter(_program_rows(db, pid, "list_timeline", limit=3000), s)
+        out["subtabs"] = [_subtab("timeline", "Timeline",
+            [["asset_value", "Asset"], ["event", "Event"], ["source", "Source"], ["created_at", "Created"]], rows)]
+        return out
+
+    if module_id == "workers":
+        out["subtabs"] = [
+            _subtab("workers", "Workers", [["worker_id", "Worker"], ["status", "Status"], ["processed", "Processed"], ["failed", "Failed"]], db.list_workers()),
+            _subtab("tasks", "Tasks", [["id", "ID"], ["name", "Task"], ["queue", "Queue"], ["status", "Status"]], db.list_tasks(limit=500)),
+        ]
+        return out
+
+    if module_id == "settings":
+        data = cfg.model_dump() if isinstance(cfg, Config) else (cfg or {})
+        out["subtabs"] = [
+            _subtab("config", "Configuration", [["key", "Key"], ["value", "Value"]],
+                    [{"key": k, "value": str(v)} for k, v in data.items()]),
+            _subtab("roles", "Roles", [["name", "Role"], ["permissions", "Permissions"]],
+                    [{"name": r["name"], "permissions": ", ".join(r.get("permissions") or [])} for r in db.list_roles()]),
+        ]
+        return out
+
+    return out

@@ -112,7 +112,7 @@ JavaScript, and technology sections remain available.
 ## Verification
 
 - `python -m compileall -q scanner tests`
-- `python -m pytest -q` → `199 passed`
+- `python -m pytest -q` → `202 passed`
 - `python -m scanner.main crawl --help` lists all crawler commands.
 
 ## Changed files

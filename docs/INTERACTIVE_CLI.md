@@ -14,6 +14,8 @@ python -m scanner.main scan full
 python -m scanner.main network scan
 python -m scanner.main email scan
 python -m scanner.main asset list
+python -m scanner.main findings list
+python -m scanner.main reports list
 ```
 
 ## Engagement model
@@ -67,5 +69,5 @@ replaced.
 ## Verification
 
 - `python -m compileall -q scanner tests`
-- `python -m pytest -q` → `193 passed`
+- `python -m pytest -q` → `204 passed`
 - Existing `scan`, `network`, `email`, and `asset` command groups still load.

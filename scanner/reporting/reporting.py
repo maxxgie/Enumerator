@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,10 +37,14 @@ class ReportPlatform:
     }
 
     def __init__(self, report: Report, db: Database,
-                 secret: str = "change-me-report-signing"):
+                 secret: str | None = None):
         self.report = report
         self.db = db
-        self.secret = secret
+        self.secret = (secret or os.environ.get("SCANNER_REPORT_SECRET")
+                       or db.get_meta("report_signing_secret"))
+        if not self.secret:
+            self.secret = secrets.token_urlsafe(32)
+            db.set_meta("report_signing_secret", self.secret)
         self.dir = Path(getattr(report, "report_dir", None)
                         or getattr(report, "dir", "reports"))
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -116,15 +122,26 @@ class ReportPlatform:
         self.db.set_report_status(report_id, "approved", approver)
 
     # ---- signing / encryption ----
-    def sign(self, report_id: int) -> str:
+    def _digest(self, report_id: int) -> str:
         from ..core.db import ReportMeta
-        from sqlalchemy import select
         with self.db.session() as s:
             r = s.get(ReportMeta, report_id)
             if not r:
                 raise ValueError("report not found")
-            digest = hashlib.sha256(
-                (r.path + r.fmt).encode("utf-8")).hexdigest()
+            try:
+                content = Path(r.path).read_bytes()
+            except OSError:
+                content = (r.path + r.fmt).encode("utf-8")
+            return hashlib.sha256(r.path.encode("utf-8") + r.fmt.encode("utf-8")
+                                  + content).hexdigest()
+
+    def sign(self, report_id: int) -> str:
+        from ..core.db import ReportMeta
+        with self.db.session() as s:
+            r = s.get(ReportMeta, report_id)
+            if not r:
+                raise ValueError("report not found")
+            digest = self._digest(report_id)
             sig = hmac.new(self.secret.encode(), digest.encode(),
                            hashlib.sha256).hexdigest()
             r.signature = sig
@@ -139,9 +156,8 @@ class ReportPlatform:
             r = s.get(ReportMeta, report_id)
             if not r or not r.signature:
                 return False
-            digest = hashlib.sha256(
-                (r.path + r.fmt).encode("utf-8")).hexdigest()
-            expected = hmac.new(self.secret.encode(), digest.encode(),
+            expected = hmac.new(self.secret.encode(),
+                                self._digest(report_id).encode(),
                                 hashlib.sha256).hexdigest()
             return hmac.compare_digest(r.signature, expected)
 

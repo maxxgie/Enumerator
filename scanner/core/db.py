@@ -7,8 +7,10 @@ distributed job queue. Exposes a stable Database facade used across the app.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -384,6 +386,7 @@ class Task(Base):
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
     run_at: Mapped[str] = mapped_column(String, default=_now)
     worker: Mapped[str | None] = mapped_column(String, nullable=True)
+    heartbeat_at: Mapped[str | None] = mapped_column(String, nullable=True)
     result: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=_now)
@@ -524,11 +527,12 @@ class DnsRecord(Base):
     __tablename__ = "dns_records"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     asset_value: Mapped[str] = mapped_column(String, nullable=False)
-    record_type: Mapped[str] = mapped_column(String)
+    record_type: Mapped[str] = mapped_column(String, nullable=False)
     name: Mapped[str] = mapped_column(String, default="")
-    value: Mapped[str] = mapped_column(String)
+    value: Mapped[str] = mapped_column(Text, default="")
     ttl: Mapped[int] = mapped_column(Integer, default=0)
     source: Mapped[str] = mapped_column(String, default="resolver")
+    batch: Mapped[str] = mapped_column(String, default="")
     observed_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -787,15 +791,87 @@ class Database:
     def add_user(self, username: str, email: str, role: str, api_key: str,
                  password_hash: str | None = None) -> int:
         with self.session() as s:
-            u = User(username=username, email=email, role=role, api_key=api_key,
+            u = User(username=username, email=email, role=role,
+                     api_key=hashlib.sha256(api_key.encode()).hexdigest(),
                      password_hash=password_hash, created_at=_now())
             s.add(u)
             s.commit()
             return u.id
 
     def user_by_key(self, api_key: str):
+        digest = hashlib.sha256(api_key.encode()).hexdigest()
         with self.session() as s:
-            return s.execute(select(User).where(User.api_key == api_key)).scalar_one_or_none()
+            row = s.execute(select(User).where(
+                User.api_key == digest)).scalar_one_or_none()
+            if row is None:
+                row = s.execute(select(User).where(
+                    User.api_key == api_key)).scalar_one_or_none()
+                if row is not None and row.api_key == api_key:
+                    row.api_key = digest
+                    s.commit()
+            return row
+
+    def get_meta(self, key: str, default: str = "") -> str:
+        with self.session() as s:
+            row = s.get(Meta, key)
+            return row.value if row else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.session() as s:
+            row = s.get(Meta, key)
+            if row:
+                row.value = value
+            else:
+                s.add(Meta(key=key, value=value))
+            s.commit()
+
+    def workflow_set(self, program_id: int, root: str, module: str,
+                     status: str, result: dict | None = None) -> None:
+        key = f"workflow:{program_id}:{root}:{module}"
+        self.set_meta(key, json.dumps({"status": status,
+                                       "result": result or {},
+                                       "updated_at": _now()}, default=str))
+
+    def workflow_get(self, program_id: int, root: str, module: str) -> dict | None:
+        raw = self.get_meta(f"workflow:{program_id}:{root}:{module}")
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def workflow_list(self, program_id: int, root: str) -> list[dict]:
+        prefix = f"workflow:{program_id}:{root}:"
+        out = []
+        with self.session() as s:
+            rows = s.execute(select(Meta).where(
+                Meta.key.like(prefix + "%"))).scalars().all()
+            for r in rows:
+                try:
+                    item = json.loads(r.value)
+                except Exception:  # noqa: BLE001
+                    continue
+                item["module"] = r.key[len(prefix):]
+                out.append(item)
+        return sorted(out, key=lambda x: x["module"])
+
+    def workflow_states(self) -> list[dict]:
+        out = []
+        with self.session() as s:
+            rows = s.execute(select(Meta).where(
+                Meta.key.like("workflow:%"))).scalars().all()
+            for r in rows:
+                try:
+                    item = json.loads(r.value)
+                except Exception:  # noqa: BLE001
+                    continue
+                parts = r.key.split(":")
+                if len(parts) >= 4:
+                    item.update({"program_id": parts[1], "root": parts[2],
+                                 "module": parts[3]})
+                    out.append(item)
+        return out
 
     def stats(self) -> dict:
         with self.session() as s:
@@ -1001,10 +1077,12 @@ class Database:
                      "fetched_at": r.fetched_at} for r in rows]
 
     def record_dns(self, asset_value: str, record_type: str, name: str,
-                   value: str, ttl: int = 0, source: str = "resolver") -> int:
+                   value: str, ttl: int = 0, source: str = "resolver",
+                   batch: str = "") -> int:
         with self.session() as s:
             r = DnsRecord(asset_value=asset_value, record_type=record_type,
-                          name=name, value=value, ttl=ttl, source=source)
+                          name=name, value=value, ttl=ttl, source=source,
+                          batch=batch or f"batch_{uuid.uuid4().hex}")
             s.add(r)
             s.commit()
             return r.id
@@ -1016,7 +1094,7 @@ class Database:
                 .order_by(DnsRecord.id.desc()).limit(limit)).scalars().all()
             return [{"id": r.id, "record_type": r.record_type, "name": r.name,
                      "value": r.value, "ttl": r.ttl, "source": r.source,
-                     "observed_at": r.observed_at} for r in rows]
+                     "batch": r.batch, "observed_at": r.observed_at} for r in rows]
 
     def record_cert(self, asset_value: str, serial: str, subject: str,
                     issuer: str, sans: list[str], not_before: str,
@@ -1894,11 +1972,20 @@ class Database:
             t.worker = worker
             t.attempts += 1
             t.updated_at = _now()
+            t.heartbeat_at = t.updated_at
             s.add(TaskRun(task_id=t.id, worker=worker, status="started"))
             s.commit()
             return {"id": t.id, "name": t.name, "queue": t.queue,
                     "payload": _json.loads(t.payload or "{}"),
                     "attempt": t.attempts, "max_attempts": t.max_attempts}
+
+    def heartbeat_task(self, task_id: int) -> None:
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if t and t.status == "running":
+                t.heartbeat_at = _now()
+                t.updated_at = t.heartbeat_at
+                s.commit()
 
     def complete_task(self, task_id: int, result: dict | None = None) -> None:
         import json as _json

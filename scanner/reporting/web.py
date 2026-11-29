@@ -57,6 +57,8 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 </header>
 <nav>
 <a href="#overview" class="active">Overview</a>
+<a href="#intelligence">Intelligence</a>
+<a href="#workflows">Workflows</a>
 <a href="#findings">Findings</a>
 <a href="#scans">Scans</a>
 <a href="#assets">Assets</a>
@@ -94,6 +96,18 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <div id="savedList"></div>
 </div>
 </section>
+
+<section id="intelligence"><h2>Attack Surface Intelligence</h2>
+<table><tr><th>Program</th><th>Asset</th><th>Type</th><th>Owner</th><th>Criticality</th></tr>
+{% for t in targets %}
+<tr><td>{{ t.program_id }}</td><td>{{ t.value }}</td><td>{{ t.type }}</td>
+<td>{{ t.owner or "-" }}</td><td>{{ t.criticality }}</td></tr>{% endfor %}</table></section>
+
+<section id="workflows"><h2>Workflow Modules</h2>
+<table><tr><th>Program</th><th>Root</th><th>Module</th><th>Status</th><th>Updated</th></tr>
+{% for w in workflows %}
+<tr><td>{{ w.program_id }}</td><td>{{ w.root }}</td><td>{{ w.module }}</td>
+<td>{{ w.status }}</td><td>{{ w.updated_at }}</td></tr>{% endfor %}</table></section>
 
 <section id="findings"><h2>Recent Findings</h2>
 <table><tr><th>Subdomain</th><th>Service</th><th>Status</th><th>Severity</th>
@@ -220,6 +234,7 @@ def _graph_svg(findings: list[dict]) -> str:
 
 def render(db) -> str:
     from jinja2 import Template
+    from markupsafe import Markup
     from ..platform.auth import ROLES
     stats = db.stats()
     severity = db.severity_distribution()
@@ -229,15 +244,23 @@ def render(db) -> str:
     assets = db.list_subdomains(limit=50)
     reports = db.list_reports(20)
     users = db.list_users()
+    targets = []
+    for p in db.list_programs():
+        targets.extend(db.list_targets(p["id"], limit=50))
+    targets = targets[:100]
+    workflows = db.workflow_states()
     sev_pairs = sorted(severity.items(), key=lambda x: -x[1])
     prov_pairs = sorted(providers.items(), key=lambda x: -x[1])
     stats = dict(stats)
     stats["critical_high"] = severity.get("critical", 0) + severity.get("high", 0)
-    return Template(DASH_TEMPLATE).render(
+    return Template(DASH_TEMPLATE, autoescape=True).render(
         generated=datetime.now(timezone.utc).isoformat(), stats=stats,
-        sev_svg=_donut_svg(sev_pairs), prov_svg=_bar_svg(prov_pairs),
-        heat_html=_heat_html(severity), graph_svg=_graph_svg(findings),
+        sev_svg=Markup(_donut_svg(sev_pairs)),
+        prov_svg=Markup(_bar_svg(prov_pairs)),
+        heat_html=Markup(_heat_html(severity)),
+        graph_svg=Markup(_graph_svg(findings)),
         findings=findings, scans=scans, assets=assets, reports=reports, users=users,
+        targets=targets, workflows=workflows,
         roles={k: sorted(v) for k, v in ROLES.items()},
         settings_json=json.dumps(stats, indent=2))
 

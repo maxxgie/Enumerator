@@ -18,17 +18,25 @@ Full scan pipeline: discovery → resolve → verify → fingerprint → risk �
 
 ```powershell
 # Passive (public logs only, no active probing)
-python -m scanner.main scan example.com --passive
+python -m scanner.main scan full example.com --passive
 
 # Active with config, speed profile and DB
-python -m scanner.main scan example.com --config scanner/config.yaml --speed deep --db scanner.db
+python -m scanner.main scan full example.com --config scanner/config.yaml --speed deep --db scanner.db
 
 # Custom output dir, no resume, JSON dashboard
-python -m scanner.main scan example.com --output reports/acme --no-resume --dashboard reports/acme/dash.html
+python -m scanner.main scan full example.com --output reports/acme --no-resume --dashboard reports/acme/dash.html
 
-# With screenshots (requires: playwright install chromium)
-python -m scanner.main scan example.com --config scanner/config.yaml
+# Modular workflows share the database and skip completed modules
+python -m scanner.main scan recon example.com --program 1
+python -m scanner.main scan crawl example.com --program 1
+python -m scanner.main scan intelligence example.com --program 1
+python -m scanner.main scan takeover example.com --program 1
+python -m scanner.main scan security example.com --program 1 --check headers --check tls
+python -m scanner.main scan report example.com --program 1 --output reports/acme
+python -m scanner.main workflow status example.com --program 1
 ```
+
+Use `--force` to rerun a completed module. Missing dependencies run automatically unless strict mode is used.
 
 | Option | Default | Meaning |
 |--------|---------|---------|

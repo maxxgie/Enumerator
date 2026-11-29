@@ -91,8 +91,11 @@ class DNSEngine:
                 "types": sorted({r.rtype for r in records})}
 
     def save(self, host: str, records: list[DNSRecord]) -> None:
+        import uuid
+        batch = f"batch_{uuid.uuid4().hex}"
         for r in records:
-            self.db.record_dns(host, r.rtype, host, r.value, r.ttl, r.source)
+            self.db.record_dns(host, r.rtype, host, r.value, r.ttl, r.source,
+                               batch)
         self.db.record_intel(self.program_id, host, "dns", "dns_engine", 90,
                              {"count": len(records)})
         self.db.add_timeline(self.program_id, host, "dns_collected",
@@ -103,17 +106,22 @@ class DNSEngine:
 
     def diff(self, host: str) -> dict:
         rows = self.history(host)
-        current: dict[str, set[str]] = {}
-        for r in rows:
-            current.setdefault(r["record_type"], set()).add(r["value"])
-        latest: dict[str, set[str]] = {}
+        batches: list[dict[str, set[str]]] = []
+        index: dict[str, dict[str, set[str]]] = {}
         for r in reversed(rows):
-            latest.setdefault(r["record_type"], set()).add(r["value"])
+            key = r.get("batch") or r["observed_at"]
+            if key not in index:
+                index[key] = {}
+                batches.append(index[key])
+            index[key].setdefault(r["record_type"], set()).add(r["value"])
+        if len(batches) < 2:
+            return {"host": host, "changes": [], "batches": len(batches)}
+        previous, latest = batches[-2], batches[-1]
         changes = []
-        for rtype in set(current) | set(latest):
-            added = latest.get(rtype, set()) - current.get(rtype, set())
-            removed = current.get(rtype, set()) - latest.get(rtype, set())
+        for rtype in sorted(set(previous) | set(latest)):
+            added = latest.get(rtype, set()) - previous.get(rtype, set())
+            removed = previous.get(rtype, set()) - latest.get(rtype, set())
             if added or removed:
                 changes.append({"type": rtype, "added": sorted(added),
                                 "removed": sorted(removed)})
-        return {"host": host, "changes": changes}
+        return {"host": host, "changes": changes, "batches": len(batches)}

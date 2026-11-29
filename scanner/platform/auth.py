@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import os
 import secrets
 import struct
 import time
@@ -102,7 +103,11 @@ def totp_uri(secret_b32: str, username: str, issuer: str = "TakeoverScanner") ->
 class Auth:
     def __init__(self, db, secret: str | None = None, max_sessions: int = 5):
         self.db = db
-        self.secret = secret or secrets.token_urlsafe(32)
+        self.secret = (secret or os.environ.get("SCANNER_JWT_SECRET")
+                       or db.get_meta("jwt_secret"))
+        if not self.secret:
+            self.secret = secrets.token_urlsafe(32)
+            db.set_meta("jwt_secret", self.secret)
         self.algorithm = "HS256"
         self.max_sessions = max_sessions
 
@@ -169,7 +174,7 @@ class Auth:
                 User.username == username)).scalar_one_or_none()
             if not user:
                 raise ValueError("user not found")
-            user.api_key = key
+            user.api_key = hashlib.sha256(key.encode()).hexdigest()
             s.commit()
         self.db.set_api_key_meta(key[:12], scopes or ["*"], expires_at)
         return key

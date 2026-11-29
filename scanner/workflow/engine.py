@@ -1,0 +1,171 @@
+"""Modular workflow engine.
+
+Modules are independently executable, persist their state in the central
+database, and may consume data produced by earlier modules. A module is
+skipped when its state is ``completed`` and ``force`` is false. Missing
+dependencies are executed automatically unless ``strict`` is set.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Awaitable, Callable
+
+from ..core.db import Database
+
+
+@dataclass
+class WorkflowContext:
+    db: Database
+    program_id: int
+    root: str
+    cfg_dict: dict
+    scope: object
+    audit: object
+    metrics: object
+    fpdb: object
+    output_dir: str | None = None
+    force: bool = False
+    checks: list[str] = field(default_factory=list)
+    strict: bool = False
+
+
+@dataclass
+class ModuleResult:
+    module: str
+    status: str
+    result: dict
+    error: str | None = None
+
+
+@dataclass
+class ModuleSpec:
+    name: str
+    description: str
+    dependencies: list[str]
+    runner: Callable[[WorkflowContext], Awaitable[dict]]
+
+
+class WorkflowEngine:
+    def __init__(self, modules: list[ModuleSpec], db: Database,
+                 program_id: int, root: str):
+        self.modules = {m.name: m for m in modules}
+        self.db = db
+        self.program_id = program_id
+        self.root = root
+        self.cfg_dict: dict = {}
+        self.scope = None
+        self.audit = None
+        self.metrics = None
+        self.fpdb = None
+        self.output_dir: str | None = None
+        self.force = False
+        self.checks: list[str] = []
+        self.strict = False
+
+    def status(self) -> list[dict]:
+        rows = self.db.workflow_list(self.program_id, self.root)
+        return [{"module": r["module"], "status": r["status"],
+                 "result": r.get("result", {}),
+                 "updated_at": r.get("updated_at")} for r in rows]
+
+    def _order(self, selected: list[str]) -> list[str]:
+        ordered: list[str] = []
+        visiting: set[str] = set()
+
+        def visit(name: str) -> None:
+            if name in ordered:
+                return
+            if name in visiting:
+                raise ValueError(f"dependency cycle at {name}")
+            visiting.add(name)
+            spec = self.modules.get(name)
+            if spec is None:
+                raise ValueError(f"unknown module: {name}")
+            for dep in spec.dependencies:
+                visit(dep)
+            visiting.remove(name)
+            ordered.append(name)
+
+        for name in selected:
+            visit(name)
+        return ordered
+
+    async def run(self, selected: list[str]) -> list[ModuleResult]:
+        results: list[ModuleResult] = []
+        for name in self._order(selected):
+            spec = self.modules[name]
+            state = self.db.workflow_get(self.program_id, self.root, name)
+            if state and state.get("status") == "completed" and not self.force:
+                results.append(ModuleResult(name, "skipped", state.get("result", {})))
+                continue
+            missing = [d for d in spec.dependencies
+                       if (self.db.workflow_get(self.program_id, self.root, d) or {})
+                       .get("status") != "completed"]
+            if missing and not self.force:
+                if self.strict:
+                    results.append(ModuleResult(name, "blocked", {},
+                                                "missing dependencies: " + ", ".join(missing)))
+                    continue
+                await self.run(missing)
+            self.db.workflow_set(self.program_id, self.root, name, "running", {})
+            try:
+                result = await spec.runner(self._context())
+                self.db.workflow_set(self.program_id, self.root, name,
+                                     "completed", result)
+                results.append(ModuleResult(name, "completed", result))
+            except Exception as exc:  # noqa: BLE001
+                self.db.workflow_set(self.program_id, self.root, name,
+                                     "failed", {"error": str(exc)})
+                results.append(ModuleResult(name, "failed", {}, str(exc)))
+        return results
+
+    def _context(self) -> WorkflowContext:
+        return WorkflowContext(
+            db=self.db, program_id=self.program_id, root=self.root,
+            cfg_dict=getattr(self, "cfg_dict", {}),
+            scope=getattr(self, "scope", None),
+            audit=getattr(self, "audit", None),
+            metrics=getattr(self, "metrics", None),
+            fpdb=getattr(self, "fpdb", None),
+            output_dir=getattr(self, "output_dir", None),
+            force=self.force, checks=getattr(self, "checks", []),
+            strict=self.strict)
+
+
+def build_engine(db: Database, program_id: int, root: str,
+                 cfg_dict: dict, scope, audit, metrics, fpdb,
+                 output_dir: str | None = None, force: bool = False,
+                 checks: list[str] | None = None,
+                 strict: bool = False) -> WorkflowEngine:
+    from .workflows import MODULES
+    engine = WorkflowEngine(MODULES, db, program_id, root)
+    engine.cfg_dict = cfg_dict
+    engine.scope = scope
+    engine.audit = audit
+    engine.metrics = metrics
+    engine.fpdb = fpdb
+    engine.output_dir = output_dir
+    engine.force = force
+    engine.checks = checks or []
+    engine.strict = strict
+    return engine
+
+
+def module_names() -> list[str]:
+    from .workflows import MODULES
+    return [m.name for m in MODULES]
+
+
+def run_modules(db: Database, program_id: int, root: str, modules: list[str],
+                cfg_dict: dict, scope, audit, metrics, fpdb,
+                output_dir: str | None = None, force: bool = False,
+                checks: list[str] | None = None,
+                strict: bool = False) -> list[dict]:
+    engine = build_engine(db, program_id, root, cfg_dict, scope, audit,
+                          metrics, fpdb, output_dir, force, checks, strict)
+    results = asyncio.run(engine.run(modules))
+    return [{"module": r.module, "status": r.status, "result": r.result,
+             "error": r.error} for r in results]

@@ -1,0 +1,209 @@
+"""Concrete workflow modules.
+
+Each runner persists to the shared Database/IntelStore and reuses existing
+records whenever possible. Runners are intentionally small adapters over the
+platform engines so the legacy full scan remains available.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from ..core.db import Database
+from ..platform.intelligence import IntelStore
+from .engine import ModuleSpec, WorkflowContext
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _targets(db: Database, program_id: int) -> list[dict]:
+    return [t for t in db.list_targets(program_id) if t["type"] == "subdomain"]
+
+
+async def recon(ctx: WorkflowContext) -> dict:
+    db, pid, root = ctx.db, ctx.program_id, ctx.root
+    existing = _targets(db, pid)
+    if existing and not ctx.force:
+        return {"skipped": True, "targets": len(existing), "reason": "targets exist"}
+    from ..discovery.discovery import discover
+    from ..discovery.resolver import Resolver
+    resolver = Resolver(ctx.cfg_dict)
+    hosts = await discover(root, ctx.cfg_dict, resolver, ctx.audit)
+    hosts.add(root.lower().rstrip("."))
+    store = IntelStore.for_program(db, pid)
+    collected = 0
+    for host in sorted(hosts):
+        store.ingest_scan(root, [{"subdomain": host}], source="recon")
+        await store.collect_target(host, do_http=True)
+        collected += 1
+    return {"targets": len(_targets(db, pid)), "collected": collected,
+            "dns": sum(len(db.list_dns(t["value"])) for t in _targets(db, pid))}
+
+
+async def crawl(ctx: WorkflowContext) -> dict:
+    db, pid = ctx.db, ctx.program_id
+    if db.list_web_urls(pid) and not ctx.force:
+        return {"skipped": True, "urls": len(db.list_web_urls(pid)),
+                "reason": "web urls exist"}
+    from ..platform.web_intel import WebCrawler
+    if ctx.scope is None:
+        raise ValueError("scope is required for crawling")
+    crawler = WebCrawler(db, pid, ctx.scope, max_pages=100)
+    pages = js = 0
+    for target in _targets(db, pid):
+        res = await crawler.crawl(f"https://{target['value']}/")
+        pages += res.pages
+        js += res.js_files
+    return {"pages": pages, "js_files": js,
+            "urls": len(db.list_web_urls(pid))}
+
+
+async def intelligence(ctx: WorkflowContext) -> dict:
+    db, pid = ctx.db, ctx.program_id
+    if db.list_scores(pid) and not ctx.force:
+        return {"skipped": True, "scores": len(db.list_scores(pid)),
+                "reason": "scores exist"}
+    store = IntelStore.for_program(db, pid)
+    targets = _targets(db, pid)
+    for t in targets:
+        store.score(t["value"])
+    return {"scored": len(targets), "graph": store.graph(),
+            "changes": store.diff_assets()}
+
+
+def _record_from_target(db: Database, target: dict) -> dict:
+    value = target["value"]
+    rows = db.list_dns(value)
+    chain, a, aaaa = [], [], []
+    for r in rows:
+        if r["record_type"] == "CNAME":
+            chain.append(r["value"])
+        elif r["record_type"] == "A":
+            a.append(r["value"])
+        elif r["record_type"] == "AAAA":
+            aaaa.append(r["value"])
+    meta = target.get("metadata") or {}
+    return {"host": value, "cname_chain": chain,
+            "final_target": chain[-1] if chain else None,
+            "a_records": a, "aaaa_records": aaaa,
+            "wildcard": bool(meta.get("wildcard"))}
+
+
+async def takeover(ctx: WorkflowContext) -> dict:
+    db, pid, root = ctx.db, ctx.program_id, ctx.root
+    targets = _targets(db, pid)
+    if not targets:
+        raise ValueError("no recon targets; run recon first")
+    from ..verify.verifier import Verifier
+    from ..verify.proof import ProofEngine
+    from ..risk import risk as risk_mod
+    records = [_record_from_target(db, t) for t in targets]
+    domain_id = db.upsert_domain(root)
+    scan_id = db.record_scan(domain_id, {"total": len(records)}, _now())
+    verifier = Verifier(ctx.cfg_dict, ctx.fpdb, ctx.audit, ctx.metrics)
+    results = await verifier.run(records)
+    proof = ProofEngine()
+    for r in results:
+        p = proof.evaluate(r, r.get("validation"))
+        r["proof"] = {"level": p.level, "score": p.score, "reasons": p.reasons}
+    risk_mod.enrich(results)
+    store = IntelStore.for_program(db, pid)
+    store.ingest_scan(root, results, source="takeover")
+    confirmed = 0
+    for r in results:
+        if r["status"] in ("vulnerable", "needs_manual_verification"):
+            db.record_finding(scan_id, r, pid)
+        if r["status"] == "vulnerable":
+            confirmed += 1
+    return {"scan_id": scan_id, "checked": len(results), "confirmed": confirmed,
+            "findings": len(db.list_findings())}
+
+
+SECURITY_CHECKS = ["headers", "tls", "cors", "csp", "info"]
+
+
+async def security(ctx: WorkflowContext) -> dict:
+    db, pid = ctx.db, ctx.program_id
+    checks = ctx.checks or SECURITY_CHECKS
+    if db.list_intel(pid, kind="security") and not ctx.force:
+        return {"skipped": True, "reason": "security records exist"}
+    import httpx
+    from ..verify import tls
+    targets = _targets(db, pid)
+    domain_id = db.upsert_domain(ctx.root)
+    scan_id = db.record_scan(domain_id, {"total": len(targets)}, _now())
+    found = 0
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        for t in targets:
+            host = t["value"]
+            try:
+                r = await client.get(f"https://{host}/")
+            except Exception as exc:  # noqa: BLE001
+                db.record_intel(pid, host, "security", "security", 20,
+                                {"check": "http", "error": str(exc)})
+                continue
+            headers = {k.lower(): v for k, v in r.headers.items()}
+            if "headers" in checks:
+                missing = [h for h in ("strict-transport-security", "x-frame-options",
+                                       "x-content-type-options")
+                           if h not in headers]
+                if missing:
+                    found += 1
+                    db.record_intel(pid, host, "security", "security", 60,
+                                    {"check": "headers", "missing": missing})
+            if "cors" in checks and headers.get("access-control-allow-origin") == "*":
+                found += 1
+                db.record_intel(pid, host, "security", "security", 70,
+                                {"check": "cors", "wildcard": True})
+            if "csp" in checks:
+                csp = headers.get("content-security-policy", "")
+                if not csp or "unsafe-inline" in csp:
+                    found += 1
+                    db.record_intel(pid, host, "security", "security", 50,
+                                    {"check": "csp", "value": csp})
+            if "info" in checks and headers.get("server"):
+                found += 1
+                db.record_intel(pid, host, "security", "security", 30,
+                                {"check": "info", "server": headers["server"]})
+            if "tls" in checks:
+                cert = await __import__("asyncio").to_thread(tls.analyze, host, 10.0)
+                if cert.get("ok"):
+                    db.record_intel(pid, host, "security", "security", 40,
+                                    {"check": "tls", "cert": cert})
+    return {"scan_id": scan_id, "checks": checks, "findings": found}
+
+
+async def reporting(ctx: WorkflowContext) -> dict:
+    db, pid, root = ctx.db, ctx.program_id, ctx.root
+    from ..reporting.report import Report
+    findings = db.list_findings(limit=1000)
+    results = [{
+        "subdomain": f.get("subdomain"), "service": f.get("service"),
+        "status": f.get("status"), "final_target": f.get("target"),
+        "confidence": f.get("confidence"), "http_status": f.get("http_status"),
+        "risk": {"severity": f.get("severity", "informational")},
+        "proof": {"level": "confirmed" if f.get("status") == "vulnerable" else "probable",
+                  "score": 0},
+        "validation": {},
+    } for f in findings]
+    out = ctx.output_dir or "reports"
+    saved = Report(out).save([root], results, 0.0)
+    from ..reporting import web
+    dash = web.save(db, str(__import__("pathlib").Path(out) / "dashboard.html"))
+    return {"reports": saved, "dashboard": dash, "findings": len(findings)}
+
+
+MODULES = [
+    ModuleSpec("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
+               [], recon),
+    ModuleSpec("crawl", "Build an application map from recon assets.", ["recon"], crawl),
+    ModuleSpec("intelligence", "Correlate assets and rank risk.", ["recon"], intelligence),
+    ModuleSpec("takeover", "Verify takeover candidates from stored recon data.",
+               ["recon"], takeover),
+    ModuleSpec("security", "Run selectable security checks against stored assets.",
+               ["recon"], security),
+    ModuleSpec("report", "Render reports from the database.", ["recon"], reporting),
+]

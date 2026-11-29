@@ -1230,7 +1230,163 @@ def intel(db: str, host: str, source: str | None, refresh: bool) -> None:
     database.close()
 
 
-cli.add_command(main, name="scan")
+@click.group()
+def workflow() -> None:
+    """Run individual workflow modules against the shared database."""
+
+
+def _workflow_run(target: str, config: str, db: str, program_id: int | None,
+                  force: bool, check: tuple[str, ...], output: str | None,
+                  modules: list[str], authorize: bool) -> None:
+    from .workflow import run_modules
+    try:
+        cfg = load_config(config)
+    except ValueError as exc:
+        console.print(f"[bold red]CONFIG ERROR:[/bold red]\n{exc}")
+        raise SystemExit(1)
+    settings = cfg.settings
+    if output:
+        settings.report_dir = output
+    cfg_dict = cfg.model_dump()
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    from .core.scope import ProgramScope
+    scope = ProgramScope.from_rules(database.list_scope_rules(pid))
+    fpdb = FingerprintDB.from_config(cfg_dict)
+    audit = AuditLog(settings.audit_log)
+    metrics = Metrics()
+    try:
+        enforce(target, cfg_dict, "scan", authorized_flag=authorize)
+        results = run_modules(database, pid, target, modules, cfg_dict, scope,
+                              audit, metrics, fpdb, output, force,
+                              list(check) or None)
+    except (AuthorizationError, ScopeError) as exc:
+        console.print(f"[bold red]AUTHORIZATION/SCOPE ERROR:[/bold red] {exc}")
+        raise SystemExit(1)
+    finally:
+        database.close()
+    for r in results:
+        mark = {"completed": "[green]completed[/green]", "skipped": "[yellow]skipped[/yellow]",
+                "failed": "[red]failed[/red]", "blocked": "[red]blocked[/red]"}.get(r["status"], r["status"])
+        console.print(f"[bold]{r['module']}[/bold]: {mark} {r.get('result') or ''} {r.get('error') or ''}")
+
+
+@workflow.command("recon")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_recon(target, config, db, program_id, force, output, authorize):
+    _workflow_run(target, config, db, program_id, force, (), output, ["recon"], authorize)
+
+
+@workflow.command("crawl")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_crawl(target, config, db, program_id, force, output, authorize):
+    _workflow_run(target, config, db, program_id, force, (), output, ["crawl"], authorize)
+
+
+@workflow.command("intelligence")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_intelligence(target, config, db, program_id, force, output, authorize):
+    _workflow_run(target, config, db, program_id, force, (), output, ["intelligence"], authorize)
+
+
+@workflow.command("takeover")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_takeover(target, config, db, program_id, force, output, authorize):
+    _workflow_run(target, config, db, program_id, force, (), output, ["takeover"], authorize)
+
+
+@workflow.command("security")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--check", "check", multiple=True,
+              type=click.Choice(["headers", "tls", "cors", "csp", "info"]))
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_security(target, config, db, program_id, force, check, output, authorize):
+    _workflow_run(target, config, db, program_id, force, check, output, ["security"], authorize)
+
+
+@workflow.command("report")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_report(target, config, db, program_id, force, output, authorize):
+    _workflow_run(target, config, db, program_id, force, (), output, ["report"], authorize)
+
+
+@workflow.command("full")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--force", is_flag=True)
+@click.option("--check", "check", multiple=True,
+              type=click.Choice(["headers", "tls", "cors", "csp", "info"]))
+@click.option("--output", default=None)
+@click.option("--authorize", is_flag=True)
+def workflow_full(target, config, db, program_id, force, check, output, authorize):
+    _workflow_run(target, config, db, program_id, force, check, output,
+                  ["recon", "crawl", "intelligence", "takeover", "security", "report"], authorize)
+
+
+@workflow.command("status")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+def workflow_status(target, db, program_id):
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    for row in database.workflow_list(pid, target):
+        console.print(f"[bold]{row['module']}[/bold]: {row['status']}")
+    database.close()
+
+
+@click.group()
+def scan() -> None:
+    """Full scan and modular workflow commands."""
+
+
+scan.add_command(main, name="full")
+scan.add_command(workflow_recon, name="recon")
+scan.add_command(workflow_crawl, name="crawl")
+scan.add_command(workflow_intelligence, name="intelligence")
+scan.add_command(workflow_takeover, name="takeover")
+scan.add_command(workflow_security, name="security")
+scan.add_command(workflow_report, name="report")
+
+cli.add_command(scan)
+cli.add_command(workflow)
 cli.add_command(platform)
 cli.add_command(config)
 cli.add_command(db)
@@ -1251,7 +1407,7 @@ cli.add_command(intelligence)
 
 if __name__ == "__main__":
     import sys
-    known = {"scan", "platform", "config", "db", "report", "serve", "worker",
+    known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "intelligence", "health", "interactive"}
     if len(sys.argv) > 1 and sys.argv[1] in known:

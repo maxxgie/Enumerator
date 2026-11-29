@@ -71,6 +71,18 @@ def _first_key(db):
         return s.execute(select(User.api_key).where(User.username == "alice")).scalar_one()
 
 
+def test_dashboard_route():
+    with tempfile.TemporaryDirectory() as d:
+        db = Database(Path(d) / "t.db")
+        auth = Auth(db)
+        app = create_app(db, auth)
+        from fastapi.testclient import TestClient
+        client = TestClient(app)
+        r = client.get("/dashboard")
+        assert r.status_code == 200 and "Subdomain" in r.text
+        db.close()
+
+
 def test_orgs():
     with tempfile.TemporaryDirectory() as d:
         db = Database(Path(d) / "t.db")

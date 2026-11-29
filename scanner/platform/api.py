@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 
 from fastapi import (Depends, FastAPI, Header, HTTPException, Query,
                      Request, WebSocket, WebSocketDisconnect)
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from ..core.db import Database
@@ -59,6 +59,37 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class TargetIn(BaseModel):
+    program_id: int
+    value: str = Field(..., min_length=1, max_length=253)
+    type: str = "subdomain"
+    owner: str = ""
+    criticality: int = 0
+    metadata: dict = Field(default_factory=dict)
+
+
+class FindingIn(BaseModel):
+    scan_id: int
+    program_id: int | None = None
+    subdomain: str
+    status: str = "vulnerable"
+    service: str | None = None
+    final_target: str | None = None
+    confidence: float = 0.5
+    http_status: int | None = None
+    evidence: dict = Field(default_factory=dict)
+    risk: dict = Field(default_factory=dict)
+    validation: dict = Field(default_factory=dict)
+
+
+class WorkflowRunIn(BaseModel):
+    program_id: int
+    root: str
+    modules: list[str] = Field(default_factory=list)
+    force: bool = False
+    checks: list[str] = Field(default_factory=list)
+
+
 class RateLimiter:
     """Thread-safe fixed-window rate limiter keyed by API key.
 
@@ -92,6 +123,10 @@ class API:
         self.limiter = limiter or RateLimiter()
 
     def handle(self, method: str, path: str, headers: dict, body: dict | None) -> tuple[int, dict]:
+        from urllib.parse import parse_qs, urlparse
+        parsed = urlparse(path)
+        query = parse_qs(parsed.query)
+        path = parsed.path
         api_key = headers.get("X-API-Key", "") or headers.get("x-api-key", "")
         user = self.auth.authenticate_key(api_key) if api_key else None
         if not user:
@@ -112,6 +147,44 @@ class API:
             return 200, {"findings": self.db.list_findings()}
         if method == "GET" and path == "/api/scans":
             return 200, {"scans": self.db.list_scans()}
+        if method == "POST" and path == "/api/targets":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            b = body or {}
+            tid = self.db.upsert_target(
+                int(b["program_id"]), str(b["value"]), b.get("type", "subdomain"),
+                b.get("owner", ""), int(b.get("criticality", 0)),
+                b.get("metadata") or {})
+            return 201, {"id": tid}
+        if method == "POST" and path == "/api/findings":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            b = body or {}
+            fid = self.db.record_finding(int(b["scan_id"]), b,
+                                         b.get("program_id"))
+            return 201, {"id": fid}
+        if method == "GET" and path == "/api/workflows":
+            pid = int((query.get("program_id") or ["0"])[0])
+            root = (query.get("root") or [""])[0]
+            return 200, {"workflows": self.db.workflow_list(pid, root)}
+        if method == "POST" and path == "/api/workflows/run":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..workflow import run_modules
+            from ..core.config import load_config
+            from ..core.scope import ProgramScope
+            from ..verify.fingerprints import FingerprintDB
+            b = body or {}
+            cfg = load_config("scanner/config.yaml")
+            results = run_modules(self.db, int(b["program_id"]), b["root"],
+                                  b.get("modules") or ["recon"], cfg.model_dump(),
+                                  ProgramScope.from_rules(
+                                      self.db.list_scope_rules(int(b["program_id"]))),
+                                  self.audit, None,
+                                  FingerprintDB.from_config(cfg.model_dump()),
+                                  force=bool(b.get("force")),
+                                  checks=b.get("checks") or None)
+            return 200, {"results": results}
         if method == "POST" and path == "/api/webhook":
             return 200, {"received": True, "data": body}
         return 404, {"error": "not found"}
@@ -397,6 +470,46 @@ def create_app(db: Database, auth, audit=None,
             audit.write("scan_enqueued", root=body.root, job_id=job_id,
                         actor=getattr(user, "username", "?"))
         return {"job_id": job_id, "root": body.root, "status": "queued"}
+
+    @app.get("/dashboard", response_class=HTMLResponse)
+    def dashboard():
+        from ..reporting.web import render
+        return render(db)
+
+    @app.post("/api/targets", status_code=201)
+    def target_create(body: TargetIn, user=Depends(require_perm("scan:run"))):
+        tid = db.upsert_target(body.program_id, body.value, body.type,
+                               body.owner, body.criticality, body.metadata)
+        return {"id": tid}
+
+    @app.post("/api/findings", status_code=201)
+    def finding_create(body: FindingIn, user=Depends(require_perm("scan:run"))):
+        fid = db.record_finding(body.scan_id, body.model_dump(),
+                                body.program_id)
+        return {"id": fid}
+
+    @app.get("/api/workflows")
+    def workflows(program_id: int = Query(...), root: str = Query(...),
+                  user=Depends(require_key)):
+        return {"workflows": db.workflow_list(program_id, root)}
+
+    @app.post("/api/workflows/run")
+    async def workflow_run(body: WorkflowRunIn,
+                           user=Depends(require_perm("scan:run"))):
+        from ..workflow import build_engine
+        from ..core.config import load_config
+        from ..core.scope import ProgramScope
+        from ..verify.fingerprints import FingerprintDB
+        cfg = load_config("scanner/config.yaml")
+        engine = build_engine(db, body.program_id, body.root, cfg.model_dump(),
+                              ProgramScope.from_rules(
+                                  db.list_scope_rules(body.program_id)),
+                              audit, None,
+                              FingerprintDB.from_config(cfg.model_dump()),
+                              force=body.force, checks=body.checks or None)
+        results = await engine.run(body.modules or ["recon"])
+        return {"results": [{"module": r.module, "status": r.status,
+                             "result": r.result, "error": r.error} for r in results]}
 
     @app.get("/api/reports")
     def reports(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),

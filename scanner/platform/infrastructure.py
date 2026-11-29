@@ -24,7 +24,8 @@ def classify_ip(ip: str) -> dict:
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
-        return {"ip": ip, "cloud": "", "cdn": "", "asn": "", "org": ""}
+        return {"ip": ip, "cloud": "", "cdn": "", "asn": "", "org": "",
+                "asn_source": "unavailable", "cloud_source": "unavailable"}
     cloud = cdn = ""
     for name, cidrs in CLOUD_CIDRS.items():
         for cidr in cidrs:
@@ -33,12 +34,9 @@ def classify_ip(ip: str) -> dict:
                     cdn = name
                 else:
                     cloud = name
-    asn = ""
-    org = ""
-    for a, o in ASN_ORGS.items():
-        if cloud and o.lower().startswith(cloud[:3]):
-            asn, org = a, o
-    return {"ip": ip, "cloud": cloud, "cdn": cdn, "asn": asn, "org": org}
+    return {"ip": ip, "cloud": cloud, "cdn": cdn, "asn": "", "org": "",
+            "asn_source": "unavailable" if not cloud else "heuristic-cloud-prefix",
+            "cloud_source": "heuristic-cloud-prefix" if (cloud or cdn) else "unavailable"}
 
 
 def infrastructure_graph(relations: list[dict]) -> dict:

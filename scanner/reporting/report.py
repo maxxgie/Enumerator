@@ -141,7 +141,7 @@ class Report:
         md_path.write_text(md, encoding="utf-8")
 
         html_path = self.dir / f"scan_{stamp}.html"
-        html_path.write_text(Template(HTML_TEMPLATE).render(
+        html_path.write_text(Template(HTML_TEMPLATE, autoescape=True).render(
             roots=roots, generated=datetime.now(timezone.utc).isoformat(),
             summary=summary, findings=findings,
             evidence=[f for f in findings if f.get("evidence")]), encoding="utf-8")

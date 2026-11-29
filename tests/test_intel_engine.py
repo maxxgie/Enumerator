@@ -9,6 +9,7 @@ from scanner.core.scope import ProgramScope
 from scanner.platform.dns_intel import DNSEngine
 from scanner.platform.infrastructure import classify_ip
 from scanner.platform.intelligence import IntelStore
+from scanner.platform.queue import AsyncWorker, DBQueue
 from scanner.platform.tech_intel import detect as detect_tech
 from scanner.platform.web_intel import APIDiscovery, WebCrawler
 
@@ -45,7 +46,14 @@ def test_dns_engine_cache_history_and_diff():
     assert "A" in out["types"]
     assert db.cached_dns("www.example.com", "A") == ["1.2.3.4"]
     assert engine.history("www.example.com")
-    assert "changes" in engine.diff("www.example.com")
+    engine._query = lambda host, rtype, resolver: (
+        ["5.6.7.8"] if rtype == "A" else
+        ["v=spf1 include:example.com -all"] if rtype == "TXT" else [])
+    engine._cache.clear()
+    asyncio.run(engine.collect("www.example.com"))
+    diff = engine.diff("www.example.com")
+    assert any(c["type"] == "A" and "5.6.7.8" in c["added"]
+               and "1.2.3.4" in c["removed"] for c in diff["changes"])
     db.close()
 
 
@@ -104,4 +112,23 @@ def test_web_crawl_js_and_api_discovery():
     out = api.discover()
     assert out["endpoints"] >= 1
     assert db.list_api_endpoints(pid)
+    db.close()
+
+
+def test_db_queue_and_async_worker():
+    db, _ = _db()
+    q = DBQueue(db, "default")
+    q.add("a.example.com", 2)
+    q.add("b.example.com", 1)
+    assert q.remaining() == 2
+
+    async def runner(host):
+        return {"host": host, "ok": True}
+
+    worker = AsyncWorker(db, runner, "w1", "default", poll_interval=0.01)
+    assert asyncio.run(worker.run_once()) is True
+    assert asyncio.run(worker.run_once()) is True
+    assert asyncio.run(worker.run_once()) is False
+    assert worker.processed == 2 and worker.failed == 0
+    assert worker.health()["healthy"] is True
     db.close()

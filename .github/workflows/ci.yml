@@ -14,6 +14,8 @@ jobs:
       - run: pip install -r requirements.txt
       - run: pip install -e .
       - run: python -m pytest tests/ -q
+      - run: python -m compileall -q scanner tests
+      - run: alembic upgrade head --sql > /dev/null
       - run: python -m scanner.main config validate
       - run: python scripts/distributed_smoke.py
   docker:

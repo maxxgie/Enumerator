@@ -172,6 +172,86 @@ class ScanQueue:
         return pending
 
 
+class DBQueue:
+    """Durable DB-backed queue adapter for distributed workers."""
+
+    def __init__(self, db, queue: str = "default"):
+        self.db = db
+        self.queue = queue
+
+    def add(self, host: str, priority: int = 0) -> int:
+        return self.db.enqueue_task("scan", {"host": host}, self.queue,
+                                    priority=priority)
+
+    def add_many(self, hosts: list[str], priority: int = 0) -> int:
+        return sum(self.add(h, priority) for h in hosts)
+
+    def remaining(self) -> int:
+        return self.db.task_stats().get("queued", 0)
+
+    def stats(self) -> dict:
+        return self.db.task_stats()
+
+
+class AsyncWorker:
+    """Async task worker with heartbeat and cooperative shutdown."""
+
+    def __init__(self, db, runner, worker_id: str, queue: str = "default",
+                 poll_interval: float = 1.0):
+        self.db = db
+        self.runner = runner
+        self.worker_id = worker_id
+        self.queue = queue
+        self.poll_interval = poll_interval
+        self.processed = 0
+        self.failed = 0
+        self.last_error: str | None = None
+        self.last_run_ts: float | None = None
+        self._stop = asyncio.Event()
+
+    def request_stop(self) -> None:
+        self._stop.set()
+
+    async def run_once(self) -> bool:
+        task = self.db.claim_task(self.worker_id, self.queue)
+        if not task:
+            return False
+        try:
+            payload = task.get("payload") or {}
+            result = await self.runner(payload.get("host") or payload.get("root"))
+            self.db.complete_task(task["id"], result if isinstance(result, dict)
+                                  else {"result": result})
+            self.processed += 1
+            self.last_error = None
+        except Exception as exc:  # noqa: BLE001
+            self.db.fail_task(task["id"], str(exc))
+            self.failed += 1
+            self.last_error = str(exc)
+        self.last_run_ts = time.time()
+        return True
+
+    async def run_forever(self, max_idle: int = 0) -> int:
+        idle = 0
+        while not self._stop.is_set():
+            if await self.run_once():
+                idle = 0
+                continue
+            idle += 1
+            if max_idle and idle >= max_idle:
+                break
+            try:
+                await asyncio.wait_for(self._stop.wait(), self.poll_interval)
+            except asyncio.TimeoutError:
+                pass
+        return self.processed
+
+    def health(self) -> dict:
+        return {"worker_id": self.worker_id, "queue": self.queue,
+                "processed": self.processed, "failed": self.failed,
+                "last_error": self.last_error, "last_run_ts": self.last_run_ts,
+                "healthy": self.last_error is None}
+
+
 class RetryableError(Exception):
     """Raised by a worker to mark a host for the retry pass."""
 

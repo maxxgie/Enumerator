@@ -101,11 +101,13 @@ class IntelStore:
 
     def record_dns(self, asset: str, records: list[dict],
                    source: str = "resolver") -> int:
+        import uuid
         asset = self._guard(asset)
+        batch = f"batch_{uuid.uuid4().hex}"
         for r in records:
             self.db.record_dns(asset, r.get("type", "A"), r.get("name", asset),
                                r.get("value", ""), int(r.get("ttl", 0) or 0),
-                               source)
+                               source, batch)
         self.db.add_timeline(self.program_id, asset, "dns_observed", source=source)
         return self.db.record_intel(self.program_id, asset, "dns",
                                     source, 80, {"count": len(records)})

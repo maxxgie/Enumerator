@@ -58,6 +58,15 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 <nav>
 <a href="#overview" class="active">Overview</a>
 <a href="#intelligence">Intelligence</a>
+<a href="#domains">Domains</a>
+<a href="#dns">DNS</a>
+<a href="#certificates">Certificates</a>
+<a href="#technologies">Technologies</a>
+<a href="#applications">Applications</a>
+<a href="#apis">APIs</a>
+<a href="#javascript">JavaScript</a>
+<a href="#timeline">Timeline</a>
+<a href="#risk-ranking">Risk Ranking</a>
 <a href="#workflows">Workflows</a>
 <a href="#security">Security Checks</a>
 <a href="#findings">Findings</a>
@@ -99,10 +108,70 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 </section>
 
 <section id="intelligence"><h2>Attack Surface Intelligence</h2>
+<p class="muted">Source-attributed inventory, relationships, technologies, history, and risk ranking.</p>
+<h3>Intelligence Graph</h3>
+<div>{{ intel_graph_svg }}</div>
+<h3>Targets</h3>
 <table><tr><th>Program</th><th>Asset</th><th>Type</th><th>Owner</th><th>Criticality</th></tr>
 {% for t in targets %}
 <tr><td>{{ t.program_id }}</td><td>{{ t.value }}</td><td>{{ t.type }}</td>
-<td>{{ t.owner or "-" }}</td><td>{{ t.criticality }}</td></tr>{% endfor %}</table></section>
+<td>{{ t.owner or "-" }}</td><td>{{ t.criticality }}</td></tr>{% endfor %}</table>
+</section>
+
+<section id="domains"><h2>Domains</h2>
+<table><tr><th>Program</th><th>Domain</th><th>Owner</th><th>Criticality</th><th>Last Seen</th></tr>
+{% for d in domains %}
+<tr><td>{{ d.program_id }}</td><td>{{ d.value }}</td><td>{{ d.owner or "-" }}</td>
+<td>{{ d.criticality }}</td><td>{{ d.last_seen }}</td></tr>{% endfor %}</table></section>
+
+<section id="dns"><h2>DNS Records</h2>
+<table><tr><th>Asset</th><th>Type</th><th>Name</th><th>Value</th><th>TTL</th><th>Source</th></tr>
+{% for r in dns_rows %}
+<tr><td>{{ r.asset }}</td><td>{{ r.record_type }}</td><td>{{ r.name }}</td>
+<td>{{ r.value }}</td><td>{{ r.ttl }}</td><td>{{ r.source }}</td></tr>{% endfor %}</table></section>
+
+<section id="certificates"><h2>Certificates</h2>
+<table><tr><th>Asset</th><th>Subject</th><th>Issuer</th><th>Not After</th><th>SANs</th></tr>
+{% for c in cert_rows %}
+<tr><td>{{ c.asset }}</td><td>{{ c.subject }}</td><td>{{ c.issuer }}</td>
+<td>{{ c.not_after }}</td><td>{{ c.sans | join(", ") }}</td></tr>{% endfor %}</table></section>
+
+<section id="technologies"><h2>Technologies</h2>
+<table><tr><th>Asset</th><th>Name</th><th>Category</th><th>Version</th><th>Method</th><th>Confidence</th></tr>
+{% for t in tech_rows %}
+<tr><td>{{ t.asset }}</td><td>{{ t.name }}</td><td>{{ t.category }}</td>
+<td>{{ t.version or "-" }}</td><td>{{ t.method }}</td><td>{{ t.confidence }}</td></tr>{% endfor %}</table></section>
+
+<section id="applications"><h2>Application Inventory</h2>
+<table><tr><th>Asset</th><th>Name</th><th>Version</th><th>Category</th><th>Source</th><th>Confidence</th></tr>
+{% for a in applications %}
+<tr><td>{{ a.asset_value }}</td><td>{{ a.name }}</td><td>{{ a.version or "-" }}</td>
+<td>{{ a.category }}</td><td>{{ a.source }}</td><td>{{ a.confidence }}</td></tr>{% endfor %}</table></section>
+
+<section id="apis"><h2>API Endpoints</h2>
+<table><tr><th>Method</th><th>Path</th><th>Auth</th><th>Source</th></tr>
+{% for a in api_endpoints %}
+<tr><td>{{ a.method }}</td><td>{{ a.path }}</td><td>{{ a.auth or "-" }}</td>
+<td>{{ a.source }}</td></tr>{% endfor %}</table></section>
+
+<section id="javascript"><h2>JavaScript Findings</h2>
+<table><tr><th>URL</th><th>Size</th><th>Endpoints</th><th>Secrets</th><th>Libraries</th></tr>
+{% for j in js_files %}
+<tr><td>{{ j.url }}</td><td>{{ j.size }}</td><td>{{ j.endpoints | length }}</td>
+<td>{{ j.secrets | length }}</td><td>{{ j.libraries | join(", ") }}</td></tr>{% endfor %}</table></section>
+
+<section id="timeline"><h2>Intelligence Timeline</h2>
+<table><tr><th>Created</th><th>Asset</th><th>Event</th><th>Old</th><th>New</th><th>Source</th></tr>
+{% for t in timeline %}
+<tr><td>{{ t.created_at }}</td><td>{{ t.asset_value }}</td><td>{{ t.event }}</td>
+<td>{{ t.old_value or "-" }}</td><td>{{ t.new_value or "-" }}</td><td>{{ t.source }}</td></tr>{% endfor %}</table></section>
+
+<section id="risk-ranking"><h2>Risk Ranking</h2>
+<table><tr><th>Asset</th><th>Total</th><th>Exposure</th><th>Tech Risk</th><th>Importance</th><th>Auth</th><th>Sensitivity</th><th>Reasons</th></tr>
+{% for s in scores %}
+<tr><td>{{ s.asset_value }}</td><td>{{ s.total }}</td><td>{{ s.exposure }}</td>
+<td>{{ s.tech_risk }}</td><td>{{ s.importance }}</td><td>{{ s.auth_presence }}</td>
+<td>{{ s.sensitivity }}</td><td>{{ s.reasons | join(", ") }}</td></tr>{% endfor %}</table></section>
 
 <section id="workflows"><h2>Workflow Modules</h2>
 <table><tr><th>Program</th><th>Root</th><th>Module</th><th>Status</th><th>Updated</th></tr>
@@ -251,6 +320,39 @@ def _graph_svg(findings: list[dict]) -> str:
             f'{"".join(nodes)}</svg>')
 
 
+def _intel_graph_svg(relations: list[dict]) -> str:
+    nodes: dict[str, dict] = {}
+    edges = []
+    for r in relations[:80]:
+        for typ, val in ((r["src_type"], r["src_value"]),
+                         (r["dst_type"], r["dst_value"])):
+            nodes.setdefault(val, {"type": typ})
+        edges.append((r["src_value"], r["dst_value"], r["relation"]))
+    if not nodes:
+        return '<p class="muted">No relationships.</p>'
+    values = list(nodes)[:24]
+    pos = {}
+    for i, val in enumerate(values):
+        pos[val] = (40 + (i % 6) * 90, 40 + (i // 6) * 70)
+    lines = []
+    for a, b, rel in edges:
+        if a in pos and b in pos:
+            x1, y1 = pos[a]
+            x2, y2 = pos[b]
+            lines.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" '
+                         f'stroke="#30363d" stroke-width="1"><title>'
+                         f'{html.escape(rel)}</title></line>')
+    circles = []
+    for val, (x, y) in pos.items():
+        circles.append(
+            f'<circle cx="{x}" cy="{y}" r="14" fill="#2f81f7">'
+            f'<title>{html.escape(val)} ({html.escape(nodes[val]["type"])})</title>'
+            f'</circle><text x="{x}" y="{y+3}" text-anchor="middle" '
+            f'font-size="8" fill="#fff">{html.escape(val[:8])}</text>')
+    return (f'<svg width="620" height="260" viewBox="0 0 620 260">'
+            f'{"".join(lines)}{"".join(circles)}</svg>')
+
+
 def render(db) -> str:
     from jinja2 import Template
     from markupsafe import Markup
@@ -264,9 +366,48 @@ def render(db) -> str:
     reports = db.list_reports(20)
     users = db.list_users()
     targets = []
-    for p in db.list_programs():
-        targets.extend(db.list_targets(p["id"], limit=50))
+    domains = []
+    dns_rows = []
+    cert_rows = []
+    tech_rows = []
+    applications = []
+    api_endpoints = []
+    js_files = []
+    relations = []
+    timeline = []
+    scores = []
+    programs = db.list_programs()
+    for p in programs:
+        pid = p["id"]
+        for t in db.list_targets(pid, limit=50):
+            t["program_id"] = pid
+            targets.append(t)
+            if t["type"] == "domain":
+                domains.append(t)
+            asset = t["value"]
+            for r in db.list_dns(asset, limit=20):
+                dns_rows.append({**r, "asset": asset})
+            for c in db.list_certs(asset, limit=10):
+                cert_rows.append({**c, "asset": asset})
+            for tech in db.list_tech(asset, limit=20):
+                tech_rows.append({**tech, "asset": asset})
+        applications.extend(db.list_applications(pid, limit=100))
+        api_endpoints.extend(db.list_api_endpoints(pid, limit=100))
+        js_files.extend(db.list_js_files(pid, limit=100))
+        relations.extend(db.list_relations(pid, limit=200))
+        timeline.extend(db.list_timeline(pid, limit=100))
+        scores.extend(db.list_scores(pid, limit=100))
     targets = targets[:100]
+    domains = domains[:100]
+    dns_rows = dns_rows[:200]
+    cert_rows = cert_rows[:100]
+    tech_rows = tech_rows[:200]
+    applications = applications[:100]
+    api_endpoints = api_endpoints[:200]
+    js_files = js_files[:100]
+    relations = relations[:300]
+    timeline = timeline[:200]
+    scores = scores[:100]
     workflows = db.workflow_states()
     security_modules = db.list_security_checks()
     security_runs = db.list_security_runs(limit=50)
@@ -282,8 +423,12 @@ def render(db) -> str:
         prov_svg=Markup(_bar_svg(prov_pairs)),
         heat_html=Markup(_heat_html(severity)),
         graph_svg=Markup(_graph_svg(findings)),
+        intel_graph_svg=Markup(_intel_graph_svg(relations)),
         findings=findings, scans=scans, assets=assets, reports=reports, users=users,
-        targets=targets, workflows=workflows,
+        targets=targets, domains=domains, dns_rows=dns_rows, cert_rows=cert_rows,
+        tech_rows=tech_rows, applications=applications, api_endpoints=api_endpoints,
+        js_files=js_files, relations=relations, timeline=timeline, scores=scores,
+        workflows=workflows,
         security_modules=security_modules, security_runs=security_runs,
         security_findings=security_findings, security_evidence=security_evidence,
         roles={k: sorted(v) for k, v in ROLES.items()},

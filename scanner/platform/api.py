@@ -428,6 +428,11 @@ def create_app(db: Database, auth, audit=None,
                              user=Depends(require_key)):
         return {"targets": db.list_targets(program_id, type)}
 
+    @app.get("/api/intelligence/applications")
+    def intelligence_applications(program_id: int = Query(...),
+                                  user=Depends(require_key)):
+        return {"applications": db.list_applications(program_id)}
+
     @app.get("/api/intelligence/dns")
     def intelligence_dns(asset: str = Query(...), user=Depends(require_key)):
         return {"dns": db.list_dns(asset)}

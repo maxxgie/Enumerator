@@ -1446,6 +1446,22 @@ class Database:
                      "data": json.loads(r.data or "{}"),
                      "fetched_at": r.fetched_at} for r in rows]
 
+    def list_applications(self, program_id: int, limit: int = 200) -> list[dict]:
+        rows = self.list_intel(program_id, kind="application", limit=limit)
+        apps = []
+        for r in rows:
+            data = r.get("data") or {}
+            apps.append({
+                "asset_value": r["asset_value"],
+                "name": data.get("name") or data.get("title") or r["asset_value"],
+                "version": data.get("version", ""),
+                "category": data.get("category", "application"),
+                "source": r["source"],
+                "confidence": r["confidence"],
+                "fetched_at": r["fetched_at"],
+            })
+        return apps
+
     def record_dns(self, asset_value: str, record_type: str, name: str,
                    value: str, ttl: int = 0, source: str = "resolver",
                    batch: str = "") -> int:
@@ -1717,6 +1733,7 @@ class Database:
             rows = s.execute(select(JsFile).where(JsFile.program_id == program_id)
                              .order_by(JsFile.id.desc()).limit(limit)).scalars().all()
             return [{"id": r.id, "url": r.url, "sha256": r.sha256,
+                     "size": r.size, "source_map": r.source_map,
                      "endpoints": json.loads(r.endpoints or "[]"),
                      "secrets": json.loads(r.secrets or "[]"),
                      "libraries": json.loads(r.libraries or "[]")} for r in rows]
@@ -1742,8 +1759,8 @@ class Database:
                              .limit(limit)).scalars().all()
             return [{"id": r.id, "method": r.method, "path": r.path,
                      "params": json.loads(r.params or "[]"), "auth": r.auth,
-                     "response_types": json.loads(r.response_types or "[]")}
-                    for r in rows]
+                     "response_types": json.loads(r.response_types or "[]"),
+                     "source": r.source} for r in rows]
 
     def add_tech_signature(self, name: str, category: str, pattern: str,
                            version_pattern: str = "", risk: int = 0,

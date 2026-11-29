@@ -731,12 +731,57 @@ def intelligence_ingest(program_id: int, results_path: str, source: str,
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--target", required=True)
 @click.option("--no-http", is_flag=True, help="Skip HTTP technology probe.")
+@click.option("--queue/--no-queue", "use_queue", default=True,
+              help="Use the durable DB queue and async worker path.")
+@click.option("--external", is_flag=True,
+              help="Opt in to configured external intelligence sources.")
+@click.option("--source", "sources", multiple=True,
+              help="External source name; repeatable.")
+@click.option("--config", default="scanner/config.yaml")
 @click.option("--db", default="scanner.db")
-def intelligence_collect(program_id: int, target: str, no_http: bool, db: str) -> None:
+def intelligence_collect(program_id: int, target: str, no_http: bool,
+                         use_queue: bool, external: bool,
+                         sources: tuple[str, ...], config: str, db: str) -> None:
     from .platform.intelligence import IntelStore
     database = Database(db)
-    out = asyncio.run(IntelStore.for_program(database, program_id)
-                      .collect_target(target, do_http=not no_http))
+    cfg = load_config(config).model_dump()
+    store = IntelStore.for_program(database, program_id, cfg)
+    opts = {"do_http": not no_http, "external": external,
+            "sources": list(sources) or None}
+    if use_queue:
+        out = asyncio.run(store.collect_target_queued(target, **opts))
+    else:
+        out = asyncio.run(store.collect_target(target, **opts))
+    console.print(f"[green]Collected: {out}[/green]")
+    database.close()
+
+
+@intelligence.command("run")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True)
+@click.option("--no-http", is_flag=True, help="Skip HTTP technology probe.")
+@click.option("--queue/--no-queue", "use_queue", default=True,
+              help="Use the durable DB queue and async worker path.")
+@click.option("--external", is_flag=True,
+              help="Opt in to configured external intelligence sources.")
+@click.option("--source", "sources", multiple=True,
+              help="External source name; repeatable.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def intelligence_run(program_id: int, target: str, no_http: bool,
+                     use_queue: bool, external: bool,
+                     sources: tuple[str, ...], config: str, db: str) -> None:
+    """Spec-compatible alias for ``intelligence collect``."""
+    from .platform.intelligence import IntelStore
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    store = IntelStore.for_program(database, program_id, cfg)
+    opts = {"do_http": not no_http, "external": external,
+            "sources": list(sources) or None}
+    if use_queue:
+        out = asyncio.run(store.collect_target_queued(target, **opts))
+    else:
+        out = asyncio.run(store.collect_target(target, **opts))
     console.print(f"[green]Collected: {out}[/green]")
     database.close()
 
@@ -833,6 +878,18 @@ def intelligence_targets(program_id: int, type_: str | None, db: str) -> None:
     database = Database(db)
     for t in database.list_targets(program_id, type_):
         console.print(f"{t['criticality']:>3} {t['type']:<10} {t['value']}")
+    database.close()
+
+
+@intelligence.command("applications")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def intelligence_applications(program_id: int, db: str) -> None:
+    """List the dedicated application inventory."""
+    database = Database(db)
+    for app in database.list_applications(program_id):
+        console.print(f"{app['name']:<24} {app['version']:<12} "
+                      f"{app['category']:<14} {app['asset_value']}")
     database.close()
 
 

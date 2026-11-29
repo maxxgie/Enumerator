@@ -77,12 +77,14 @@ class IntelStore:
     db: Database
     program_id: int
     scope: ProgramScope = field(default_factory=ProgramScope)
+    cfg: dict = field(default_factory=dict)
 
     @classmethod
-    def for_program(cls, db: Database, program_id: int) -> "IntelStore":
+    def for_program(cls, db: Database, program_id: int,
+                    cfg: dict | None = None) -> "IntelStore":
         rules = db.list_scope_rules(program_id)
         return cls(db=db, program_id=program_id,
-                   scope=ProgramScope.from_rules(rules))
+                   scope=ProgramScope.from_rules(rules), cfg=cfg or {})
 
     def _guard(self, asset: str) -> str:
         asset = normalize_asset(asset)
@@ -227,8 +229,34 @@ class IntelStore:
                                     auth_presence, sensitivity, reasons)
         return {"asset": asset, "total": total, "reasons": reasons}
 
-    async def collect_target(self, target: str, do_http: bool = True) -> dict:
+    def collect_external(self, target: str,
+                         sources: list[str] | None = None) -> int:
+        """Collect configured external sources and normalize their facts."""
+        from .intel import Intel
         target = self._guard(target)
+        client = Intel(self.db, self.cfg)
+        count = 0
+        try:
+            for name, res in client.enumerate(target, sources).items():
+                self.record(target, f"external_{name}", res, source=name,
+                            confidence=60 if res.get("available") else 10)
+                count += 1
+                for sub in res.get("subdomains", []):
+                    sub = normalize_asset(sub)
+                    if self.scope.rules and not self.scope.is_in_scope(sub):
+                        continue
+                    self.db.upsert_target(self.program_id, sub, "subdomain")
+                    self.relate("domain", target, "subdomain", sub,
+                                "related", 70)
+        finally:
+            client.close()
+        return count
+
+    async def collect_target(self, target: str, do_http: bool = True,
+                             external: bool = False,
+                             sources: list[str] | None = None) -> dict:
+        target = self._guard(target)
+        external_count = self.collect_external(target, sources) if external else 0
         from ..discovery.resolver import Resolver
         from ..verify import tls
         resolver = Resolver({})
@@ -275,7 +303,29 @@ class IntelStore:
                              source="collector")
         return {"target": target, "dns": len(dns),
                 "cert": bool(cert.get("ok")),
-                "tech": len(self.db.list_tech(target))}
+                "tech": len(self.db.list_tech(target)),
+                "external": external_count}
+
+    async def collect_target_queued(self, target: str,
+                                    do_http: bool = True,
+                                    external: bool = False,
+                                    sources: list[str] | None = None) -> dict:
+        """Collect through the durable DB queue and async worker path."""
+        from ..platform.queue import AsyncWorker, DBQueue
+        target = self._guard(target)
+        queue_name = f"intel:{self.program_id}"
+        queue = DBQueue(self.db, queue_name)
+        queue.add(target)
+
+        async def runner(root: str | None) -> dict:
+            return await self.collect_target(root or target, do_http=do_http,
+                                             external=external, sources=sources)
+
+        worker = AsyncWorker(self.db, runner, f"intel-{self.program_id}",
+                             queue=queue_name, poll_interval=0.1)
+        await worker.run_forever(max_idle=1)
+        return {"target": target, "queued": 1, "processed": worker.processed,
+                "failed": worker.failed, "queue": queue_name}
 
     def cert_status(self, asset: str) -> dict:
         from datetime import datetime, timezone
@@ -334,7 +384,7 @@ def _title(body: str) -> str:
     return (m.group(1).strip() if m else "")[:200]
 
 
-def render_report(report: dict, fmt: str = "json") -> str:
+def render_report(report: dict, fmt: str = "json") -> str | bytes:
     if fmt == "json":
         return json.dumps(report, indent=2)
     lines = [f"# Attack Surface Intelligence — program {report['program_id']}",
@@ -371,9 +421,9 @@ def render_report(report: dict, fmt: str = "json") -> str:
                     c.showPage()
                     y = 750
             c.save()
-            return path.read_bytes().decode("latin-1", errors="ignore")
+            return path.read_bytes()
         except Exception:  # noqa: BLE001
-            return md
+            return md.encode("utf-8")
     return md
 
 

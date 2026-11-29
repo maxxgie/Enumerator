@@ -83,6 +83,47 @@ def test_tech_detection_and_report_formats():
     db.close()
 
 
+def test_applications_pdf_and_queued_collection():
+    import asyncio
+    import tempfile
+    from scanner.platform.intelligence import render_report
+    db, pid = _setup()
+    db.record_intel(pid, "app.example.com", "application", "manual", 90,
+                    {"name": "Customer Portal", "version": "2.1"})
+    apps = db.list_applications(pid)
+    assert apps[0]["name"] == "Customer Portal"
+    report = {"program_id": pid, "generated_at": "now", "scores": [],
+              "relations": [], "timeline": [], "graph": {"nodes": [], "edges": []}}
+    pdf = render_report(report, "pdf")
+    assert isinstance(pdf, bytes) and pdf.startswith(b"%PDF")
+    store = IntelStore.for_program(db, pid)
+
+    async def fake_collect(target, do_http=True, external=False, sources=None):
+        return {"target": target, "dns": 0, "cert": False, "tech": 0}
+
+    store.collect_target = fake_collect
+    out = asyncio.run(store.collect_target_queued("www.example.com"))
+    assert out["processed"] == 1 and out["failed"] == 0
+    db.close()
+
+
+def test_external_intelligence_opt_in(monkeypatch):
+    db, pid = _setup()
+    store = IntelStore.for_program(db, pid)
+    from scanner.platform.intel import Intel
+
+    def fake_enumerate(self, host, sources=None):
+        return {"crtsh": {"source": "crtsh", "available": True,
+                          "subdomains": ["api.example.com"]}}
+
+    monkeypatch.setattr(Intel, "enumerate", fake_enumerate)
+    assert store.collect_external("example.com") == 1
+    assert db.list_intel(pid, asset_value="example.com", kind="external_crtsh")
+    assert any(t["value"] == "api.example.com"
+               for t in db.list_targets(pid))
+    db.close()
+
+
 def test_organization_link():
     db = Database(tempfile.mkdtemp() + "/o.db")
     oid = db.create_organization("acme", "acme.test")

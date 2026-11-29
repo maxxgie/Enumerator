@@ -52,8 +52,8 @@ def _transport():
     return httpx.MockTransport(handler)
 
 
-def test_schema_version_is_17():
-    assert SCHEMA_VERSION == "17"
+def test_schema_version_is_18():
+    assert SCHEMA_VERSION == "18"
 
 
 def test_canonicalization_and_priority():

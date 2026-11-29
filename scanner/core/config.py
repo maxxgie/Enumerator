@@ -84,6 +84,9 @@ class Settings(BaseModel):
     crawl_timeout: float = Field(15.0, gt=0.0)
     crawl_respect_robots: bool = True
     crawl_render_js: bool = False
+    crawl_queue: str = "crawler"
+    crawl_retention_days: int | None = None
+    crawl_max_pending: int = Field(1000, ge=1)
     recon_port_scan: bool = False
     recon_mode: str = "passive"
     recon_rate: float = Field(10.0, ge=0.0)

@@ -90,7 +90,8 @@ class CrawlEngine:
                     job_id: int | None = None, max_pages: int | None = None,
                     max_depth: int | None = None,
                     respect_robots: bool | None = None,
-                    render_js: bool | None = None) -> dict:
+                    render_js: bool | None = None,
+                    extra_seeds: list[str] | None = None) -> dict:
         seed_url = self._guard(seed)
         max_pages = int(max_pages or self.cfg.get("crawl_max_pages", 100))
         max_depth = int(max_depth or self.cfg.get("crawl_max_depth", 3))
@@ -159,6 +160,8 @@ class CrawlEngine:
             sequence += 1
 
         await enqueue(seed_url, 0, "seed")
+        for extra in extra_seeds or []:
+            await enqueue(extra, 0, "resume")
         for sitemap in sitemap_seeds:
             for loc in await self._sitemap_urls(sitemap):
                 await enqueue(loc, 0, "sitemap")
@@ -215,7 +218,7 @@ class CrawlEngine:
                         response.headers.get("content-type", ""), depth,
                         list(page_params), parser.forms, dict(response.headers),
                         hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest())
-                    self.db.record_crawl_url(
+                    crawl_url_id = self.db.record_crawl_url(
                         job_id, url, "GET", response.status_code,
                         response.headers.get("content-type", ""), depth,
                         priority_for(url, depth, bool(page_params)), source,
@@ -224,6 +227,26 @@ class CrawlEngine:
                         hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest(),
                         len(response.content), error="",
                         fetched_at=datetime.now(timezone.utc).isoformat())
+                    if is_api(url):
+                        self.db.add_endpoint(
+                            self.program_id, "GET", urlparse(url).path,
+                            list(page_params), "unknown", [], "crawler",
+                            response_id)
+                    for name, values in page_params.items():
+                        self.db.add_parameter(
+                            self.program_id, name, "query",
+                            values[0] if values else "", "crawler",
+                            response_id, crawl_url_id)
+                    for form in parser.forms:
+                        for field_item in form["fields"]:
+                            location = ("hidden"
+                                        if field_item["type"].lower() == "hidden"
+                                        else ("body" if form["method"] == "POST"
+                                              else "query"))
+                            self.db.add_parameter(
+                                self.program_id, field_item["name"], location,
+                                field_item["value"], "crawler",
+                                response_id, crawl_url_id)
                     for href in parser.links:
                         await enqueue(urljoin(url, href), depth + 1, "link")
                     for src in parser.scripts:

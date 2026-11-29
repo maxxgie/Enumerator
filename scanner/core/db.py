@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import (Boolean, Float, ForeignKey, Index, Integer, String, Text,
-                        UniqueConstraint, create_engine, func, select)
+                        UniqueConstraint, create_engine, delete, func, select)
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import (DeclarativeBase, Mapped, Session, mapped_column,
                             relationship, sessionmaker)
@@ -1221,6 +1221,46 @@ class CrawlSession(Base):
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class Endpoint(Base):
+    __tablename__ = "endpoints"
+    __table_args__ = (
+        UniqueConstraint("program_id", "method", "path", "source",
+                         name="uq_endpoint_program_method_path_source"),
+        Index("ix_endpoint_program", "program_id", "source"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    web_url_id: Mapped[int | None] = mapped_column(
+        ForeignKey("web_urls.id"), nullable=True)
+    method: Mapped[str] = mapped_column(String, default="GET")
+    path: Mapped[str] = mapped_column(String, nullable=False)
+    params: Mapped[str] = mapped_column(Text, default="[]")
+    auth: Mapped[str] = mapped_column(String, default="unknown")
+    response_types: Mapped[str] = mapped_column(Text, default="[]")
+    source: Mapped[str] = mapped_column(String, default="crawler")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Parameter(Base):
+    __tablename__ = "parameters"
+    __table_args__ = (
+        UniqueConstraint("program_id", "web_url_id", "name", "location",
+                         name="uq_parameter_program_url_name_location"),
+        Index("ix_parameter_program", "program_id", "location"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    web_url_id: Mapped[int | None] = mapped_column(
+        ForeignKey("web_urls.id"), nullable=True)
+    crawl_url_id: Mapped[int | None] = mapped_column(
+        ForeignKey("crawl_urls.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    location: Mapped[str] = mapped_column(String, default="query")
+    value_sample: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="crawler")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class ReconSource(Base):
     __tablename__ = "recon_sources"
     __table_args__ = (Index("ix_reconsource_program", "program_id", "kind"),)
@@ -1301,7 +1341,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "17"
+SCHEMA_VERSION = "18"
 
 
 class Database:
@@ -3338,6 +3378,133 @@ class Database:
             return [{"id": r.id, "url_id": r.url_id, "action": r.action,
                      "method": r.method,
                      "fields": json.loads(r.fields or "[]")} for r in rows]
+
+    def add_endpoint(self, program_id: int, method: str, path: str,
+                     params: list | None = None, auth: str = "unknown",
+                     response_types: list | None = None,
+                     source: str = "crawler",
+                     web_url_id: int | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(Endpoint).where(
+                Endpoint.program_id == program_id,
+                Endpoint.method == method,
+                Endpoint.path == path,
+                Endpoint.source == source)).scalar_one_or_none()
+            if row is None:
+                row = Endpoint(program_id=program_id, method=method, path=path,
+                               source=source, web_url_id=web_url_id)
+                s.add(row)
+            row.params = json.dumps(params or [])
+            row.auth = auth
+            row.response_types = json.dumps(response_types or [])
+            s.commit()
+            return row.id
+
+    def list_endpoints(self, program_id: int, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Endpoint).where(
+                Endpoint.program_id == program_id)
+                .order_by(Endpoint.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "web_url_id": r.web_url_id, "method": r.method,
+                     "path": r.path, "params": json.loads(r.params or "[]"),
+                     "auth": r.auth,
+                     "response_types": json.loads(r.response_types or "[]"),
+                     "source": r.source, "created_at": r.created_at}
+                    for r in rows]
+
+    def add_parameter(self, program_id: int, name: str,
+                      location: str = "query", value_sample: str = "",
+                      source: str = "crawler",
+                      web_url_id: int | None = None,
+                      crawl_url_id: int | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(Parameter).where(
+                Parameter.program_id == program_id,
+                Parameter.web_url_id == web_url_id,
+                Parameter.name == name,
+                Parameter.location == location)).scalar_one_or_none()
+            if row is None:
+                row = Parameter(program_id=program_id, name=name,
+                                location=location, source=source,
+                                web_url_id=web_url_id,
+                                crawl_url_id=crawl_url_id)
+                s.add(row)
+            row.value_sample = (value_sample or "")[:200]
+            row.crawl_url_id = crawl_url_id
+            s.commit()
+            return row.id
+
+    def list_parameters(self, program_id: int, limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Parameter).where(
+                Parameter.program_id == program_id)
+                .order_by(Parameter.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "web_url_id": r.web_url_id, "crawl_url_id": r.crawl_url_id,
+                     "name": r.name, "location": r.location,
+                     "value_sample": r.value_sample, "source": r.source,
+                     "created_at": r.created_at} for r in rows]
+
+    def crawler_stats(self, program_id: int) -> dict:
+        tech_count = len(self.list_tech_hits(program_id, limit=10000))
+        with self.session() as s:
+            return {
+                "jobs": s.execute(select(func.count()).select_from(CrawlJob)
+                                  .where(CrawlJob.program_id == program_id)).scalar_one(),
+                "urls": s.execute(select(func.count()).select_from(WebUrl)
+                                  .where(WebUrl.program_id == program_id)).scalar_one(),
+                "params": s.execute(select(func.count()).select_from(Parameter)
+                                    .where(Parameter.program_id == program_id)).scalar_one(),
+                "endpoints": s.execute(select(func.count()).select_from(Endpoint)
+                                       .where(Endpoint.program_id == program_id)).scalar_one(),
+                "javascript": s.execute(select(func.count()).select_from(JsFile)
+                                        .where(JsFile.program_id == program_id)).scalar_one(),
+                "technologies": tech_count,
+            }
+
+    def purge_crawl_data(self, retention_days: int,
+                         program_id: int | None = None) -> dict:
+        if retention_days < 0:
+            raise ValueError("retention_days must be >= 0")
+        cutoff = datetime.fromtimestamp(
+            datetime.now(timezone.utc).timestamp() - retention_days * 86400,
+            timezone.utc).isoformat()
+        removed = {"jobs": 0, "urls": 0, "params": 0, "endpoints": 0}
+        with self.session() as s:
+            stmt = select(CrawlJob).where(CrawlJob.created_at < cutoff)
+            if program_id is not None:
+                stmt = stmt.where(CrawlJob.program_id == program_id)
+            jobs = s.execute(stmt).scalars().all()
+            job_ids = [j.id for j in jobs]
+            if job_ids:
+                url_ids = list(s.execute(select(CrawlUrl.id).where(
+                    CrawlUrl.job_id.in_(job_ids))).scalars().all())
+                if url_ids:
+                    s.execute(delete(CrawlParam).where(
+                        CrawlParam.url_id.in_(url_ids)))
+                    s.execute(delete(CrawlForm).where(
+                        CrawlForm.url_id.in_(url_ids)))
+                    removed["params"] += len(url_ids)
+                s.execute(delete(CrawlUrl).where(CrawlUrl.job_id.in_(job_ids)))
+                for j in jobs:
+                    s.delete(j)
+                removed["jobs"] = len(job_ids)
+                removed["urls"] = len(url_ids)
+            ep_stmt = select(Endpoint).where(Endpoint.created_at < cutoff)
+            pr_stmt = select(Parameter).where(Parameter.created_at < cutoff)
+            if program_id is not None:
+                ep_stmt = ep_stmt.where(Endpoint.program_id == program_id)
+                pr_stmt = pr_stmt.where(Parameter.program_id == program_id)
+            endpoints = s.execute(ep_stmt).scalars().all()
+            params = s.execute(pr_stmt).scalars().all()
+            for row in endpoints:
+                s.delete(row)
+            for row in params:
+                s.delete(row)
+            removed["endpoints"] = len(endpoints) + len(params)
+            s.commit()
+        return removed
 
     def put_crawl_session(self, program_id: int, name: str,
                           cookies_encrypted: str,

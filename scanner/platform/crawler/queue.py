@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import asyncio
+
+from ...core.db import Database
+from ..tasks import TaskQueue, TaskWorker
+from .engine import CrawlerEngine
+
+CRAWL_TASK = "crawler.run"
+
+
+def enqueue_crawl(db: Database, program_id: int, seed: str,
+                  config: dict | None = None, queue: str = "crawler",
+                  priority: int = 0) -> dict:
+    job_id = db.create_crawl_job(program_id, seed, config)
+    task_id = TaskQueue(db).enqueue(
+        CRAWL_TASK,
+        {"program_id": program_id, "job_id": job_id, "seed": seed},
+        queue=queue, priority=priority)
+    return {"job_id": job_id, "task_id": task_id, "queue": queue}
+
+
+def enqueue_resume(db: Database, program_id: int, job_id: int,
+                   queue: str = "crawler", priority: int = 0) -> dict:
+    task_id = TaskQueue(db).enqueue(
+        CRAWL_TASK,
+        {"program_id": program_id, "job_id": job_id, "resume": True},
+        queue=queue, priority=priority)
+    return {"job_id": job_id, "task_id": task_id, "queue": queue}
+
+
+def make_handler(db: Database, cfg: dict | None = None,
+                 transport=None):
+    def handler(payload: dict) -> dict:
+        program_id = int(payload["program_id"])
+        engine = CrawlerEngine.for_program(db, program_id, cfg, transport)
+        if payload.get("resume"):
+            return asyncio.run(engine.resume(int(payload["job_id"])))
+        return asyncio.run(engine.crawl(
+            payload["seed"], job_id=payload.get("job_id"),
+            auth_profile=payload.get("auth_profile"),
+            max_pages=payload.get("max_pages"),
+            max_depth=payload.get("max_depth"),
+            respect_robots=payload.get("respect_robots"),
+            render_js=payload.get("render_js")))
+    return handler
+
+
+class CrawlerTaskWorker(TaskWorker):
+    def __init__(self, db: Database, name: str = "crawler-1",
+                 cfg: dict | None = None, queue: TaskQueue | None = None,
+                 transport=None):
+        super().__init__(queue or TaskQueue(db), name,
+                         {CRAWL_TASK: make_handler(db, cfg, transport)})

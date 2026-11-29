@@ -49,6 +49,9 @@ settings:
   crawl_timeout: 15.0
   crawl_respect_robots: true
   crawl_render_js: false
+  crawl_queue: crawler
+  crawl_retention_days: null
+  crawl_max_pending: 1000
   recon_port_scan: false
   recon_mode: passive
   recon_rate: 10.0

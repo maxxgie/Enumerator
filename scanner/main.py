@@ -415,6 +415,11 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         purged = database.purge_old_scans(int(retention))
         console.print(f"[dim]Retention: purged {purged}[/dim]")
 
+    crawl_retention = settings.get("crawl_retention_days")
+    if crawl_retention:
+        purged = database.purge_crawl_data(int(crawl_retention))
+        console.print(f"[dim]Crawler retention: purged {purged}[/dim]")
+
     if dashboard:
         from .reporting import web
         console.print(f"[dim]Dashboard: {web.save(database, dashboard)}[/dim]")
@@ -1030,6 +1035,103 @@ def crawl_forms(program_id: int, job_id: int | None, db: str) -> None:
     for row in database.list_crawl_forms(program_id, job_id):
         console.print(f"{row['url_id']:<6} {row['method']:<6} "
                       f"{row['action']} fields={len(row['fields'])}")
+    database.close()
+
+
+@crawl.command("resume")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def crawl_resume(program_id: int, job_id: int, db: str) -> None:
+    """Resume a durable crawl job from pending URLs."""
+    from .platform.crawler import CrawlerEngine
+    database = Database(db)
+    engine = CrawlerEngine.for_program(database, program_id)
+    out = asyncio.run(engine.resume(job_id))
+    console.print(f"[green]Crawl resumed: {out}[/green]")
+    database.close()
+
+
+@crawl.command("endpoints")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def crawl_endpoints(program_id: int, db: str) -> None:
+    """List API endpoints discovered by crawling and JavaScript analysis."""
+    database = Database(db)
+    for row in database.list_api_endpoints(program_id):
+        console.print(f"{row['method']:<6} {row['path']} "
+                      f"auth={row['auth']} source={row['source']}")
+    database.close()
+
+
+@crawl.command("js")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def crawl_js(program_id: int, db: str) -> None:
+    """List crawled JavaScript files and extracted facts."""
+    database = Database(db)
+    for row in database.list_js_files(program_id):
+        console.print(f"{row['url']} size={row['size']} "
+                      f"endpoints={len(row['endpoints'])} "
+                      f"secrets={len(row['secrets'])}")
+    database.close()
+
+
+@crawl.command("tech")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def crawl_tech(program_id: int, db: str) -> None:
+    """List technologies observed during crawling."""
+    database = Database(db)
+    for row in database.list_tech_hits(program_id):
+        console.print(f"{row['asset_value']:<40} {row['technology']:<20} "
+                      f"{row['source']}")
+    database.close()
+
+
+@crawl.command("enqueue")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--seed", required=True)
+@click.option("--queue", default="crawler")
+@click.option("--priority", type=int, default=0)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def crawl_enqueue(program_id: int, seed: str, queue: str, priority: int,
+                  config: str, db: str) -> None:
+    """Queue a durable crawler job for distributed workers."""
+    from .platform.crawler import enqueue_crawl
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    out = enqueue_crawl(database, program_id, seed, cfg, queue, priority)
+    console.print(f"[green]Queued crawl: {out}[/green]")
+    database.close()
+
+
+@crawl.command("worker")
+@click.option("--name", default="crawler-1")
+@click.option("--queue", default="crawler")
+@click.option("--max-idle", type=int, default=1)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def crawl_worker(name: str, queue: str, max_idle: int, config: str,
+                 db: str) -> None:
+    """Run a distributed crawler worker until the queue is idle."""
+    from .platform.crawler import CrawlerTaskWorker
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    worker = CrawlerTaskWorker(database, name, cfg)
+    processed = worker.run_forever(queue, max_idle=max_idle)
+    console.print(f"[green]Crawler worker processed {processed} task(s).[/green]")
+    database.close()
+
+
+@crawl.command("stats")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def crawl_stats(program_id: int, db: str) -> None:
+    """Show crawler inventory and queue counters."""
+    database = Database(db)
+    console.print(database.crawler_stats(program_id))
     database.close()
 
 
@@ -2053,6 +2155,7 @@ cli.add_command(network)
 cli.add_command(email)
 cli.add_command(web_intel)
 cli.add_command(crawl)
+cli.add_command(asset)
 
 
 if __name__ == "__main__":
@@ -2062,5 +2165,8 @@ if __name__ == "__main__":
              "program", "intelligence", "asset", "recon", "network", "email", "web-intel", "crawl", "health", "interactive"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
-    else:
+    elif len(sys.argv) > 1:
         main()
+    else:
+        from .cli.menu import run_console
+        run_console()

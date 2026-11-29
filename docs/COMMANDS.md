@@ -247,16 +247,30 @@ Prompts for target, speed profile, passive mode and output dir.
 
 ---
 
-## 12. Tests
+## 12. Web crawler
 
 ```powershell
-python -m pytest tests/ -q          # full suite (77)
+python -m scanner.main crawl run --program 1 --seed https://example.com/
+python -m scanner.main crawl resume --program 1 --job 1
+python -m scanner.main crawl endpoints --program 1
+python -m scanner.main crawl js --program 1
+python -m scanner.main crawl tech --program 1
+```
+
+See `docs/CRAWLER.md` for the full crawler CLI/API reference.
+
+---
+
+## 13. Tests
+
+```powershell
+python -m pytest tests/ -q          # full suite (193)
 python -m pytest tests/test_phase8.py -q
 ```
 
 ---
 
-## 13. Optional integrations
+## 14. Optional integrations
 
 Install only what you need; modules degrade gracefully when absent.
 

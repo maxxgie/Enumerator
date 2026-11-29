@@ -278,6 +278,10 @@ h2{border-bottom:1px solid var(--line);padding-bottom:.3rem}
 {% for f in crawl_forms %}
 <tr><td>{{ f.url_id }}</td><td>{{ f.method }}</td><td>{{ f.action }}</td>
 <td>{{ f.fields | length }}</td></tr>{% endfor %}</table>
+<h3>Crawler Intelligence</h3>
+<p class="muted">API endpoints: {{ api_endpoints | length }} ·
+JavaScript files: {{ js_files | length }} ·
+Technologies: {{ tech_hits | length }}</p>
 </section>
 
 <section id="web"><h2>Web Intelligence</h2>

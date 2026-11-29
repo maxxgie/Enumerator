@@ -1,11 +1,15 @@
 # Upgrade Guide
 
 ## Schema migrations
+
 - Schema version is tracked in the `meta` table (`Database.schema_version()`).
-- Current version: `SCHEMA_VERSION` in `db.py`.
+- Current version: `18` (`SCHEMA_VERSION` in `db.py`).
+- v18 adds real `endpoints` and `parameters` tables for crawler intelligence.
+  Existing `web_urls`, `js_files`, `tech_hits`, and crawl tables are reused.
 - `Base.metadata.create_all` adds new tables/columns on startup for SQLite.
   For PostgreSQL, run the Alembic workflow (see `alembic/`).
-
+- No destructive crawler data migration is performed. Set
+  `settings.crawl_retention_days` to purge old crawler jobs/URLs/parameters.
 ## Zero-downtime upgrade (Kubernetes)
 1. Build new image.
 2. `kubectl set image deployment/scanner scanner=<new>` — rolling update.

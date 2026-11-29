@@ -56,3 +56,17 @@ flowchart TB
   Worker1[worker] --> DB
   Worker2[worker] --> DB
 ```
+
+## Crawler integration
+
+`scanner/platform/crawler/` is the public crawler facade over the durable
+`scanner/platform/crawl/` engine. It adds parsing, JavaScript analysis,
+technology detection, scheduling, storage, and queue integration.
+
+- `crawl run` executes in-process.
+- `crawl enqueue` + `crawl worker` execute through the durable `Task` queue.
+- Workers share the database; resume re-enqueues pending `CrawlUrl` rows.
+- Schema v18 adds real `endpoints` and `parameters` tables.
+- `settings.crawl_retention_days` purges old crawler jobs, URLs, parameters,
+  endpoints, and parameter rows.
+- Crawler counters are exposed at `/api/crawler/stats` and in the dashboard.

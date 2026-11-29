@@ -332,6 +332,47 @@ class API:
                 respect_robots=b.get("respect_robots"),
                 render_js=b.get("render_js")))
             return 200, {"result": result}
+        if method == "GET" and path == "/api/crawler/jobs":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"jobs": self.db.list_crawl_jobs(pid)}
+        if method == "GET" and path == "/api/crawler/urls":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_job = (query.get("job_id") or [None])[0]
+            job_id = int(raw_job) if raw_job else None
+            return 200, {"urls": self.db.list_crawl_urls(pid, job_id)}
+        if method == "GET" and path == "/api/crawler/params":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_job = (query.get("job_id") or [None])[0]
+            job_id = int(raw_job) if raw_job else None
+            return 200, {"params": self.db.list_parameters(pid)}
+        if method == "GET" and path == "/api/crawler/endpoints":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"endpoints": self.db.list_endpoints(pid)}
+        if method == "GET" and path == "/api/crawler/js":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"javascript": self.db.list_js_files(pid)}
+        if method == "GET" and path == "/api/crawler/technologies":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"technologies": self.db.list_tech_hits(pid)}
+        if method == "GET" and path == "/api/crawler/stats":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"stats": self.db.crawler_stats(pid)}
+        if method == "POST" and path in ("/api/crawler/run", "/api/crawler/resume"):
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.crawler import CrawlerEngine
+            b = body or {}
+            engine = CrawlerEngine.for_program(self.db, int(b["program_id"]))
+            if path.endswith("/resume"):
+                result = asyncio.run(engine.resume(int(b["job_id"])))
+            else:
+                result = asyncio.run(engine.crawl(
+                    b["seed"], auth_profile=b.get("auth_profile"),
+                    max_pages=b.get("max_pages"), max_depth=b.get("max_depth"),
+                    respect_robots=b.get("respect_robots"),
+                    render_js=b.get("render_js")))
+            return 200, {"result": result}
         if method == "GET" and path == "/api/recon/jobs":
             pid = int((query.get("program_id") or ["0"])[0])
             return 200, {"sources": self.db.list_recon_sources(pid)}
@@ -732,6 +773,57 @@ def create_app(db: Database, auth, audit=None,
             max_pages=body.get("max_pages"), max_depth=body.get("max_depth"),
             respect_robots=body.get("respect_robots"),
             render_js=body.get("render_js"))}
+
+    @app.get("/api/crawler/jobs")
+    def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):
+        return {"jobs": db.list_crawl_jobs(program_id)}
+
+    @app.get("/api/crawler/urls")
+    def crawler_urls(program_id: int = Query(...),
+                     job_id: int | None = Query(default=None),
+                     user=Depends(require_key)):
+        return {"urls": db.list_crawl_urls(program_id, job_id)}
+
+    @app.get("/api/crawler/params")
+    def crawler_params(program_id: int = Query(...),
+                       job_id: int | None = Query(default=None),
+                       user=Depends(require_key)):
+        return {"params": db.list_parameters(program_id)}
+
+    @app.get("/api/crawler/endpoints")
+    def crawler_endpoints(program_id: int = Query(...),
+                          user=Depends(require_key)):
+        return {"endpoints": db.list_endpoints(program_id)}
+
+    @app.get("/api/crawler/js")
+    def crawler_js(program_id: int = Query(...), user=Depends(require_key)):
+        return {"javascript": db.list_js_files(program_id)}
+
+    @app.get("/api/crawler/technologies")
+    def crawler_technologies(program_id: int = Query(...),
+                             user=Depends(require_key)):
+        return {"technologies": db.list_tech_hits(program_id)}
+
+    @app.get("/api/crawler/stats")
+    def crawler_stats(program_id: int = Query(...),
+                      user=Depends(require_key)):
+        return {"stats": db.crawler_stats(program_id)}
+
+    @app.post("/api/crawler/run")
+    async def crawler_run(body: dict, user=Depends(require_perm("scan:run"))):
+        from .crawler import CrawlerEngine
+        engine = CrawlerEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.crawl(
+            body["seed"], auth_profile=body.get("auth_profile"),
+            max_pages=body.get("max_pages"), max_depth=body.get("max_depth"),
+            respect_robots=body.get("respect_robots"),
+            render_js=body.get("render_js"))}
+
+    @app.post("/api/crawler/resume")
+    async def crawler_resume(body: dict, user=Depends(require_perm("scan:run"))):
+        from .crawler import CrawlerEngine
+        engine = CrawlerEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.resume(int(body["job_id"]))}
 
     @app.get("/api/recon/jobs")
     def recon_jobs(program_id: int = Query(...), user=Depends(require_key)):

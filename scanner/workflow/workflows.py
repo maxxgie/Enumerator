@@ -147,6 +147,7 @@ def _record_from_target(db: Database, target: dict) -> dict:
 
 async def takeover(ctx: WorkflowContext) -> dict:
     db, pid, root = ctx.db, ctx.program_id, ctx.root
+    db.ensure_program_active(pid)
     targets = _targets(db, pid)
     if not targets:
         raise ValueError("no recon targets; run recon first")
@@ -155,7 +156,8 @@ async def takeover(ctx: WorkflowContext) -> dict:
     from ..risk import risk as risk_mod
     records = [_record_from_target(db, t) for t in targets]
     domain_id = db.upsert_domain(root)
-    scan_id = db.record_scan(domain_id, {"total": len(records)}, _now())
+    scan_id = db.record_scan(domain_id, {"total": len(records)}, _now(),
+                             program_id=pid)
     verifier = Verifier(ctx.cfg_dict, ctx.fpdb, ctx.audit, ctx.metrics)
     results = await verifier.run(records)
     proof = ProofEngine()
@@ -180,6 +182,7 @@ SECURITY_CHECKS = ["headers", "tls", "cors", "csp", "info"]
 
 async def security_legacy(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
+    db.ensure_program_active(pid)
     checks = ctx.checks or SECURITY_CHECKS
     if db.list_intel(pid, kind="security") and not ctx.force:
         return {"skipped": True, "reason": "security records exist"}
@@ -187,7 +190,8 @@ async def security_legacy(ctx: WorkflowContext) -> dict:
     from ..verify import tls
     targets = _targets(db, pid)
     domain_id = db.upsert_domain(ctx.root)
-    scan_id = db.record_scan(domain_id, {"total": len(targets)}, _now())
+    scan_id = db.record_scan(domain_id, {"total": len(targets)}, _now(),
+                             program_id=pid)
     found = 0
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
         for t in targets:

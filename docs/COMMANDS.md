@@ -297,7 +297,7 @@ See `docs/CRAWLER.md` for the full crawler CLI/API reference.
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (204)
+python -m pytest tests/ -q          # full suite (210)
 python -m pytest tests/test_phase8.py -q
 ```
 
@@ -384,10 +384,17 @@ Environment variables:
 
 | Command | Effect |
 |---------|--------|
-| `program init --name X --platform bugcrowd` | Create a program workspace |
+| `program init --name X --platform bugcrowd --user-id 1` | Create a program; creator becomes lead |
+| `program list --user-id 1` | List only assigned programs for non-admins |
+| `program show 1 --user-id 1` | Show program, scope version, and rules |
+| `program set-status 1 --status closed --user-id 1` | Pause/close/reopen a program |
 | `program scope add --program 1 --kind deny --value bad.example.com` | Add scope rule (deny wins) |
-| `program note add --program 1 --body "..."` | Add research note |
+| `program scope remove --program 1 --rule-id 2` | Remove a rule and bump scope version |
+| `program note add --program 1 --body "..."` | Add research note (encrypted when key is set) |
 | `program history 1` | Program timeline |
+| `program member add --program 1 --user 2 --role researcher --actor-id 1` | Lead-only invite |
+| `program export 1 --out program.json` | Export program profile JSON |
+| `scan TARGET --program 1 --user-id 1 --authorize` | Program-scoped scan with RBAC and status gate |
 | `intelligence ingest --program 1 --results results.json` | Normalize scan results into intelligence records |
 | `intelligence score --program 1 --asset api.example.com` | Explainable asset risk score |
 | `intelligence graph --program 1 --out graph.json` | Relationship graph |

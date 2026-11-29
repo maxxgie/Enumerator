@@ -29,6 +29,14 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class ProgramStatusError(ValueError):
+    """Raised when a program status forbids a new scan."""
+
+
+class ProgramAccessError(PermissionError):
+    """Raised when a user is not assigned to a program."""
+
+
 class Domain(Base):
     __tablename__ = "domains"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -64,9 +72,11 @@ class Subdomain(Base):
 
 class Scan(Base):
     __tablename__ = "scans"
-    __table_args__ = (Index("ix_scan_domain", "domain_id"),)
+    __table_args__ = (Index("ix_scan_domain", "domain_id"),
+                      Index("ix_scan_program", "program_id"))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     domain_id: Mapped[int] = mapped_column(ForeignKey("domains.id"))
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     started_at: Mapped[str] = mapped_column(String)
     finished_at: Mapped[str] = mapped_column(String)
     total: Mapped[int] = mapped_column(Integer, default=0)
@@ -282,9 +292,11 @@ class SecurityCheckRun(Base):
 class SecurityEvidence(Base):
     __tablename__ = "security_evidence"
     __table_args__ = (Index("ix_security_evidence_run", "run_id"),
-                      Index("ix_security_evidence_asset", "asset"))
+                      Index("ix_security_evidence_asset", "asset"),
+                      Index("ix_security_evidence_program", "program_id"))
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     run_id: Mapped[int] = mapped_column(Integer, ForeignKey("security_check_runs.id"))
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     check_name: Mapped[str] = mapped_column(String, default="")
     asset: Mapped[str] = mapped_column(String, default="")
     url: Mapped[str] = mapped_column(String, default="")
@@ -429,6 +441,7 @@ class EvidenceAttachment(Base):
     __tablename__ = "evidence_attachments"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     finding_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     filename: Mapped[str] = mapped_column(String)
     path: Mapped[str] = mapped_column(String)
     sha256: Mapped[str] = mapped_column(String, default="")
@@ -582,6 +595,7 @@ class Program(Base):
     url: Mapped[str] = mapped_column(String, default="")
     status: Mapped[str] = mapped_column(String, default="active")
     notes: Mapped[str] = mapped_column(Text, default="")
+    scope_version: Mapped[int] = mapped_column(Integer, default=1)
     org_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
@@ -1364,8 +1378,45 @@ class Database:
                           pool_recycle=1800)
         self.engine: Engine = create_engine(url, **kwargs)
         Base.metadata.create_all(self.engine)
+        self._ensure_program_columns()
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False)
         self._set_schema_version(SCHEMA_VERSION)
+
+    def _ensure_program_columns(self) -> None:
+        """Add additive program-scope columns to existing databases."""
+        from sqlalchemy import inspect, text
+        inspector = inspect(self.engine)
+        existing = set(inspector.get_table_names())
+        additions = {
+            "programs": ("scope_version", "INTEGER DEFAULT 1"),
+            "scans": ("program_id", "INTEGER"),
+            "security_evidence": ("program_id", "INTEGER"),
+            "evidence_attachments": ("program_id", "INTEGER"),
+        }
+        with self.engine.begin() as conn:
+            for table, (column, ddl) in additions.items():
+                if table not in existing:
+                    continue
+                cols = {c["name"] for c in inspector.get_columns(table)}
+                if column not in cols:
+                    conn.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            if "programs" in existing:
+                conn.exec_driver_sql(
+                    "UPDATE programs SET scope_version = 1 "
+                    "WHERE scope_version IS NULL")
+            if "security_evidence" in existing:
+                conn.exec_driver_sql(
+                    "UPDATE security_evidence SET program_id = ("
+                    "SELECT program_id FROM security_check_runs "
+                    "WHERE security_check_runs.id = security_evidence.run_id) "
+                    "WHERE program_id IS NULL")
+            if "evidence_attachments" in existing:
+                conn.exec_driver_sql(
+                    "UPDATE evidence_attachments SET program_id = ("
+                    "SELECT program_id FROM findings "
+                    "WHERE findings.id = evidence_attachments.finding_id) "
+                    "WHERE program_id IS NULL")
 
     def session(self) -> Session:
         return self.session_factory()
@@ -1385,9 +1436,11 @@ class Database:
             s.commit()
             return d.id
 
-    def record_scan(self, domain_id: int, summary: dict, started_at: str) -> int:
+    def record_scan(self, domain_id: int, summary: dict, started_at: str,
+                    program_id: int | None = None) -> int:
         with self.session() as s:
-            scan = Scan(domain_id=domain_id, started_at=started_at, finished_at=_now(),
+            scan = Scan(domain_id=domain_id, program_id=program_id,
+                        started_at=started_at, finished_at=_now(),
                         total=summary.get("total", 0), confirmed=summary.get("confirmed", 0),
                         manual=summary.get("manual", 0), elapsed=summary.get("elapsed", 0))
             s.add(scan)
@@ -1588,9 +1641,14 @@ class Database:
                               url: str, source: str, description: str,
                               raw_data: str = "", parsed_data: dict | None = None,
                               severity: str = "informational",
-                              confidence: int = 50) -> int:
+                              confidence: int = 50,
+                              program_id: int | None = None) -> int:
         with self.session() as s:
-            e = SecurityEvidence(run_id=run_id, check_name=check_name,
+            if program_id is None:
+                run = s.get(SecurityCheckRun, run_id)
+                program_id = run.program_id if run else None
+            e = SecurityEvidence(run_id=run_id, program_id=program_id,
+                                 check_name=check_name,
                                  asset=asset, url=url, source=source,
                                  description=description,
                                  raw_data=raw_data[:20000],
@@ -1700,7 +1758,8 @@ class Database:
     def list_security_evidence(self, run_id: int | None = None,
                                asset: str | None = None,
                                check_name: str | None = None,
-                               limit: int = 200) -> list[dict]:
+                               limit: int = 200,
+                               program_id: int | None = None) -> list[dict]:
         with self.session() as s:
             stmt = select(SecurityEvidence)
             if run_id is not None:
@@ -1709,9 +1768,12 @@ class Database:
                 stmt = stmt.where(SecurityEvidence.asset == asset)
             if check_name:
                 stmt = stmt.where(SecurityEvidence.check_name == check_name)
+            if program_id is not None:
+                stmt = stmt.where(SecurityEvidence.program_id == program_id)
             rows = s.execute(stmt.order_by(SecurityEvidence.id.desc()).limit(
                 limit)).scalars().all()
-            return [{"id": r.id, "run_id": r.run_id, "check_name": r.check_name,
+            return [{"id": r.id, "run_id": r.run_id,
+                     "program_id": r.program_id, "check_name": r.check_name,
                      "asset": r.asset, "url": r.url, "source": r.source,
                      "description": r.description, "raw_data": r.raw_data,
                      "parsed_data": json.loads(r.parsed_data or "{}"),
@@ -1810,15 +1872,19 @@ class Database:
 
     def create_program(self, name: str, platform: str = "private", url: str = "",
                        notes: str = "", actor: str = "system",
-                       org_id: int | None = None) -> int:
+                       org_id: int | None = None,
+                       creator_user_id: int | None = None) -> int:
         with self.session() as s:
             p = Program(name=name, platform=platform, url=url, notes=notes,
-                        org_id=org_id)
+                        org_id=org_id, scope_version=1)
             s.add(p)
             s.flush()
             s.add(ProgramHistory(program_id=p.id, event="program_created",
                                  actor=actor, payload=json.dumps(
                                      {"name": name, "platform": platform})))
+            if creator_user_id is not None:
+                s.add(ProgramMember(program_id=p.id, user_id=creator_user_id,
+                                    role="lead"))
             s.commit()
             return p.id
 
@@ -1829,8 +1895,8 @@ class Database:
                 return None
             return {"id": p.id, "name": p.name, "platform": p.platform,
                     "url": p.url, "status": p.status, "notes": p.notes,
-                    "org_id": p.org_id, "created_at": p.created_at,
-                    "updated_at": p.updated_at}
+                    "scope_version": p.scope_version, "org_id": p.org_id,
+                    "created_at": p.created_at, "updated_at": p.updated_at}
 
     def list_programs(self, status: str | None = None) -> list[dict]:
         with self.session() as s:
@@ -1839,36 +1905,152 @@ class Database:
                 stmt = stmt.where(Program.status == status)
             rows = s.execute(stmt.order_by(Program.id.desc())).scalars().all()
             return [{"id": p.id, "name": p.name, "platform": p.platform,
-                     "url": p.url, "status": p.status, "org_id": p.org_id,
+                     "url": p.url, "status": p.status,
+                     "scope_version": p.scope_version, "org_id": p.org_id,
+                     "created_at": p.created_at} for p in rows]
+
+    def list_programs_for_user(self, user_id: int, role: str = "viewer",
+                               status: str | None = None) -> list[dict]:
+        if role == "admin":
+            return self.list_programs(status)
+        with self.session() as s:
+            member_count = s.execute(select(func.count()).select_from(
+                ProgramMember)).scalar() or 0
+            if member_count == 0:
+                return self.list_programs(status)
+            stmt = (select(Program).join(
+                ProgramMember, ProgramMember.program_id == Program.id)
+                .where(ProgramMember.user_id == user_id))
+            if status:
+                stmt = stmt.where(Program.status == status)
+            rows = s.execute(stmt.order_by(Program.id.desc())).scalars().all()
+            return [{"id": p.id, "name": p.name, "platform": p.platform,
+                     "url": p.url, "status": p.status,
+                     "scope_version": p.scope_version, "org_id": p.org_id,
                      "created_at": p.created_at} for p in rows]
 
     def update_program(self, program_id: int, **fields) -> dict | None:
+        allowed = {"name", "platform", "url", "status", "notes", "org_id"}
         with self.session() as s:
             p = s.get(Program, program_id)
             if not p:
                 return None
+            changed = {}
             for k, v in fields.items():
-                if hasattr(p, k) and k not in ("id", "created_at"):
+                if k in allowed and v is not None:
+                    if k == "status" and v not in ("active", "paused", "closed"):
+                        raise ValueError("status must be active, paused, or closed")
                     setattr(p, k, v)
-            p.updated_at = _now()
-            s.add(ProgramHistory(program_id=p.id, event="program_updated",
-                                 payload=json.dumps(fields, default=str)))
+                    changed[k] = v
+            if changed:
+                p.updated_at = _now()
+                s.add(ProgramHistory(program_id=p.id, event="program_updated",
+                                     payload=json.dumps(changed, default=str)))
             s.commit()
-            return {"id": p.id, "name": p.name, "status": p.status}
+            return {"id": p.id, "name": p.name, "status": p.status,
+                    "scope_version": p.scope_version}
+
+    def set_program_status(self, program_id: int, status: str,
+                           actor: str = "system") -> dict | None:
+        if status not in ("active", "paused", "closed"):
+            raise ValueError("status must be active, paused, or closed")
+        with self.session() as s:
+            p = s.get(Program, program_id)
+            if not p:
+                return None
+            p.status = status
+            p.updated_at = _now()
+            s.add(ProgramHistory(program_id=p.id, event="program_status_changed",
+                                 actor=actor,
+                                 payload=json.dumps({"status": status})))
+            s.commit()
+            return {"id": p.id, "status": p.status}
+
+    def ensure_program_active(self, program_id: int) -> dict:
+        p = self.get_program(program_id)
+        if not p:
+            raise ProgramStatusError(f"program {program_id} not found")
+        if p["status"] == "closed":
+            raise ProgramStatusError(f"program {program_id} is closed")
+        return p
+
+    def program_member_role(self, program_id: int, user_id: int) -> str | None:
+        with self.session() as s:
+            m = s.execute(select(ProgramMember).where(
+                ProgramMember.program_id == program_id,
+                ProgramMember.user_id == user_id)).scalar_one_or_none()
+            return m.role if m else None
+
+    def ensure_program_access(self, program_id: int, user_id: int,
+                              permission: str | None = None,
+                              global_role: str = "viewer") -> dict:
+        p = self.get_program(program_id)
+        if not p:
+            raise ProgramAccessError(f"program {program_id} not found")
+        if global_role == "admin":
+            return p
+        role = self.program_member_role(program_id, user_id)
+        if role is None:
+            with self.session() as s:
+                member_count = s.execute(select(func.count()).select_from(
+                    ProgramMember)).scalar() or 0
+            if member_count == 0:
+                return p
+            raise ProgramAccessError(
+                f"user {user_id} is not assigned to program {program_id}")
+        if permission in ("scan:run", "program:write"):
+            from ..platform.auth import ROLES
+            if global_role not in ROLES or not (
+                    "*" in ROLES[global_role] or permission in ROLES[global_role]):
+                raise PermissionError(
+                    f"global role {global_role!r} lacks {permission!r}")
+            if role not in ("researcher", "lead"):
+                raise PermissionError(
+                    f"program role {role!r} cannot perform {permission!r}")
+        if permission == "program:invite" and role != "lead":
+            raise PermissionError("only a program lead can invite members")
+        return p
 
     def add_scope_rule(self, program_id: int, kind: str, target_type: str,
-                       value: str, source: str = "manual") -> int:
+                       value: str, source: str = "manual",
+                       actor: str = "system") -> int:
         with self.session() as s:
+            p = s.get(Program, program_id)
+            if not p:
+                raise ValueError("program not found")
             r = ScopeRule(program_id=program_id, kind=kind,
                           target_type=target_type, value=value, source=source)
             s.add(r)
             s.flush()
+            p.scope_version = (p.scope_version or 1) + 1
+            p.updated_at = _now()
             s.add(ProgramHistory(program_id=program_id, event="scope_added",
+                                 actor=actor,
                                  payload=json.dumps({"kind": kind,
                                                      "type": target_type,
-                                                     "value": value})))
+                                                     "value": value,
+                                                     "scope_version":
+                                                         p.scope_version})))
             s.commit()
             return r.id
+
+    def remove_scope_rule(self, program_id: int, rule_id: int,
+                          actor: str = "system") -> bool:
+        with self.session() as s:
+            p = s.get(Program, program_id)
+            r = s.get(ScopeRule, rule_id)
+            if not p or not r or r.program_id != program_id:
+                return False
+            s.delete(r)
+            p.scope_version = (p.scope_version or 1) + 1
+            p.updated_at = _now()
+            s.add(ProgramHistory(program_id=program_id, event="scope_removed",
+                                 actor=actor,
+                                 payload=json.dumps({"rule_id": rule_id,
+                                                     "scope_version":
+                                                         p.scope_version})))
+            s.commit()
+            return True
 
     def list_scope_rules(self, program_id: int) -> list[dict]:
         with self.session() as s:
@@ -1879,13 +2061,21 @@ class Database:
                      "created_at": r.created_at} for r in rows]
 
     def add_note(self, program_id: int, body: str, tags: list[str] | None = None,
-                 asset_id: int | None = None) -> int:
+                 asset_id: int | None = None, actor: str = "system") -> int:
+        stored = body
+        try:
+            from .crypto_store import encrypt_text, load_key
+            load_key()
+            stored = encrypt_text(body)
+        except Exception:  # noqa: BLE001
+            stored = body
         with self.session() as s:
-            n = ResearchNote(program_id=program_id, body=body,
+            n = ResearchNote(program_id=program_id, body=stored,
                              tags=json.dumps(tags or []), asset_id=asset_id)
             s.add(n)
             s.flush()
             s.add(ProgramHistory(program_id=program_id, event="note_added",
+                                 actor=actor,
                                  payload=json.dumps({"note_id": n.id})))
             s.commit()
             return n.id
@@ -1895,9 +2085,19 @@ class Database:
             rows = s.execute(select(ResearchNote).where(
                 ResearchNote.program_id == program_id)
                 .order_by(ResearchNote.id.desc()).limit(limit)).scalars().all()
-            return [{"id": n.id, "body": n.body, "tags": json.loads(n.tags or "[]"),
-                     "asset_id": n.asset_id, "created_at": n.created_at}
-                    for n in rows]
+            out = []
+            for n in rows:
+                body = n.body
+                try:
+                    from .crypto_store import decrypt_text, load_key
+                    load_key()
+                    body = decrypt_text(n.body)
+                except Exception:  # noqa: BLE001
+                    body = n.body
+                out.append({"id": n.id, "body": body,
+                            "tags": json.loads(n.tags or "[]"),
+                            "asset_id": n.asset_id, "created_at": n.created_at})
+            return out
 
     def add_history(self, program_id: int, event: str, actor: str = "system",
                     payload: dict | None = None) -> int:
@@ -1919,7 +2119,16 @@ class Database:
 
     def add_program_member(self, program_id: int, user_id: int,
                            role: str = "researcher") -> int:
+        if role not in ("viewer", "researcher", "lead"):
+            raise ValueError("role must be viewer, researcher, or lead")
         with self.session() as s:
+            existing = s.execute(select(ProgramMember).where(
+                ProgramMember.program_id == program_id,
+                ProgramMember.user_id == user_id)).scalar_one_or_none()
+            if existing:
+                existing.role = role
+                s.commit()
+                return existing.id
             m = ProgramMember(program_id=program_id, user_id=user_id, role=role)
             s.add(m)
             s.commit()
@@ -1931,6 +2140,18 @@ class Database:
                 ProgramMember.program_id == program_id)).scalars().all()
             return [{"id": m.id, "user_id": m.user_id, "role": m.role}
                     for m in rows]
+
+    def export_program(self, program_id: int) -> dict | None:
+        p = self.get_program(program_id)
+        if not p:
+            return None
+        return {
+            "program": p,
+            "scope": self.list_scope_rules(program_id),
+            "notes": self.list_notes(program_id),
+            "members": self.list_program_members(program_id),
+            "history": self.list_history(program_id, limit=1000),
+        }
 
     def record_intel(self, program_id: int, asset_value: str, kind: str,
                      source: str = "manual", confidence: int = 50,
@@ -3745,7 +3966,8 @@ class Database:
 
     def list_findings(self, limit: int = 100, offset: int = 0,
                       severity: str | None = None, status: str | None = None,
-                      service: str | None = None) -> list[dict]:
+                      service: str | None = None,
+                      program_id: int | None = None) -> list[dict]:
         with self.session() as s:
             stmt = select(Finding)
             if severity:
@@ -3754,6 +3976,8 @@ class Database:
                 stmt = stmt.where(Finding.status == status)
             if service:
                 stmt = stmt.where(Finding.service == service)
+            if program_id is not None:
+                stmt = stmt.where(Finding.program_id == program_id)
             rows = s.execute(stmt.order_by(Finding.id.desc())
                              .limit(limit).offset(offset)).scalars().all()
             return [{"id": f.id, "scan_id": f.scan_id, "program_id": f.program_id,
@@ -3868,14 +4092,18 @@ class Database:
                      "created_at": r.created_at} for r in rows]
 
     def list_scans(self, limit: int = 100, offset: int = 0,
-                   domain_id: int | None = None) -> list[dict]:
+                   domain_id: int | None = None,
+                   program_id: int | None = None) -> list[dict]:
         with self.session() as s:
             stmt = select(Scan)
             if domain_id is not None:
                 stmt = stmt.where(Scan.domain_id == domain_id)
+            if program_id is not None:
+                stmt = stmt.where(Scan.program_id == program_id)
             rows = s.execute(stmt.order_by(Scan.id.desc())
                              .limit(limit).offset(offset)).scalars().all()
-            return [{"id": sc.id, "domain_id": sc.domain_id, "started_at": sc.started_at,
+            return [{"id": sc.id, "domain_id": sc.domain_id,
+                     "program_id": sc.program_id, "started_at": sc.started_at,
                      "total": sc.total, "confirmed": sc.confirmed, "manual": sc.manual,
                      "elapsed": sc.elapsed} for sc in rows]
 
@@ -4202,13 +4430,17 @@ class Database:
 
     # ---- Phase 7: evidence attachments ----
     def add_evidence(self, finding_id: int, filename: str, path: str,
-                     sha256: str = "") -> int:
+                     sha256: str = "", program_id: int | None = None) -> int:
         from .db import EvidenceAttachment
         with self.session() as s:
+            if program_id is None:
+                finding = s.get(Finding, finding_id)
+                program_id = finding.program_id if finding else None
             n = s.execute(select(EvidenceAttachment).where(
                 EvidenceAttachment.finding_id == finding_id)).scalars().all()
             version = (max((e.version for e in n), default=0) + 1)
-            a = EvidenceAttachment(finding_id=finding_id, filename=filename,
+            a = EvidenceAttachment(finding_id=finding_id, program_id=program_id,
+                                   filename=filename,
                                    path=path, sha256=sha256, version=version,
                                    created_at=_now())
             s.add(a)
@@ -4221,7 +4453,8 @@ class Database:
             rows = s.execute(select(EvidenceAttachment).where(
                 EvidenceAttachment.finding_id == finding_id)
                 .order_by(EvidenceAttachment.version)).scalars().all()
-            return [{"id": a.id, "filename": a.filename, "path": a.path,
+            return [{"id": a.id, "program_id": a.program_id,
+                     "filename": a.filename, "path": a.path,
                      "sha256": a.sha256, "version": a.version,
                      "created_at": a.created_at} for a in rows]
 

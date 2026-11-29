@@ -94,6 +94,7 @@ class WorkflowEngine:
         return ordered
 
     async def run(self, selected: list[str]) -> list[ModuleResult]:
+        self.db.ensure_program_active(self.program_id)
         results: list[ModuleResult] = []
         for name in self._order(selected):
             spec = self.modules[name]

@@ -162,6 +162,21 @@ class Report:
             out["pdf"] = pdf
         return out
 
+    def append_program_timeline(self, markdown_path: str | Path,
+                                db, program_id: int) -> None:
+        """Append a program timeline appendix to a generated markdown report."""
+        path = Path(markdown_path)
+        if not path.exists():
+            return
+        history = db.list_history(program_id, limit=200)
+        lines = ["", "## Program Timeline", "",
+                 f"**Program:** {program_id}", ""]
+        for h in reversed(history):
+            lines.append(f"- {h['created_at']} `{h['event']}` by "
+                         f"{h.get('actor', 'system')}")
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
     def _maybe_pdf(self, stamp, roots, summary, findings) -> str | None:
         try:
             from reportlab.lib.pagesizes import letter

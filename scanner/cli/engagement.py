@@ -132,8 +132,14 @@ def load_engagement(config_path: str | Path,
         database.close()
         raise ValueError(f"no program found for engagement {slug!r}")
     program_id = programs[0]["id"]
+    rules = database.list_scope_rules(program_id)
     database.close()
-    roots = list(cfg.scope.allow)
+    roots = [r["value"] for r in rules
+             if (r.get("kind") or "allow").lower() == "allow"
+             and (r.get("target_type") or "domain").lower()
+             in ("domain", "wildcard")]
+    if not roots:
+        roots = list(cfg.scope.allow)
     return Engagement(
         name=slug, slug=slug, program_id=program_id,
         db_path=str(db_file), config_path=str(cfg_file),

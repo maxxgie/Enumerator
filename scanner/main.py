@@ -20,7 +20,7 @@ from .verify.validate import Validator
 from .risk.assets import AssetInventory
 from .core.audit import AuditLog
 from .core.config import load_config
-from .core.db import Database
+from .core.db import Database, ProgramStatusError
 from .discovery.discovery import discover
 from .verify.fingerprints import FingerprintDB
 from .core.metrics import Metrics
@@ -32,7 +32,7 @@ from .reporting.report import Report
 from .cli.operations import (attack_paths, cloud, evidence, findings, graphql,
                              historical, reports, storage, timeline)
 from .discovery.resolver import Resolver
-from .core.scope import Scope, ScopeError
+from .core.scope import Scope, ProgramScope, ScopeError
 from .core.state import ScanState
 from .verify.verifier import Verifier
 from rich.table import Table
@@ -266,12 +266,15 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 @click.option("--serve", type=int, default=None, help="Serve REST API on this port.")
 @click.option("--program", "program_id", type=int, default=None,
               help="Attach scan to a program and build intelligence records.")
+@click.option("--user-id", type=int, default=None,
+              help="Enforce program RBAC for this user id.")
 def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | None,
          speed: str | None, proxy: str | None, no_resume: bool, metrics_port: int | None,
          monitor: bool, notify: bool, custom_fingerprints: str | None, wordlist: str | None, db: str,
          dashboard: str | None, serve: int | None, authorize: bool,
          shard_index: int | None, shard_count: int | None, no_validate: bool,
-         limit: int | None, program_id: int | None) -> None:
+         limit: int | None, program_id: int | None,
+         user_id: int | None) -> None:
     try:
         cfg = load_config(config)
     except ValueError as exc:
@@ -310,7 +313,24 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
 
     audit = AuditLog(settings.audit_log)
     report = Report(settings.report_dir)
-    scope = Scope.from_config(cfg_dict)
+    database = Database(db)
+    if program_id:
+        try:
+            database.ensure_program_active(program_id)
+        except ProgramStatusError as exc:
+            console.print(f"[bold red]PROGRAM STATUS ERROR:[/bold red] {exc}")
+            database.close()
+            raise SystemExit(1)
+        scope = ProgramScope.from_rules(database.list_scope_rules(program_id))
+        if user_id is not None:
+            from .core.db import User
+            role = "viewer"
+            with database.session() as s:
+                u = s.get(User, user_id)
+                role = u.role if u else "viewer"
+            database.ensure_program_access(program_id, user_id, "scan:run", role)
+    else:
+        scope = Scope.from_config(cfg_dict)
     fpdb = FingerprintDB.from_config(cfg_dict)
 
     extra = load_fingerprint_plugins()
@@ -342,7 +362,11 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         all_results = []
         for root in targets:
             try:
-                auth = enforce(root, cfg_dict, "scan", authorized_flag=authorize)
+                if program_id:
+                    scope.enforce(root)
+                    auth = None
+                else:
+                    auth = enforce(root, cfg_dict, "scan", authorized_flag=authorize)
                 if auth is not None:
                     console.print(f"[dim]Authorized by '{auth.program}' "
                                   f"(roots={auth.roots}).[/dim]")
@@ -352,6 +376,9 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
             except AuthorizationError as exc:
                 console.print(f"[bold red]AUTHORIZATION ERROR:[/bold red] {exc}")
                 audit.write("authorization_error", root=root, error=str(exc))
+            except ProgramStatusError as exc:
+                console.print(f"[bold red]PROGRAM STATUS ERROR:[/bold red] {exc}")
+                audit.write("program_status_error", root=root, error=str(exc))
             except ScopeError as exc:
                 console.print(f"[bold red]SCOPE ERROR:[/bold red] {exc}")
                 audit.write("scope_error", root=root, error=str(exc))
@@ -391,12 +418,23 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         saved = report.save(targets, results, elapsed)
         console.print(f"[bold]Reports:[/bold] " + ", ".join(
             saved[k] for k in ("json", "csv", "markdown", "html", "xml", "sarif") if k in saved))
+    if program_id and saved.get("markdown"):
+        report.append_program_timeline(saved["markdown"], database, program_id)
+    if program_id:
+        database.add_history(program_id, "report_generated",
+                             _program_actor(user_id),
+                             {"markdown": saved.get("markdown")})
 
-    database = Database(db)
+    database = Database(db) if "database" not in locals() else database
     for root in targets:
         domain_id = database.upsert_domain(root)
         scan_id = database.record_scan(domain_id, saved["summary"],
-                                       datetime.now(timezone.utc).isoformat())
+                                       datetime.now(timezone.utc).isoformat(),
+                                       program_id=program_id)
+        if program_id:
+            database.add_history(program_id, "scan_completed",
+                                 _program_actor(user_id),
+                                 {"scan_id": scan_id, "root": root})
         root_results = [r for r in results if r["subdomain"].endswith(root)]
         if settings.get("enable_bulk_persist", True):
             for r in root_results:
@@ -404,12 +442,22 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
             database.bulk_add_subdomains(root_results)
             for r in root_results:
                 if r["status"] in ("vulnerable", "needs_manual_verification"):
-                    database.record_finding(scan_id, r, program_id)
+                    fid = database.record_finding(scan_id, r, program_id)
+                    if program_id:
+                        database.add_history(program_id, "finding_recorded",
+                                             _program_actor(user_id),
+                                             {"finding_id": fid,
+                                              "subdomain": r["subdomain"]})
         else:
             for r in root_results:
                 database.upsert_subdomain(domain_id, r)
                 if r["status"] in ("vulnerable", "needs_manual_verification"):
-                    database.record_finding(scan_id, r, program_id)
+                    fid = database.record_finding(scan_id, r, program_id)
+                    if program_id:
+                        database.add_history(program_id, "finding_recorded",
+                                             _program_actor(user_id),
+                                             {"finding_id": fid,
+                                              "subdomain": r["subdomain"]})
     console.print(f"[dim]Persisted to DB: {db}[/dim]")
 
     retention = settings.get("retention_days")
@@ -435,6 +483,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         return
 
     console.print(f"[dim]Summary: {saved['summary']}[/dim]")
+    database.close()
 
 
 @click.command()
@@ -584,26 +633,55 @@ def program() -> None:
     """Manage bug bounty programs and scope."""
 
 
+def _program_actor(user_id: int | None) -> str:
+    return f"user:{user_id}" if user_id is not None else "cli"
+
+
+def _program_check(database, program_id: int, user_id: int | None,
+                   permission: str | None = None) -> None:
+    if user_id is None:
+        return
+    from .core.db import User
+    role = "viewer"
+    with database.session() as s:
+        u = s.get(User, user_id)
+        role = u.role if u else "viewer"
+    database.ensure_program_access(program_id, user_id, permission, role)
+
+
 @program.command("init")
 @click.option("--name", required=True)
 @click.option("--platform", default="private",
               type=click.Choice(["bugcrowd", "hackerone", "intigriti", "private"]))
 @click.option("--url", default="")
 @click.option("--notes", default="")
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_init(name: str, platform: str, url: str, notes: str, db: str) -> None:
+def program_init(name: str, platform: str, url: str, notes: str,
+                 user_id: int | None, db: str) -> None:
     database = Database(db)
-    pid = database.create_program(name, platform, url, notes)
+    pid = database.create_program(name, platform, url, notes,
+                                  actor=_program_actor(user_id),
+                                  creator_user_id=user_id)
     console.print(f"[green]Program {pid}: {name} ({platform})[/green]")
     database.close()
 
 
 @program.command("list")
 @click.option("--status", default=None)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_list(status: str | None, db: str) -> None:
+def program_list(status: str | None, user_id: int | None, db: str) -> None:
     database = Database(db)
-    rows = database.list_programs(status)
+    if user_id is None:
+        rows = database.list_programs(status)
+    else:
+        from .core.db import User
+        role = "viewer"
+        with database.session() as s:
+            u = s.get(User, user_id)
+            role = u.role if u else "viewer"
+        rows = database.list_programs_for_user(user_id, role, status)
     for r in rows:
         console.print(f"{r['id']:>3}  {r['name']:<24} {r['platform']:<10} {r['status']}")
     database.close()
@@ -611,9 +689,11 @@ def program_list(status: str | None, db: str) -> None:
 
 @program.command("show")
 @click.argument("program_id", type=int)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_show(program_id: int, db: str) -> None:
+def program_show(program_id: int, user_id: int | None, db: str) -> None:
     database = Database(db)
+    _program_check(database, program_id, user_id)
     p = database.get_program(program_id)
     if not p:
         raise click.ClickException("program not found")
@@ -621,6 +701,45 @@ def program_show(program_id: int, db: str) -> None:
     console.print("Scope:")
     for r in database.list_scope_rules(program_id):
         console.print(f"  {r['kind']:<5} {r['target_type']:<8} {r['value']}")
+    database.close()
+
+
+@program.command("set-status")
+@click.argument("program_id", type=int)
+@click.option("--status", required=True,
+              type=click.Choice(["active", "paused", "closed"]))
+@click.option("--user-id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def program_set_status(program_id: int, status: str,
+                       user_id: int | None, db: str) -> None:
+    database = Database(db)
+    _program_check(database, program_id, user_id, "scan:run")
+    database.set_program_status(program_id, status, _program_actor(user_id))
+    console.print(f"[green]Program {program_id} status={status}[/green]")
+    database.close()
+
+
+@program.command("export")
+@click.argument("program_id", type=int)
+@click.option("--out", default=None, help="Write JSON to this path.")
+@click.option("--user-id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def program_export(program_id: int, out: str | None,
+                   user_id: int | None, db: str) -> None:
+    database = Database(db)
+    _program_check(database, program_id, user_id)
+    data = database.export_program(program_id)
+    if not data:
+        raise click.ClickException("program not found")
+    database.add_history(program_id, "program_exported",
+                         _program_actor(user_id), {"out": out})
+    data = database.export_program(program_id)
+    text = json.dumps(data, indent=2, default=str)
+    if out:
+        Path(out).write_text(text, encoding="utf-8")
+        console.print(f"[green]Program {program_id} exported to {out}[/green]")
+    else:
+        console.print(text)
     database.close()
 
 
@@ -635,22 +754,44 @@ def program_scope() -> None:
 @click.option("--type", "target_type", default="domain",
               type=click.Choice(["domain", "wildcard", "ip", "cidr", "api"]))
 @click.option("--value", required=True)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
 def program_scope_add(program_id: int, kind: str, target_type: str, value: str,
-                      db: str) -> None:
+                      user_id: int | None, db: str) -> None:
     database = Database(db)
-    rid = database.add_scope_rule(program_id, kind, target_type, value)
+    _program_check(database, program_id, user_id, "scan:run")
+    rid = database.add_scope_rule(program_id, kind, target_type, value,
+                                  actor=_program_actor(user_id))
     console.print(f"[green]Rule {rid} added[/green]")
     database.close()
 
 
 @program_scope.command("list")
 @click.option("--program", "program_id", type=int, required=True)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_scope_list(program_id: int, db: str) -> None:
+def program_scope_list(program_id: int, user_id: int | None, db: str) -> None:
     database = Database(db)
+    _program_check(database, program_id, user_id)
     for r in database.list_scope_rules(program_id):
         console.print(f"{r['id']:>3} {r['kind']:<5} {r['target_type']:<8} {r['value']}")
+    database.close()
+
+
+@program_scope.command("remove")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--rule-id", type=int, required=True)
+@click.option("--user-id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def program_scope_remove(program_id: int, rule_id: int,
+                         user_id: int | None, db: str) -> None:
+    database = Database(db)
+    _program_check(database, program_id, user_id, "scan:run")
+    ok = database.remove_scope_rule(program_id, rule_id,
+                                    _program_actor(user_id))
+    if not ok:
+        raise click.ClickException("scope rule not found")
+    console.print(f"[green]Rule {rule_id} removed[/green]")
     database.close()
 
 
@@ -663,19 +804,25 @@ def program_note() -> None:
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--body", required=True)
 @click.option("--tag", "tag", multiple=True)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_note_add(program_id: int, body: str, tag: tuple[str, ...], db: str) -> None:
+def program_note_add(program_id: int, body: str, tag: tuple[str, ...],
+                     user_id: int | None, db: str) -> None:
     database = Database(db)
-    nid = database.add_note(program_id, body, list(tag))
+    _program_check(database, program_id, user_id, "scan:run")
+    nid = database.add_note(program_id, body, list(tag),
+                            actor=_program_actor(user_id))
     console.print(f"[green]Note {nid} added[/green]")
     database.close()
 
 
 @program_note.command("list")
 @click.option("--program", "program_id", type=int, required=True)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_note_list(program_id: int, db: str) -> None:
+def program_note_list(program_id: int, user_id: int | None, db: str) -> None:
     database = Database(db)
+    _program_check(database, program_id, user_id)
     for n in database.list_notes(program_id):
         console.print(f"{n['id']:>3} {n['created_at']} tags={n['tags']} {n['body'][:80]}")
     database.close()
@@ -683,9 +830,11 @@ def program_note_list(program_id: int, db: str) -> None:
 
 @program.command("history")
 @click.argument("program_id", type=int)
+@click.option("--user-id", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def program_history(program_id: int, db: str) -> None:
+def program_history(program_id: int, user_id: int | None, db: str) -> None:
     database = Database(db)
+    _program_check(database, program_id, user_id)
     for h in database.list_history(program_id):
         console.print(f"{h['id']:>3} {h['created_at']} {h['event']} by {h['actor']}")
     database.close()
@@ -701,10 +850,16 @@ def program_member() -> None:
 @click.option("--user", "user_id", type=int, required=True)
 @click.option("--role", default="researcher",
               type=click.Choice(["viewer", "researcher", "lead"]))
+@click.option("--actor-id", type=int, default=None,
+              help="Acting user id; must be a program lead.")
 @click.option("--db", default="scanner.db")
-def program_member_add(program_id: int, user_id: int, role: str, db: str) -> None:
+def program_member_add(program_id: int, user_id: int, role: str,
+                       actor_id: int | None, db: str) -> None:
     database = Database(db)
+    _program_check(database, program_id, actor_id, "program:invite")
     mid = database.add_program_member(program_id, user_id, role)
+    database.add_history(program_id, "member_added", _program_actor(actor_id),
+                         {"user_id": user_id, "role": role})
     console.print(f"[green]Member {mid} added[/green]")
     database.close()
 

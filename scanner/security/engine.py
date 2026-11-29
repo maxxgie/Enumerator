@@ -92,13 +92,14 @@ class SecurityEngine:
 
     async def run(self, check_names: list[str], assets: list[str] | None = None,
                   transport=None, force: bool = False) -> list[dict]:
+        self.db.ensure_program_active(self.program_id)
         names = check_names or list(self.modules)
         selected_assets = assets or self._assets()
         if not selected_assets:
             raise ValueError("no recon assets; run recon first")
         domain_id = self.db.upsert_domain(self.root)
         scan_id = self.db.record_scan(domain_id, {"total": len(selected_assets)},
-                                      _now())
+                                      _now(), program_id=self.program_id)
         results = []
         for name in names:
             module = self.modules.get(name)
@@ -144,7 +145,8 @@ class SecurityEngine:
                     ev.get("source", "security"), ev.get("description", ""),
                     ev.get("raw_data", ""), ev.get("parsed_data"),
                     ev.get("severity", "informational"),
-                    int(ev.get("confidence", 50))))
+                    int(ev.get("confidence", 50)),
+                    program_id=self.program_id))
             finding_ids = []
             for f in out.findings:
                 ev_id = evidence_ids[f.get("evidence_index", 0)] if evidence_ids else None

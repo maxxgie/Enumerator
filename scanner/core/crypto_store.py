@@ -59,3 +59,18 @@ def is_encrypted(path: str | Path) -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def encrypt_text(text: str, key: bytes | None = None) -> str:
+    """Encrypt a UTF-8 string, returning a Fernet token."""
+    key = key or load_key()
+    return Fernet(key).encrypt(text.encode("utf-8")).decode("ascii")
+
+
+def decrypt_text(token: str, key: bytes | None = None) -> str:
+    """Decrypt a Fernet token produced by :func:`encrypt_text`."""
+    key = key or load_key()
+    try:
+        return Fernet(key).decrypt(token.encode("ascii")).decode("utf-8")
+    except InvalidToken as exc:
+        raise RuntimeError("invalid key or corrupted ciphertext") from exc

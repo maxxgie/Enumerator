@@ -7,6 +7,7 @@ A framework-agnostic ``API`` router is retained for unit tests; the FastAPI
 
 from __future__ import annotations
 
+import re
 import time
 from collections import defaultdict, deque
 
@@ -15,7 +16,7 @@ from fastapi import (Depends, FastAPI, Header, HTTPException, Query,
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from ..core.db import Database
+from ..core.db import Database, ProgramStatusError
 
 
 class WebhookBody(BaseModel):
@@ -28,6 +29,14 @@ class ProgramIn(BaseModel):
     platform: str = "private"
     url: str = ""
     notes: str = ""
+
+
+class ProgramUpdateIn(BaseModel):
+    name: str | None = None
+    platform: str | None = None
+    url: str | None = None
+    notes: str | None = None
+    status: str | None = None
 
 
 class ScopeRuleIn(BaseModel):
@@ -52,6 +61,7 @@ class ScanRequest(BaseModel):
     root: str = Field(..., min_length=3, max_length=253)
     passive: bool = False
     speed: str | None = None
+    program_id: int | None = None
 
 
 class LoginRequest(BaseModel):
@@ -130,6 +140,38 @@ class API:
         self.audit = audit
         self.limiter = limiter or RateLimiter()
 
+    @staticmethod
+    def _program_id(method: str, path: str, query: dict,
+                    body: dict | None) -> int | None:
+        match = re.match(r"^/api/programs/(\d+)", path)
+        if match:
+            return int(match.group(1))
+        raw = (query.get("program_id") or [None])[0]
+        if raw is not None:
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                return None
+        if isinstance(body, dict) and body.get("program_id") is not None:
+            try:
+                return int(body["program_id"])
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    def _check_access(self, user, method: str, path: str, query: dict,
+                      body: dict | None) -> None:
+        pid = self._program_id(method, path, query, body)
+        if pid is None:
+            return
+        role = getattr(user, "role", "viewer")
+        permission = "scan:run" if method in ("POST", "PUT", "PATCH", "DELETE") else None
+        if path.endswith("/members") and method == "POST":
+            permission = "program:invite"
+        self.db.ensure_program_access(pid, user.id, permission, role)
+        if permission and not re.match(r"^/api/programs/\d+$", path):
+            self.db.ensure_program_active(pid)
+
     def handle(self, method: str, path: str, headers: dict, body: dict | None) -> tuple[int, dict]:
         from urllib.parse import parse_qs, urlparse
         parsed = urlparse(path)
@@ -142,7 +184,54 @@ class API:
         if not self.limiter.allow(api_key):
             return 429, {"error": "rate limit exceeded"}
         role = getattr(user, "role", "viewer")
+        try:
+            self._check_access(user, method, path, query, body)
+        except PermissionError as exc:
+            return 403, {"error": str(exc)}
+        except ProgramStatusError as exc:
+            return 403, {"error": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            return 404, {"error": str(exc)}
 
+        if method == "GET" and path == "/api/programs":
+            status = (query.get("status") or [None])[0]
+            if role == "admin":
+                rows = self.db.list_programs(status)
+            else:
+                rows = self.db.list_programs_for_user(user.id, role, status)
+            return 200, {"programs": rows}
+        if method == "POST" and path == "/api/programs":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            b = body or {}
+            pid = self.db.create_program(
+                b["name"], b.get("platform", "private"), b.get("url", ""),
+                b.get("notes", ""), actor=getattr(user, "username", "api"),
+                creator_user_id=user.id)
+            return 201, self.db.get_program(pid)
+        match = re.match(r"^/api/programs/(\d+)$", path)
+        if match and method == "GET":
+            pid = int(match.group(1))
+            p = self.db.get_program(pid)
+            if not p:
+                return 404, {"error": "program not found"}
+            p["scope"] = self.db.list_scope_rules(pid)
+            return 200, p
+        match = re.match(r"^/api/programs/(\d+)/export$", path)
+        if match and method == "GET":
+            data = self.db.export_program(int(match.group(1)))
+            return (200, data) if data else (404, {"error": "program not found"})
+        match = re.match(r"^/api/programs/(\d+)/members$", path)
+        if match and method == "POST":
+            b = body or {}
+            mid = self.db.add_program_member(int(match.group(1)),
+                                             int(b["user_id"]),
+                                             b.get("role", "researcher"))
+            self.db.add_history(int(match.group(1)), "member_added",
+                                getattr(user, "username", "api"),
+                                {"user_id": b["user_id"],
+                                 "role": b.get("role", "researcher")})
+            return 201, {"id": mid}
         if method == "GET" and path == "/api/stats":
             return 200, self.db.stats()
         if method == "GET" and path == "/api/severity":
@@ -480,16 +569,47 @@ def create_app(db: Database, auth, audit=None,
                                      "error": {"code": 500,
                                                "detail": "internal error"}})
 
-    def require_key(x_api_key: str = Header(default="")):
+    async def require_key(request: Request,
+                           x_api_key: str = Header(default="")):
         user = auth.authenticate_key(x_api_key) if x_api_key else None
         if not user:
             raise HTTPException(status_code=401, detail="unauthorized")
         if not api.limiter.allow(x_api_key):
             raise HTTPException(status_code=429, detail="rate limit exceeded")
+        pid = API._program_id(request.method, request.url.path,
+                              dict(request.query_params), None)
+        if pid is None and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            try:
+                raw = await request.body()
+                if raw:
+                    import json as _json
+                    payload = _json.loads(raw)
+                    pid = API._program_id(request.method, request.url.path,
+                                          dict(request.query_params), payload)
+            except Exception:  # noqa: BLE001
+                pid = None
+        if pid is not None:
+            role = getattr(user, "role", "viewer")
+            permission = ("scan:run"
+                          if request.method in ("POST", "PUT", "PATCH", "DELETE")
+                          else None)
+            if request.url.path.endswith("/members") and request.method == "POST":
+                permission = "program:invite"
+            try:
+                db.ensure_program_access(pid, user.id, permission, role)
+                if permission and not re.match(r"^/api/programs/\d+$",
+                                               request.url.path):
+                    db.ensure_program_active(pid)
+            except PermissionError as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            except ProgramStatusError as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
         return user
 
     def require_perm(permission: str):
-        def _dep(user=Depends(require_key)):
+        async def _dep(user=Depends(require_key)):
             role = getattr(user, "role", "viewer")
             if not auth.has_permission(role, permission):
                 raise HTTPException(status_code=403, detail=f"requires {permission}")
@@ -549,12 +669,19 @@ def create_app(db: Database, auth, audit=None,
 
     @app.get("/api/programs")
     def programs(status: str | None = Query(default=None), user=Depends(require_key)):
-        return {"programs": db.list_programs(status)}
+        if getattr(user, "role", "viewer") == "admin":
+            rows = db.list_programs(status)
+        else:
+            rows = db.list_programs_for_user(user.id,
+                                             getattr(user, "role", "viewer"),
+                                             status)
+        return {"programs": rows}
 
     @app.post("/api/programs", status_code=201)
     def program_create(body: ProgramIn, user=Depends(require_perm("scan:run"))):
         pid = db.create_program(body.name, body.platform, body.url, body.notes,
-                                actor=getattr(user, "username", "api"))
+                                actor=getattr(user, "username", "api"),
+                                creator_user_id=user.id)
         return db.get_program(pid)
 
     @app.get("/api/programs/{program_id}")
@@ -565,23 +692,51 @@ def create_app(db: Database, auth, audit=None,
         p["scope"] = db.list_scope_rules(program_id)
         return p
 
+    @app.patch("/api/programs/{program_id}")
+    def program_update(program_id: int, body: ProgramUpdateIn,
+                       user=Depends(require_perm("scan:run"))):
+        p = db.update_program(program_id, **body.model_dump(exclude_none=True))
+        if not p:
+            raise HTTPException(status_code=404, detail="program not found")
+        return p
+
+    @app.get("/api/programs/{program_id}/export")
+    def program_export(program_id: int, user=Depends(require_key)):
+        data = db.export_program(program_id)
+        if not data:
+            raise HTTPException(status_code=404, detail="program not found")
+        db.add_history(program_id, "program_exported",
+                       getattr(user, "username", "api"), {})
+        return db.export_program(program_id)
+
     @app.post("/api/programs/{program_id}/scope", status_code=201)
     def program_scope_add(program_id: int, body: ScopeRuleIn,
                           user=Depends(require_perm("scan:run"))):
         if not db.get_program(program_id):
             raise HTTPException(status_code=404, detail="program not found")
         rid = db.add_scope_rule(program_id, body.kind, body.target_type,
-                                body.value, body.source)
+                                body.value, body.source,
+                                actor=getattr(user, "username", "api"))
         return {"id": rid}
 
     @app.get("/api/programs/{program_id}/scope")
     def program_scope_list(program_id: int, user=Depends(require_key)):
         return {"rules": db.list_scope_rules(program_id)}
 
+    @app.delete("/api/programs/{program_id}/scope/{rule_id}")
+    def program_scope_remove(program_id: int, rule_id: int,
+                             user=Depends(require_perm("scan:run"))):
+        ok = db.remove_scope_rule(program_id, rule_id,
+                                  actor=getattr(user, "username", "api"))
+        if not ok:
+            raise HTTPException(status_code=404, detail="scope rule not found")
+        return {"removed": True}
+
     @app.post("/api/programs/{program_id}/notes", status_code=201)
     def program_note_add(program_id: int, body: NoteIn,
                          user=Depends(require_perm("scan:run"))):
-        nid = db.add_note(program_id, body.body, body.tags, body.asset_id)
+        nid = db.add_note(program_id, body.body, body.tags, body.asset_id,
+                          actor=getattr(user, "username", "api"))
         return {"id": nid}
 
     @app.get("/api/programs/{program_id}/notes")
@@ -594,8 +749,11 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/api/programs/{program_id}/members", status_code=201)
     def program_member_add(program_id: int, body: MemberIn,
-                           user=Depends(require_perm("scan:run"))):
+                           user=Depends(require_key)):
         mid = db.add_program_member(program_id, body.user_id, body.role)
+        db.add_history(program_id, "member_added",
+                       getattr(user, "username", "api"),
+                       {"user_id": body.user_id, "role": body.role})
         return {"id": mid}
 
     @app.get("/api/intelligence/records")
@@ -944,10 +1102,12 @@ def create_app(db: Database, auth, audit=None,
     def findings(severity: str | None = Query(default=None),
                  status: str | None = Query(default=None),
                  service: str | None = Query(default=None),
+                 program_id: int | None = Query(default=None),
                  limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
                  user=Depends(require_key)):
         return {"findings": db.list_findings(limit=limit, offset=offset, severity=severity,
-                                             status=status, service=service)}
+                                             status=status, service=service,
+                                             program_id=program_id)}
 
     @app.get("/api/findings/{finding_id}")
     def finding_detail(finding_id: int, user=Depends(require_key)):
@@ -958,13 +1118,22 @@ def create_app(db: Database, auth, audit=None,
 
     @app.get("/api/scans")
     def scans(domain_id: int | None = Query(default=None),
+              program_id: int | None = Query(default=None),
               limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
               user=Depends(require_key)):
-        return {"scans": db.list_scans(limit=limit, offset=offset, domain_id=domain_id)}
+        return {"scans": db.list_scans(limit=limit, offset=offset,
+                                       domain_id=domain_id,
+                                       program_id=program_id)}
 
     @app.post("/api/scans", status_code=202)
     def create_scan(body: ScanRequest, user=Depends(require_perm("scan:run"))):
+        if body.program_id is not None:
+            db.ensure_program_active(body.program_id)
         job_id = db.enqueue_job(body.root)
+        if body.program_id is not None:
+            db.add_history(body.program_id, "scan_enqueued",
+                           getattr(user, "username", "api"),
+                           {"root": body.root, "job_id": job_id})
         if audit is not None:
             audit.write("scan_enqueued", root=body.root, job_id=job_id,
                         actor=getattr(user, "username", "?"))

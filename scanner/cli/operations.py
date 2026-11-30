@@ -251,6 +251,69 @@ def findings_duplicates(db: str) -> None:
     _close(database)
 
 
+@findings.command("dedupe")
+@click.argument("finding_id", type=int)
+@click.argument("duplicate_of", type=int)
+@click.option("--actor", default="cli")
+@click.option("--db", default="scanner.db")
+def findings_dedupe(finding_id: int, duplicate_of: int, actor: str,
+                    db: str) -> None:
+    """Mark a finding as a duplicate of another finding."""
+    database = _database(db)
+    try:
+        _print_finding(_workflow(database).dedupe(finding_id, duplicate_of,
+                                                  actor=actor))
+    except WorkflowError as exc:
+        console.print(f"[bold red]WORKFLOW ERROR:[/bold red] {exc}")
+        raise SystemExit(1)
+    _close(database)
+
+
+@findings.command("cvss")
+@click.argument("finding_id", type=int)
+@click.argument("vector")
+@click.option("--actor", default="cli")
+@click.option("--db", default="scanner.db")
+def findings_cvss(finding_id: int, vector: str, actor: str, db: str) -> None:
+    """Set a CVSS 3.1/4.0 vector and derive the severity."""
+    database = _database(db)
+    _print_finding(_workflow(database).set_cvss(finding_id, vector,
+                                                actor=actor))
+    _close(database)
+
+
+@findings.command("cwe")
+@click.argument("finding_id", type=int)
+@click.argument("cwe")
+@click.option("--actor", default="cli")
+@click.option("--db", default="scanner.db")
+def findings_cwe(finding_id: int, cwe: str, actor: str, db: str) -> None:
+    """Set the CWE identifier and derive a default severity."""
+    database = _database(db)
+    _print_finding(_workflow(database).set_cwe(finding_id, cwe, actor=actor))
+    _close(database)
+
+
+@findings.command("promote")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--candidate", "candidate_id", type=int, required=True)
+@click.option("--evidence-id", default="")
+@click.option("--actor", default="cli")
+@click.option("--db", default="scanner.db")
+def findings_promote(program_id: int, candidate_id: int, evidence_id: str,
+                     actor: str, db: str) -> None:
+    """Create a New finding from a validated vulnerability candidate."""
+    database = _database(db)
+    candidate = database.get_vuln_candidate(program_id, candidate_id)
+    if candidate is None:
+        console.print(f"[bold red]unknown candidate: {candidate_id}[/bold red]")
+        raise SystemExit(1)
+    _print_finding(_workflow(database).promote_candidate(
+        candidate, program_id=program_id, evidence_id=evidence_id,
+        actor=actor))
+    _close(database)
+
+
 @findings.command("compare")
 @click.argument("finding_id_a", type=int)
 @click.argument("finding_id_b", type=int)
@@ -411,6 +474,71 @@ def evidence_verify(finding_id: int, db: str) -> None:
         actual = hashlib.sha256(path.read_bytes()).hexdigest()
         state = "ok" if actual == row["sha256"] else "mismatch"
         console.print(f"{row['id']} {state} {row['filename']}")
+    _close(database)
+
+
+@evidence.command("add")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", default="file")
+@click.option("--file", "file_path", default=None)
+@click.option("--tags", default="")
+@click.option("--finding-id", type=int, default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def evidence_add(program_id: int, kind: str, file_path: str | None,
+                 tags: str, finding_id: int | None, config: str,
+                 db: str) -> None:
+    """Add a tamper-evident evidence artifact (hashed, chained, encrypted)."""
+    from ..core.config import load_config
+    from ..platform.evidence import EvidenceStore
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    store = EvidenceStore.for_program(database, program_id, cfg)
+    tag_list = [t for t in tags.split(",") if t]
+    try:
+        row = store.add(kind, path=file_path, tags=tag_list,
+                        finding_id=finding_id)
+    except (ValueError, OSError) as exc:
+        console.print(f"[bold red]EVIDENCE ERROR:[/bold red] {exc}")
+        raise SystemExit(1)
+    console.print(json.dumps(row, indent=2, default=str))
+    _close(database)
+
+
+@evidence.command("show")
+@click.argument("evidence_id", type=int)
+@click.option("--db", default="scanner.db")
+def evidence_show(evidence_id: int, db: str) -> None:
+    """Show one evidence record with its links and chain entry."""
+    from ..platform.evidence import EvidenceStore
+    database = _database(db)
+    row = EvidenceStore.for_program(database, 0).show(evidence_id)
+    console.print(json.dumps(row, indent=2, default=str))
+    _close(database)
+
+
+@evidence.command("verify-chain")
+@click.option("--program", "program_id", type=int, default=0)
+@click.option("--db", default="scanner.db")
+def evidence_verify_chain(program_id: int, db: str) -> None:
+    """Verify evidence hashes and the hash-chain linkage."""
+    from ..platform.evidence import EvidenceStore
+    database = _database(db)
+    out = EvidenceStore.for_program(database, program_id).verify()
+    console.print(json.dumps(out, indent=2, default=str))
+    _close(database)
+
+
+@evidence.command("export")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--out", "out_dir", required=True)
+@click.option("--db", default="scanner.db")
+def evidence_export(program_id: int, out_dir: str, db: str) -> None:
+    """Export an evidence bundle (manifest + files, redacted text copies)."""
+    from ..platform.evidence import EvidenceStore
+    database = _database(db)
+    out = EvidenceStore.for_program(database, program_id).export(out_dir)
+    console.print(json.dumps(out, indent=2, default=str))
     _close(database)
 
 

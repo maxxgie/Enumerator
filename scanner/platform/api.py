@@ -260,6 +260,68 @@ class API:
             fid = self.db.record_finding(int(b["scan_id"]), b,
                                          b.get("program_id"))
             return 201, {"id": fid}
+        if method == "POST" and path == "/api/findings/promote":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..risk.findings import FindingWorkflow
+            b = body or {}
+            candidate = self.db.get_vuln_candidate(
+                int(b["program_id"]), int(b["candidate_id"]))
+            if candidate is None:
+                return 404, {"error": "unknown candidate"}
+            finding = FindingWorkflow(self.db).promote_candidate(
+                candidate, program_id=int(b["program_id"]),
+                evidence_id=str(b.get("evidence_id") or ""))
+            return 201, {"finding": finding}
+        if method == "GET" and path.startswith("/api/findings/"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 3 and parts[2].isdigit():
+                return 200, {"finding": self.db.get_finding(int(parts[2]))}
+            if (len(parts) == 4 and parts[2].isdigit()
+                    and parts[3] == "evidence"):
+                return 200, {"evidence": self.db.list_finding_evidence(
+                    int(parts[2]))}
+        if (method == "POST" and path.startswith("/api/findings/")
+                and path.endswith("/transition")):
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..risk.findings import FindingWorkflow, WorkflowError
+            parts = path.strip("/").split("/")
+            b = body or {}
+            try:
+                finding = FindingWorkflow(self.db).transition(
+                    int(parts[2]), str(b["target"]),
+                    actor=str(b.get("actor") or "api"),
+                    note=str(b.get("note") or ""))
+            except (WorkflowError, ValueError) as exc:
+                return 400, {"error": str(exc)}
+            return 200, {"finding": finding}
+        if method == "GET" and path == "/api/evidence":
+            pid = int((query.get("program_id") or ["0"])[0])
+            kind = (query.get("kind") or [None])[0]
+            tag = (query.get("tag") or [None])[0]
+            from ..platform.evidence import EvidenceStore
+            return 200, {"evidence": EvidenceStore.for_program(
+                self.db, pid).list(kind=kind, tag=tag)}
+        if method == "POST" and path == "/api/evidence":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import base64
+            from ..platform.evidence import EvidenceStore
+            b = body or {}
+            data = None
+            if b.get("content_b64"):
+                data = base64.b64decode(b["content_b64"])
+            try:
+                row = EvidenceStore.for_program(
+                    self.db, int(b["program_id"])).add(
+                    str(b.get("kind") or "file"), data=data,
+                    path=b.get("path"), tags=b.get("tags") or [],
+                    metadata=b.get("metadata") or {},
+                    finding_id=b.get("finding_id"))
+            except (ValueError, OSError) as exc:
+                return 400, {"error": str(exc)}
+            return 201, {"evidence": row}
         if method == "GET" and path == "/api/workflows":
             pid = int((query.get("program_id") or ["0"])[0])
             root = (query.get("root") or [""])[0]
@@ -573,6 +635,45 @@ class API:
                     method=str(b.get("method") or "GET"),
                     body=b.get("body"), baseline=b.get("baseline"),
                     probes=b.get("probes"), marker=b.get("marker"))
+            except (ValueError, ScopeError) as exc:
+                return 400, {"error": str(exc)}
+            return 200, {"result": result}
+        if method == "GET" and path == "/api/browser/runs":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"runs": self.db.list_browser_runs(pid)}
+        if method == "GET" and path == "/api/validate":
+            pid = int((query.get("program_id") or ["0"])[0])
+            status = (query.get("status") or [None])[0]
+            from ..platform.validation import ValidationEngine
+            engine = ValidationEngine.for_program(self.db, pid)
+            return 200, engine.validate_run(status=status)
+        if method == "POST" and path == "/api/validate":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.validation import ValidationEngine
+            from ..core.scope import ScopeError
+            b = body or {}
+            engine = ValidationEngine.for_program(
+                self.db, int(b["program_id"]))
+            try:
+                result = engine.validate_candidate(int(b["candidate_id"]))
+            except (ValueError, ScopeError) as exc:
+                return 400, {"error": str(exc)}
+            return 200, {"result": result}
+        if method == "POST" and path == "/api/browser/run":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.browser_automation import BrowserAutomationEngine
+            from ..core.scope import ScopeError
+            b = body or {}
+            engine = BrowserAutomationEngine.for_program(
+                self.db, int(b["program_id"]))
+            try:
+                result = engine.run(
+                    workflow_id=b.get("workflow_id"),
+                    steps=b.get("steps"),
+                    session_id=b.get("session_id"),
+                    secrets=b.get("secrets"))
             except (ValueError, ScopeError) as exc:
                 return 400, {"error": str(exc)}
             return 200, {"result": result}
@@ -1393,6 +1494,45 @@ def create_app(db: Database, auth, audit=None,
             from fastapi import HTTPException
             raise HTTPException(status_code=400, detail=str(exc))
 
+    @app.get("/api/browser/runs")
+    def browser_runs(program_id: int = Query(...), user=Depends(require_key)):
+        return {"runs": db.list_browser_runs(program_id)}
+
+    @app.get("/api/validate")
+    def validate_list(program_id: int = Query(...),
+                      status: str | None = Query(default=None),
+                      user=Depends(require_key)):
+        from .validation import ValidationEngine
+        engine = ValidationEngine.for_program(db, program_id)
+        return engine.validate_run(status=status)
+
+    @app.post("/api/validate")
+    def validate_candidate(body: dict, user=Depends(require_perm("scan:run"))):
+        from .validation import ValidationEngine
+        from ..core.scope import ScopeError
+        engine = ValidationEngine.for_program(db, int(body["program_id"]))
+        try:
+            return {"result": engine.validate_candidate(
+                int(body["candidate_id"]))}
+        except (ValueError, ScopeError) as exc:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/browser/run")
+    def browser_run(body: dict, user=Depends(require_perm("scan:run"))):
+        from .browser_automation import BrowserAutomationEngine
+        from ..core.scope import ScopeError
+        engine = BrowserAutomationEngine.for_program(db, int(body["program_id"]))
+        try:
+            return {"result": engine.run(
+                workflow_id=body.get("workflow_id"),
+                steps=body.get("steps"),
+                session_id=body.get("session_id"),
+                secrets=body.get("secrets"))}
+        except (ValueError, ScopeError) as exc:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):
         return {"jobs": db.list_crawl_jobs(program_id)}
@@ -1628,6 +1768,58 @@ def create_app(db: Database, auth, audit=None,
         if not f:
             raise HTTPException(status_code=404, detail="finding not found")
         return f
+
+    @app.get("/api/findings/{finding_id}/evidence")
+    def finding_evidence(finding_id: int, user=Depends(require_key)):
+        return {"evidence": db.list_finding_evidence(finding_id)}
+
+    @app.post("/api/findings/{finding_id}/transition")
+    def finding_transition(finding_id: int, body: dict,
+                           user=Depends(require_perm("scan:run"))):
+        from ..risk.findings import FindingWorkflow, WorkflowError
+        try:
+            return {"finding": FindingWorkflow(db).transition(
+                finding_id, str(body["target"]),
+                actor=str(body.get("actor") or "api"),
+                note=str(body.get("note") or ""))}
+        except (WorkflowError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/findings/promote", status_code=201)
+    def finding_promote(body: dict, user=Depends(require_perm("scan:run"))):
+        from ..risk.findings import FindingWorkflow
+        candidate = db.get_vuln_candidate(int(body["program_id"]),
+                                          int(body["candidate_id"]))
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="unknown candidate")
+        return {"finding": FindingWorkflow(db).promote_candidate(
+            candidate, program_id=int(body["program_id"]),
+            evidence_id=str(body.get("evidence_id") or ""))}
+
+    @app.get("/api/evidence")
+    def evidence_list(program_id: int = Query(...),
+                      kind: str | None = Query(default=None),
+                      tag: str | None = Query(default=None),
+                      user=Depends(require_key)):
+        from .evidence import EvidenceStore
+        return {"evidence": EvidenceStore.for_program(db, program_id).list(
+            kind=kind, tag=tag)}
+
+    @app.post("/api/evidence", status_code=201)
+    def evidence_add(body: dict, user=Depends(require_perm("scan:run"))):
+        import base64
+        from .evidence import EvidenceStore
+        data = base64.b64decode(body["content_b64"]) if body.get(
+            "content_b64") else None
+        try:
+            return {"evidence": EvidenceStore.for_program(
+                db, int(body["program_id"])).add(
+                str(body.get("kind") or "file"), data=data,
+                path=body.get("path"), tags=body.get("tags") or [],
+                metadata=body.get("metadata") or {},
+                finding_id=body.get("finding_id"))}
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/scans")
     def scans(domain_id: int | None = Query(default=None),

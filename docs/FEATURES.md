@@ -17,22 +17,27 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Area | Built |
 |------|-------|
 | Modules | **30+** (`scanner/**`) + `config.yaml` |
-| Database entities | **112** (SQLAlchemy 2.0 ORM, schema v20) |
+| Database entities | **123** (SQLAlchemy 2.0 ORM, schema v24) |
 | Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
-| CLI groups | **41** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `access`, `auth`, `vuln`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
+| CLI groups | **42** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `access`, `auth`, `vuln`, `browser`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **281 passing** |
+| Tests | **313 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 10 complete + Spec 09 + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v20,
+> **Current state (Spec 14 complete + Spec 13 + Spec 12 + Spec 11 + Spec 10 + Spec 09 + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v24,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
 > web content intelligence, HTTP security analysis with baselines/diffs,
 > JavaScript endpoint/secret/source-map analysis, vulnerability research
 > assistance (XSS/injection/SSRF/upload/traversal/redirect, evidence-driven
-> with negative controls), and a full Target Intelligence dashboard.
+> with negative controls), vulnerability validation (reproduction, replay,
+> confidence scoring, false-positive reduction, dedupe, finding promotion),
+> finding management (CVSS 3.1/4.0 + CWE severity, lifecycle transitions,
+> assignment, comments, evidence links, dedupe, audit timeline),
+> browser automation (sessions, login, interception,
+> DOM/screenshot, recording/replay), and a full Target Intelligence dashboard.
 
 ---
 
@@ -221,7 +226,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | `sanitize.py` | Input/output sanitization helpers |
 | `workflow/` | Persistent modular workflow engine (`recon`, `crawl`, `network`, `email`, `intelligence`, `takeover`, `security`, `report`, `full`) |
 | `security/` | Security Checks V2 engine and independent modules |
-| `platform/` | API, auth, DB, intelligence, WHOIS/domain RDAP, email/domain metadata, `network/` port and service discovery, DNS, web/API/JS collectors, vulnerability research, queue, reporting, external intel |
+| `platform/` | API, auth, DB, intelligence, WHOIS/domain RDAP, email/domain metadata, `network/` port and service discovery, DNS, web/API/JS collectors, vulnerability research, vulnerability validation, browser automation, queue, reporting, external intel |
 
 ---
 
@@ -521,7 +526,7 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 24. Testing
 
-**281 passing** (`python -m pytest -q`), including the current vulnerability-research, production-hardening, authentication-security, access-control,
+**313 passing** (`python -m pytest -q`), including the current browser-automation, vulnerability-research, production-hardening, authentication-security, access-control,
 API testing, JavaScript, network, email, web content, and Security Checks V2
 suites. `tests/mock_server.py` provides a real local HTTP server and
 `tests/fixtures/` holds offline fixtures.
@@ -539,6 +544,7 @@ suites. `tests/mock_server.py` provides a real local HTTP server and
 | `test_email_intel.py` | MX/SPF/DKIM/DMARC/BIMI collection, findings, metadata, WHOIS history, API routes, scope rejection |
 | `test_web_content_intel.py` | Robots, sitemap, favicon, technology, parameter collection, API routes, CLI, scope rejection |
 | `test_crawl_engine.py` | Canonicalization, priority, robots, job-backed crawl, params/forms/evidence, API, CLI, encrypted sessions, scope rejection |
+| `test_evidence_store.py` | Hashing, encryption at rest, hash-chain linkage, tamper detection, redaction, export bundle, finding roundtrip, API |
 
 ---
 
@@ -972,6 +978,13 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 - `ContentHistory` per-host snapshots with SHA-256 **content diff over time**.
 - `safe_poc()` emits a **non-destructive** canary-TXT proof (no exploitation); bundles written to `reports/validation/<host>.json`.
 - New CLI: `python -m scanner.main validate --report reports/scan_*.json [--repeats N]`.
+
+## Evidence store (`evidence.py`) — spec 14
+- Centralized, tamper-evident store for requests, responses, screenshots, logs, payloads, and proof files.
+- Every artifact is **SHA-256 hashed**, optionally **encrypted at rest** (Fernet, when `SCANNER_ENCRYPTION_KEY` is set), and appended to a **hash chain** (`evidence_chain`: `prev_hash` → `hash`) for tamper detection.
+- `EvidenceStore.add()` normalizes kind/MIME, enforces `evidence.max_bytes`, links to findings (`evidence_links`), and writes an audit event; `verify()` recomputes hashes and walks the chain; `export()` writes a `manifest.json` plus raw and **redacted** text copies (secrets/tokens/cookies masked).
+- Tables: `evidence`, `evidence_links`, `evidence_chain` (schema v24). CLI: `evidence add|show|verify-chain|export` (alongside spec-13 `attach|list|verify`). API: `GET/POST /api/evidence`.
+- Config (`config.yaml` → `evidence`): `max_bytes` (100 MiB), `encrypt` (true), `dir` (`reports/evidence`).
 
 ## Authorization / legal gate (`authorization.py`)
 - Fail-closed `Authorization` (program, roots, actions, expiry, max_depth) + `enforce()`.

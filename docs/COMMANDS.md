@@ -370,10 +370,35 @@ python -m scanner.main vuln show --program 1 --class xss
 
 ---
 
+## 12g. Browser automation
+
+```powershell
+python -m scanner.main browser session new --program 1 --storage-file state.json
+python -m scanner.main browser record --program 1 --name login --actions actions.json
+python -m scanner.main browser run --program 1 --workflow 1
+python -m scanner.main browser show --program 1
+```
+
+`browser session new` creates a session with encrypted storage state. `browser record` persists a JSON action list (`navigate`/`click`/`type`/`type_secret`/`wait`/`screenshot`) as a reusable workflow. `browser run` replays a workflow through Playwright (headless by default, `browser.headless`), guards every navigation to in-scope http(s) hosts, intercepts request/response with redaction, captures DOM snapshots and PNG screenshots, and emits evidence events. Secrets are entered via `type_secret` handles and never stored. API: `GET /api/browser/runs`, `POST /api/browser/run`.
+
+---
+
+## 12h. Vulnerability validation
+
+```powershell
+python -m scanner.main validate candidate --program 1 --id 42
+python -m scanner.main validate run --program 1
+python -m scanner.main validate report --report scan.json
+```
+
+`validate candidate` reproduces a recorded vulnerability candidate (spec 10) with the same non-destructive markers, compares the fresh response to a baseline and a negative control, scores confidence (reproducibility, differential strength, context correctness, negative control, uniqueness), and only promotes the candidate to a confirmed finding when the score clears `validation.threshold` and the negative control stays clean. Confirmed findings are linked through `finding_links` with paired request/response evidence, marker, and timeline. `validate run` lists validations and their replay runs. `validate report` preserves the original JSON-report re-validation and safe PoC bundles. Replay is scope-guarded and rate-limited; secrets are redacted. API: `GET /api/validate`, `POST /api/validate`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (281)
+python -m pytest tests/ -q          # full suite (313)
 python -m pytest tests/test_phase8.py -q
 ```
 
@@ -391,11 +416,21 @@ python -m scanner.main findings severity 42 high --reason "confirmed" --db scann
 python -m scanner.main findings comment 42 "triaged" --db scanner.db
 python -m scanner.main findings board --db scanner.db
 python -m scanner.main findings timeline 42 --db scanner.db
+python -m scanner.main findings cvss 42 "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" --db scanner.db
+python -m scanner.main findings cwe 42 CWE-89 --db scanner.db
+python -m scanner.main findings dedupe 43 42 --db scanner.db
+python -m scanner.main findings promote --program 1 --candidate 7 --evidence-id ev-123 --db scanner.db
 
-# Evidence
+# Evidence (versioned finding attachments — spec 13)
 python -m scanner.main evidence attach --finding-id 42 --file proof.txt --db scanner.db
 python -m scanner.main evidence list --finding-id 42 --db scanner.db
 python -m scanner.main evidence verify --finding-id 42 --db scanner.db
+
+# Evidence store (centralized, tamper-evident — spec 14)
+python -m scanner.main evidence add --program 1 --kind request --file req.txt --tags recon --db scanner.db
+python -m scanner.main evidence show 7 --db scanner.db
+python -m scanner.main evidence verify-chain --program 1 --db scanner.db
+python -m scanner.main evidence export --program 1 --out reports/evidence_bundle --db scanner.db
 
 # Reports
 python -m scanner.main reports generate --program 1 --out reports --format all --db scanner.db

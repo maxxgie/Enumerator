@@ -1656,6 +1656,88 @@ def vuln_show(program_id: int, vuln_class: str | None, status: str | None,
 
 
 @click.group()
+def browser() -> None:
+    """Browser automation: sessions, workflows, recording and replay."""
+
+
+@browser.command("session")
+@click.argument("action", type=click.Choice(["new"]))
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--profile", "profile_id", type=int, default=None)
+@click.option("--storage-file", default=None,
+              help="JSON storage-state file to encrypt into the session.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def browser_session(action: str, program_id: int, profile_id: int | None,
+                    storage_file: str | None, config: str, db: str) -> None:
+    """Create a browser session with encrypted storage state."""
+    from .platform.browser_automation import BrowserAutomationEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = BrowserAutomationEngine.for_program(database, program_id, cfg)
+    storage = None
+    if storage_file:
+        storage = json.loads(Path(storage_file).read_text(encoding="utf-8"))
+    out = engine.new_session(profile_id=profile_id, storage_state=storage)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@browser.command("record")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--name", required=True)
+@click.option("--actions", required=True,
+              help="JSON file with a list of action steps.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def browser_record(program_id: int, name: str, actions: str, config: str,
+                   db: str) -> None:
+    """Persist a recorded workflow from a JSON action list."""
+    from .platform.browser_automation import BrowserAutomationEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = BrowserAutomationEngine.for_program(database, program_id, cfg)
+    steps = json.loads(Path(actions).read_text(encoding="utf-8"))
+    out = engine.record(name, list(steps or []))
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@browser.command("run")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--workflow", "workflow_id", type=int, default=None)
+@click.option("--session", "session_id", type=int, default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def browser_run(program_id: int, workflow_id: int | None,
+                session_id: int | None, config: str, db: str) -> None:
+    """Replay a recorded workflow and emit evidence events."""
+    from .platform.browser_automation import BrowserAutomationEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = BrowserAutomationEngine.for_program(database, program_id, cfg)
+    out = engine.run(workflow_id=workflow_id, session_id=session_id)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@browser.command("show")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", default=50, show_default=True)
+@click.option("--db", default="scanner.db")
+def browser_show(program_id: int, limit: int, db: str) -> None:
+    """List browser sessions, runs, and workflows."""
+    database = Database(db)
+    out = {
+        "sessions": database.list_browser_sessions(program_id, limit=limit),
+        "runs": database.list_browser_runs(program_id, limit=limit),
+        "workflows": database.list_workflows(program_id, limit=limit),
+    }
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@click.group()
 def http() -> None:
     """HTTP security analysis and baseline diffing."""
 
@@ -2613,11 +2695,16 @@ def claim_list(config: str) -> None:
         console.print(f"{c.host} {c.status} {c.method or ''}")
 
 
-@click.command()
+@click.group()
+def validate() -> None:
+    """Validate findings: re-verify reports or promote vuln candidates."""
+
+
+@validate.command("report")
 @click.option("--report", "report_path", required=True, help="Scan JSON report to re-validate.")
 @click.option("--config", default="scanner/config.yaml")
 @click.option("--repeats", type=int, default=2)
-def validate(report_path: str, config: str, repeats: int) -> None:
+def validate_report(report_path: str, config: str, repeats: int) -> None:
     """Re-verify findings from a JSON report and emit safe PoC bundles."""
     cfg = load_config(config)
     cfg_dict = cfg.model_dump()
@@ -2634,6 +2721,41 @@ def validate(report_path: str, config: str, repeats: int) -> None:
                       f"repeats={v.repeats} changed={v.content_changed} "
                       f"digest={Validator.digest(v)[:12]}")
     console.print(f"[green]Validated {len(validations)} finding(s); bundles in {out_dir}[/green]")
+
+
+@validate.command("candidate")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "candidate_id", type=int, required=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def validate_candidate(program_id: int, candidate_id: int, config: str,
+                       db: str) -> None:
+    """Reproduce a vulnerability candidate and promote it when confirmed."""
+    from .platform.validation import ValidationEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = ValidationEngine.for_program(database, program_id, cfg)
+    try:
+        out = engine.validate_candidate(candidate_id)
+    except (ValueError, ScopeError) as exc:
+        console.print(f"[bold red]VALIDATION ERROR:[/bold red] {exc}")
+        raise SystemExit(1)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@validate.command("run")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--status", default=None)
+@click.option("--db", default="scanner.db")
+def validate_run(program_id: int, status: str | None, db: str) -> None:
+    """List validations and their replay runs for a program."""
+    from .platform.validation import ValidationEngine
+    database = Database(db)
+    engine = ValidationEngine.for_program(database, program_id)
+    console.print(json.dumps(engine.validate_run(status=status),
+                             indent=2, default=str))
+    database.close()
 
 
 @click.command()
@@ -2869,6 +2991,7 @@ cli.add_command(api)
 cli.add_command(access)
 cli.add_command(auth)
 cli.add_command(vuln)
+cli.add_command(browser)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)
@@ -2893,7 +3016,7 @@ if __name__ == "__main__":
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
-             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln"}
+             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

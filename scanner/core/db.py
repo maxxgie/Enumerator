@@ -99,6 +99,12 @@ class Finding(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scan_id: Mapped[int] = mapped_column(ForeignKey("scans.id"))
     program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str] = mapped_column(String, default="")
+    vuln_class: Mapped[str] = mapped_column("class", String, default="")
+    cvss: Mapped[str] = mapped_column(Text, default="{}")
+    cwe: Mapped[str] = mapped_column(String, default="")
+    duplicate_of: Mapped[int | None] = mapped_column(Integer, nullable=True)
     subdomain: Mapped[str] = mapped_column(String)
     service: Mapped[str | None] = mapped_column(String, nullable=True)
     target: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -140,6 +146,57 @@ class FindingEvent(Base):
     event: Mapped[str] = mapped_column(String)
     detail: Mapped[str] = mapped_column(Text, default="")
     actor: Mapped[str] = mapped_column(String, default="system")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class FindingEvidence(Base):
+    __tablename__ = "finding_evidence"
+    __table_args__ = (Index("ix_findingevidence_finding", "finding_id"),
+                      Index("ix_findingevidence_hash", "evidence_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    finding_id: Mapped[int] = mapped_column(ForeignKey("findings.id"),
+                                            nullable=False)
+    evidence_id: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Evidence(Base):
+    __tablename__ = "evidence"
+    __table_args__ = (Index("ix_evidence_program_kind", "program_id", "kind"),
+                      Index("ix_evidence_sha", "sha256"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String, default="file")
+    path: Mapped[str] = mapped_column(String, default="")
+    sha256: Mapped[str] = mapped_column(String, default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    mime: Mapped[str] = mapped_column(String, default="application/octet-stream")
+    encrypted: Mapped[bool] = mapped_column(Boolean, default=False)
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    meta: Mapped[str] = mapped_column("metadata", Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EvidenceLink(Base):
+    __tablename__ = "evidence_links"
+    __table_args__ = (Index("ix_evidencelink_finding", "finding_id"),
+                      Index("ix_evidencelink_evidence", "evidence_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    finding_id: Mapped[int] = mapped_column(ForeignKey("findings.id"),
+                                            nullable=False)
+    evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id"),
+                                             nullable=False)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EvidenceChain(Base):
+    __tablename__ = "evidence_chain"
+    __table_args__ = (Index("ix_evidencechain_evidence", "evidence_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id"),
+                                             nullable=False)
+    prev_hash: Mapped[str] = mapped_column(String, default="")
+    hash: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -1627,6 +1684,91 @@ class VulnEvidence(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class BrowserSession(Base):
+    __tablename__ = "browser_sessions"
+    __table_args__ = (Index("ix_browsersess_program", "program_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    storage_state: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class BrowserRun(Base):
+    __tablename__ = "browser_runs"
+    __table_args__ = (Index("ix_browserrun_session", "session_id"),
+                      Index("ix_browserrun_status", "status"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("browser_sessions.id"),
+                                            nullable=False)
+    workflow_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="running")
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class BrowserEvent(Base):
+    __tablename__ = "browser_events"
+    __table_args__ = (Index("ix_browserevent_run", "run_id", "kind"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("browser_runs.id"),
+                                        nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    evidence_id: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Workflow(Base):
+    __tablename__ = "workflows"
+    __table_args__ = (Index("ix_workflow_program", "program_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String, default="")
+    steps: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Validation(Base):
+    __tablename__ = "validations"
+    __table_args__ = (Index("ix_validation_candidate", "candidate_id"),
+                      Index("ix_validation_program_status", "program_id",
+                            "status"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("vuln_candidates.id"),
+                                              nullable=False)
+    status: Mapped[str] = mapped_column(String, default="running")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class ValidationRun(Base):
+    __tablename__ = "validation_runs"
+    __table_args__ = (Index("ix_validationrun_validation", "validation_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    validation_id: Mapped[int] = mapped_column(ForeignKey("validations.id"),
+                                               nullable=False)
+    request_hash: Mapped[str] = mapped_column(String, default="")
+    response_hash: Mapped[str] = mapped_column(String, default="")
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class FindingLink(Base):
+    __tablename__ = "finding_links"
+    __table_args__ = (Index("ix_findinglink_candidate", "candidate_id"),
+                      Index("ix_findinglink_finding", "finding_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("vuln_candidates.id"),
+                                              nullable=False)
+    finding_id: Mapped[int] = mapped_column(ForeignKey("findings.id"),
+                                            nullable=False)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class TechSignature(Base):
     __tablename__ = "tech_signatures"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1639,7 +1781,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "20"
+SCHEMA_VERSION = "24"
 
 
 class Database:
@@ -1674,6 +1816,12 @@ class Database:
         additions = [
             ("programs", "scope_version", "INTEGER DEFAULT 1"),
             ("scans", "program_id", "INTEGER"),
+            ("findings", "asset_id", "INTEGER"),
+            ("findings", "title", "TEXT DEFAULT ''"),
+            ("findings", "class", "TEXT DEFAULT ''"),
+            ("findings", "cvss", "TEXT DEFAULT '{}'"),
+            ("findings", "cwe", "TEXT DEFAULT ''"),
+            ("findings", "duplicate_of", "INTEGER"),
             ("security_evidence", "program_id", "INTEGER"),
             ("evidence_attachments", "program_id", "INTEGER"),
             ("targets", "tags", "TEXT DEFAULT '[]'"),
@@ -1753,6 +1901,12 @@ class Database:
         with self.session() as s:
             finding = Finding(
                 scan_id=scan_id, program_id=program_id,
+                asset_id=f.get("asset_id"),
+                title=str(f.get("title") or ""),
+                vuln_class=str(f.get("class") or f.get("vuln_class") or ""),
+                cvss=json.dumps(f.get("cvss") or {}, default=str)[:4000],
+                cwe=str(f.get("cwe") or ""),
+                duplicate_of=f.get("duplicate_of"),
                 subdomain=f["subdomain"], service=f.get("matched_service"),
                 target=f.get("final_target"), status=f["status"],
                 severity=(f.get("risk") or {}).get("severity", "informational"),
@@ -5045,6 +5199,9 @@ class Database:
             rows = s.execute(stmt.order_by(Finding.id.desc())
                              .limit(limit).offset(offset)).scalars().all()
             return [{"id": f.id, "scan_id": f.scan_id, "program_id": f.program_id,
+                     "asset_id": f.asset_id, "title": f.title,
+                     "class": f.vuln_class, "cvss": f.cvss, "cwe": f.cwe,
+                     "duplicate_of": f.duplicate_of,
                      "subdomain": f.subdomain,
                      "service": f.service, "target": f.target, "status": f.status,
                      "workflow_status": f.workflow_status,
@@ -5064,6 +5221,9 @@ class Database:
             if not f:
                 return None
             return {"id": f.id, "scan_id": f.scan_id, "program_id": f.program_id,
+                    "asset_id": f.asset_id, "title": f.title,
+                    "class": f.vuln_class, "cvss": f.cvss, "cwe": f.cwe,
+                    "duplicate_of": f.duplicate_of,
                     "subdomain": f.subdomain, "service": f.service,
                     "target": f.target, "status": f.status,
                     "workflow_status": f.workflow_status,
@@ -5108,6 +5268,211 @@ class Database:
                                detail=body[:500], actor=author, created_at=_now()))
             s.commit()
             return row.id
+
+    # ---- finding management (spec 13) -------------------------------------
+
+    def update_finding_fields(self, finding_id: int, fields: dict,
+                              actor: str = "cli") -> dict | None:
+        allowed = {"title", "vuln_class", "cvss", "cwe", "severity",
+                   "duplicate_of", "asset_id", "status"}
+        with self.session() as s:
+            f = s.get(Finding, finding_id)
+            if not f:
+                return None
+            changed = []
+            for key, value in fields.items():
+                if key in allowed and value is not None:
+                    setattr(f, key, value)
+                    changed.append(key)
+            if changed:
+                f.updated_at = _now()
+                s.add(FindingEvent(finding_id=finding_id, event="updated",
+                                   detail="changed: " + ", ".join(changed),
+                                   actor=actor, created_at=_now()))
+            s.commit()
+            return self.get_finding(finding_id)
+
+    def set_finding_duplicate(self, finding_id: int, duplicate_of: int,
+                              actor: str = "cli") -> dict | None:
+        with self.session() as s:
+            f = s.get(Finding, finding_id)
+            if not f:
+                return None
+            f.duplicate_of = int(duplicate_of)
+            f.updated_at = _now()
+            s.add(FindingEvent(finding_id=finding_id, event="dedupe",
+                               detail=f"duplicate_of={duplicate_of}",
+                               actor=actor, created_at=_now()))
+            s.commit()
+            return self.get_finding(finding_id)
+
+    def link_finding_evidence(self, finding_id: int,
+                              evidence_id: str) -> int:
+        with self.session() as s:
+            existing = s.execute(select(FindingEvidence).where(
+                FindingEvidence.finding_id == finding_id,
+                FindingEvidence.evidence_id == evidence_id
+            )).scalar_one_or_none()
+            if existing:
+                return existing.id
+            row = FindingEvidence(finding_id=finding_id,
+                                  evidence_id=evidence_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_finding_evidence(self, finding_id: int,
+                              limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(FindingEvidence).where(
+                FindingEvidence.finding_id == finding_id)
+                .order_by(FindingEvidence.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id,
+                     "evidence_id": r.evidence_id,
+                     "created_at": r.created_at} for r in rows]
+
+    def create_finding_from_candidate(self, program_id: int, candidate: dict,
+                                      *, status: str = "new",
+                                      evidence_id: str = "",
+                                      actor: str = "system") -> int:
+        scan_id = self.ensure_validation_scan(program_id)
+        location = str(candidate.get("location") or "validation")
+        with self.session() as s:
+            finding = Finding(
+                scan_id=scan_id, program_id=program_id,
+                asset_id=candidate.get("asset_id"),
+                title=str(candidate.get("title")
+                          or f"{candidate.get('class', 'vuln')} at {location}"),
+                vuln_class=str(candidate.get("class") or ""),
+                subdomain=location, target=location, status=status,
+                severity=str(candidate.get("severity") or "medium"),
+                confidence=candidate.get("confidence"),
+                evidence=(evidence_id or "")[:4000])
+            s.add(finding)
+            s.commit()
+            fid = finding.id
+        if evidence_id:
+            self.link_finding_evidence(fid, evidence_id)
+        self.add_finding_event(fid, "created", "from candidate",
+                               actor=actor)
+        return fid
+
+    def add_finding_event(self, finding_id: int, event: str, detail: str,
+                          actor: str = "system") -> int:
+        with self.session() as s:
+            row = FindingEvent(finding_id=finding_id, event=event,
+                               detail=detail, actor=actor, created_at=_now())
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_finding_events(self, finding_id: int,
+                            limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(FindingEvent).where(
+                FindingEvent.finding_id == finding_id)
+                .order_by(FindingEvent.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id, "event": r.event,
+                     "detail": r.detail, "actor": r.actor,
+                     "created_at": r.created_at} for r in rows]
+
+    # ---- evidence store (spec 14) -----------------------------------------
+
+    def create_evidence(self, program_id: int, kind: str, path: str,
+                        sha256: str, size: int, mime: str = "",
+                        encrypted: bool = False, tags: list | None = None,
+                        metadata: dict | None = None) -> int:
+        with self.session() as s:
+            row = Evidence(
+                program_id=program_id, kind=kind, path=path, sha256=sha256,
+                size=int(size), mime=mime or "application/octet-stream",
+                encrypted=bool(encrypted),
+                tags=json.dumps(tags or []),
+                meta=json.dumps(metadata or {}, default=str)[:20000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def get_evidence(self, evidence_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.get(Evidence, evidence_id)
+            if not row:
+                return None
+            return self._evidence_row(row)
+
+    def list_evidence_records(self, program_id: int, kind: str | None = None,
+                              tag: str | None = None,
+                              finding_id: int | None = None,
+                              limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(Evidence).where(Evidence.program_id == program_id)
+            if kind:
+                stmt = stmt.where(Evidence.kind == kind)
+            if finding_id is not None:
+                stmt = stmt.join(
+                    EvidenceLink,
+                    EvidenceLink.evidence_id == Evidence.id).where(
+                    EvidenceLink.finding_id == finding_id)
+            rows = s.execute(stmt.order_by(Evidence.id.desc())
+                             .limit(limit)).scalars().all()
+            out = [self._evidence_row(r) for r in rows]
+        if tag:
+            out = [r for r in out if tag in (r.get("tags") or [])]
+        return out
+
+    @staticmethod
+    def _evidence_row(row) -> dict:
+        return {"id": row.id, "program_id": row.program_id, "kind": row.kind,
+                "path": row.path, "sha256": row.sha256, "size": row.size,
+                "mime": row.mime, "encrypted": row.encrypted,
+                "tags": json.loads(row.tags or "[]"),
+                "metadata": json.loads(row.meta or "{}"),
+                "created_at": row.created_at}
+
+    def link_evidence(self, finding_id: int, evidence_id: int) -> int:
+        with self.session() as s:
+            existing = s.execute(select(EvidenceLink).where(
+                EvidenceLink.finding_id == finding_id,
+                EvidenceLink.evidence_id == evidence_id)).scalar_one_or_none()
+            if existing:
+                return existing.id
+            row = EvidenceLink(finding_id=finding_id, evidence_id=evidence_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_evidence_links(self, finding_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(EvidenceLink).where(
+                EvidenceLink.finding_id == finding_id)
+                .order_by(EvidenceLink.id.desc())).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id,
+                     "evidence_id": r.evidence_id,
+                     "created_at": r.created_at} for r in rows]
+
+    def append_evidence_chain(self, evidence_id: int, prev_hash: str,
+                              chain_hash: str) -> int:
+        with self.session() as s:
+            row = EvidenceChain(evidence_id=evidence_id, prev_hash=prev_hash,
+                                hash=chain_hash)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def get_chain_head(self) -> str:
+        with self.session() as s:
+            row = s.execute(select(EvidenceChain)
+                            .order_by(EvidenceChain.id.desc())).scalars().first()
+            return row.hash if row else ""
+
+    def list_evidence_chain(self, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(EvidenceChain)
+                             .order_by(EvidenceChain.id.asc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "evidence_id": r.evidence_id,
+                     "prev_hash": r.prev_hash, "hash": r.hash,
+                     "created_at": r.created_at} for r in rows]
 
     def list_finding_comments(self, finding_id: int) -> list[dict]:
         with self.session() as s:
@@ -6062,6 +6427,307 @@ class Database:
             return [{"id": r.id, "candidate_id": r.candidate_id,
                      "evidence_id": r.evidence_id,
                      "created_at": r.created_at} for r in rows]
+
+    # ---- validation engine (spec 12) --------------------------------------
+
+    def create_validation(self, program_id: int, candidate_id: int,
+                          status: str = "running") -> int:
+        with self.session() as s:
+            row = Validation(program_id=program_id, candidate_id=candidate_id,
+                             status=status, attempts=0, confidence=0.0,
+                             started_at=_now())
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def update_validation(self, validation_id: int, *, status: str | None = None,
+                          attempts: int | None = None,
+                          confidence: float | None = None) -> dict | None:
+        with self.session() as s:
+            row = s.get(Validation, validation_id)
+            if not row:
+                return None
+            if status is not None:
+                row.status = status
+            if attempts is not None:
+                row.attempts = int(attempts)
+            if confidence is not None:
+                row.confidence = float(confidence)
+            row.finished_at = _now()
+            s.commit()
+            return {"id": row.id, "program_id": row.program_id,
+                    "candidate_id": row.candidate_id, "status": row.status,
+                    "attempts": row.attempts, "confidence": row.confidence,
+                    "started_at": row.started_at,
+                    "finished_at": row.finished_at}
+
+    def get_validation(self, program_id: int,
+                       validation_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(Validation).where(
+                Validation.program_id == program_id,
+                Validation.id == validation_id)).scalar_one_or_none()
+            if not row:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "candidate_id": row.candidate_id, "status": row.status,
+                    "attempts": row.attempts, "confidence": row.confidence,
+                    "started_at": row.started_at,
+                    "finished_at": row.finished_at}
+
+    def get_validation_for_candidate(self, program_id: int,
+                                     candidate_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(Validation).where(
+                Validation.program_id == program_id,
+                Validation.candidate_id == candidate_id)
+                .order_by(Validation.id.desc())).scalars().first()
+            if not row:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "candidate_id": row.candidate_id, "status": row.status,
+                    "attempts": row.attempts, "confidence": row.confidence,
+                    "started_at": row.started_at,
+                    "finished_at": row.finished_at}
+
+    def list_validations(self, program_id: int, status: str | None = None,
+                         limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(Validation).where(Validation.program_id == program_id)
+            if status:
+                stmt = stmt.where(Validation.status == status)
+            rows = s.execute(stmt.order_by(Validation.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "candidate_id": r.candidate_id, "status": r.status,
+                     "attempts": r.attempts, "confidence": r.confidence,
+                     "started_at": r.started_at,
+                     "finished_at": r.finished_at} for r in rows]
+
+    def record_validation_run(self, validation_id: int, request_hash: str,
+                              response_hash: str,
+                              result: dict | None = None) -> int:
+        with self.session() as s:
+            row = ValidationRun(
+                validation_id=validation_id, request_hash=request_hash,
+                response_hash=response_hash,
+                result=json.dumps(result or {}, default=str)[:20000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_validation_runs(self, validation_id: int,
+                             limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ValidationRun).where(
+                ValidationRun.validation_id == validation_id)
+                .order_by(ValidationRun.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "validation_id": r.validation_id,
+                     "request_hash": r.request_hash,
+                     "response_hash": r.response_hash,
+                     "result": json.loads(r.result or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def link_finding(self, candidate_id: int, finding_id: int) -> int:
+        with self.session() as s:
+            existing = s.execute(select(FindingLink).where(
+                FindingLink.candidate_id == candidate_id,
+                FindingLink.finding_id == finding_id)).scalar_one_or_none()
+            if existing:
+                return existing.id
+            row = FindingLink(candidate_id=candidate_id, finding_id=finding_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_finding_links(self, program_id: int,
+                           candidate_id: int | None = None,
+                           limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(FindingLink).join(
+                VulnCandidate, VulnCandidate.id == FindingLink.candidate_id
+            ).where(VulnCandidate.program_id == program_id)
+            if candidate_id is not None:
+                stmt = stmt.where(FindingLink.candidate_id == candidate_id)
+            rows = s.execute(stmt.order_by(FindingLink.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "candidate_id": r.candidate_id,
+                     "finding_id": r.finding_id,
+                     "created_at": r.created_at} for r in rows]
+
+    def ensure_validation_scan(self, program_id: int) -> int:
+        with self.session() as s:
+            root = f"__validation__/{program_id}"
+            dom = s.execute(select(Domain).where(
+                Domain.root == root)).scalar_one_or_none()
+            if dom is None:
+                dom = Domain(root=root)
+                s.add(dom)
+                s.commit()
+            scan = s.execute(select(Scan).where(
+                Scan.domain_id == dom.id,
+                Scan.program_id == program_id)).scalar_one_or_none()
+            if scan is None:
+                scan = Scan(domain_id=dom.id, program_id=program_id,
+                            started_at=_now(), finished_at=_now(), total=0,
+                            confirmed=0, manual=0, elapsed=0.0)
+                s.add(scan)
+                s.commit()
+            return scan.id
+
+    def record_validation_finding(self, program_id: int, candidate: dict,
+                                  evidence_id: str,
+                                  confidence: float = 0.0) -> int:
+        scan_id = self.ensure_validation_scan(program_id)
+        location = str(candidate.get("location") or "validation")
+        with self.session() as s:
+            finding = Finding(
+                scan_id=scan_id, program_id=program_id, subdomain=location,
+                service=None, target=location, status="confirmed",
+                severity="medium", confidence=str(int(confidence)),
+                evidence=(evidence_id or "")[:4000])
+            s.add(finding)
+            s.commit()
+            return finding.id
+
+    def update_candidate_status(self, candidate_id: int, status: str) -> None:
+        with self.session() as s:
+            row = s.get(VulnCandidate, candidate_id)
+            if row:
+                row.status = status
+                s.commit()
+
+    def create_browser_session(self, program_id: int,
+                               profile_id: int | None = None,
+                               storage_state: str = "") -> int:
+        with self.session() as s:
+            row = BrowserSession(program_id=program_id, profile_id=profile_id,
+                                 storage_state=storage_state or "")
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_browser_sessions(self, program_id: int,
+                              limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(BrowserSession).where(
+                BrowserSession.program_id == program_id)
+                .order_by(BrowserSession.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "profile_id": r.profile_id,
+                     "has_storage_state": bool(r.storage_state),
+                     "created_at": r.created_at} for r in rows]
+
+    def get_browser_session(self, program_id: int,
+                            session_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(BrowserSession).where(
+                BrowserSession.program_id == program_id,
+                BrowserSession.id == session_id)).scalar_one_or_none()
+            if not row:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "profile_id": row.profile_id,
+                    "storage_state": row.storage_state,
+                    "created_at": row.created_at}
+
+    def create_browser_run(self, session_id: int,
+                           workflow_id: int | None = None,
+                           status: str = "running") -> int:
+        with self.session() as s:
+            row = BrowserRun(session_id=session_id, workflow_id=workflow_id,
+                             status=status)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def finish_browser_run(self, run_id: int, status: str) -> None:
+        with self.session() as s:
+            row = s.get(BrowserRun, run_id)
+            if row:
+                row.status = status
+                row.finished_at = _now()
+                s.commit()
+
+    def list_browser_runs(self, program_id: int,
+                          limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(
+                select(BrowserRun).join(
+                    BrowserSession,
+                    BrowserRun.session_id == BrowserSession.id)
+                .where(BrowserSession.program_id == program_id)
+                .order_by(BrowserRun.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "session_id": r.session_id,
+                     "workflow_id": r.workflow_id, "status": r.status,
+                     "started_at": r.started_at,
+                     "finished_at": r.finished_at} for r in rows]
+
+    def get_browser_run(self, run_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.get(BrowserRun, run_id)
+            if not row:
+                return None
+            return {"id": row.id, "session_id": row.session_id,
+                    "workflow_id": row.workflow_id, "status": row.status,
+                    "started_at": row.started_at,
+                    "finished_at": row.finished_at}
+
+    def record_browser_event(self, run_id: int, kind: str,
+                             payload: dict | None = None,
+                             evidence_id: str = "") -> int:
+        with self.session() as s:
+            row = BrowserEvent(run_id=run_id, kind=kind, evidence_id=evidence_id,
+                               payload=json.dumps(payload or {},
+                                                  default=str)[:20000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_browser_events(self, run_id: int, kind: str | None = None,
+                            limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(BrowserEvent).where(BrowserEvent.run_id == run_id)
+            if kind:
+                stmt = stmt.where(BrowserEvent.kind == kind)
+            rows = s.execute(stmt.order_by(BrowserEvent.id.asc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "run_id": r.run_id, "kind": r.kind,
+                     "payload": json.loads(r.payload or "{}"),
+                     "evidence_id": r.evidence_id,
+                     "created_at": r.created_at} for r in rows]
+
+    def create_workflow(self, program_id: int, name: str,
+                        steps: list | None = None) -> int:
+        with self.session() as s:
+            row = Workflow(program_id=program_id, name=name,
+                           steps=json.dumps(steps or [], default=str)[:200000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_workflows(self, program_id: int,
+                       limit: int = 100) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(Workflow).where(
+                Workflow.program_id == program_id)
+                .order_by(Workflow.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "name": r.name,
+                     "steps": json.loads(r.steps or "[]"),
+                     "created_at": r.created_at} for r in rows]
+
+    def get_workflow(self, program_id: int,
+                     workflow_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(Workflow).where(
+                Workflow.program_id == program_id,
+                Workflow.id == workflow_id)).scalar_one_or_none()
+            if not row:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "name": row.name,
+                    "steps": json.loads(row.steps or "[]"),
+                    "created_at": row.created_at}
 
 
 class _ConnShim:

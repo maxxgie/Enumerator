@@ -135,6 +135,35 @@ vuln:
   collaborator_domain: ""
   max_body: 65536
 
+browser:
+  # headless Chromium by default; set false to watch a run locally.
+  headless: true
+  timeout_ms: 30000
+  slow_mo: 0
+  # block private/loopback navigation unless explicitly allowed for lab testing.
+  allow_private: false
+  # directory holding type_secret handle files (secrets are never stored).
+  secret_dir: ""
+  screenshot_dir: reports/browser
+
+validation:
+  # candidate -> confirmed finding through reproduction, differential and
+  # negative control. no exploitation; confidence requires evidence.
+  max_attempts: 3
+  require_negative_control: true
+  # 0-100 confidence needed to promote a candidate to a confirmed finding.
+  threshold: 60.0
+  request_delay: 0.05
+  allow_private: false
+  max_body: 65536
+
+evidence:
+  # centralized tamper-evident evidence store (sha256 + hash chain).
+  max_bytes: 104857600
+  # encrypt at rest when SCANNER_ENCRYPTION_KEY is present.
+  encrypt: true
+  dir: reports/evidence
+
 fingerprints:
   # Cloud providers
   - service: AWS S3

@@ -7,6 +7,8 @@ changes, and an immutable event timeline. All actions are persisted via the ORM.
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import select
 
 from ..core.db import Finding, FindingComment, FindingEvent, _now
@@ -133,6 +135,9 @@ class FindingWorkflow:
             f = self._get(s, finding_id)
             return {"id": f.id, "subdomain": f.subdomain, "service": f.service,
                     "target": f.target, "status": f.status, "severity": f.severity,
+                    "title": f.title, "class": f.vuln_class, "cvss": f.cvss,
+                    "cwe": f.cwe, "duplicate_of": f.duplicate_of,
+                    "asset_id": f.asset_id,
                     "workflow_status": f.workflow_status, "assignee": f.assignee,
                     "team": f.team, "remediation": f.remediation,
                     "due_at": f.due_at, "sla_state": f.sla_state,
@@ -305,3 +310,54 @@ class FindingWorkflow:
                 {"id": f.id, "subdomain": f.subdomain, "severity": f.severity,
                  "assignee": f.assignee})
         return board
+
+    # ---- scoring / dedupe / promotion (spec 13) ----
+    def set_cvss(self, finding_id: int, vector: str,
+                 actor: str = "system") -> dict:
+        """Set a CVSS vector, derive severity, and record an audit event."""
+        from .cvss import score_vector
+        scored = score_vector(vector)
+        with self.db.session() as s:
+            f = self._get(s, finding_id)
+            f.cvss = json.dumps(scored, default=str)[:4000]
+            f.severity = scored["severity"]
+            f.updated_at = _now()
+            self._event(s, finding_id, "cvss",
+                        f"{scored['version']} {scored['score']} "
+                        f"({scored['severity']})", actor)
+            s.commit()
+            return self.get(finding_id)
+
+    def set_cwe(self, finding_id: int, cwe: str,
+                actor: str = "system") -> dict:
+        """Set the CWE and derive a default severity when no CVSS is present."""
+        from .cvss import cwe_severity
+        with self.db.session() as s:
+            f = self._get(s, finding_id)
+            f.cwe = cwe
+            if not f.cvss or f.cvss == "{}":
+                f.severity = cwe_severity(cwe)
+            f.updated_at = _now()
+            self._event(s, finding_id, "cwe", cwe, actor)
+            s.commit()
+            return self.get(finding_id)
+
+    def dedupe(self, finding_id: int, duplicate_of: int,
+               actor: str = "system") -> dict:
+        """Mark a finding as a duplicate of another finding."""
+        if duplicate_of == finding_id:
+            raise WorkflowError("a finding cannot be a duplicate of itself")
+        with self.db.session() as s:
+            self._get(s, finding_id)
+            self._get(s, duplicate_of)
+        self.db.set_finding_duplicate(finding_id, duplicate_of, actor=actor)
+        return self.get(finding_id)
+
+    def promote_candidate(self, candidate: dict, *, program_id: int,
+                          evidence_id: str = "",
+                          actor: str = "system") -> dict:
+        """Create a New finding from a validated candidate and link evidence."""
+        fid = self.db.create_finding_from_candidate(
+            program_id, candidate, status="new", evidence_id=evidence_id,
+            actor=actor)
+        return self.get(fid)

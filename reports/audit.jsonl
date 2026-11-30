@@ -9439,3 +9439,704 @@
 {"ts": "2026-11-30T10:07:40.912398+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
 {"ts": "2026-11-30T10:07:46.151066+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "http://127.0.0.1:56428/q", "candidate_id": 1, "triggered": 1}
 {"ts": "2026-11-30T10:07:50.846453+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": null, "triggered": 0}
+{"ts": "2026-11-30T10:21:48.315266+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T10:21:48.369739+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:21:48.584929+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 4}
+{"ts": "2026-11-30T10:21:54.727085+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:21:54.916430+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 4}
+{"ts": "2026-11-30T10:22:00.255829+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:22:00.341976+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 0}
+{"ts": "2026-11-30T10:22:04.988473+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:22:10.687739+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:22:10.831885+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 4}
+{"ts": "2026-11-30T10:22:18.080235+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:23:31.592027+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:23:31.862056+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 4}
+{"ts": "2026-11-30T10:23:36.878227+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:23:37.001404+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 4}
+{"ts": "2026-11-30T10:25:42.796748+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T10:25:42.899462+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:25:43.118167+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:25:46.817763+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:25:46.974484+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:25:51.373372+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:25:51.530647+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T10:26:03.865058+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:26:04.079264+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:29:18.653797+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T10:29:18.938837+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:29:19.222021+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:29:22.934416+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:29:23.124646+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:29:27.755568+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:29:27.843145+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T10:29:37.794474+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:29:37.968364+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:38:37.894084+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "alice", "role": "user"}
+{"ts": "2026-11-30T10:38:42.301898+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:38:42.362378+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T10:38:42.635596+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:38:47.237025+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "low", "role": "user"}
+{"ts": "2026-11-30T10:38:47.282826+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "high", "role": "admin"}
+{"ts": "2026-11-30T10:38:47.600096+00:00", "event": "access_tests_run", "program_id": 1, "kind": "vertical", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:38:53.777879+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:38:53.861243+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T10:38:54.421017+00:00", "event": "access_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:38:59.171344+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:38:59.266256+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T10:38:59.319691+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:04.450960+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:39:04.515308+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "admin"}
+{"ts": "2026-11-30T10:39:04.609319+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:09.346153+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:39:15.269551+00:00", "event": "api_spec_imported", "program_id": 1, "spec_id": 1, "format": "openapi", "endpoints": 1, "source": "C:\\Users\\maxwe\\AppData\\Local\\Temp\\tmp4992x8ol\\openapi.json"}
+{"ts": "2026-11-30T10:39:21.265012+00:00", "event": "api_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:26.927812+00:00", "event": "api_tests_run", "program_id": 1, "kind": "ratelimit", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:32.515062+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:32.573156+00:00", "event": "api_tests_run", "program_id": 1, "kind": "massassign", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:36.301549+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:39:43.918220+00:00", "event": "api_tests_run", "program_id": 1, "kind": "graphql", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:40:54.090081+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "bee2c46564ca1f7d1198e1569f586f64efe624fb9b01323eaaef69e437bf91c5", "alg": "none", "issues": ["jwt.alg_none", "jwt.exp_missing", "jwt.iss_missing", "jwt.aud_missing"]}
+{"ts": "2026-11-30T10:40:57.754966+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "535bb8e9393d9a06872e8888bc2c8022c961767ef80bebb50bec8635d5141530", "alg": "hs256", "issues": ["jwt.weak_secret_indicator", "jwt.exp_too_long"]}
+{"ts": "2026-11-30T10:41:02.315772+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T10:41:02.520443+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 6}
+{"ts": "2026-11-30T10:41:07.034622+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T10:41:07.176625+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 5}
+{"ts": "2026-11-30T10:41:11.178260+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "oauth", "url": "https://example.com/oauth/authorize"}
+{"ts": "2026-11-30T10:41:11.295127+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "oauth", "observations": 5}
+{"ts": "2026-11-30T10:41:16.403321+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T10:41:16.438514+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 0}
+{"ts": "2026-11-30T10:41:21.719651+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T10:41:21.806875+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:41:22.041205+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:41:26.766258+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:41:26.990789+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:41:33.140452+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:41:33.268867+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T10:41:43.376682+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:41:43.534214+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:45:21.575507+00:00", "event": "js_collect_error", "program_id": 1, "url": "https://evil.invalid/app.js", "error": "out-of-scope JS target: evil.invalid"}
+{"ts": "2026-11-30T10:49:20.293066+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T10:49:20.454117+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:49:20.789100+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:49:26.637120+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:49:26.936649+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:49:31.062378+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:49:31.158729+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T10:49:38.801876+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:49:38.979995+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:52:05.451177+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "alice", "role": "user"}
+{"ts": "2026-11-30T10:52:09.154525+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:52:09.197031+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T10:52:09.368543+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:13.573874+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "low", "role": "user"}
+{"ts": "2026-11-30T10:52:13.625850+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "high", "role": "admin"}
+{"ts": "2026-11-30T10:52:13.741545+00:00", "event": "access_tests_run", "program_id": 1, "kind": "vertical", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:18.105181+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:52:18.154272+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T10:52:18.276458+00:00", "event": "access_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:22.657562+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:52:22.711335+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T10:52:22.776029+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:27.496052+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:52:27.553054+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "admin"}
+{"ts": "2026-11-30T10:52:27.672490+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:32.951228+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T10:52:37.185154+00:00", "event": "api_spec_imported", "program_id": 1, "spec_id": 1, "format": "openapi", "endpoints": 1, "source": "C:\\Users\\maxwe\\AppData\\Local\\Temp\\tmpxwbsa7_d\\openapi.json"}
+{"ts": "2026-11-30T10:52:41.575364+00:00", "event": "api_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:46.030039+00:00", "event": "api_tests_run", "program_id": 1, "kind": "ratelimit", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:50.259096+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:50.304356+00:00", "event": "api_tests_run", "program_id": 1, "kind": "massassign", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:52:55.424862+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:53:01.294521+00:00", "event": "api_tests_run", "program_id": 1, "kind": "graphql", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T10:53:58.336788+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "bee2c46564ca1f7d1198e1569f586f64efe624fb9b01323eaaef69e437bf91c5", "alg": "none", "issues": ["jwt.alg_none", "jwt.exp_missing", "jwt.iss_missing", "jwt.aud_missing"]}
+{"ts": "2026-11-30T10:54:02.497885+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "535bb8e9393d9a06872e8888bc2c8022c961767ef80bebb50bec8635d5141530", "alg": "hs256", "issues": ["jwt.weak_secret_indicator", "jwt.exp_too_long"]}
+{"ts": "2026-11-30T10:54:06.603746+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T10:54:06.813723+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 6}
+{"ts": "2026-11-30T10:54:11.588196+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T10:54:11.773512+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 5}
+{"ts": "2026-11-30T10:54:15.679234+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "oauth", "url": "https://example.com/oauth/authorize"}
+{"ts": "2026-11-30T10:54:15.825791+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "oauth", "observations": 5}
+{"ts": "2026-11-30T10:54:20.987180+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T10:54:21.011234+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 0}
+{"ts": "2026-11-30T10:54:25.155167+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T10:54:25.205176+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:54:25.407431+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:54:29.565480+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:54:29.746063+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:54:33.723517+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:54:33.847140+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T10:54:42.330088+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T10:54:42.547160+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T10:58:05.045691+00:00", "event": "js_collect_error", "program_id": 1, "url": "https://evil.invalid/app.js", "error": "out-of-scope JS target: evil.invalid"}
+{"ts": "2026-11-30T11:03:27.678102+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T11:03:27.907758+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T11:03:28.070899+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:03:28.212050+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:03:28.358508+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T11:03:28.414945+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T11:03:28.487847+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:03:28.542473+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:03:28.603543+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:03:28.697325+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T11:03:43.295670+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T11:03:43.482193+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T11:03:43.590843+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:03:43.695059+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:03:43.796280+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T11:03:43.840702+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T11:03:43.878065+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:03:43.925409+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:03:43.970729+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:03:44.429503+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 1, "confidence": 0.5}
+{"ts": "2026-11-30T11:03:45.970212+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 21, "confidence": 0.45}
+{"ts": "2026-11-30T11:03:51.124187+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T11:03:51.792814+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T11:03:52.746476+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T11:03:57.074159+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:01.803360+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T11:04:01.991510+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T11:04:02.075788+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:04:02.161440+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:04:02.247529+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T11:04:02.283896+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T11:04:02.321814+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:02.355432+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:02.388923+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:04:02.479885+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:04:02.526816+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T11:04:07.065388+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T11:04:07.275316+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T11:04:07.462762+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T11:04:10.358599+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:16.244163+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T11:04:16.357491+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:04:16.481941+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:04:16.625637+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T11:04:16.671632+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T11:04:16.728832+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:16.780492+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:16.821786+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:04:16.891550+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T11:04:40.795074+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T11:04:41.010648+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T11:04:41.139950+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:04:41.256987+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:04:41.398162+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T11:04:41.497478+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T11:04:41.562081+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:41.661519+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:41.760312+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:04:42.200294+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T11:04:46.757936+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T11:04:47.274196+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T11:04:47.623057+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T11:04:50.079342+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:04:53.709348+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 1, "confidence": 0.75}
+{"ts": "2026-11-30T11:04:53.810957+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 1, "confidence": 0.8}
+{"ts": "2026-11-30T11:05:01.027076+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T11:05:01.211350+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T11:05:01.304717+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:05:01.392157+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T11:05:01.489626+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T11:05:01.528748+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T11:05:01.563648+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:05:01.595793+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T11:05:01.630309+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T11:05:01.679731+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T11:05:25.661576+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:05:30.142281+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:05:35.243631+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "sqli", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:05:44.429178+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:05:49.665706+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "http://127.0.0.1:65148/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:05:56.348494+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": null, "triggered": 0}
+{"ts": "2026-11-30T11:27:08.670267+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:27:08.934689+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T11:27:13.500933+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:27:13.630386+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T11:27:25.598103+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:27:25.704936+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T11:27:30.478270+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:27:30.681227+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T11:27:39.359801+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:27:39.547895+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T11:36:22.899759+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:36:23.146291+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T11:36:33.362313+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:36:33.537887+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T11:36:40.866998+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:36:40.953193+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T11:36:44.695051+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:36:44.896059+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T11:36:58.350538+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:36:58.548208+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T11:37:55.765744+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:38:02.382265+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:38:07.499504+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "sqli", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:38:21.650226+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:38:27.129560+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "http://127.0.0.1:57653/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T11:38:31.287515+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": null, "triggered": 0}
+{"ts": "2026-11-30T11:38:35.850437+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T11:38:35.906359+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:38:36.232606+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T11:38:42.486967+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:38:42.752178+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T11:38:46.544616+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:38:46.644417+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T11:38:59.071248+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:38:59.301544+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T11:42:36.477911+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "alice", "role": "user"}
+{"ts": "2026-11-30T11:42:41.181343+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T11:42:41.226307+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T11:42:41.396249+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:42:45.438524+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "low", "role": "user"}
+{"ts": "2026-11-30T11:42:45.480299+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "high", "role": "admin"}
+{"ts": "2026-11-30T11:42:45.579739+00:00", "event": "access_tests_run", "program_id": 1, "kind": "vertical", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:42:50.300297+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T11:42:50.344694+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T11:42:50.434896+00:00", "event": "access_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:42:53.873469+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T11:42:53.910192+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T11:42:53.956946+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:42:59.023899+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T11:42:59.071985+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "admin"}
+{"ts": "2026-11-30T11:42:59.186972+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:43:04.974719+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T11:43:12.046581+00:00", "event": "api_spec_imported", "program_id": 1, "spec_id": 1, "format": "openapi", "endpoints": 1, "source": "C:\\Users\\maxwe\\AppData\\Local\\Temp\\tmpekss2pc2\\openapi.json"}
+{"ts": "2026-11-30T11:43:19.641387+00:00", "event": "api_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:43:25.939768+00:00", "event": "api_tests_run", "program_id": 1, "kind": "ratelimit", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:43:30.627616+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:43:30.671557+00:00", "event": "api_tests_run", "program_id": 1, "kind": "massassign", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:43:35.087185+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:43:38.760663+00:00", "event": "api_tests_run", "program_id": 1, "kind": "graphql", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T11:44:41.758722+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "bee2c46564ca1f7d1198e1569f586f64efe624fb9b01323eaaef69e437bf91c5", "alg": "none", "issues": ["jwt.alg_none", "jwt.exp_missing", "jwt.iss_missing", "jwt.aud_missing"]}
+{"ts": "2026-11-30T11:44:48.918873+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "535bb8e9393d9a06872e8888bc2c8022c961767ef80bebb50bec8635d5141530", "alg": "hs256", "issues": ["jwt.weak_secret_indicator", "jwt.exp_too_long"]}
+{"ts": "2026-11-30T11:44:53.861118+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T11:44:54.202271+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 6}
+{"ts": "2026-11-30T11:44:59.990283+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T11:45:00.104571+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 5}
+{"ts": "2026-11-30T11:45:03.904782+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "oauth", "url": "https://example.com/oauth/authorize"}
+{"ts": "2026-11-30T11:45:04.024997+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "oauth", "observations": 5}
+{"ts": "2026-11-30T11:45:08.596972+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T11:45:08.629135+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 0}
+{"ts": "2026-11-30T11:45:13.091550+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T11:45:13.142651+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:45:13.349139+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T11:45:17.850843+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:45:18.194503+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T11:45:24.294394+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:45:24.384017+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T11:45:34.511538+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T11:45:34.691528+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T11:52:12.762864+00:00", "event": "js_collect_error", "program_id": 1, "url": "https://evil.invalid/app.js", "error": "out-of-scope JS target: evil.invalid"}
+{"ts": "2026-11-30T12:01:35.902168+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:01:36.106018+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:01:36.202678+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:01:36.296022+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:01:36.392076+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:01:36.430107+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:01:36.473259+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:01:36.510284+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:01:36.542886+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:01:36.619146+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:01:52.254317+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:01:52.395720+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:01:52.494704+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:01:52.588166+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:01:52.688822+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:01:52.725349+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:01:52.759140+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:01:52.809507+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:01:52.872999+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:01:53.357617+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 1, "confidence": 0.5}
+{"ts": "2026-11-30T12:01:54.962118+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 21, "confidence": 0.45}
+{"ts": "2026-11-30T12:01:59.070403+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T12:01:59.330420+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:01:59.605978+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T12:02:02.339660+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:07.660415+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:02:07.907599+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:02:08.024699+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:02:08.120395+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:02:08.211209+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:02:08.261414+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:02:08.314065+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:08.353291+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:08.388169+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:02:08.494549+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:02:08.526017+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T12:02:12.707659+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T12:02:12.896740+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:02:13.060124+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T12:02:15.124453+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:19.853703+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:02:19.948508+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:02:20.060090+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:02:20.181184+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:02:20.222623+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:02:20.260266+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:20.303359+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:20.337435+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:02:20.387377+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:02:46.405134+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:02:46.546297+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:02:46.636893+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:02:49.766391+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:02:49.867973+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:02:49.902103+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:02:49.937631+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:49.978675+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:02:50.094230+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:02:50.187223+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T12:02:53.440720+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T12:02:53.631896+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:02:53.899933+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T12:02:56.326250+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:03:00.899560+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 1, "confidence": 0.75}
+{"ts": "2026-11-30T12:03:01.065321+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 1, "confidence": 0.8}
+{"ts": "2026-11-30T12:03:10.229419+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:03:10.412035+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:03:10.542899+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:03:10.641270+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:03:10.729027+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:03:10.805999+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:03:10.849031+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:03:10.932185+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:03:10.977034+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:03:11.031811+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:03:30.693245+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:03:30.972078+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:03:35.531699+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:03:35.659368+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T12:03:40.123058+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:03:40.212885+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T12:03:44.846448+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:03:45.096627+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:03:54.256438+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:03:54.464207+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:04:08.977047+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:04:13.145702+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:04:17.465635+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "sqli", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:04:26.724354+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:04:31.589711+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "http://127.0.0.1:65080/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:04:36.266316+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": null, "triggered": 0}
+{"ts": "2026-11-30T12:23:37.010495+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:23:37.273029+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:23:43.675532+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:23:43.845114+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T12:23:49.143587+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:23:49.223372+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T12:23:53.406790+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:23:53.601042+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:24:04.179687+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:24:04.405044+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:27:58.424366+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "alice", "role": "user"}
+{"ts": "2026-11-30T12:28:00.324204+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:28:00.359413+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T12:28:00.497043+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:03.331486+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "low", "role": "user"}
+{"ts": "2026-11-30T12:28:03.369178+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "high", "role": "admin"}
+{"ts": "2026-11-30T12:28:03.442684+00:00", "event": "access_tests_run", "program_id": 1, "kind": "vertical", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:06.391625+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:28:06.424454+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T12:28:06.507880+00:00", "event": "access_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:09.463055+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:28:09.498677+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T12:28:09.553030+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:12.133014+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:28:12.172705+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "admin"}
+{"ts": "2026-11-30T12:28:12.254326+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:16.113931+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:28:19.680424+00:00", "event": "api_spec_imported", "program_id": 1, "spec_id": 1, "format": "openapi", "endpoints": 1, "source": "C:\\Users\\maxwe\\AppData\\Local\\Temp\\tmppvjhdeij\\openapi.json"}
+{"ts": "2026-11-30T12:28:23.420261+00:00", "event": "api_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:27.001458+00:00", "event": "api_tests_run", "program_id": 1, "kind": "ratelimit", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:30.768787+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:30.831164+00:00", "event": "api_tests_run", "program_id": 1, "kind": "massassign", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:34.388295+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:28:38.236577+00:00", "event": "api_tests_run", "program_id": 1, "kind": "graphql", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:29:30.461416+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "bee2c46564ca1f7d1198e1569f586f64efe624fb9b01323eaaef69e437bf91c5", "alg": "none", "issues": ["jwt.alg_none", "jwt.exp_missing", "jwt.iss_missing", "jwt.aud_missing"]}
+{"ts": "2026-11-30T12:29:34.195194+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "535bb8e9393d9a06872e8888bc2c8022c961767ef80bebb50bec8635d5141530", "alg": "hs256", "issues": ["jwt.weak_secret_indicator", "jwt.exp_too_long"]}
+{"ts": "2026-11-30T12:29:38.007484+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T12:29:38.136116+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 6}
+{"ts": "2026-11-30T12:29:41.999342+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T12:29:42.142326+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 5}
+{"ts": "2026-11-30T12:29:45.989962+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "oauth", "url": "https://example.com/oauth/authorize"}
+{"ts": "2026-11-30T12:29:46.119759+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "oauth", "observations": 5}
+{"ts": "2026-11-30T12:29:50.525323+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T12:29:50.549118+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 0}
+{"ts": "2026-11-30T12:29:54.162516+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T12:29:54.203765+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:29:54.383015+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:29:58.118496+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:29:58.315991+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:30:02.105488+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:30:02.202520+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T12:30:09.886637+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:30:10.045293+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:33:30.196345+00:00", "event": "js_collect_error", "program_id": 1, "url": "https://evil.invalid/app.js", "error": "out-of-scope JS target: evil.invalid"}
+{"ts": "2026-11-30T12:38:29.905227+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:38:30.098402+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:38:30.188235+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:38:30.318051+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:38:30.437726+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:38:30.483124+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:38:30.518739+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:38:30.558182+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:38:30.606028+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:38:30.667847+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:38:53.018315+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:38:53.234985+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:38:53.381874+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:38:53.540333+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:38:53.687441+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:38:53.749192+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:38:53.823247+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:38:53.888384+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:38:53.991582+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:38:54.905632+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 1, "confidence": 0.5}
+{"ts": "2026-11-30T12:38:56.132281+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 21, "confidence": 0.45}
+{"ts": "2026-11-30T12:38:59.282566+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T12:38:59.484433+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:38:59.743134+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:02.086401+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:08.278161+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:08.597748+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:08.701300+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:08.814378+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:08.925506+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:39:08.972150+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:09.053798+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:09.100552+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:09.141924+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:39:09.254485+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:39:09.290634+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T12:39:13.099337+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T12:39:13.223307+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:39:13.389194+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:15.204444+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:19.606206+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:19.729113+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:19.836413+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:19.922933+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:39:19.956233+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:19.994631+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:20.036694+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:20.072480+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:39:20.115647+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:39:40.521577+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:40.682146+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:40.778861+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:40.894774+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:40.986059+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:39:41.024144+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:41.053736+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:41.087199+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:41.139213+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:39:41.225020+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T12:39:44.883211+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T12:39:45.031464+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:39:45.156721+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:46.861899+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:51.038984+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 1, "confidence": 0.75}
+{"ts": "2026-11-30T12:39:51.162832+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 1, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:59.035966+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T12:39:59.208031+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:59.298636+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:59.399749+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T12:39:59.507450+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T12:39:59.543627+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T12:39:59.594742+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:59.633429+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T12:39:59.682886+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T12:39:59.723730+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T12:40:16.757919+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:16.992287+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:40:20.929036+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:21.057058+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T12:40:24.909387+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:25.007209+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T12:40:28.903927+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:29.118216+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:40:36.736222+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:36.920061+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:40:48.708227+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:52.755660+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:40:56.734148+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "sqli", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:41:04.970271+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:41:08.987444+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "http://127.0.0.1:50606/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:41:13.241959+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": null, "triggered": 0}
+{"ts": "2026-11-30T12:47:44.644605+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "d7fdf42dd816cc74a27b05331110463f8d459ff6287913ab433e295a90673994", "encrypted": true}
+{"ts": "2026-11-30T12:47:48.258682+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "log", "sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e", "encrypted": false}
+{"ts": "2026-11-30T12:47:48.315756+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 2, "kind": "log", "sha256": "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4", "encrypted": false}
+{"ts": "2026-11-30T12:47:51.745641+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "proof", "sha256": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5", "encrypted": false}
+{"ts": "2026-11-30T12:47:55.964840+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "89f3c8fbf4c0b919b5fced08ddb870af87e162f932a3213f1dd2aa439ef8e8b2", "encrypted": false}
+{"ts": "2026-11-30T12:47:59.675261+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "screenshot", "sha256": "823ceb99fcef5252333ede1b2202341c3b287b6d47571963e6b0ddf393a24f82", "encrypted": true}
+{"ts": "2026-11-30T12:51:19.524644+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "d7fdf42dd816cc74a27b05331110463f8d459ff6287913ab433e295a90673994", "encrypted": true}
+{"ts": "2026-11-30T12:51:21.526426+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "log", "sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e", "encrypted": false}
+{"ts": "2026-11-30T12:51:21.558482+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 2, "kind": "log", "sha256": "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4", "encrypted": false}
+{"ts": "2026-11-30T12:51:23.552811+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "proof", "sha256": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5", "encrypted": false}
+{"ts": "2026-11-30T12:51:25.424369+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "89f3c8fbf4c0b919b5fced08ddb870af87e162f932a3213f1dd2aa439ef8e8b2", "encrypted": false}
+{"ts": "2026-11-30T12:51:27.504535+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "screenshot", "sha256": "823ceb99fcef5252333ede1b2202341c3b287b6d47571963e6b0ddf393a24f82", "encrypted": true}
+{"ts": "2026-11-30T12:51:30.812836+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "note", "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "encrypted": true}
+{"ts": "2026-11-30T12:52:06.856296+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:52:07.090095+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:52:11.037548+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:52:11.128435+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T12:52:14.921401+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:52:14.997314+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T12:52:19.062571+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:52:19.309961+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:52:27.604967+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T12:52:27.795760+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T12:52:36.562090+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T12:52:36.621614+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:52:36.831221+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:52:40.622456+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:52:40.778545+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:52:44.376279+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:52:44.458857+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T12:52:52.360735+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:52:52.565637+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:54:16.934324+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "89f3c8fbf4c0b919b5fced08ddb870af87e162f932a3213f1dd2aa439ef8e8b2", "encrypted": true}
+{"ts": "2026-11-30T12:55:47.289811+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "alice", "role": "user"}
+{"ts": "2026-11-30T12:55:49.480462+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:55:49.501307+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T12:55:49.583835+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:55:51.366924+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "low", "role": "user"}
+{"ts": "2026-11-30T12:55:51.386763+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "high", "role": "admin"}
+{"ts": "2026-11-30T12:55:51.437984+00:00", "event": "access_tests_run", "program_id": 1, "kind": "vertical", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:55:53.285844+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:55:53.306219+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T12:55:53.371175+00:00", "event": "access_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:55:56.027207+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:55:56.066261+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "user"}
+{"ts": "2026-11-30T12:55:56.116432+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:55:59.415784+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:55:59.464862+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 2, "name": "b", "role": "admin"}
+{"ts": "2026-11-30T12:55:59.565001+00:00", "event": "access_tests_run", "program_id": 1, "kind": "horizontal", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:56:03.381382+00:00", "event": "access_profile_added", "program_id": 1, "profile_id": 1, "name": "a", "role": "user"}
+{"ts": "2026-11-30T12:56:06.873735+00:00", "event": "api_spec_imported", "program_id": 1, "spec_id": 1, "format": "openapi", "endpoints": 1, "source": "C:\\Users\\maxwe\\AppData\\Local\\Temp\\tmp410k7xsg\\openapi.json"}
+{"ts": "2026-11-30T12:56:10.834125+00:00", "event": "api_tests_run", "program_id": 1, "kind": "idor", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:56:14.942835+00:00", "event": "api_tests_run", "program_id": 1, "kind": "ratelimit", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:56:18.978141+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:56:19.016795+00:00", "event": "api_tests_run", "program_id": 1, "kind": "massassign", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:56:22.579174+00:00", "event": "api_tests_run", "program_id": 1, "kind": "sensitive", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:56:26.316621+00:00", "event": "api_tests_run", "program_id": 1, "kind": "graphql", "endpoints": 1, "authorized": true}
+{"ts": "2026-11-30T12:57:19.378935+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "bee2c46564ca1f7d1198e1569f586f64efe624fb9b01323eaaef69e437bf91c5", "alg": "none", "issues": ["jwt.alg_none", "jwt.exp_missing", "jwt.iss_missing", "jwt.aud_missing"]}
+{"ts": "2026-11-30T12:57:23.480297+00:00", "event": "jwt_analyzed", "program_id": 1, "token_hash": "535bb8e9393d9a06872e8888bc2c8022c961767ef80bebb50bec8635d5141530", "alg": "hs256", "issues": ["jwt.weak_secret_indicator", "jwt.exp_too_long"]}
+{"ts": "2026-11-30T12:57:27.459165+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T12:57:27.580815+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 6}
+{"ts": "2026-11-30T12:57:31.567754+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T12:57:31.724576+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 5}
+{"ts": "2026-11-30T12:57:35.840274+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "oauth", "url": "https://example.com/oauth/authorize"}
+{"ts": "2026-11-30T12:57:35.953135+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "oauth", "observations": 5}
+{"ts": "2026-11-30T12:57:40.519440+00:00", "event": "auth_flow_captured", "program_id": 1, "flow_id": 1, "kind": "login", "url": "https://example.com/login"}
+{"ts": "2026-11-30T12:57:40.537584+00:00", "event": "auth_flow_analyzed", "program_id": 1, "flow_id": 1, "kind": "login", "observations": 0}
+{"ts": "2026-11-30T12:57:44.518965+00:00", "event": "browser_workflow_recorded", "program_id": 1, "workflow_id": 1, "name": "login", "steps": 5}
+{"ts": "2026-11-30T12:57:44.618565+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:57:44.798136+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:57:48.832994+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:57:49.051596+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:57:53.000785+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:57:53.109683+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 2}
+{"ts": "2026-11-30T12:58:01.479775+00:00", "event": "browser_session_created", "program_id": 1, "session_id": 1, "profile_id": null}
+{"ts": "2026-11-30T12:58:01.707159+00:00", "event": "browser_run_finished", "program_id": 1, "run_id": 1, "status": "completed", "events": 6}
+{"ts": "2026-11-30T12:59:41.461419+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "d7fdf42dd816cc74a27b05331110463f8d459ff6287913ab433e295a90673994", "encrypted": true}
+{"ts": "2026-11-30T12:59:45.032755+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "log", "sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e", "encrypted": false}
+{"ts": "2026-11-30T12:59:45.101878+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 2, "kind": "log", "sha256": "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4", "encrypted": false}
+{"ts": "2026-11-30T12:59:48.970240+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "proof", "sha256": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5", "encrypted": false}
+{"ts": "2026-11-30T12:59:52.445240+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "89f3c8fbf4c0b919b5fced08ddb870af87e162f932a3213f1dd2aa439ef8e8b2", "encrypted": false}
+{"ts": "2026-11-30T12:59:56.678925+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "screenshot", "sha256": "823ceb99fcef5252333ede1b2202341c3b287b6d47571963e6b0ddf393a24f82", "encrypted": true}
+{"ts": "2026-11-30T13:00:00.733331+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "note", "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "encrypted": true}
+{"ts": "2026-11-30T13:01:40.963550+00:00", "event": "js_collect_error", "program_id": 1, "url": "https://evil.invalid/app.js", "error": "out-of-scope JS target: evil.invalid"}
+{"ts": "2026-11-30T13:06:05.807622+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T13:06:05.962135+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:06.048107+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:06.129789+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:06.214833+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T13:06:06.247822+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:06.281514+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:06.314423+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:06.347777+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:06:06.397568+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T13:06:17.651344+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T13:06:17.797003+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:17.887516+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:17.985662+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:18.063399+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T13:06:18.099551+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:18.137325+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:18.167194+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:18.199124+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:06:18.482632+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 1, "confidence": 0.5}
+{"ts": "2026-11-30T13:06:19.710515+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 21, "confidence": 0.45}
+{"ts": "2026-11-30T13:06:22.837081+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T13:06:23.036200+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T13:06:23.279706+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T13:06:25.968960+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:30.318960+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T13:06:30.449758+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:30.530781+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:30.637523+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:30.734372+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T13:06:30.770092+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:30.818849+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:30.851764+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:30.887266+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:06:31.069451+00:00", "event": "recon_source", "kind": "wordlist", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:06:31.104638+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T13:06:34.461636+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T13:06:34.567783+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T13:06:34.715785+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T13:06:37.119377+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:41.353293+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:41.448859+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:41.553150+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:06:41.655281+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T13:06:41.686210+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T13:06:41.719479+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:41.753591+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:06:41.782984+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:06:41.872214+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T13:07:02.497123+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T13:07:02.637868+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T13:07:02.716952+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:07:02.820047+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:07:02.935249+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T13:07:02.987738+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T13:07:03.050771+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:07:03.089404+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:07:03.130109+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:07:03.338814+00:00", "event": "recon_source", "kind": "permutation", "query": "example.com", "found": 0, "confidence": 0.45}
+{"ts": "2026-11-30T13:07:06.982659+00:00", "event": "recon_source", "kind": "vhost", "query": "example.com", "found": 58, "confidence": 0.55}
+{"ts": "2026-11-30T13:07:07.094035+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T13:07:07.225729+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-11-30T13:07:09.259568+00:00", "event": "recon_source", "kind": "tls_sni", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:07:13.451235+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 1, "confidence": 0.75}
+{"ts": "2026-11-30T13:07:13.556496+00:00", "event": "recon_source", "kind": "asn", "query": "example.com", "found": 1, "confidence": 0.8}
+{"ts": "2026-11-30T13:07:21.465883+00:00", "event": "recon_source", "kind": "crtsh", "query": "example.com", "found": 2, "confidence": 0.8}
+{"ts": "2026-11-30T13:07:21.616534+00:00", "event": "recon_source", "kind": "anubis", "query": "example.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-11-30T13:07:21.699917+00:00", "event": "recon_source", "kind": "rapiddns", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:07:21.838222+00:00", "event": "recon_source", "kind": "bufferover", "query": "example.com", "found": 1, "confidence": 0.65}
+{"ts": "2026-11-30T13:07:21.966902+00:00", "event": "recon_source", "kind": "wayback", "query": "example.com", "found": 1, "confidence": 0.55}
+{"ts": "2026-11-30T13:07:22.073178+00:00", "event": "recon_source", "kind": "urlscan", "query": "example.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-11-30T13:07:22.123072+00:00", "event": "recon_source", "kind": "hackertarget", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:07:22.164163+00:00", "event": "recon_source", "kind": "dns_history", "query": "example.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-11-30T13:07:22.225684+00:00", "event": "recon_source", "kind": "local_cache", "query": "example.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-11-30T13:07:22.286831+00:00", "event": "recon_source", "kind": "cloud", "query": "example.com", "found": 0, "confidence": 0.75}
+{"ts": "2026-11-30T13:07:39.662534+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:07:39.871706+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T13:07:43.763586+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:07:43.885476+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "needs_manual", "confidence": 10.0, "finding_id": null}
+{"ts": "2026-11-30T13:07:47.679558+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:07:47.763948+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "candidate", "confidence": 80.0, "finding_id": null}
+{"ts": "2026-11-30T13:07:51.566231+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:07:51.764241+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T13:07:59.419553+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/login", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:07:59.634232+00:00", "event": "validation_finished", "program_id": 1, "candidate_id": 1, "validation_id": 1, "status": "confirmed", "confidence": 80.0, "finding_id": 1}
+{"ts": "2026-11-30T13:08:11.967886+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:08:16.005863+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:08:19.918392+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "sqli", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:08:28.535171+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:08:32.534514+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "http://127.0.0.1:54492/q", "candidate_id": 1, "triggered": 1}
+{"ts": "2026-11-30T13:08:36.878544+00:00", "event": "vuln_scanned", "program_id": 1, "vuln_class": "xss", "location": "https://example.com/q", "candidate_id": null, "triggered": 0}

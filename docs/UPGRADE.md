@@ -3,7 +3,13 @@
 ## Schema migrations
 
 - Schema version is tracked in the `meta` table (`Database.schema_version()`).
-- Current version: `18` (`SCHEMA_VERSION` in `db.py`).
+- Current version: `24` (`SCHEMA_VERSION` in `db.py`).
+- v24 adds `evidence`, `evidence_links`, and `evidence_chain` tables for the
+  centralized tamper-evident evidence store (SHA-256 + hash chain, optional
+  Fernet encryption at rest, redacted export bundles).
+- v23 adds finding management columns (`asset_id`, `title`, `vuln_class`,
+  `cvss`, `cwe`, `duplicate_of`) and `finding_evidence`.
+- v22 adds `validations`, `validation_runs`, and `finding_links`.
 - v18 adds real `endpoints` and `parameters` tables for crawler intelligence.
   Existing `web_urls`, `js_files`, `tech_hits`, and crawl tables are reused.
 - `Base.metadata.create_all` adds new tables/columns on startup for SQLite.

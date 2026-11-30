@@ -188,6 +188,30 @@ class VulnConfig(BaseModel):
     max_body: int = Field(65536, ge=1024)
 
 
+class BrowserConfig(BaseModel):
+    headless: bool = True
+    timeout_ms: int = Field(30000, ge=1000, le=600000)
+    slow_mo: int = Field(0, ge=0, le=10000)
+    allow_private: bool = False
+    secret_dir: str = ""
+    screenshot_dir: str = "reports/browser"
+
+
+class ValidationConfig(BaseModel):
+    max_attempts: int = Field(3, ge=1, le=50)
+    require_negative_control: bool = True
+    threshold: float = Field(60.0, ge=0.0, le=100.0)
+    request_delay: float = Field(0.05, ge=0.0)
+    allow_private: bool = False
+    max_body: int = Field(65536, ge=1024)
+
+
+class EvidenceConfig(BaseModel):
+    max_bytes: int = Field(104857600, ge=1024)
+    encrypt: bool = True
+    dir: str = "reports/evidence"
+
+
 class Config(BaseModel):
     settings: Settings = Field(default_factory=Settings)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
@@ -196,6 +220,9 @@ class Config(BaseModel):
     access: AccessConfig = Field(default_factory=AccessConfig)
     auth_security: AuthSecurityConfig = Field(default_factory=AuthSecurityConfig)
     vuln: VulnConfig = Field(default_factory=VulnConfig)
+    browser: BrowserConfig = Field(default_factory=BrowserConfig)
+    validation: ValidationConfig = Field(default_factory=ValidationConfig)
+    evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

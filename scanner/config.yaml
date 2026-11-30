@@ -164,6 +164,36 @@ evidence:
   encrypt: true
   dir: reports/evidence
 
+report:
+  # bugcrowd-style per-finding report generation.
+  default_format: md
+  include_evidence: true
+  include_vrt: true
+  dir: reports/findings
+  template: bugcrowd
+
+tech:
+  # technology intelligence engine (passive signature detection).
+  strict_version: false
+  min_confidence: 30
+
+kb:
+  # research knowledge base (encrypt entry bodies at rest when key present).
+  encrypt: true
+  dir: reports/kb
+
+dashboard:
+  # platform dashboard read-models + explainable program risk score (spec 19).
+  page_size: 50
+  criticality_weight: 5
+  exposure_weight: 8
+  severity_weight:
+    critical: 40
+    high: 25
+    medium: 10
+    low: 3
+    informational: 0
+
 fingerprints:
   # Cloud providers
   - service: AWS S3

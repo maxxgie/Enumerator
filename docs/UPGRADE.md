@@ -3,7 +3,22 @@
 ## Schema migrations
 
 - Schema version is tracked in the `meta` table (`Database.schema_version()`).
-- Current version: `24` (`SCHEMA_VERSION` in `db.py`).
+- Current version: `30` (`SCHEMA_VERSION` in `db.py`).
+- v30 adds the `legal_holds` table for data-retention legal hold overrides
+  (held programs are never purged).
+- v29 adds `analytics_daily`, `analytics_tech`, and `analytics_severity` tables
+  for reproducible reporting & analytics (daily aggregates, tech adoption,
+  severity trends, CSV/JSON export).
+- v28 adds `auto_workflows`, `auto_workflow_runs`, `auto_workflow_steps`, and
+  `auto_schedules` tables for the automation workflow engine (DAG pipelines,
+  retries, resume, schedules).
+- v27 adds `kb_entries`, `kb_links`, and `kb_attachments` tables for the
+  research knowledge base (encrypted notes/payloads/methods, tagging, search).
+- v26 adds `technologies`, `tech_assets`, and `tech_rules` tables for the
+  technology intelligence engine (passive signature detection, versioning,
+  risk mapping, recommendations).
+- v25 adds `report_templates` and `finding_reports` tables for Bugcrowd-style
+  per-finding report generation (md/html/json, VRT category, redacted evidence).
 - v24 adds `evidence`, `evidence_links`, and `evidence_chain` tables for the
   centralized tamper-evident evidence store (SHA-256 + hash chain, optional
   Fernet encryption at rest, redacted export bundles).

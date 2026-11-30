@@ -30,8 +30,9 @@ from .platform.notify import Notifier
 from .platform.plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
 from .platform.queue import ScanQueue, apply_speed
 from .reporting.report import Report
-from .cli.operations import (attack_paths, cloud, evidence, findings, graphql,
-                             historical, reports, storage, timeline)
+from .cli.operations import (analytics, attack_paths, cloud, dashboard, evidence,
+                             findings, graphql, historical, kb, quality, reports,
+                             storage, tech, timeline)
 from .discovery.resolver import Resolver
 from .core.scope import Scope, ProgramScope, ScopeError
 from .core.state import ScanState
@@ -631,6 +632,13 @@ def report_dashboard(db: str, out: str) -> None:
     database = Database(db)
     console.print(f"[green]Dashboard: {web.save(database, out)}[/green]")
     database.close()
+
+
+# Merge bugcrowd per-finding report commands (spec 15) into the report group.
+from .cli.operations import report as _report_bugcrowd  # noqa: E402
+
+for _rc_name, _rc_cmd in _report_bugcrowd.commands.items():
+    report.add_command(_rc_cmd, name=_rc_name)
 
 
 @click.group()
@@ -2200,6 +2208,20 @@ def intelligence_report(program_id: int, out: str, fmt: str, db: str) -> None:
     database.close()
 
 
+@intelligence.command("picture")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def intelligence_picture(program_id: int, asset: str | None, db: str) -> None:
+    """Print the complete, source-attributed attack-surface picture (spec 22)."""
+    from .platform.attack_surface import AttackSurfaceEngine
+    database = Database(db)
+    picture = AttackSurfaceEngine.for_program(database, program_id).picture(
+        program_id, asset)
+    console.print(json.dumps(picture, indent=2, default=str))
+    database.close()
+
+
 @intelligence.command("dns")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--target", required=True)
@@ -2967,6 +2989,12 @@ scan.add_command(workflow_takeover, name="takeover")
 scan.add_command(security_cli, name="security")
 scan.add_command(workflow_report, name="report")
 
+# Merge automation workflow commands (spec 18) into the workflow group.
+from .cli.operations import automation as _automation_cli  # noqa: E402
+
+for _ac_name, _ac_cmd in _automation_cli.commands.items():
+    workflow.add_command(_ac_cmd, name=_ac_name)
+
 cli.add_command(scan)
 cli.add_command(workflow)
 cli.add_command(platform)
@@ -2992,6 +3020,11 @@ cli.add_command(access)
 cli.add_command(auth)
 cli.add_command(vuln)
 cli.add_command(browser)
+cli.add_command(tech)
+cli.add_command(kb)
+cli.add_command(dashboard)
+cli.add_command(analytics)
+cli.add_command(quality)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)

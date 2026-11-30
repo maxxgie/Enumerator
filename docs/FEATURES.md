@@ -17,15 +17,15 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Area | Built |
 |------|-------|
 | Modules | **30+** (`scanner/**`) + `config.yaml` |
-| Database entities | **123** (SQLAlchemy 2.0 ORM, schema v24) |
+| Database entities | **139** (SQLAlchemy 2.0 ORM, schema v30) |
 | Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
 | CLI groups | **42** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `access`, `auth`, `vuln`, `browser`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **313 passing** |
+| Tests | **347 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 14 complete + Spec 13 + Spec 12 + Spec 11 + Spec 10 + Spec 09 + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v24,
+> **Current state (Spec 22 complete + Spec 21 + Spec 20 + Spec 19 + Spec 18 + Spec 17 + Spec 16 + Spec 15 + Spec 14 + Spec 13 + Spec 12 + Spec 11 + Spec 10 + Spec 09 + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v30,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
@@ -526,7 +526,7 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 24. Testing
 
-**313 passing** (`python -m pytest -q`), including the current browser-automation, vulnerability-research, production-hardening, authentication-security, access-control,
+**347 passing** (`python -m pytest -q`), including the current browser-automation, vulnerability-research, production-hardening, authentication-security, access-control,
 API testing, JavaScript, network, email, web content, and Security Checks V2
 suites. `tests/mock_server.py` provides a real local HTTP server and
 `tests/fixtures/` holds offline fixtures.
@@ -545,6 +545,14 @@ suites. `tests/mock_server.py` provides a real local HTTP server and
 | `test_web_content_intel.py` | Robots, sitemap, favicon, technology, parameter collection, API routes, CLI, scope rejection |
 | `test_crawl_engine.py` | Canonicalization, priority, robots, job-backed crawl, params/forms/evidence, API, CLI, encrypted sessions, scope rejection |
 | `test_evidence_store.py` | Hashing, encryption at rest, hash-chain linkage, tamper detection, redaction, export bundle, finding roundtrip, API |
+| `test_bugcrowd_report.py` | VRT mapping, severity reasoning, redaction, md/html/json render, custom templates, evidence embedding, API |
+| `test_tech_engine.py` | Signature detection, version extraction, strict_version, risk/recommendation, asset linking, custom rules, API |
+| `test_knowledge_base.py` | Encrypted CRUD, search/filter, link/attach, update/delete, export/import roundtrip, API |
+| `test_automation_engine.py` | DAG validation, cycle detection, dependency order, create/run, resume, report step, schedule, API |
+| `test_dashboard.py` | Page registry, explainable risk score, read-model pagination/search, RBAC denial, HTML render, API |
+| `test_analytics.py` | Daily aggregation, idempotency, summary metrics, trend, JSON/CSV export, API |
+| `test_quality.py` | Controls-matrix self-audit, legal-hold CRUD, purge skips held programs, `--no-hold`, API |
+| `test_attack_surface.py` | Normalization, dedupe, complete source-attributed picture, intelligence API |
 
 ---
 
@@ -985,6 +993,59 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 - `EvidenceStore.add()` normalizes kind/MIME, enforces `evidence.max_bytes`, links to findings (`evidence_links`), and writes an audit event; `verify()` recomputes hashes and walks the chain; `export()` writes a `manifest.json` plus raw and **redacted** text copies (secrets/tokens/cookies masked).
 - Tables: `evidence`, `evidence_links`, `evidence_chain` (schema v24). CLI: `evidence add|show|verify-chain|export` (alongside spec-13 `attach|list|verify`). API: `GET/POST /api/evidence`.
 - Config (`config.yaml` → `evidence`): `max_bytes` (100 MiB), `encrypt` (true), `dir` (`reports/evidence`).
+
+## Bugcrowd report generation (`bugcrowd.py`) — spec 15
+- Renders submission-ready per-finding reports (title, summary, affected asset, description, steps to reproduce, PoC, evidence, impact, severity reasoning, remediation, VRT category) from a finding + linked evidence.
+- Templates: built-in `bugcrowd` (md/html/json) plus DB-stored custom Jinja templates (`report_templates`); HTML autoescapes, JSON emits structured context.
+- VRT category resolved from CWE/class; severity reasoning derived from CVSS; PoC and text redacted before render (reuses spec-14 redaction).
+- Output hashed (SHA-256) and attached as `finding_reports` rows; reproducible from finding + evidence. Tables: `report_templates`, `finding_reports` (schema v25).
+- CLI: `report generate --finding --format`, `report template list|add`. API: `GET/POST /api/reports`.
+- Config (`config.yaml` → `report`): `default_format` (md), `include_evidence` (true), `include_vrt` (true), `dir` (`reports/findings`), `template` (`bugcrowd`).
+
+## Technology intelligence engine (`tech_engine.py`) — spec 16
+- Passive signature detection across HTTP headers, body, JavaScript, and TLS certificate fields; maps frameworks, CMS, servers, JS libraries, cloud platforms, CDNs, and databases.
+- Each hit carries version (when extractable), confidence, risk, testing recommendation, and the matched evidence snippet + source; local signature DB only (no external API, no active probing).
+- `strict_version` drops hits without a version; `min_confidence` filters low-confidence matches; DB-stored `tech_rules` extend the built-in rules.
+- Persists `technologies` and links to assets via `tech_assets`. Tables: `technologies`, `tech_assets`, `tech_rules` (schema v26).
+- CLI: `tech detect --program`, `tech list`. API: `GET /api/tech`.
+- Config (`config.yaml` → `tech`): `strict_version` (false), `min_confidence` (30).
+
+## Research knowledge base (`kb.py`) — spec 17
+- Personal security knowledge system: payloads, patterns, notes, observations, methods, and lessons with CRUD, tagging, full-text search, and finding/asset links.
+- Bodies encrypted at rest with Fernet when `SCANNER_ENCRYPTION_KEY` is set and `kb.encrypt` is true; search runs over decrypted bodies (in-memory index, substring + token overlap).
+- Links to findings/assets (`kb_links`) and evidence attachments (`kb_attachments`); export/import as JSON bundles.
+- Tables: `kb_entries`, `kb_links`, `kb_attachments` (schema v27). CLI: `kb add|list|show|search|link|export`. API: `GET/POST /api/kb`.
+- Config (`config.yaml` → `kb`): `encrypt` (true), `dir` (`reports/kb`).
+
+## Automation workflow engine (`automation.py`) — spec 18
+- Unattended research pipelines: a workflow is a DAG of typed steps (recon, assets, crawl, http, js, api, vuln, validate, report) executed in topological order.
+- DAG validation (unknown/duplicate steps, cycle detection, dependency ordering); each step is a fixed idempotent handler over persisted data (no arbitrary code execution), records status/attempts/output, retries up to `workflow.retry`, and resumes by skipping steps already done in a prior run.
+- The `report` step regenerates Bugcrowd artifacts, so a workflow produces the same artifacts as manual steps. Runs emit a manifest of step outputs.
+- Tables: `auto_workflows`, `auto_workflow_runs`, `auto_workflow_steps`, `auto_schedules` (schema v28). CLI: `workflow create|run|list|logs|schedule add`. API: `GET/POST /api/automation`.
+- Config (`config.yaml` → `workflow`): `max_parallel`, `retry` (2).
+
+## Platform dashboard (`dashboard.py`) — spec 19
+- Read-only projection over existing data (no new tables): twelve pages — overview, programs, assets, recon, endpoints, technologies, apis, findings, evidence, reports, kb, settings — each with search/filter/pagination and detail links.
+- Explainable program risk score = weighted sum of finding severity, asset criticality, and exposure, capped 0–100 with a level; every factor and its points are returned so a researcher can see why a program ranks where it does.
+- Role-aware: pages declare a required permission (`scan:read`/`report:read`/`config:write`); `index(role)` marks allowed pages and `page()` raises `PermissionError` otherwise. Settings is admin-only and never renders secrets.
+- CLI: `dashboard pages|show|risk`. API: `GET /api/dashboard?program_id&page&q&limit&offset`. Config (`config.yaml` → `dashboard`): `page_size`, `severity_weight`, `criticality_weight`, `exposure_weight`.
+
+## Reporting & analytics (`analytics.py`) — spec 20
+- Reproducible time-series analytics over raw tables: `aggregate()` recomputes and upserts one day's `analytics_daily`/`analytics_tech`/`analytics_severity` rows (idempotent on date+program); any stored row can be recomputed from source data.
+- Metrics: assets by type, findings by severity/class, confirmation rate, mean time to confirm, tech adoption, and program risk trend (reuses the spec-19 explainable risk score).
+- `trend()` returns a per-metric series; `export()` emits CSV or JSON of daily+tech+severity. No ML, no external BI, no PII.
+- Tables: `analytics_daily`, `analytics_tech`, `analytics_severity` (schema v29). CLI: `analytics summary|trend|export`. API: `GET /api/analytics?program_id&aggregate&metric&format&start&end`.
+
+## Security & quality controls (`quality.py`) — spec 21
+- Cross-cutting controls self-audit: `SecurityQualityAudit.run()` verifies the binding matrix (auth/RBAC, crypto at rest, audit log, fail-closed scope, rate limiter, Pydantic input validation, sanitized errors, retention, SBOM) and returns pass/fail per control with an overall verdict.
+- Data retention with legal hold: `RetentionEngine.purge(days)` deletes scans/crawl data older than `retention_days` but skips any program under legal hold; `--no-hold` overrides. Holds are first-class rows (`legal_holds`) managed via CLI/API.
+- Table: `legal_holds` (schema v30). CLI: `quality audit|retention|hold add|list|remove`. API: `GET /api/quality`, `POST /api/quality/hold`.
+
+## Attack Surface Intelligence Engine (`attack_surface.py`) — spec 22
+- Additive facade over the existing collection/normalization/scoring/relationship/change primitives (`platform/intelligence.py`, `core/db.py`); preserves all discovery, scanning, reporting, and CLI behavior.
+- `picture()` returns the complete, source-attributed picture for an authorized target — records, assets, DNS, certs, technologies, relations, timeline, scores, graph, and change diff — without external SaaS; unavailable sources contribute no records (never fabricated).
+- `normalize()` canonicalizes asset value/type (lowercase, strip trailing dot; URL preserved) and `dedupe()` collapses by `(kind, asset, value, source)` for idempotent collection.
+- CLI: `intelligence picture`. API: `GET /api/intelligence/records|assets/{value}|graph|changes|scores|picture` (framework router + FastAPI).
 
 ## Authorization / legal gate (`authorization.py`)
 - Fail-closed `Authorization` (program, roots, actions, expiry, max_depth) + `enforce()`.

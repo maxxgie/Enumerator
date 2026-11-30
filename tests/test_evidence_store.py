@@ -15,7 +15,7 @@ def _db():
 
 
 def test_schema_version_is_24():
-    assert SCHEMA_VERSION == "24"
+    assert SCHEMA_VERSION == "30"
 
 
 def test_add_hashes_and_encrypts():

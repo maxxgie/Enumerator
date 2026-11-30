@@ -212,6 +212,33 @@ class EvidenceConfig(BaseModel):
     dir: str = "reports/evidence"
 
 
+class ReportConfig(BaseModel):
+    default_format: str = "md"
+    include_evidence: bool = True
+    include_vrt: bool = True
+    dir: str = "reports/findings"
+    template: str = "bugcrowd"
+
+
+class TechConfig(BaseModel):
+    strict_version: bool = False
+    min_confidence: int = Field(30, ge=0, le=100)
+
+
+class KBConfig(BaseModel):
+    encrypt: bool = True
+    dir: str = "reports/kb"
+
+
+class DashboardConfig(BaseModel):
+    page_size: int = Field(50, ge=1, le=1000)
+    severity_weight: dict[str, int] = Field(
+        default_factory=lambda: {"critical": 40, "high": 25, "medium": 10,
+                                 "low": 3, "informational": 0})
+    criticality_weight: int = Field(5, ge=0)
+    exposure_weight: int = Field(8, ge=0)
+
+
 class Config(BaseModel):
     settings: Settings = Field(default_factory=Settings)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
@@ -223,6 +250,10 @@ class Config(BaseModel):
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
     validation: ValidationConfig = Field(default_factory=ValidationConfig)
     evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
+    report: ReportConfig = Field(default_factory=ReportConfig)
+    tech: TechConfig = Field(default_factory=TechConfig)
+    kb: KBConfig = Field(default_factory=KBConfig)
+    dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

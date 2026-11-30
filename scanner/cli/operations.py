@@ -665,6 +665,371 @@ def reports_verify(report_id: int, report_dir: str, db: str) -> None:
 
 
 @click.group()
+def report() -> None:
+    """Bugcrowd-style per-finding report generation (spec 15)."""
+
+
+@report.command("generate")
+@click.option("--finding", "finding_id", type=int, required=True)
+@click.option("--format", "fmt", default=None,
+              type=click.Choice(["md", "html", "json"]))
+@click.option("--template", "template_name", default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def report_generate(finding_id: int, fmt: str | None, template_name: str | None,
+                    config: str, db: str) -> None:
+    """Render a submission-ready report for one finding."""
+    from ..core.config import load_config
+    from ..reporting.bugcrowd import BugcrowdReportBuilder
+    database = _database(db)
+    _finding_or_fail(database, finding_id)
+    cfg = load_config(config).model_dump()
+    program_id = database.get_finding(finding_id)["program_id"] or 1
+    try:
+        out = BugcrowdReportBuilder.for_program(
+            database, program_id, cfg).generate(
+            finding_id, fmt=fmt, template_name=template_name)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    console.print(json.dumps(out, indent=2, default=str))
+    _close(database)
+
+
+@report.group("template")
+def report_template() -> None:
+    """Manage report templates."""
+
+
+@report_template.command("list")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def report_template_list(config: str, db: str) -> None:
+    """List built-in and stored report templates."""
+    from ..core.config import load_config
+    from ..reporting.bugcrowd import BugcrowdReportBuilder
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    for row in BugcrowdReportBuilder.for_program(database, 0, cfg).list_templates():
+        console.print(f"{row['name']:<12} v{row['version']:<8} {row['format']}")
+    _close(database)
+
+
+@report_template.command("add")
+@click.option("--name", required=True)
+@click.option("--body-file", "body_file", required=True)
+@click.option("--version", default="1")
+@click.option("--format", "fmt", default="md",
+              type=click.Choice(["md", "html", "json"]))
+@click.option("--db", default="scanner.db")
+def report_template_add(name: str, body_file: str, version: str, fmt: str,
+                        db: str) -> None:
+    """Register a custom report template from a file."""
+    database = _database(db)
+    body = Path(body_file).read_text(encoding="utf-8")
+    tid = database.create_report_template(name, body, version, fmt)
+    console.print(f"registered template {name} (id {tid})")
+    _close(database)
+
+
+@click.group()
+def tech() -> None:
+    """Technology intelligence: passive signature detection (spec 16)."""
+
+
+def _parse_raw_http(raw: str) -> dict:
+    """Parse a raw HTTP response into headers/body sources."""
+    text = raw.replace("\r\n", "\n")
+    head, _, body = text.partition("\n\n")
+    headers = {}
+    for line in head.split("\n")[1:]:
+        if ":" in line:
+            k, _, v = line.partition(":")
+            headers[k.strip()] = v.strip()
+    return {"headers": headers, "body": body}
+
+
+@tech.command("detect")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset-id", type=int, default=None)
+@click.option("--file", "file_path", default=None,
+              help="Raw HTTP response file for --asset-id.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def tech_detect(program_id: int, asset_id: int | None, file_path: str | None,
+                config: str, db: str) -> None:
+    """Detect technologies for a program's assets and persist them."""
+    from ..core.config import load_config
+    from ..platform.tech_engine import TechEngine
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    engine = TechEngine.for_program(database, program_id, cfg)
+    if asset_id is not None:
+        sources = {}
+        if file_path:
+            sources = _parse_raw_http(Path(file_path).read_text(
+                encoding="utf-8", errors="replace"))
+        else:
+            asset = next((a for a in database.list_network_assets(program_id)
+                          if a["id"] == asset_id), None)
+            sources = (asset or {}).get("metadata") or {}
+        hits = engine.detect_and_store(asset_id, sources)
+        console.print(json.dumps(hits, indent=2, default=str))
+        _close(database)
+        return
+    total = 0
+    for asset in database.list_network_assets(program_id):
+        hits = engine.detect_and_store(asset["id"], asset.get("metadata") or {})
+        total += len(hits)
+    console.print(f"detected {total} technology hits across assets")
+    _close(database)
+
+
+@tech.command("list")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--category", default=None)
+@click.option("--db", default="scanner.db")
+def tech_list(program_id: int | None, category: str | None, db: str) -> None:
+    """List detected technologies (and per-asset links when --program given)."""
+    database = _database(db)
+    if program_id is not None:
+        asset_ids = {a["id"] for a in database.list_network_assets(program_id)}
+        for row in database.list_tech_assets():
+            if row["asset_id"] in asset_ids:
+                console.print(
+                    f"asset {row['asset_id']:<6} {row['name']:<18} "
+                    f"{row['category']:<10} v{row['version'] or '-':<10} "
+                    f"{row['risk']}")
+    else:
+        for row in database.list_technologies(category=category):
+            console.print(
+                f"{row['id']:<6} {row['name']:<18} {row['category']:<10} "
+                f"v{row['version'] or '-':<10} conf={row['confidence']} "
+                f"{row['risk']}")
+    _close(database)
+
+
+@click.group()
+def kb() -> None:
+    """Research knowledge base: notes, payloads, methods (spec 17)."""
+
+
+@kb.command("add")
+@click.option("--kind", default="note")
+@click.option("--title", required=True)
+@click.option("--body", default="")
+@click.option("--body-file", "body_file", default=None)
+@click.option("--tags", default="")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--finding-id", type=int, default=None)
+@click.option("--asset-id", type=int, default=None)
+@click.option("--evidence-id", type=int, default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def kb_add(kind: str, title: str, body: str, body_file: str | None,
+           tags: str, program_id: int | None, finding_id: int | None,
+           asset_id: int | None, evidence_id: int | None, config: str,
+           db: str) -> None:
+    """Create a knowledge-base entry (encrypted at rest when configured)."""
+    from ..core.config import load_config
+    from ..platform.kb import KBStore
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    if body_file:
+        body = Path(body_file).read_text(encoding="utf-8")
+    tag_list = [t for t in tags.split(",") if t]
+    entry = KBStore.for_program(database, program_id or 0, cfg).add(
+        kind, title, body, tags=tag_list, program_id=program_id,
+        finding_id=finding_id, asset_id=asset_id, evidence_id=evidence_id)
+    console.print(json.dumps(entry, indent=2, default=str))
+    _close(database)
+
+
+@kb.command("list")
+@click.option("--kind", default=None)
+@click.option("--tag", default=None)
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def kb_list(kind: str | None, tag: str | None, program_id: int | None,
+            config: str, db: str) -> None:
+    """List knowledge-base entries."""
+    from ..core.config import load_config
+    from ..platform.kb import KBStore
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    for row in KBStore.for_program(database, program_id or 0, cfg).list(
+            kind=kind, tag=tag, program_id=program_id):
+        console.print(f"{row['id']:<6} {row['kind']:<10} {row['title']}")
+    _close(database)
+
+
+@kb.command("show")
+@click.argument("entry_id", type=int)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def kb_show(entry_id: int, config: str, db: str) -> None:
+    """Show one entry with links and attachments (body decrypted)."""
+    from ..core.config import load_config
+    from ..platform.kb import KBStore
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    entry = KBStore.for_program(database, 0, cfg).get(entry_id)
+    if entry is None:
+        raise click.ClickException(f"entry {entry_id} not found")
+    console.print(json.dumps(entry, indent=2, default=str))
+    _close(database)
+
+
+@kb.command("search")
+@click.argument("query")
+@click.option("--kind", default=None)
+@click.option("--tag", default=None)
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def kb_search(query: str, kind: str | None, tag: str | None,
+              program_id: int | None, config: str, db: str) -> None:
+    """Full-text search over decrypted entries."""
+    from ..core.config import load_config
+    from ..platform.kb import KBStore
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    for row in KBStore.for_program(database, program_id or 0, cfg).search(
+            query, kind=kind, tag=tag, program_id=program_id):
+        console.print(f"{row['id']:<6} {row['kind']:<10} {row['title']}")
+    _close(database)
+
+
+@kb.command("link")
+@click.argument("entry_id", type=int)
+@click.option("--finding-id", type=int, default=None)
+@click.option("--asset-id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def kb_link(entry_id: int, finding_id: int | None, asset_id: int | None,
+            db: str) -> None:
+    """Link an entry to a finding and/or asset."""
+    database = _database(db)
+    link_id = database.link_kb(entry_id, finding_id=finding_id,
+                               asset_id=asset_id)
+    console.print(f"linked entry {entry_id} (link {link_id})")
+    _close(database)
+
+
+@kb.command("export")
+@click.option("--program", "program_id", type=int, default=0)
+@click.option("--out", "out_dir", required=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def kb_export(program_id: int, out_dir: str, config: str, db: str) -> None:
+    """Export the knowledge base to a JSON bundle."""
+    from ..core.config import load_config
+    from ..platform.kb import KBStore
+    database = _database(db)
+    cfg = load_config(config).model_dump()
+    out = KBStore.for_program(database, program_id, cfg).export(out_dir)
+    console.print(json.dumps(out, indent=2, default=str))
+    _close(database)
+
+
+@click.group()
+def automation() -> None:
+    """Automation workflow engine: run/list/logs/schedule (spec 18)."""
+
+
+@automation.command("create")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--name", required=True)
+@click.option("--steps", default="recon,assets,crawl,http,js,api,vuln,validate,report")
+@click.option("--definition", "definition_file", default=None,
+              help="JSON definition file (overrides --steps).")
+@click.option("--db", default="scanner.db")
+def automation_create(program_id: int, name: str, steps: str,
+                      definition_file: str | None, db: str) -> None:
+    """Create an automation workflow from a step list or JSON definition."""
+    from ..platform.automation import AutomationEngine
+    database = _database(db)
+    if definition_file:
+        definition = json.loads(Path(definition_file).read_text(
+            encoding="utf-8"))
+    else:
+        definition = {"steps": [s for s in steps.split(",") if s]}
+    try:
+        wf = AutomationEngine.for_program(database, program_id).create_workflow(
+            name, definition)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    console.print(json.dumps(wf, indent=2, default=str))
+    _close(database)
+
+
+@automation.command("run")
+@click.option("--workflow", "workflow_id", type=int, required=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--no-resume", "resume", flag_value=False, default=True)
+@click.option("--db", default="scanner.db")
+def automation_run(workflow_id: int, config: str, resume: bool, db: str) -> None:
+    """Execute a workflow's DAG unattended."""
+    from ..core.config import load_config
+    from ..platform.automation import AutomationEngine
+    database = _database(db)
+    wf = database.get_auto_workflow(workflow_id)
+    if wf is None:
+        raise click.ClickException(f"workflow {workflow_id} not found")
+    cfg = load_config(config).model_dump()
+    try:
+        out = AutomationEngine.for_program(
+            database, wf["program_id"], cfg).run(workflow_id, resume=resume)
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc))
+    console.print(json.dumps(out, indent=2, default=str))
+    _close(database)
+
+
+@automation.command("list")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def automation_list(program_id: int | None, db: str) -> None:
+    """List automation workflows."""
+    database = _database(db)
+    for row in database.list_auto_workflows(program_id):
+        console.print(f"{row['id']:<6} {row['name']:<20} {row['status']:<8} "
+                      f"steps={len(row['definition'].get('steps', []))}")
+    _close(database)
+
+
+@automation.command("logs")
+@click.argument("run_id", type=int)
+@click.option("--db", default="scanner.db")
+def automation_logs(run_id: int, db: str) -> None:
+    """Show step logs for a run."""
+    database = _database(db)
+    for st in database.list_auto_steps(run_id):
+        console.print(f"step {st['id']:<4} {st['step']:<10} {st['status']:<8} "
+                      f"attempts={st['attempts']} {json.dumps(st['output'])}")
+    _close(database)
+
+
+@automation.group("schedule")
+def automation_schedule() -> None:
+    """Manage workflow schedules."""
+
+
+@automation_schedule.command("add")
+@click.option("--workflow", "workflow_id", type=int, required=True)
+@click.option("--cron", required=True)
+@click.option("--disabled", "enabled", flag_value=False, default=True)
+@click.option("--db", default="scanner.db")
+def automation_schedule_add(workflow_id: int, cron: str, enabled: bool,
+                            db: str) -> None:
+    """Schedule a workflow with a cron expression."""
+    database = _database(db)
+    sid = database.create_auto_schedule(workflow_id, cron, enabled)
+    console.print(f"scheduled workflow {workflow_id} (schedule {sid}) "
+                  f"cron={cron} enabled={enabled}")
+    _close(database)
+
+
+@click.group()
 def timeline() -> None:
     """Asset, network, and finding timelines."""
 
@@ -895,4 +1260,195 @@ def historical_changes(program_id: int, since: str | None, db: str) -> None:
     database = _database(db)
     for row in IntelStore.for_program(database, program_id).changes(since):
         console.print(f"{row['created_at']} {row['asset_value']} {row['event']}")
+    _close(database)
+
+
+@click.group()
+def dashboard() -> None:
+    """Platform dashboard read-models and explainable risk score (spec 19)."""
+
+
+@dashboard.command("pages")
+@click.option("--role", default="admin")
+def dashboard_pages(role: str) -> None:
+    """List dashboard pages and whether the role may view them."""
+    from ..reporting.dashboard import index
+    for p in index(role):
+        mark = "yes" if p["allowed"] else "no"
+        console.print(f"{p['name']:<14} {p['title']:<16} allowed={mark}")
+
+
+@dashboard.command("show")
+@click.option("--program", "program_id", type=int, default=1)
+@click.option("--page", "name", default="overview")
+@click.option("--role", default="admin")
+@click.option("--search", "search", default=None)
+@click.option("--limit", type=int, default=None)
+@click.option("--offset", type=int, default=0)
+@click.option("--db", default="scanner.db")
+def dashboard_show(program_id: int, name: str, role: str, search: str | None,
+                   limit: int | None, offset: int, db: str) -> None:
+    """Render a dashboard page read model as JSON."""
+    from ..reporting.dashboard import page as dash_page
+    database = _database(db)
+    try:
+        model = dash_page(database, program_id, name, role,
+                          search=search, limit=limit, offset=offset)
+    except PermissionError as exc:
+        _close(database)
+        raise click.ClickException(str(exc))
+    except KeyError as exc:
+        _close(database)
+        raise click.ClickException(str(exc))
+    console.print_json(json.dumps(model, default=str))
+    _close(database)
+
+
+@dashboard.command("risk")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def dashboard_risk(program_id: int, db: str) -> None:
+    """Show the explainable program risk score and its factors."""
+    from ..reporting.dashboard import risk_score
+    database = _database(db)
+    rs = risk_score(database, program_id)
+    console.print(f"program {program_id} risk={rs.score} level={rs.level}")
+    for f in rs.factors:
+        console.print(f"  {f['factor']}: +{f['points']} {f['detail']}")
+    _close(database)
+
+
+@click.group()
+def analytics() -> None:
+    """Reporting & analytics: aggregates, trends, and exports (spec 20)."""
+
+
+@analytics.command("summary")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--start", default=None)
+@click.option("--end", default=None)
+@click.option("--db", default="scanner.db")
+def analytics_summary(program_id: int, start: str | None, end: str | None,
+                      db: str) -> None:
+    """Aggregate metrics and print a summary (also stores daily rows)."""
+    from ..reporting.analytics import AnalyticsEngine
+    database = _database(db)
+    engine = AnalyticsEngine.for_program(database, program_id)
+    engine.aggregate(program_id)
+    summary = engine.summary(program_id, start, end)
+    console.print_json(json.dumps(summary, default=str))
+    _close(database)
+
+
+@analytics.command("trend")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--metric", type=click.Choice(
+    ["assets", "findings", "confirmed", "risk_score"]), default="risk_score")
+@click.option("--start", default=None)
+@click.option("--end", default=None)
+@click.option("--db", default="scanner.db")
+def analytics_trend(program_id: int, metric: str, start: str | None,
+                    end: str | None, db: str) -> None:
+    """Print a time series for one metric."""
+    from ..reporting.analytics import AnalyticsEngine
+    database = _database(db)
+    engine = AnalyticsEngine.for_program(database, program_id)
+    if not database.list_analytics_daily(program_id, start, end):
+        engine.aggregate(program_id)
+    trend = engine.trend(program_id, metric, start, end)
+    for point in trend["series"]:
+        console.print(f"{point['date']} {point['value']}")
+    _close(database)
+
+
+@analytics.command("export")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--format", "fmt", type=click.Choice(["json", "csv"]),
+              default="json")
+@click.option("--start", default=None)
+@click.option("--end", default=None)
+@click.option("--out", "out", default=None)
+@click.option("--db", default="scanner.db")
+def analytics_export(program_id: int, fmt: str, start: str | None,
+                     end: str | None, out: str | None, db: str) -> None:
+    """Export analytics as JSON or CSV to stdout or a file."""
+    from ..reporting.analytics import AnalyticsEngine
+    database = _database(db)
+    engine = AnalyticsEngine.for_program(database, program_id)
+    if not database.list_analytics_daily(program_id, start, end):
+        engine.aggregate(program_id)
+    payload = engine.export(program_id, fmt, start, end)
+    if out:
+        Path(out).write_text(payload, encoding="utf-8")
+        console.print(f"wrote {out}")
+    else:
+        console.print(payload)
+    _close(database)
+
+
+@click.group()
+def quality() -> None:
+    """Security & quality controls self-audit, retention, legal hold (spec 21)."""
+
+
+@quality.command("audit")
+@click.option("--program", "program_id", type=int, default=1)
+@click.option("--config", "config_path", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def quality_audit(program_id: int, config_path: str, db: str) -> None:
+    """Run the controls-matrix self-audit and print pass/fail per control."""
+    from ..platform.quality import SecurityQualityAudit
+    from ..core.config import load_config
+    database = _database(db)
+    cfg = load_config(config_path)
+    report = SecurityQualityAudit.for_program(
+        database, program_id, cfg).run()
+    for c in report["controls"]:
+        mark = "PASS" if c["status"] == "pass" else "FAIL"
+        console.print(f"[{mark}] {c['area']:<12} {c['control']:<18} {c['detail']}")
+    console.print(f"overall={'PASS' if report['ok'] else 'FAIL'}")
+    _close(database)
+
+
+@quality.command("retention")
+@click.option("--days", type=int, required=True)
+@click.option("--no-hold", "legal_hold", flag_value=False, default=True)
+@click.option("--db", default="scanner.db")
+def quality_retention(days: int, legal_hold: bool, db: str) -> None:
+    """Purge data older than N days, honoring legal holds unless --no-hold."""
+    from ..platform.quality import RetentionEngine
+    database = _database(db)
+    result = RetentionEngine(database).purge(days, legal_hold=legal_hold)
+    console.print_json(json.dumps(result, default=str))
+    _close(database)
+
+
+@quality.command("hold")
+@click.argument("action", type=click.Choice(["add", "list", "remove"]))
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--asset", "asset_value", default=None)
+@click.option("--reason", default="")
+@click.option("--hold-id", "hold_id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def quality_hold(action: str, program_id: int | None, asset_value: str | None,
+                 reason: str, hold_id: int | None, db: str) -> None:
+    """Manage legal holds: add/list/remove (a held program is never purged)."""
+    database = _database(db)
+    if action == "add":
+        if program_id is None:
+            _close(database)
+            raise click.ClickException("--program is required for add")
+        hid = database.add_legal_hold(program_id, reason, asset_value)
+        console.print(f"hold {hid} added")
+    elif action == "list":
+        for h in database.list_legal_holds(program_id):
+            console.print(
+                f"{h['id']:<5} program={h['program_id']} "
+                f"asset={h['asset_value'] or '-'} reason={h['reason']}")
+    else:
+        if hold_id is None:
+            _close(database)
+            raise click.ClickException("--hold-id is required for remove")
+        ok = database.remove_legal_hold(hold_id)
+        console.print(f"hold {hold_id} removed" if ok else "not found")
     _close(database)

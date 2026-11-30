@@ -322,6 +322,179 @@ class API:
             except (ValueError, OSError) as exc:
                 return 400, {"error": str(exc)}
             return 201, {"evidence": row}
+        if method == "GET" and path == "/api/reports":
+            fid = (query.get("finding_id") or [None])[0]
+            from ..reporting.bugcrowd import BugcrowdReportBuilder
+            fid_int = int(fid) if fid else None
+            return 200, {"reports": self.db.list_finding_reports(
+                finding_id=fid_int)}
+        if method == "POST" and path == "/api/reports":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..reporting.bugcrowd import BugcrowdReportBuilder
+            b = body or {}
+            try:
+                finding = self.db.get_finding(int(b["finding_id"]))
+                if finding is None:
+                    return 404, {"error": "unknown finding"}
+                pid = finding.get("program_id") or int(b.get("program_id") or 1)
+                out = BugcrowdReportBuilder.for_program(
+                    self.db, pid).generate(
+                    int(b["finding_id"]), fmt=b.get("format"),
+                    template_name=b.get("template"))
+            except (ValueError, OSError) as exc:
+                return 400, {"error": str(exc)}
+            return 201, {"report": out}
+        if method == "GET" and path == "/api/tech":
+            pid = (query.get("program_id") or [None])[0]
+            category = (query.get("category") or [None])[0]
+            if pid:
+                asset_ids = {a["id"] for a in self.db.list_network_assets(
+                    int(pid))}
+                links = [r for r in self.db.list_tech_assets()
+                         if r["asset_id"] in asset_ids]
+                return 200, {"tech": links}
+            return 200, {"tech": self.db.list_technologies(category=category)}
+        if method == "GET" and path == "/api/kb":
+            pid = (query.get("program_id") or [None])[0]
+            kind = (query.get("kind") or [None])[0]
+            tag = (query.get("tag") or [None])[0]
+            q = (query.get("q") or [None])[0]
+            from ..platform.kb import KBStore
+            store = KBStore.for_program(
+                self.db, int(pid) if pid else 0)
+            if q:
+                return 200, {"kb": store.search(
+                    q, kind=kind, tag=tag,
+                    program_id=int(pid) if pid else None)}
+            return 200, {"kb": store.list(
+                kind=kind, tag=tag,
+                program_id=int(pid) if pid else None)}
+        if method == "POST" and path == "/api/kb":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.kb import KBStore
+            b = body or {}
+            entry = KBStore.for_program(
+                self.db, int(b.get("program_id") or 0)).add(
+                str(b.get("kind") or "note"), str(b.get("title") or ""),
+                str(b.get("body") or ""), tags=b.get("tags") or [],
+                program_id=b.get("program_id"),
+                finding_id=b.get("finding_id"), asset_id=b.get("asset_id"),
+                evidence_id=b.get("evidence_id"))
+            return 201, {"kb": entry}
+        if method == "GET" and path == "/api/automation":
+            pid = (query.get("program_id") or [None])[0]
+            wid = (query.get("workflow_id") or [None])[0]
+            if wid:
+                return 200, {"runs": self.db.list_auto_runs(int(wid))}
+            return 200, {"workflows": self.db.list_auto_workflows(
+                int(pid) if pid else None)}
+        if method == "POST" and path == "/api/automation":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.automation import AutomationEngine
+            b = body or {}
+            pid = int(b["program_id"])
+            engine = AutomationEngine.for_program(self.db, pid)
+            try:
+                if b.get("workflow_id"):
+                    out = engine.run(int(b["workflow_id"]),
+                                     resume=bool(b.get("resume", True)))
+                    return 201, {"run": out}
+                wf = engine.create_workflow(
+                    str(b.get("name") or "workflow"),
+                    b.get("definition") or {"steps": b.get("steps") or []})
+                out = engine.run(wf["id"], resume=False)
+                return 201, {"workflow": wf, "run": out}
+            except (ValueError, OSError) as exc:
+                return 400, {"error": str(exc)}
+        if method == "GET" and path == "/api/dashboard":
+            pid = int((query.get("program_id") or ["1"])[0])
+            name = (query.get("page") or ["overview"])[0]
+            search = (query.get("q") or [None])[0]
+            try:
+                limit = int((query.get("limit") or ["0"])[0]) or None
+            except ValueError:
+                limit = None
+            try:
+                offset = int((query.get("offset") or ["0"])[0])
+            except ValueError:
+                offset = 0
+            from ..reporting.dashboard import page as dash_page
+            try:
+                model = dash_page(self.db, pid, name, role,
+                                  search=search, limit=limit, offset=offset)
+            except PermissionError as exc:
+                return 403, {"error": str(exc)}
+            except KeyError as exc:
+                return 404, {"error": str(exc)}
+            return 200, model
+        if method == "GET" and path == "/api/analytics":
+            pid = int((query.get("program_id") or ["1"])[0])
+            start = (query.get("start") or [None])[0]
+            end = (query.get("end") or [None])[0]
+            metric = (query.get("metric") or [None])[0]
+            fmt = (query.get("format") or [None])[0]
+            from ..reporting.analytics import AnalyticsEngine
+            engine = AnalyticsEngine.for_program(self.db, pid)
+            try:
+                if fmt:
+                    return 200, {"export": engine.export(pid, fmt, start, end)}
+                if metric:
+                    return 200, engine.trend(pid, metric, start, end)
+                if (query.get("aggregate") or ["0"])[0] not in ("0", "", "false"):
+                    engine.aggregate(pid)
+                return 200, engine.summary(pid, start, end)
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
+        if method == "GET" and path == "/api/quality":
+            pid = int((query.get("program_id") or ["1"])[0])
+            from ..core.config import load_config
+            from ..platform.quality import SecurityQualityAudit
+            cfg = load_config("scanner/config.yaml")
+            return 200, SecurityQualityAudit.for_program(
+                self.db, pid, cfg).run()
+        if method == "POST" and path == "/api/quality/hold":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            b = body or {}
+            hid = self.db.add_legal_hold(
+                int(b["program_id"]), str(b.get("reason") or ""),
+                b.get("asset_value"))
+            return 201, {"hold_id": hid}
+        if method == "GET" and path == "/api/intelligence/records":
+            pid = int((query.get("program_id") or ["0"])[0])
+            kind = (query.get("kind") or [None])[0]
+            asset = (query.get("asset") or [None])[0]
+            return 200, {"records": self.db.list_intel(pid, kind, asset)}
+        if method == "GET" and path.startswith("/api/intelligence/assets/"):
+            asset = path[len("/api/intelligence/assets/"):]
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {
+                "records": self.db.list_intel(pid, asset_value=asset),
+                "dns": self.db.list_dns(asset),
+                "certs": self.db.list_certs(asset),
+                "tech": self.db.list_tech(asset)}
+        if method == "GET" and path == "/api/intelligence/graph":
+            from ..platform.intelligence import IntelStore
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, IntelStore.for_program(self.db, pid).graph()
+        if method == "GET" and path == "/api/intelligence/changes":
+            from ..platform.intelligence import IntelStore
+            pid = int((query.get("program_id") or ["0"])[0])
+            since = (query.get("since") or [None])[0]
+            return 200, {"changes": IntelStore.for_program(
+                self.db, pid).changes(since)}
+        if method == "GET" and path == "/api/intelligence/scores":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"scores": self.db.list_scores(pid)}
+        if method == "GET" and path == "/api/intelligence/picture":
+            from ..platform.attack_surface import AttackSurfaceEngine
+            pid = int((query.get("program_id") or ["1"])[0])
+            asset = (query.get("asset") or [None])[0]
+            return 200, AttackSurfaceEngine.for_program(
+                self.db, pid).picture(pid, asset)
         if method == "GET" and path == "/api/workflows":
             pid = int((query.get("program_id") or ["0"])[0])
             root = (query.get("root") or [""])[0]
@@ -1820,6 +1993,136 @@ def create_app(db: Database, auth, audit=None,
                 finding_id=body.get("finding_id"))}
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/reports")
+    def reports_list(finding_id: int | None = Query(default=None),
+                     user=Depends(require_key)):
+        return {"reports": db.list_finding_reports(finding_id=finding_id)}
+
+    @app.post("/api/reports", status_code=201)
+    def reports_generate(body: dict, user=Depends(require_perm("scan:run"))):
+        from .bugcrowd import BugcrowdReportBuilder
+        finding = db.get_finding(int(body["finding_id"]))
+        if finding is None:
+            raise HTTPException(status_code=404, detail="unknown finding")
+        pid = finding.get("program_id") or int(body.get("program_id") or 1)
+        try:
+            out = BugcrowdReportBuilder.for_program(db, pid).generate(
+                int(body["finding_id"]), fmt=body.get("format"),
+                template_name=body.get("template"))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"report": out}
+
+    @app.get("/api/tech")
+    def tech_list(program_id: int | None = Query(default=None),
+                  category: str | None = Query(default=None),
+                  user=Depends(require_key)):
+        if program_id is not None:
+            asset_ids = {a["id"] for a in db.list_network_assets(program_id)}
+            return {"tech": [r for r in db.list_tech_assets()
+                             if r["asset_id"] in asset_ids]}
+        return {"tech": db.list_technologies(category=category)}
+
+    @app.get("/api/kb")
+    def kb_list(program_id: int | None = Query(default=None),
+                kind: str | None = Query(default=None),
+                tag: str | None = Query(default=None),
+                q: str | None = Query(default=None),
+                user=Depends(require_key)):
+        from .kb import KBStore
+        store = KBStore.for_program(db, program_id or 0)
+        if q:
+            return {"kb": store.search(q, kind=kind, tag=tag,
+                                       program_id=program_id)}
+        return {"kb": store.list(kind=kind, tag=tag, program_id=program_id)}
+
+    @app.post("/api/kb", status_code=201)
+    def kb_add(body: dict, user=Depends(require_perm("scan:run"))):
+        from .kb import KBStore
+        entry = KBStore.for_program(db, int(body.get("program_id") or 0)).add(
+            str(body.get("kind") or "note"), str(body.get("title") or ""),
+            str(body.get("body") or ""), tags=body.get("tags") or [],
+            program_id=body.get("program_id"),
+            finding_id=body.get("finding_id"), asset_id=body.get("asset_id"),
+            evidence_id=body.get("evidence_id"))
+        return {"kb": entry}
+
+    @app.get("/api/automation")
+    def automation_list(program_id: int | None = Query(default=None),
+                        workflow_id: int | None = Query(default=None),
+                        user=Depends(require_key)):
+        if workflow_id is not None:
+            return {"runs": db.list_auto_runs(workflow_id)}
+        return {"workflows": db.list_auto_workflows(program_id)}
+
+    @app.post("/api/automation", status_code=201)
+    def automation_run(body: dict, user=Depends(require_perm("scan:run"))):
+        from .automation import AutomationEngine
+        engine = AutomationEngine.for_program(db, int(body["program_id"]))
+        try:
+            if body.get("workflow_id"):
+                return {"run": engine.run(int(body["workflow_id"]),
+                                          resume=bool(body.get("resume", True)))}
+            wf = engine.create_workflow(
+                str(body.get("name") or "workflow"),
+                body.get("definition") or {"steps": body.get("steps") or []})
+            return {"workflow": wf, "run": engine.run(wf["id"], resume=False)}
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/dashboard")
+    def dashboard_page(program_id: int = Query(default=1),
+                       page: str = Query(default="overview"),
+                       q: str | None = Query(default=None),
+                       limit: int | None = Query(default=None),
+                       offset: int = Query(default=0),
+                       user=Depends(require_key)):
+        from .reporting.dashboard import page as dash_page
+        try:
+            return dash_page(db, program_id, page,
+                             getattr(user, "role", "viewer"),
+                             search=q, limit=limit, offset=offset)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.get("/api/analytics")
+    def analytics_get(program_id: int = Query(default=1),
+                      start: str | None = Query(default=None),
+                      end: str | None = Query(default=None),
+                      metric: str | None = Query(default=None),
+                      format: str | None = Query(default=None),
+                      aggregate: int = Query(default=0),
+                      user=Depends(require_key)):
+        from .reporting.analytics import AnalyticsEngine
+        engine = AnalyticsEngine.for_program(db, program_id)
+        try:
+            if format:
+                return {"export": engine.export(program_id, format, start, end)}
+            if metric:
+                return engine.trend(program_id, metric, start, end)
+            if aggregate:
+                engine.aggregate(program_id)
+            return engine.summary(program_id, start, end)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/quality")
+    def quality_audit(program_id: int = Query(default=1),
+                      user=Depends(require_key)):
+        from .quality import SecurityQualityAudit
+        from ..core.config import load_config
+        cfg = load_config("scanner/config.yaml")
+        return SecurityQualityAudit.for_program(db, program_id, cfg).run()
+
+    @app.post("/api/quality/hold", status_code=201)
+    def quality_hold(body: dict, user=Depends(require_perm("scan:run"))):
+        hid = db.add_legal_hold(int(body["program_id"]),
+                                str(body.get("reason") or ""),
+                                body.get("asset_value"))
+        return {"hold_id": hid}
 
     @app.get("/api/scans")
     def scans(domain_id: int | None = Query(default=None),

@@ -200,6 +200,193 @@ class EvidenceChain(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class ReportTemplate(Base):
+    __tablename__ = "report_templates"
+    __table_args__ = (Index("ix_reporttemplate_name", "name"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    version: Mapped[str] = mapped_column(String, default="1")
+    format: Mapped[str] = mapped_column(String, default="md")
+    body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class FindingReport(Base):
+    __tablename__ = "finding_reports"
+    __table_args__ = (Index("ix_findingreport_finding", "finding_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    finding_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    format: Mapped[str] = mapped_column(String, default="md")
+    template: Mapped[str] = mapped_column(String, default="bugcrowd")
+    path: Mapped[str] = mapped_column(String, default="")
+    sha256: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Technology(Base):
+    __tablename__ = "technologies"
+    __table_args__ = (Index("ix_technology_name", "name"),
+                      Index("ix_technology_category", "category"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    category: Mapped[str] = mapped_column(String, default="")
+    version: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    risk: Mapped[str] = mapped_column(String, default="informational")
+    recommendation: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TechAsset(Base):
+    __tablename__ = "tech_assets"
+    __table_args__ = (Index("ix_techasset_asset", "asset_id"),
+                      Index("ix_techasset_tech", "technology_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    technology_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class TechRule(Base):
+    __tablename__ = "tech_rules"
+    __table_args__ = (Index("ix_techrule_name", "name"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    category: Mapped[str] = mapped_column(String, default="")
+    signature: Mapped[str] = mapped_column(Text, default="{}")
+    risk: Mapped[str] = mapped_column(String, default="informational")
+    recommendation: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class KBEntry(Base):
+    __tablename__ = "kb_entries"
+    __table_args__ = (Index("ix_kbentry_kind", "kind"),
+                      Index("ix_kbentry_program", "program_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="note")
+    title: Mapped[str] = mapped_column(String, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    encrypted: Mapped[bool] = mapped_column(Boolean, default=False)
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class KBLink(Base):
+    __tablename__ = "kb_links"
+    __table_args__ = (Index("ix_kblink_entry", "entry_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entry_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    finding_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class KBAttachment(Base):
+    __tablename__ = "kb_attachments"
+    __table_args__ = (Index("ix_kbattach_entry", "entry_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entry_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    evidence_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AutoWorkflow(Base):
+    __tablename__ = "auto_workflows"
+    __table_args__ = (Index("ix_autowf_program", "program_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    definition: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[str] = mapped_column(String, default="active")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AutoWorkflowRun(Base):
+    __tablename__ = "auto_workflow_runs"
+    __table_args__ = (Index("ix_autowfrun_workflow", "workflow_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workflow_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="pending")
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    stats: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class AutoWorkflowStep(Base):
+    __tablename__ = "auto_workflow_steps"
+    __table_args__ = (Index("ix_autowfstep_run", "run_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    step: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    output: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AutoSchedule(Base):
+    __tablename__ = "auto_schedules"
+    __table_args__ = (Index("ix_autosched_workflow", "workflow_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workflow_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    cron: Mapped[str] = mapped_column(String, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AnalyticsDaily(Base):
+    __tablename__ = "analytics_daily"
+    __table_args__ = (Index("ix_analytics_daily_prog_date",
+                            "program_id", "date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    date: Mapped[str] = mapped_column(String, nullable=False)
+    assets: Mapped[int] = mapped_column(Integer, default=0)
+    findings: Mapped[int] = mapped_column(Integer, default=0)
+    confirmed: Mapped[int] = mapped_column(Integer, default=0)
+    risk_score: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AnalyticsTech(Base):
+    __tablename__ = "analytics_tech"
+    __table_args__ = (Index("ix_analytics_tech_prog_date",
+                            "program_id", "date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    date: Mapped[str] = mapped_column(String, nullable=False)
+    technology: Mapped[str] = mapped_column(String, nullable=False)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AnalyticsSeverity(Base):
+    __tablename__ = "analytics_severity"
+    __table_args__ = (Index("ix_analytics_sev_prog_date",
+                            "program_id", "date"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    date: Mapped[str] = mapped_column(String, nullable=False)
+    severity: Mapped[str] = mapped_column(String, nullable=False)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class LegalHold(Base):
+    __tablename__ = "legal_holds"
+    __table_args__ = (Index("ix_legalhold_program", "program_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_value: Mapped[str | None] = mapped_column(String, nullable=True)
+    reason: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class Fingerprint(Base):
     __tablename__ = "fingerprints"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1781,7 +1968,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "24"
+SCHEMA_VERSION = "30"
 
 
 class Database:
@@ -5474,6 +5661,526 @@ class Database:
                      "prev_hash": r.prev_hash, "hash": r.hash,
                      "created_at": r.created_at} for r in rows]
 
+    # ---- bugcrowd report generation (spec 15) ----------------------------
+
+    def create_report_template(self, name: str, body: str, version: str = "1",
+                               fmt: str = "md") -> int:
+        with self.session() as s:
+            row = ReportTemplate(name=name, version=version, format=fmt,
+                                 body=body)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_report_templates(self, limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ReportTemplate)
+                             .order_by(ReportTemplate.id.asc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "name": r.name, "version": r.version,
+                     "format": r.format, "body": r.body,
+                     "created_at": r.created_at} for r in rows]
+
+    def get_report_template(self, name: str) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(ReportTemplate)
+                            .where(ReportTemplate.name == name)
+                            .order_by(ReportTemplate.id.desc())).scalars().first()
+            if not row:
+                return None
+            return {"id": row.id, "name": row.name, "version": row.version,
+                    "format": row.format, "body": row.body,
+                    "created_at": row.created_at}
+
+    def create_finding_report(self, finding_id: int, fmt: str, template: str,
+                              path: str, sha256: str) -> int:
+        with self.session() as s:
+            row = FindingReport(finding_id=finding_id, format=fmt,
+                                template=template, path=path, sha256=sha256)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_finding_reports(self, finding_id: int | None = None,
+                             limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(FindingReport)
+            if finding_id is not None:
+                stmt = stmt.where(FindingReport.finding_id == finding_id)
+            rows = s.execute(stmt.order_by(FindingReport.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "finding_id": r.finding_id, "format": r.format,
+                     "template": r.template, "path": r.path,
+                     "sha256": r.sha256, "created_at": r.created_at}
+                    for r in rows]
+
+    def get_finding_report(self, report_id: int) -> dict | None:
+        with self.session() as s:
+            r = s.get(FindingReport, report_id)
+            if not r:
+                return None
+            return {"id": r.id, "finding_id": r.finding_id, "format": r.format,
+                    "template": r.template, "path": r.path,
+                    "sha256": r.sha256, "created_at": r.created_at}
+
+    # ---- technology intelligence (spec 16) -------------------------------
+
+    def upsert_technology(self, name: str, category: str = "",
+                          version: str = "", source: str = "",
+                          confidence: int = 50, risk: str = "informational",
+                          recommendation: str = "") -> int:
+        with self.session() as s:
+            row = s.execute(select(Technology).where(
+                Technology.name == name,
+                Technology.category == category,
+                Technology.version == version)).scalar_one_or_none()
+            if row:
+                row.source = source or row.source
+                row.confidence = max(row.confidence, int(confidence))
+                row.risk = risk or row.risk
+                row.recommendation = recommendation or row.recommendation
+                s.commit()
+                return row.id
+            row = Technology(name=name, category=category, version=version,
+                             source=source, confidence=int(confidence),
+                             risk=risk, recommendation=recommendation)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def link_tech_asset(self, asset_id: int, technology_id: int,
+                        evidence: str = "") -> int:
+        with self.session() as s:
+            existing = s.execute(select(TechAsset).where(
+                TechAsset.asset_id == asset_id,
+                TechAsset.technology_id == technology_id)).scalar_one_or_none()
+            if existing:
+                if evidence:
+                    existing.evidence = evidence
+                    s.commit()
+                return existing.id
+            row = TechAsset(asset_id=asset_id, technology_id=technology_id,
+                            evidence=evidence)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_technologies(self, category: str | None = None,
+                          limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(Technology)
+            if category:
+                stmt = stmt.where(Technology.category == category)
+            rows = s.execute(stmt.order_by(Technology.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "name": r.name, "category": r.category,
+                     "version": r.version, "source": r.source,
+                     "confidence": r.confidence, "risk": r.risk,
+                     "recommendation": r.recommendation,
+                     "created_at": r.created_at} for r in rows]
+
+    def list_tech_assets(self, asset_id: int | None = None,
+                         limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(TechAsset)
+            if asset_id is not None:
+                stmt = stmt.where(TechAsset.asset_id == asset_id)
+            links = s.execute(stmt.order_by(TechAsset.id.desc())
+                              .limit(limit)).scalars().all()
+            out = []
+            for link in links:
+                tech = s.get(Technology, link.technology_id)
+                out.append({"id": link.id, "asset_id": link.asset_id,
+                            "technology_id": link.technology_id,
+                            "name": tech.name if tech else "",
+                            "category": tech.category if tech else "",
+                            "version": tech.version if tech else "",
+                            "risk": tech.risk if tech else "",
+                            "evidence": link.evidence,
+                            "created_at": link.created_at})
+            return out
+
+    def create_tech_rule(self, name: str, category: str, signature: dict,
+                         risk: str = "informational",
+                         recommendation: str = "") -> int:
+        with self.session() as s:
+            row = TechRule(name=name, category=category,
+                           signature=json.dumps(signature or {}),
+                           risk=risk, recommendation=recommendation)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_tech_rules(self, limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(TechRule)
+                             .order_by(TechRule.id.asc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "name": r.name, "category": r.category,
+                     "signature": json.loads(r.signature or "{}"),
+                     "risk": r.risk, "recommendation": r.recommendation,
+                     "created_at": r.created_at} for r in rows]
+
+    # ---- research knowledge base (spec 17) -------------------------------
+
+    def create_kb_entry(self, kind: str, title: str, body: str,
+                        program_id: int | None = None, tags: list | None = None,
+                        encrypted: bool = False) -> int:
+        with self.session() as s:
+            row = KBEntry(program_id=program_id, kind=kind, title=title,
+                          body=body, encrypted=bool(encrypted),
+                          tags=json.dumps(tags or []))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def get_kb_entry(self, entry_id: int) -> dict | None:
+        with self.session() as s:
+            r = s.get(KBEntry, entry_id)
+            if not r:
+                return None
+            return {"id": r.id, "program_id": r.program_id, "kind": r.kind,
+                    "title": r.title, "body": r.body, "encrypted": r.encrypted,
+                    "tags": json.loads(r.tags or "[]"),
+                    "created_at": r.created_at, "updated_at": r.updated_at}
+
+    def list_kb_entries(self, kind: str | None = None,
+                        program_id: int | None = None, tag: str | None = None,
+                        limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(KBEntry)
+            if kind:
+                stmt = stmt.where(KBEntry.kind == kind)
+            if program_id is not None:
+                stmt = stmt.where(KBEntry.program_id == program_id)
+            rows = s.execute(stmt.order_by(KBEntry.id.desc())
+                             .limit(limit)).scalars().all()
+            out = [{"id": r.id, "program_id": r.program_id, "kind": r.kind,
+                    "title": r.title, "body": r.body, "encrypted": r.encrypted,
+                    "tags": json.loads(r.tags or "[]"),
+                    "created_at": r.created_at, "updated_at": r.updated_at}
+                   for r in rows]
+        if tag:
+            out = [r for r in out if tag in (r.get("tags") or [])]
+        return out
+
+    def update_kb_entry(self, entry_id: int, fields: dict) -> dict | None:
+        allowed = {"kind", "title", "body", "tags", "program_id"}
+        with self.session() as s:
+            r = s.get(KBEntry, entry_id)
+            if not r:
+                return None
+            for key, value in fields.items():
+                if key in allowed and value is not None:
+                    if key == "tags":
+                        value = json.dumps(value)
+                    setattr(r, key, value)
+            r.updated_at = _now()
+            s.commit()
+            return self.get_kb_entry(entry_id)
+
+    def delete_kb_entry(self, entry_id: int) -> bool:
+        with self.session() as s:
+            r = s.get(KBEntry, entry_id)
+            if not r:
+                return False
+            s.delete(r)
+            s.commit()
+            return True
+
+    def link_kb(self, entry_id: int, finding_id: int | None = None,
+                asset_id: int | None = None) -> int:
+        with self.session() as s:
+            row = KBLink(entry_id=entry_id, finding_id=finding_id,
+                         asset_id=asset_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_kb_links(self, entry_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(KBLink).where(KBLink.entry_id == entry_id)
+                             .order_by(KBLink.id)).scalars().all()
+            return [{"id": r.id, "entry_id": r.entry_id,
+                     "finding_id": r.finding_id, "asset_id": r.asset_id,
+                     "created_at": r.created_at} for r in rows]
+
+    def attach_kb_evidence(self, entry_id: int, evidence_id: int) -> int:
+        with self.session() as s:
+            row = KBAttachment(entry_id=entry_id, evidence_id=evidence_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_kb_attachments(self, entry_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(KBAttachment).where(
+                KBAttachment.entry_id == entry_id)
+                .order_by(KBAttachment.id)).scalars().all()
+            return [{"id": r.id, "entry_id": r.entry_id,
+                     "evidence_id": r.evidence_id,
+                     "created_at": r.created_at} for r in rows]
+
+    # ---- automation workflow engine (spec 18) ----------------------------
+
+    def create_auto_workflow(self, program_id: int, name: str,
+                             definition: dict) -> int:
+        with self.session() as s:
+            row = AutoWorkflow(program_id=program_id, name=name,
+                               definition=json.dumps(definition or {}))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def get_auto_workflow(self, workflow_id: int) -> dict | None:
+        with self.session() as s:
+            r = s.get(AutoWorkflow, workflow_id)
+            if not r:
+                return None
+            return {"id": r.id, "program_id": r.program_id, "name": r.name,
+                    "definition": json.loads(r.definition or "{}"),
+                    "status": r.status, "created_at": r.created_at}
+
+    def list_auto_workflows(self, program_id: int | None = None,
+                            limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AutoWorkflow)
+            if program_id is not None:
+                stmt = stmt.where(AutoWorkflow.program_id == program_id)
+            rows = s.execute(stmt.order_by(AutoWorkflow.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "name": r.name,
+                     "definition": json.loads(r.definition or "{}"),
+                     "status": r.status, "created_at": r.created_at}
+                    for r in rows]
+
+    def create_auto_run(self, workflow_id: int, status: str = "pending") -> int:
+        with self.session() as s:
+            row = AutoWorkflowRun(workflow_id=workflow_id, status=status)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def finish_auto_run(self, run_id: int, status: str,
+                        stats: dict | None = None) -> None:
+        with self.session() as s:
+            r = s.get(AutoWorkflowRun, run_id)
+            if r:
+                r.status = status
+                r.finished_at = _now()
+                r.stats = json.dumps(stats or {}, default=str)
+                s.commit()
+
+    def list_auto_runs(self, workflow_id: int | None = None,
+                       limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AutoWorkflowRun)
+            if workflow_id is not None:
+                stmt = stmt.where(AutoWorkflowRun.workflow_id == workflow_id)
+            rows = s.execute(stmt.order_by(AutoWorkflowRun.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "workflow_id": r.workflow_id, "status": r.status,
+                     "started_at": r.started_at, "finished_at": r.finished_at,
+                     "stats": json.loads(r.stats or "{}")} for r in rows]
+
+    def add_auto_step(self, run_id: int, step: str, status: str = "pending",
+                      attempts: int = 0, output: dict | None = None) -> int:
+        with self.session() as s:
+            row = AutoWorkflowStep(run_id=run_id, step=step, status=status,
+                                   attempts=attempts,
+                                   output=json.dumps(output or {}, default=str))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def update_auto_step(self, step_id: int, status: str,
+                         attempts: int | None = None,
+                         output: dict | None = None) -> None:
+        with self.session() as s:
+            r = s.get(AutoWorkflowStep, step_id)
+            if not r:
+                return
+            r.status = status
+            if attempts is not None:
+                r.attempts = attempts
+            if output is not None:
+                r.output = json.dumps(output, default=str)
+            s.commit()
+
+    def list_auto_steps(self, run_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AutoWorkflowStep)
+                             .where(AutoWorkflowStep.run_id == run_id)
+                             .order_by(AutoWorkflowStep.id)).scalars().all()
+            return [{"id": r.id, "run_id": r.run_id, "step": r.step,
+                     "status": r.status, "attempts": r.attempts,
+                     "output": json.loads(r.output or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def create_auto_schedule(self, workflow_id: int, cron: str,
+                             enabled: bool = True) -> int:
+        with self.session() as s:
+            row = AutoSchedule(workflow_id=workflow_id, cron=cron,
+                               enabled=bool(enabled))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_auto_schedules(self, workflow_id: int | None = None,
+                            limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AutoSchedule)
+            if workflow_id is not None:
+                stmt = stmt.where(AutoSchedule.workflow_id == workflow_id)
+            rows = s.execute(stmt.order_by(AutoSchedule.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "workflow_id": r.workflow_id, "cron": r.cron,
+                     "enabled": r.enabled, "created_at": r.created_at}
+                    for r in rows]
+
+    def upsert_analytics_daily(self, program_id: int, date: str, assets: int,
+                               findings: int, confirmed: int,
+                               risk_score: int) -> int:
+        with self.session() as s:
+            row = s.execute(select(AnalyticsDaily).where(
+                AnalyticsDaily.program_id == program_id,
+                AnalyticsDaily.date == date)).scalar_one_or_none()
+            if row is None:
+                row = AnalyticsDaily(program_id=program_id, date=date)
+                s.add(row)
+            row.assets = int(assets)
+            row.findings = int(findings)
+            row.confirmed = int(confirmed)
+            row.risk_score = int(risk_score)
+            s.commit()
+            return row.id
+
+    def list_analytics_daily(self, program_id: int, start: str | None = None,
+                             end: str | None = None,
+                             limit: int = 3650) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AnalyticsDaily).where(
+                AnalyticsDaily.program_id == program_id)
+            if start:
+                stmt = stmt.where(AnalyticsDaily.date >= start)
+            if end:
+                stmt = stmt.where(AnalyticsDaily.date <= end)
+            rows = s.execute(stmt.order_by(AnalyticsDaily.date)
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "date": r.date,
+                     "assets": r.assets, "findings": r.findings,
+                     "confirmed": r.confirmed, "risk_score": r.risk_score}
+                    for r in rows]
+
+    def upsert_analytics_tech(self, program_id: int, date: str,
+                              technology: str, count: int) -> int:
+        with self.session() as s:
+            row = s.execute(select(AnalyticsTech).where(
+                AnalyticsTech.program_id == program_id,
+                AnalyticsTech.date == date,
+                AnalyticsTech.technology == technology)).scalar_one_or_none()
+            if row is None:
+                row = AnalyticsTech(program_id=program_id, date=date,
+                                    technology=technology)
+                s.add(row)
+            row.count = int(count)
+            s.commit()
+            return row.id
+
+    def list_analytics_tech(self, program_id: int, start: str | None = None,
+                            end: str | None = None,
+                            limit: int = 100000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AnalyticsTech).where(
+                AnalyticsTech.program_id == program_id)
+            if start:
+                stmt = stmt.where(AnalyticsTech.date >= start)
+            if end:
+                stmt = stmt.where(AnalyticsTech.date <= end)
+            rows = s.execute(stmt.order_by(AnalyticsTech.date)
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "date": r.date,
+                     "technology": r.technology, "count": r.count}
+                    for r in rows]
+
+    def upsert_analytics_severity(self, program_id: int, date: str,
+                                  severity: str, count: int) -> int:
+        with self.session() as s:
+            row = s.execute(select(AnalyticsSeverity).where(
+                AnalyticsSeverity.program_id == program_id,
+                AnalyticsSeverity.date == date,
+                AnalyticsSeverity.severity == severity)).scalar_one_or_none()
+            if row is None:
+                row = AnalyticsSeverity(program_id=program_id, date=date,
+                                        severity=severity)
+                s.add(row)
+            row.count = int(count)
+            s.commit()
+            return row.id
+
+    def list_analytics_severity(self, program_id: int, start: str | None = None,
+                                end: str | None = None,
+                                limit: int = 100000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AnalyticsSeverity).where(
+                AnalyticsSeverity.program_id == program_id)
+            if start:
+                stmt = stmt.where(AnalyticsSeverity.date >= start)
+            if end:
+                stmt = stmt.where(AnalyticsSeverity.date <= end)
+            rows = s.execute(stmt.order_by(AnalyticsSeverity.date)
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "date": r.date,
+                     "severity": r.severity, "count": r.count}
+                    for r in rows]
+
+    def add_legal_hold(self, program_id: int, reason: str = "",
+                       asset_value: str | None = None) -> int:
+        with self.session() as s:
+            row = LegalHold(program_id=program_id, reason=reason,
+                            asset_value=asset_value)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_legal_holds(self, program_id: int | None = None) -> list[dict]:
+        with self.session() as s:
+            stmt = select(LegalHold)
+            if program_id is not None:
+                stmt = stmt.where(LegalHold.program_id == program_id)
+            rows = s.execute(stmt.order_by(LegalHold.id.desc())).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "asset_value": r.asset_value, "reason": r.reason,
+                     "created_at": r.created_at} for r in rows]
+
+    def remove_legal_hold(self, hold_id: int) -> bool:
+        with self.session() as s:
+            row = s.get(LegalHold, hold_id)
+            if row is None:
+                return False
+            s.delete(row)
+            s.commit()
+            return True
+
+    def is_legal_hold(self, program_id: int,
+                      asset_value: str | None = None) -> bool:
+        with self.session() as s:
+            stmt = select(LegalHold.id).where(LegalHold.program_id == program_id)
+            rows = s.execute(stmt).scalars().all()
+            if not rows:
+                return False
+            if asset_value is None:
+                return True
+            holds = s.execute(select(LegalHold).where(
+                LegalHold.program_id == program_id)).scalars().all()
+            return any(h.asset_value in (None, asset_value) for h in holds)
+
+    def held_program_ids(self) -> list[int]:
+        with self.session() as s:
+            rows = s.execute(select(LegalHold.program_id).where(
+                LegalHold.asset_value.is_(None))).scalars().all()
+            return sorted(set(rows))
+
     def list_finding_comments(self, finding_id: int) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(FindingComment).where(
@@ -5697,11 +6404,13 @@ class Database:
         with self.engine.connect() as conn:
             conn.exec_driver_sql("VACUUM")
 
-    def purge_old_scans(self, retention_days: int, keep_subdomains: bool = True) -> dict:
+    def purge_old_scans(self, retention_days: int, keep_subdomains: bool = True,
+                        exclude_program_ids: list[int] | None = None) -> dict:
         """Delete scans (and optionally their findings) older than ``retention_days``.
 
         Returns a summary of what was removed. Subdomains are retained by default so
-        the asset inventory history is preserved.
+        the asset inventory history is preserved. Programs in ``exclude_program_ids``
+        (e.g. under legal hold) are skipped entirely.
         """
         if retention_days < 0:
             raise ValueError("retention_days must be >= 0")
@@ -5710,7 +6419,10 @@ class Database:
         ).isoformat()
         removed = {"scans": 0, "findings": 0}
         with self.session() as s:
-            old = s.execute(select(Scan).where(Scan.started_at < cutoff)).scalars().all()
+            stmt = select(Scan).where(Scan.started_at < cutoff)
+            if exclude_program_ids:
+                stmt = stmt.where(Scan.program_id.notin_(exclude_program_ids))
+            old = s.execute(stmt).scalars().all()
             ids = [sc.id for sc in old]
             if ids:
                 from sqlalchemy import delete

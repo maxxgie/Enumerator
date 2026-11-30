@@ -398,7 +398,7 @@ python -m scanner.main validate report --report scan.json
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (313)
+python -m pytest tests/ -q          # full suite (347)
 python -m pytest tests/test_phase8.py -q
 ```
 
@@ -440,6 +440,54 @@ python -m scanner.main reports compare --previous reports/scan_a.json --current 
 python -m scanner.main reports approve 1 --approver alice --dir reports --db scanner.db
 python -m scanner.main reports sign 1 --dir reports --db scanner.db
 python -m scanner.main reports verify 1 --dir reports --db scanner.db
+
+# Bugcrowd per-finding report (spec 15)
+python -m scanner.main report generate --finding 42 --format md --db scanner.db
+python -m scanner.main report generate --finding 42 --format html --db scanner.db
+python -m scanner.main report template list --db scanner.db
+python -m scanner.main report template add --name custom --body-file tpl.md --db scanner.db
+
+# Technology intelligence (spec 16)
+python -m scanner.main tech detect --program 1 --db scanner.db
+python -m scanner.main tech detect --program 1 --asset-id 5 --file resp.txt --db scanner.db
+python -m scanner.main tech list --db scanner.db
+python -m scanner.main tech list --program 1 --db scanner.db
+
+# Research knowledge base (spec 17)
+python -m scanner.main kb add --kind payload --title "SQLi" --tags sqli --body "' OR 1=1 --" --db scanner.db
+python -m scanner.main kb list --tag sqli --db scanner.db
+python -m scanner.main kb show 1 --db scanner.db
+python -m scanner.main kb search "169.254" --db scanner.db
+python -m scanner.main kb link 1 --finding-id 42 --db scanner.db
+python -m scanner.main kb export --out reports/kb_export --db scanner.db
+
+# Automation workflow engine (spec 18)
+python -m scanner.main workflow create --program 1 --name pipeline --steps recon,assets,crawl,http,js,api,vuln,validate,report --db scanner.db
+python -m scanner.main workflow run --workflow 1 --db scanner.db
+python -m scanner.main workflow list --program 1 --db scanner.db
+python -m scanner.main workflow logs 1 --db scanner.db
+python -m scanner.main workflow schedule add --workflow 1 --cron "0 * * * *" --db scanner.db
+
+# Platform dashboard (spec 19)
+python -m scanner.main dashboard pages --role admin
+python -m scanner.main dashboard show --program 1 --page findings --limit 25 --db scanner.db
+python -m scanner.main dashboard risk --program 1 --db scanner.db
+
+# Reporting & analytics (spec 20)
+python -m scanner.main analytics summary --program 1 --db scanner.db
+python -m scanner.main analytics trend --program 1 --metric risk_score --db scanner.db
+python -m scanner.main analytics export --program 1 --format csv --out reports/analytics.csv --db scanner.db
+
+# Security & quality controls (spec 21)
+python -m scanner.main quality audit --program 1 --db scanner.db
+python -m scanner.main quality retention --days 365 --db scanner.db
+python -m scanner.main quality hold add --program 1 --reason litigation --db scanner.db
+python -m scanner.main quality hold list --program 1 --db scanner.db
+python -m scanner.main quality hold remove --hold-id 1 --db scanner.db
+
+# Attack Surface Intelligence (spec 22)
+python -m scanner.main intelligence picture --program 1 --asset api.example.com --db scanner.db
+python -m scanner.main intelligence run --program 1 --target example.com --db scanner.db
 
 # Timeline and derived attack paths
 python -m scanner.main timeline list --program 1 --db scanner.db

@@ -69,5 +69,5 @@ replaced.
 ## Verification
 
 - `python -m compileall -q scanner tests`
-- `python -m pytest -q` → `313 passed`
+- `python -m pytest -q` → `347 passed`
 - Existing `scan`, `network`, `email`, `asset`, `js`, `http`, `api`, `access`, `auth`, `vuln`, `validate`, and `browser` command groups still load.

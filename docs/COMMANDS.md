@@ -83,7 +83,11 @@ python -m scanner.main serve --db scanner.db --port 8000
 | GET | `/api/severity` | Severity breakdown |
 | GET | `/api/providers` | Fingerprint providers |
 | GET | `/api/domains` | Domains |
-| GET | `/api/assets` | Assets |
+| GET | `/api/assets` | Assets (type/status/tag/min_criticality filters) |
+| GET | `/api/assets/{asset_id}` | One asset |
+| GET | `/api/assets/{asset_id}/relations` | Asset relationships |
+| GET | `/api/assets/{asset_id}/history` | Asset history and timeline |
+| GET | `/api/assets/{asset_id}/evidence?out_dir=...` | Write asset evidence bundle |
 | GET | `/api/findings` | Findings |
 | GET | `/api/findings/{finding_id}` | One finding |
 | GET | `/api/scans` | Scans |
@@ -297,7 +301,7 @@ See `docs/CRAWLER.md` for the full crawler CLI/API reference.
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (210)
+python -m pytest tests/ -q          # full suite (215)
 python -m pytest tests/test_phase8.py -q
 ```
 
@@ -395,6 +399,16 @@ Environment variables:
 | `program member add --program 1 --user 2 --role researcher --actor-id 1` | Lead-only invite |
 | `program export 1 --out program.json` | Export program profile JSON |
 | `scan TARGET --program 1 --user-id 1 --authorize` | Program-scoped scan with RBAC and status gate |
+| `asset add --program 1 --value api.example.com --type api` | Create or update an asset |
+| `asset list --program 1 --tag admin --min-criticality 80` | Filter assets by type/status/tag/criticality |
+| `asset show --program 1 --value api.example.com` | Asset tags, relations, and history |
+| `asset tag --program 1 --value api.example.com --tag admin` | Add a source-attributed tag |
+| `asset criticality --program 1 --value api.example.com --score 90` | Set criticality/owner/status |
+| `asset relations --program 1 --value api.example.com` | List CNAME/IP/cert/dependency links |
+| `asset history --program 1 --value api.example.com` | Query asset timeline |
+| `asset enrich --program 1 --root example.com` | Passive cloud/CDN/tech/criticality enrichment |
+| `asset evidence --program 1 --value api.example.com --out-dir ev` | Snapshot, cert PEM, DNS diff, graph JSON/CSV |
+| `asset export --program 1 --format csv --output assets.csv` | Export graph JSON/CSV |
 | `intelligence ingest --program 1 --results results.json` | Normalize scan results into intelligence records |
 | `intelligence score --program 1 --asset api.example.com` | Explainable asset risk score |
 | `intelligence graph --program 1 --out graph.json` | Relationship graph |

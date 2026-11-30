@@ -993,6 +993,7 @@ class TechnologyStack(Base):
 class DnsRecord(Base):
     __tablename__ = "dns_records"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_value: Mapped[str] = mapped_column(String, nullable=False)
     record_type: Mapped[str] = mapped_column(String, nullable=False)
     name: Mapped[str] = mapped_column(String, default="")
@@ -1006,6 +1007,7 @@ class DnsRecord(Base):
 class CertRecord(Base):
     __tablename__ = "cert_records"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_value: Mapped[str] = mapped_column(String, nullable=False)
     serial: Mapped[str] = mapped_column(String, default="")
     subject: Mapped[str] = mapped_column(String, default="")
@@ -1014,6 +1016,7 @@ class CertRecord(Base):
     not_before: Mapped[str] = mapped_column(String, default="")
     not_after: Mapped[str] = mapped_column(String, default="")
     sha256: Mapped[str] = mapped_column(String, default="")
+    pem: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String, default="tls")
     observed_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -1034,6 +1037,8 @@ class AssetRelation(Base):
     __tablename__ = "asset_relations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    src_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dst_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     src_type: Mapped[str] = mapped_column(String)
     src_value: Mapped[str] = mapped_column(String)
     dst_type: Mapped[str] = mapped_column(String)
@@ -1047,6 +1052,7 @@ class AssetTimeline(Base):
     __tablename__ = "asset_timeline"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_value: Mapped[str] = mapped_column(String)
     event: Mapped[str] = mapped_column(String)
     old_value: Mapped[str] = mapped_column(Text, default="")
@@ -1080,6 +1086,7 @@ class Target(Base):
     owner: Mapped[str] = mapped_column(String, default="")
     criticality: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String, default="active")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
     details: Mapped[str] = mapped_column(Text, default="{}")
     first_seen: Mapped[str] = mapped_column(String, default=_now)
     last_seen: Mapped[str] = mapped_column(String, default=_now)
@@ -1091,6 +1098,7 @@ class AssetTag(Base):
                                        "source"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_value: Mapped[str] = mapped_column(String, nullable=False)
     tag: Mapped[str] = mapped_column(String, nullable=False)
     source: Mapped[str] = mapped_column(String, default="manual")
@@ -1103,6 +1111,7 @@ class AssetHistory(Base):
                             "asset_value"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_value: Mapped[str] = mapped_column(String, nullable=False)
     event: Mapped[str] = mapped_column(String, nullable=False)
     payload: Mapped[str] = mapped_column(Text, default="{}")
@@ -1387,14 +1396,23 @@ class Database:
         from sqlalchemy import inspect, text
         inspector = inspect(self.engine)
         existing = set(inspector.get_table_names())
-        additions = {
-            "programs": ("scope_version", "INTEGER DEFAULT 1"),
-            "scans": ("program_id", "INTEGER"),
-            "security_evidence": ("program_id", "INTEGER"),
-            "evidence_attachments": ("program_id", "INTEGER"),
-        }
+        additions = [
+            ("programs", "scope_version", "INTEGER DEFAULT 1"),
+            ("scans", "program_id", "INTEGER"),
+            ("security_evidence", "program_id", "INTEGER"),
+            ("evidence_attachments", "program_id", "INTEGER"),
+            ("targets", "tags", "TEXT DEFAULT '[]'"),
+            ("asset_relations", "src_id", "INTEGER"),
+            ("asset_relations", "dst_id", "INTEGER"),
+            ("asset_timeline", "asset_id", "INTEGER"),
+            ("asset_history", "asset_id", "INTEGER"),
+            ("asset_tags", "asset_id", "INTEGER"),
+            ("dns_records", "asset_id", "INTEGER"),
+            ("cert_records", "asset_id", "INTEGER"),
+            ("cert_records", "pem", "TEXT DEFAULT ''"),
+        ]
         with self.engine.begin() as conn:
-            for table, (column, ddl) in additions.items():
+            for table, column, ddl in additions:
                 if table not in existing:
                     continue
                 cols = {c["name"] for c in inspector.get_columns(table)}
@@ -3026,9 +3044,10 @@ class Database:
 
     def record_dns(self, asset_value: str, record_type: str, name: str,
                    value: str, ttl: int = 0, source: str = "resolver",
-                   batch: str = "") -> int:
+                   batch: str = "", asset_id: int | None = None) -> int:
         with self.session() as s:
-            r = DnsRecord(asset_value=asset_value, record_type=record_type,
+            r = DnsRecord(asset_id=asset_id, asset_value=asset_value,
+                          record_type=record_type,
                           name=name, value=value, ttl=ttl, source=source,
                           batch=batch or f"batch_{uuid.uuid4().hex}")
             s.add(r)
@@ -3040,19 +3059,22 @@ class Database:
             rows = s.execute(select(DnsRecord).where(
                 DnsRecord.asset_value == asset_value)
                 .order_by(DnsRecord.id.desc()).limit(limit)).scalars().all()
-            return [{"id": r.id, "record_type": r.record_type, "name": r.name,
+            return [{"id": r.id, "asset_id": r.asset_id,
+                     "record_type": r.record_type, "name": r.name,
                      "value": r.value, "ttl": r.ttl, "source": r.source,
                      "batch": r.batch, "observed_at": r.observed_at} for r in rows]
 
     def record_cert(self, asset_value: str, serial: str, subject: str,
                     issuer: str, sans: list[str], not_before: str,
                     not_after: str, sha256: str = "",
-                    source: str = "tls") -> int:
+                    source: str = "tls", asset_id: int | None = None,
+                    pem: str = "") -> int:
         with self.session() as s:
-            r = CertRecord(asset_value=asset_value, serial=serial, subject=subject,
+            r = CertRecord(asset_id=asset_id, asset_value=asset_value,
+                           serial=serial, subject=subject,
                            issuer=issuer, sans=json.dumps(sans),
                            not_before=not_before, not_after=not_after,
-                           sha256=sha256, source=source)
+                           sha256=sha256, pem=pem, source=source)
             s.add(r)
             s.commit()
             return r.id
@@ -3062,10 +3084,12 @@ class Database:
             rows = s.execute(select(CertRecord).where(
                 CertRecord.asset_value == asset_value)
                 .order_by(CertRecord.id.desc()).limit(limit)).scalars().all()
-            return [{"id": r.id, "serial": r.serial, "subject": r.subject,
+            return [{"id": r.id, "asset_id": r.asset_id, "serial": r.serial,
+                     "subject": r.subject,
                      "issuer": r.issuer, "sans": json.loads(r.sans or "[]"),
                      "not_before": r.not_before, "not_after": r.not_after,
-                     "sha256": r.sha256, "observed_at": r.observed_at}
+                     "sha256": r.sha256, "pem": r.pem,
+                     "observed_at": r.observed_at}
                     for r in rows]
 
     def record_tech(self, asset_value: str, name: str, category: str = "other",
@@ -3090,11 +3114,27 @@ class Database:
     def relate(self, program_id: int, src_type: str, src_value: str,
                dst_type: str, dst_value: str, relation: str,
                confidence: int = 50) -> int:
+        src_value = src_value.strip().lower().rstrip(".")
+        dst_value = dst_value.strip().lower().rstrip(".")
         with self.session() as s:
-            r = AssetRelation(program_id=program_id, src_type=src_type,
-                              src_value=src_value, dst_type=dst_type,
-                              dst_value=dst_value, relation=relation,
-                              confidence=confidence)
+            existing = s.execute(select(AssetRelation).where(
+                AssetRelation.program_id == program_id,
+                AssetRelation.src_value == src_value,
+                AssetRelation.dst_value == dst_value,
+                AssetRelation.relation == relation)).scalar_one_or_none()
+            if existing:
+                return existing.id
+            src = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == src_value)).scalar_one_or_none()
+            dst = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == dst_value)).scalar_one_or_none()
+            r = AssetRelation(program_id=program_id, src_id=src.id if src else None,
+                              dst_id=dst.id if dst else None,
+                              src_type=src_type, src_value=src_value,
+                              dst_type=dst_type, dst_value=dst_value,
+                              relation=relation, confidence=confidence)
             s.add(r)
             s.commit()
             return r.id
@@ -3110,16 +3150,18 @@ class Database:
                     (AssetRelation.dst_value == asset_value))
             rows = s.execute(stmt.order_by(AssetRelation.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "src_type": r.src_type, "src_value": r.src_value,
+            return [{"id": r.id, "src_id": r.src_id, "dst_id": r.dst_id,
+                     "src_type": r.src_type, "src_value": r.src_value,
                      "dst_type": r.dst_type, "dst_value": r.dst_value,
                      "relation": r.relation, "confidence": r.confidence}
                     for r in rows]
 
     def add_timeline(self, program_id: int, asset_value: str, event: str,
                      old_value: str = "", new_value: str = "",
-                     source: str = "manual") -> int:
+                     source: str = "manual", asset_id: int | None = None) -> int:
         with self.session() as s:
-            r = AssetTimeline(program_id=program_id, asset_value=asset_value,
+            r = AssetTimeline(program_id=program_id,
+                              asset_id=asset_id, asset_value=asset_value,
                               event=event, old_value=old_value,
                               new_value=new_value, source=source)
             s.add(r)
@@ -3134,7 +3176,8 @@ class Database:
                 stmt = stmt.where(AssetTimeline.asset_value == asset_value)
             rows = s.execute(stmt.order_by(AssetTimeline.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "asset_value": r.asset_value, "event": r.event,
+            return [{"id": r.id, "asset_id": r.asset_id,
+                     "asset_value": r.asset_value, "event": r.event,
                      "old_value": r.old_value, "new_value": r.new_value,
                      "source": r.source, "created_at": r.created_at} for r in rows]
 
@@ -3192,25 +3235,37 @@ class Database:
             else:
                 t = Target(program_id=program_id, value=value, type=type_,
                            owner=owner, criticality=criticality,
+                           tags="[]",
                            details=json.dumps(metadata or {}, default=str))
                 s.add(t)
                 s.flush()
-                s.add(AssetTimeline(program_id=program_id, asset_value=value,
+                s.add(AssetTimeline(program_id=program_id, asset_id=t.id,
+                                    asset_value=value,
                                     event="asset_created", source="intel"))
             s.commit()
             return t.id
 
     def list_targets(self, program_id: int, type_: str | None = None,
-                     limit: int = 500) -> list[dict]:
+                     limit: int = 500, status: str | None = None,
+                     tag: str | None = None,
+                     min_criticality: int | None = None) -> list[dict]:
         with self.session() as s:
             stmt = select(Target).where(Target.program_id == program_id)
             if type_:
                 stmt = stmt.where(Target.type == type_)
+            if status:
+                stmt = stmt.where(Target.status == status)
+            if tag:
+                stmt = stmt.where(Target.tags.like(f'%"{tag.lower()}"%'))
+            if min_criticality is not None:
+                stmt = stmt.where(Target.criticality >= int(min_criticality))
             rows = s.execute(stmt.order_by(Target.criticality.desc())
                              .limit(limit)).scalars().all()
             return [{"id": t.id, "value": t.value, "type": t.type,
                      "owner": t.owner, "criticality": t.criticality,
-                     "status": t.status, "metadata": json.loads(t.details or "{}"),
+                     "status": t.status,
+                     "tags": json.loads(t.tags or "[]"),
+                     "metadata": json.loads(t.details or "{}"),
                      "first_seen": t.first_seen, "last_seen": t.last_seen}
                     for t in rows]
 
@@ -3225,6 +3280,21 @@ class Database:
             return {"id": t.id, "value": t.value, "type": t.type,
                     "owner": t.owner, "criticality": t.criticality,
                     "status": t.status,
+                    "tags": json.loads(t.tags or "[]"),
+                    "metadata": json.loads(t.details or "{}"),
+                    "first_seen": t.first_seen, "last_seen": t.last_seen}
+
+    def get_target_by_id(self, program_id: int, asset_id: int) -> dict | None:
+        with self.session() as s:
+            t = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.id == asset_id)).scalar_one_or_none()
+            if t is None:
+                return None
+            return {"id": t.id, "value": t.value, "type": t.type,
+                    "owner": t.owner, "criticality": t.criticality,
+                    "status": t.status,
+                    "tags": json.loads(t.tags or "[]"),
                     "metadata": json.loads(t.details or "{}"),
                     "first_seen": t.first_seen, "last_seen": t.last_seen}
 
@@ -3251,11 +3321,11 @@ class Database:
             t.last_seen = _now()
             if criticality is not None and old != t.criticality:
                 s.add(AssetTimeline(
-                    program_id=program_id, asset_value=value,
+                    program_id=program_id, asset_id=t.id, asset_value=value,
                     event="criticality_changed", old_value=str(old),
                     new_value=str(t.criticality), source="asset_intel"))
-            s.add(AssetHistory(program_id=program_id, asset_value=value,
-                               event=event,
+            s.add(AssetHistory(program_id=program_id, asset_id=t.id,
+                               asset_value=value, event=event,
                                payload=json.dumps({
                                    "owner": t.owner,
                                    "criticality": t.criticality,
@@ -3270,17 +3340,58 @@ class Database:
         asset_value = asset_value.strip().lower().rstrip(".")
         tag = tag.strip().lower()
         with self.session() as s:
+            target = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == asset_value)).scalar_one_or_none()
             row = s.execute(select(AssetTag).where(
                 AssetTag.program_id == program_id,
                 AssetTag.asset_value == asset_value,
                 AssetTag.tag == tag, AssetTag.source == source)).scalar_one_or_none()
             if row:
                 return row.id
-            row = AssetTag(program_id=program_id, asset_value=asset_value,
-                           tag=tag, source=source)
+            row = AssetTag(program_id=program_id,
+                           asset_id=target.id if target else None,
+                           asset_value=asset_value, tag=tag, source=source)
             s.add(row)
+            if target:
+                tags = json.loads(target.tags or "[]")
+                if tag not in tags:
+                    tags.append(tag)
+                    target.tags = json.dumps(tags)
+                s.add(AssetHistory(
+                    program_id=program_id, asset_id=target.id,
+                    asset_value=asset_value, event="tag_added",
+                    payload=json.dumps({"tag": tag, "source": source})))
             s.commit()
             return row.id
+
+    def remove_asset_tag(self, program_id: int, asset_value: str, tag: str,
+                         source: str | None = None) -> bool:
+        asset_value = asset_value.strip().lower().rstrip(".")
+        tag = tag.strip().lower()
+        with self.session() as s:
+            stmt = select(AssetTag).where(
+                AssetTag.program_id == program_id,
+                AssetTag.asset_value == asset_value,
+                AssetTag.tag == tag)
+            if source is not None:
+                stmt = stmt.where(AssetTag.source == source)
+            row = s.execute(stmt).scalar_one_or_none()
+            if not row:
+                return False
+            s.delete(row)
+            target = s.execute(select(Target).where(
+                Target.program_id == program_id,
+                Target.value == asset_value)).scalar_one_or_none()
+            if target:
+                tags = [t for t in json.loads(target.tags or "[]") if t != tag]
+                target.tags = json.dumps(tags)
+                s.add(AssetHistory(
+                    program_id=program_id, asset_id=target.id,
+                    asset_value=asset_value, event="tag_removed",
+                    payload=json.dumps({"tag": tag})))
+            s.commit()
+            return True
 
     def list_asset_tags(self, program_id: int,
                         asset_value: str | None = None,
@@ -3291,15 +3402,18 @@ class Database:
                 stmt = stmt.where(AssetTag.asset_value == asset_value)
             rows = s.execute(stmt.order_by(AssetTag.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "asset_value": r.asset_value, "tag": r.tag,
+            return [{"id": r.id, "asset_id": r.asset_id,
+                     "asset_value": r.asset_value, "tag": r.tag,
                      "source": r.source, "created_at": r.created_at}
                     for r in rows]
 
     def record_asset_history(self, program_id: int, asset_value: str,
-                             event: str, payload: dict | None = None) -> int:
+                             event: str, payload: dict | None = None,
+                             asset_id: int | None = None) -> int:
         with self.session() as s:
             row = AssetHistory(
-                program_id=program_id, asset_value=asset_value, event=event,
+                program_id=program_id, asset_id=asset_id,
+                asset_value=asset_value, event=event,
                 payload=json.dumps(payload or {}, default=str))
             s.add(row)
             s.commit()
@@ -3315,7 +3429,8 @@ class Database:
                 stmt = stmt.where(AssetHistory.asset_value == asset_value)
             rows = s.execute(stmt.order_by(AssetHistory.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "asset_value": r.asset_value,
+            return [{"id": r.id, "asset_id": r.asset_id,
+                     "asset_value": r.asset_value,
                      "event": r.event,
                      "payload": json.loads(r.payload or "{}"),
                      "created_at": r.created_at} for r in rows]

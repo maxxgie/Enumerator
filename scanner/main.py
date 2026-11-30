@@ -394,14 +394,16 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
 
     if program_id:
         from .platform.intelligence import IntelStore
+        from .platform.asset_intel import AssetIntelligenceEngine
+
         intel_db = Database(db)
         store = IntelStore.for_program(intel_db, program_id)
+        asset_engine = AssetIntelligenceEngine.for_program(intel_db, program_id)
         for root in targets:
             root_results = [r for r in results if r["subdomain"].endswith(root)]
-            store.ingest_scan(root, root_results, source="takeover")
+            asset_engine.ingest_results(root, root_results)
             for r in root_results:
-                if r.get("matched_service"):
-                    r["intelligence"] = store.score(r["subdomain"])
+                r["intelligence"] = store.score(r["subdomain"])
         intel_db.close()
         console.print(f"[dim]Intelligence linked to program {program_id}.[/dim]")
 
@@ -421,6 +423,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
     if program_id and saved.get("markdown"):
         report.append_program_timeline(saved["markdown"], database, program_id)
     if program_id:
+        report.save_asset_report(database, program_id)
         database.add_history(program_id, "report_generated",
                              _program_actor(user_id),
                              {"markdown": saved.get("markdown")})
@@ -1388,7 +1391,9 @@ def asset() -> None:
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--value", required=True)
 @click.option("--type", "type_", default="subdomain",
-              type=click.Choice(["domain", "subdomain", "ip", "api", "storage"]))
+              type=click.Choice(["domain", "subdomain", "ip", "api", "storage",
+                                 "website", "server", "cloud", "mobile",
+                                 "dev"]))
 @click.option("--owner", default="")
 @click.option("--criticality", type=int, default=0)
 @click.option("--db", default="scanner.db")
@@ -1405,11 +1410,18 @@ def asset_add(program_id: int, value: str, type_: str, owner: str,
 @asset.command("list")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--type", "type_", default=None)
+@click.option("--status", default=None)
+@click.option("--tag", default=None)
+@click.option("--min-criticality", type=int, default=None)
 @click.option("--db", default="scanner.db")
-def asset_list(program_id: int, type_: str | None, db: str) -> None:
+def asset_list(program_id: int, type_: str | None, status: str | None,
+               tag: str | None, min_criticality: int | None,
+               db: str) -> None:
     """List enriched assets."""
     database = Database(db)
-    for row in database.list_targets(program_id, type_):
+    for row in database.list_targets(program_id, type_, status=status,
+                                     tag=tag,
+                                     min_criticality=min_criticality):
         console.print(f"{row['id']:<6} {row['type']:<10} "
                       f"crit={row['criticality']:<3} {row['value']}")
     database.close()
@@ -1490,6 +1502,35 @@ def asset_history(program_id: int, value: str | None, db: str) -> None:
     for row in database.list_asset_history(program_id, value):
         console.print(f"{row['created_at']} {row['asset_value']} "
                       f"{row['event']} {row['payload']}")
+    database.close()
+
+
+@asset.command("enrich")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True)
+@click.option("--db", default="scanner.db")
+def asset_enrich(program_id: int, root: str, db: str) -> None:
+    """Run passive enrichment for a program root."""
+    from .platform.asset_intel import AssetIntelligenceEngine
+    database = Database(db)
+    engine = AssetIntelligenceEngine.for_program(database, program_id)
+    result = asyncio.run(engine.enrich(root))
+    console.print(result)
+    database.close()
+
+
+@asset.command("evidence")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--value", required=True)
+@click.option("--out-dir", required=True)
+@click.option("--db", default="scanner.db")
+def asset_evidence(program_id: int, value: str, out_dir: str,
+                   db: str) -> None:
+    """Write asset snapshot, certificate PEM, DNS diff, and graph exports."""
+    from .platform.asset_intel import AssetIntelligenceEngine
+    database = Database(db)
+    engine = AssetIntelligenceEngine.for_program(database, program_id)
+    console.print(engine.evidence(value, out_dir))
     database.close()
 
 

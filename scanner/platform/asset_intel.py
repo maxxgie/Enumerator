@@ -5,6 +5,7 @@ import io
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 
 from ..core.db import Database
 from ..core.scope import ProgramScope, ScopeError
@@ -27,6 +28,30 @@ def _now() -> str:
 
 def normalize_asset(value: str) -> str:
     return (value or "").strip().lower().rstrip(".")
+
+
+def parse_certificate_pem(pem: str) -> dict:
+    """Parse a PEM certificate into the asset certificate record shape."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
+    cert = x509.load_pem_x509_certificate(pem.encode("utf-8"))
+    sans: list[str] = []
+    try:
+        ext = cert.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName).value
+        sans = ext.get_values_for_type(x509.DNSName)
+    except x509.ExtensionNotFound:
+        pass
+    return {
+        "serial": str(cert.serial_number),
+        "subject": cert.subject.rfc4514_string(),
+        "issuer": cert.issuer.rfc4514_string(),
+        "sans": sans,
+        "not_before": cert.not_valid_before_utc.isoformat(),
+        "not_after": cert.not_valid_after_utc.isoformat(),
+        "sha256": cert.fingerprint(hashes.SHA256()).hex(),
+    }
 
 
 @dataclass
@@ -202,14 +227,98 @@ class AssetIntelligenceEngine:
             self.db.record_asset_history(
                 self.program_id, host, "asset_enriched",
                 {"type": asset_type, "cloud": cloud, "cdn": cdn,
-                 "criticality": criticality, "tags": sorted(tags)})
+                 "criticality": criticality, "tags": sorted(tags)},
+                asset_id=target.get("id"))
             self.db.add_timeline(self.program_id, host, "asset_enriched",
-                                 source="asset_intel")
+                                 source="asset_intel",
+                                 asset_id=target.get("id"))
         snapshot = self.snapshot()
         self.db.record_intel(self.program_id, root, "asset_snapshot",
                              "asset_intel", 100, snapshot)
         return {"root": root, "assets": len(targets),
                 "relations": len(relations), "snapshot": snapshot}
+
+    def ingest_results(self, root: str, results: list[dict]) -> dict:
+        """Write discovery results into the program asset graph."""
+        root = self._guard(root)
+        count = 0
+        for r in results:
+            host = normalize_asset(r.get("subdomain", ""))
+            if not host:
+                continue
+            try:
+                host = self._guard(host)
+            except ScopeError:
+                continue
+            status = r.get("status", "unknown")
+            metadata = {
+                "status": status,
+                "service": r.get("matched_service"),
+                "final_target": r.get("final_target"),
+                "severity": (r.get("risk") or {}).get("severity"),
+                "source": "discovery",
+            }
+            self.db.upsert_target(self.program_id, host, "subdomain",
+                                  metadata=metadata)
+            self.db.record_asset_history(
+                self.program_id, host, "asset_observed", metadata)
+            self.db.add_timeline(self.program_id, host, "asset_observed",
+                                 source="discovery")
+            count += 1
+        return {"root": root, "ingested": count}
+
+    def dns_zone_diff(self, host: str) -> dict:
+        """Return current DNS records and the previous observed zone."""
+        host = normalize_asset(host)
+        current = self.db.list_dns(host, limit=200)
+        history = self.db.list_asset_history(
+            self.program_id, host, limit=200)
+        previous = []
+        for row in history:
+            payload = row.get("payload") or {}
+            if row.get("event") == "dns_snapshot":
+                previous = payload.get("records") or []
+                break
+        current_set = {(r.get("record_type"), r.get("name"), r.get("value"))
+                       for r in current}
+        previous_set = {(r.get("record_type"), r.get("name"), r.get("value"))
+                        for r in previous}
+        return {"asset": host, "added": sorted(
+            [list(x) for x in current_set - previous_set]),
+            "removed": sorted([list(x) for x in previous_set - current_set]),
+            "current": current, "previous": previous}
+
+    def evidence(self, host: str, out_dir: str | Path) -> dict:
+        """Write passive asset evidence files and return their paths."""
+        host = normalize_asset(host)
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        target = self.db.get_target(self.program_id, host)
+        if not target:
+            raise ScopeError(f"asset not found: {host}")
+        snapshot = self.snapshot()
+        snapshot_path = out / f"{host}.asset.json"
+        snapshot_path.write_text(
+            json.dumps(snapshot, indent=2, default=str), encoding="utf-8")
+        certs = self.db.list_certs(host, limit=50)
+        cert_path = out / f"{host}.certs.pem"
+        cert_path.write_text("".join(
+            f"# {c.get('subject', '')}\n{c.get('pem', '')}\n"
+            for c in certs) or "", encoding="utf-8")
+        diff = self.dns_zone_diff(host)
+        diff_path = out / f"{host}.dns-diff.json"
+        diff_path.write_text(json.dumps(diff, indent=2), encoding="utf-8")
+        graph_path = out / f"{host}.graph.json"
+        graph_path.write_text(self.export_graph("json"), encoding="utf-8")
+        csv_path = out / f"{host}.graph.csv"
+        csv_path.write_text(self.export_graph("csv"), encoding="utf-8")
+        self.db.record_asset_history(
+            self.program_id, host, "evidence_exported",
+            {"snapshot": str(snapshot_path), "graph": str(graph_path)})
+        return {"asset": host, "snapshot": str(snapshot_path),
+                "certificate_pem": str(cert_path),
+                "dns_diff": str(diff_path), "graph_json": str(graph_path),
+                "graph_csv": str(csv_path)}
 
     def snapshot(self) -> dict:
         assets = []
@@ -221,6 +330,8 @@ class AssetIntelligenceEngine:
                            "relations": self.db.list_relations(
                                self.program_id, limit=1000,
                                asset_value=host),
+                           "dns": self.db.list_dns(host, limit=50),
+                           "certificates": self.db.list_certs(host, limit=20),
                            "history": self.db.list_asset_history(
                                self.program_id, host, limit=50)})
         return {"program_id": self.program_id,

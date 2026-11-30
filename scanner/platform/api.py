@@ -495,7 +495,13 @@ class API:
         if method == "GET" and path == "/api/assets":
             pid = int((query.get("program_id") or ["0"])[0])
             type_ = (query.get("type") or [None])[0]
-            return 200, {"assets": self.db.list_targets(pid, type_)}
+            status = (query.get("status") or [None])[0]
+            tag = (query.get("tag") or [None])[0]
+            raw_crit = (query.get("min_criticality") or [None])[0]
+            min_crit = int(raw_crit) if raw_crit else None
+            return 200, {"assets": self.db.list_targets(
+                pid, type_, status=status, tag=tag,
+                min_criticality=min_crit)}
         if method == "GET" and path == "/api/assets/relations":
             pid = int((query.get("program_id") or ["0"])[0])
             value = (query.get("asset") or [None])[0]
@@ -506,6 +512,42 @@ class API:
             value = (query.get("asset") or [None])[0]
             return 200, {"history": self.db.list_asset_history(pid, value),
                          "timeline": self.db.list_timeline(pid, value)}
+        match = re.match(r"^/api/assets/(\d+)/relations$", path)
+        if match and method == "GET":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = self.db.get_target_by_id(pid, int(match.group(1)))
+            if not asset:
+                return 404, {"error": "asset not found"}
+            return 200, {"relations": self.db.list_relations(
+                pid, asset_value=asset["value"])}
+        match = re.match(r"^/api/assets/(\d+)/history$", path)
+        if match and method == "GET":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = self.db.get_target_by_id(pid, int(match.group(1)))
+            if not asset:
+                return 404, {"error": "asset not found"}
+            return 200, {"history": self.db.list_asset_history(
+                pid, asset["value"]), "timeline": self.db.list_timeline(
+                pid, asset["value"])}
+        match = re.match(r"^/api/assets/(\d+)/evidence$", path)
+        if match and method == "GET":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = self.db.get_target_by_id(pid, int(match.group(1)))
+            out_dir = (query.get("out_dir") or [None])[0]
+            if not asset:
+                return 404, {"error": "asset not found"}
+            if not out_dir:
+                return 400, {"error": "out_dir required"}
+            from .asset_intel import AssetIntelligenceEngine
+            engine = AssetIntelligenceEngine.for_program(self.db, pid)
+            return 200, engine.evidence(asset["value"], out_dir)
+        match = re.match(r"^/api/assets/(\d+)$", path)
+        if match and method == "GET":
+            pid = int((query.get("program_id") or ["0"])[0])
+            asset = self.db.get_target_by_id(pid, int(match.group(1)))
+            if not asset:
+                return 404, {"error": "asset not found"}
+            return 200, asset
         if method == "GET" and path == "/api/assets/export":
             pid = int((query.get("program_id") or ["0"])[0])
             from .asset_intel import AssetIntelligenceEngine
@@ -1067,9 +1109,14 @@ def create_app(db: Database, auth, audit=None,
     @app.get("/api/assets")
     def assets(program_id: int = Query(...),
                type_: str | None = Query(default=None, alias="type"),
+               status: str | None = Query(default=None),
+               tag: str | None = Query(default=None),
+               min_criticality: int | None = Query(default=None, ge=0, le=100),
                limit: int = Query(100, ge=1, le=2000),
                user=Depends(require_key)):
-        return {"assets": db.list_targets(program_id, type_, limit)}
+        return {"assets": db.list_targets(
+            program_id, type_, limit, status=status, tag=tag,
+            min_criticality=min_criticality)}
 
     @app.get("/api/assets/relations")
     def asset_relations(program_id: int = Query(...),
@@ -1097,6 +1144,44 @@ def create_app(db: Database, auth, audit=None,
         from .asset_intel import AssetIntelligenceEngine
         engine = AssetIntelligenceEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.enrich(body["root"])}
+
+    @app.get("/api/assets/{asset_id}")
+    def asset_detail(asset_id: int, program_id: int = Query(...),
+                     user=Depends(require_key)):
+        asset = db.get_target_by_id(program_id, asset_id)
+        if not asset:
+            raise HTTPException(status_code=404, detail="asset not found")
+        return asset
+
+    @app.get("/api/assets/{asset_id}/relations")
+    def asset_relations_by_id(asset_id: int, program_id: int = Query(...),
+                              user=Depends(require_key)):
+        asset = db.get_target_by_id(program_id, asset_id)
+        if not asset:
+            raise HTTPException(status_code=404, detail="asset not found")
+        return {"relations": db.list_relations(
+            program_id, asset_value=asset["value"])}
+
+    @app.get("/api/assets/{asset_id}/history")
+    def asset_history_by_id(asset_id: int, program_id: int = Query(...),
+                            user=Depends(require_key)):
+        asset = db.get_target_by_id(program_id, asset_id)
+        if not asset:
+            raise HTTPException(status_code=404, detail="asset not found")
+        return {"history": db.list_asset_history(
+            program_id, asset["value"]), "timeline": db.list_timeline(
+            program_id, asset["value"])}
+
+    @app.get("/api/assets/{asset_id}/evidence")
+    def asset_evidence(asset_id: int, program_id: int = Query(...),
+                       out_dir: str = Query(...),
+                       user=Depends(require_key)):
+        asset = db.get_target_by_id(program_id, asset_id)
+        if not asset:
+            raise HTTPException(status_code=404, detail="asset not found")
+        from .asset_intel import AssetIntelligenceEngine
+        engine = AssetIntelligenceEngine.for_program(db, program_id)
+        return engine.evidence(asset["value"], out_dir)
 
     @app.get("/api/findings")
     def findings(severity: str | None = Query(default=None),

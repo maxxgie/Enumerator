@@ -243,6 +243,49 @@ class Report:
             }],
         }
 
+    def save_asset_report(self, db, program_id: int,
+                          out_dir: str | Path | None = None) -> dict:
+        """Write asset intelligence pages as JSON, Markdown, and HTML."""
+        from ..platform.asset_intel import AssetIntelligenceEngine
+
+        engine = AssetIntelligenceEngine.for_program(db, program_id)
+        snapshot = engine.snapshot()
+        out = Path(out_dir or self.dir)
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = self._stamp()
+        paths = {}
+        json_path = out / f"assets_{stamp}.json"
+        json_path.write_text(json.dumps(snapshot, indent=2, default=str),
+                             encoding="utf-8")
+        paths["json"] = str(json_path)
+        lines = [f"# Asset Intelligence {program_id}", ""]
+        for a in snapshot["assets"]:
+            lines.append(
+                f"## {a['value']} ({a['type']})")
+            lines.append(
+                f"- criticality: {a['criticality']}")
+            lines.append(f"- owner: {a['owner'] or '-'}")
+            lines.append(f"- tags: {', '.join(a['tags']) or '-'}")
+            lines.append(
+                f"- relations: {len(a['relations'])}")
+            lines.append("")
+        md_path = out / f"assets_{stamp}.md"
+        md_path.write_text("\n".join(lines), encoding="utf-8")
+        paths["markdown"] = str(md_path)
+        rows = "".join(
+            f"<tr><td>{a['value']}</td><td>{a['type']}</td>"
+            f"<td>{a['criticality']}</td><td>{a['owner']}</td>"
+            f"<td>{', '.join(a['tags'])}</td></tr>"
+            for a in snapshot["assets"])
+        html_path = out / f"assets_{stamp}.html"
+        html_path.write_text(
+            "<html><body><h1>Asset Intelligence</h1>"
+            f"<table><tr><th>Asset</th><th>Type</th><th>Criticality</th>"
+            f"<th>Owner</th><th>Tags</th></tr>{rows}</table></body></html>",
+            encoding="utf-8")
+        paths["html"] = str(html_path)
+        return paths
+
     def save_executive(self, roots: list[str], results: list[dict],
                        elapsed: float) -> str:
         """Write an executive (non-technical) summary report and return its path."""

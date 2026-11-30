@@ -22,7 +22,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
 | CLI groups | **32** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **210 passing** |
+| Tests | **215 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
 > **Current state (Spec 22 complete + Web Content + Professional Crawler + Recon Engine):** schema v17,

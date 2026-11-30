@@ -22,10 +22,10 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
 | CLI groups | **32** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **219 passing** |
+| Tests | **220 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 03 complete + Web Content + Professional Crawler + Recon Engine):** schema v18,
+> **Current state (Spec 04 complete + Web Content + Professional Crawler + Recon Engine):** schema v18,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
@@ -129,12 +129,13 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 ### Professional Web Crawler
 - Job-backed async crawler with canonical URL deduplication, priority
   queueing, depth/host caps, robots respect, sitemap seeds, concurrent
-  fetching, and optional Playwright rendering.
+  fetching, auth-aware encrypted sessions, and optional Playwright rendering.
 - Extracts links, forms, query/body/hidden parameters, JavaScript files,
-  response evidence, and DOM snapshots; stores `CrawlJob`, `CrawlUrl`,
-  `CrawlParam`, `CrawlForm`, and encrypted `CrawlSession` records.
-- CLI: `crawl run|import|jobs|urls|params|forms`; API:
-  `/api/crawl/jobs|urls|params|forms` and POST `/api/crawl/run`; workflow
+  response evidence, DOM snapshots, and crawl graph exports; stores `CrawlJob`,
+  `CrawlUrl`, `CrawlParam`, `CrawlForm`, and encrypted `CrawlSession` records.
+- Robots overrides are audit-logged; cookies are never written to crawl rows.
+- CLI: `crawl run|import|jobs|urls|graph|params|forms`; API:
+  `/api/crawl/jobs|urls|graph|params|forms` and POST `/api/crawl/run`; workflow
   module: `crawl`.
 - Config: `crawl_enabled`, `crawl_max_pages`, `crawl_max_depth`,
   `crawl_max_hosts`, `crawl_concurrency`, `crawl_timeout`,
@@ -413,6 +414,7 @@ DENY, no-referrer, CSP, HSTS, no-store) and standardized `{ok, error}` envelopes
 | POST | `/api/email/scan` | `scan:run` | Collect email/domain metadata |
 | GET | `/api/recon/ports` | key | Network assets, port observations, service fingerprints, network timeline |
 | GET | `/api/recon/export` | key | Recon manifest, raw source JSON, and run diff |
+| GET | `/api/crawl/graph` | key | Crawl URL graph nodes and seed edges |
 | GET | `/api/intelligence/*` | key | Records, assets, graph, changes, scores, report, targets, applications, WHOIS, DNS, certs, infra, web, JS, APIs, neighbors, diff |
 | GET | `/api/security/*` | key | Modules, runs, evidence, findings |
 | POST | `/api/security/run` | `scan:run` | Execute Security Checks V2 modules |

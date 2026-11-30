@@ -301,7 +301,7 @@ See `docs/CRAWLER.md` for the full crawler CLI/API reference.
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (219)
+python -m pytest tests/ -q          # full suite (220)
 python -m pytest tests/test_phase8.py -q
 ```
 
@@ -414,6 +414,9 @@ Environment variables:
 | `recon import --program 1 --path assets.json` | Import recon assets |
 | `recon import-nmap --program 1 --path scan.xml` | Import nmap XML/grepable output |
 | `recon export --program 1 --root example.com --out-dir ev` | Export manifest, raw source JSON, and diff |
+| `crawl run --program 1 --seed https://example.com/ --auth-profile default` | Crawl with auth-aware encrypted session |
+| `crawl import sitemap --program 1 --path sitemap.xml` | Import sitemap URLs |
+| `crawl graph --program 1 --job 1 --output graph.json` | Export crawl URL graph |
 | `intelligence ingest --program 1 --results results.json` | Normalize scan results into intelligence records |
 | `intelligence score --program 1 --asset api.example.com` | Explainable asset risk score |
 | `intelligence graph --program 1 --out graph.json` | Relationship graph |

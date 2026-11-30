@@ -1173,6 +1173,29 @@ def crawl_urls(program_id: int, job_id: int | None, db: str) -> None:
     database.close()
 
 
+@crawl.command("graph")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, default=None)
+@click.option("--output", default=None)
+@click.option("--db", default="scanner.db")
+def crawl_graph(program_id: int, job_id: int | None, output: str | None,
+                db: str) -> None:
+    """Export the crawl URL graph as JSON."""
+    import json as _json
+    from .platform.crawl import CrawlEngine
+    database = Database(db)
+    engine = CrawlEngine.for_program(database, program_id)
+    graph = engine.export_graph(job_id)
+    text = _json.dumps(graph, indent=2, default=str)
+    if output:
+        with open(output, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        console.print(f"[green]Crawl graph written to {output}[/green]")
+    else:
+        console.print(text)
+    database.close()
+
+
 @crawl.command("params")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--job", "job_id", type=int, default=None)

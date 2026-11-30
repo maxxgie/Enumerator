@@ -143,6 +143,34 @@ def test_crawl_cli_jobs():
     assert "example.com" in result.output
 
 
+def test_crawl_auth_cookie_and_graph_export(monkeypatch):
+    from cryptography.fernet import Fernet
+    key = Fernet.generate_key()
+    monkeypatch.setenv("SCANNER_ENCRYPTION_KEY", key.decode())
+    db, pid = _db()
+    token = Fernet(key).encrypt(b'{"session":"abc"}')
+    db.put_crawl_session(pid, "auth", token.decode())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/":
+            assert "session=abc" in request.headers.get("cookie", "")
+            return httpx.Response(200, text="<a href='/a'>a</a>")
+        if request.url.path == "/a":
+            return httpx.Response(200, text="a")
+        return httpx.Response(404)
+
+    engine = CrawlEngine.for_program(
+        db, pid, transport=httpx.MockTransport(handler))
+    out = asyncio.run(engine.crawl(
+        "https://example.com/", auth_profile="auth", max_pages=2))
+    graph = engine.export_graph(out["job_id"])
+    assert graph["seed"] == "https://example.com/"
+    assert len(graph["nodes"]) >= 2
+    db.close()
+
+
 def test_crawl_session_encrypted(monkeypatch):
     from cryptography.fernet import Fernet
     key = Fernet.generate_key()

@@ -398,6 +398,13 @@ class API:
             raw_job = (query.get("job_id") or [None])[0]
             job_id = int(raw_job) if raw_job else None
             return 200, {"urls": self.db.list_crawl_urls(pid, job_id)}
+        if method == "GET" and path == "/api/crawl/graph":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_job = (query.get("job_id") or [None])[0]
+            job_id = int(raw_job) if raw_job else None
+            from ..platform.crawl import CrawlEngine
+            engine = CrawlEngine.for_program(self.db, pid)
+            return 200, engine.export_graph(job_id)
         if method == "GET" and path == "/api/crawl/params":
             pid = int((query.get("program_id") or ["0"])[0])
             raw_job = (query.get("job_id") or [None])[0]
@@ -960,6 +967,14 @@ def create_app(db: Database, auth, audit=None,
                    job_id: int | None = Query(default=None),
                    user=Depends(require_key)):
         return {"urls": db.list_crawl_urls(program_id, job_id)}
+
+    @app.get("/api/crawl/graph")
+    def crawl_graph(program_id: int = Query(...),
+                    job_id: int | None = Query(default=None),
+                    user=Depends(require_key)):
+        from .crawl import CrawlEngine
+        engine = CrawlEngine.for_program(db, program_id)
+        return engine.export_graph(job_id)
 
     @app.get("/api/crawl/params")
     def crawl_params(program_id: int = Query(...),

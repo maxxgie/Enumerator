@@ -13,6 +13,7 @@ from xml.etree import ElementTree
 
 import httpx
 
+from ...core.audit import AuditLog
 from ...core.crypto_store import load_key
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
@@ -100,6 +101,10 @@ class CrawlEngine:
                    if respect_robots is None else respect_robots)
         render = (self.cfg.get("crawl_render_js", False)
                   if render_js is None else render_js)
+        if not respect:
+            AuditLog(self.cfg.get("audit_log", "reports/audit.jsonl")).write(
+                "crawl_robots_override", seed=seed_url,
+                source="crawler")
         timeout = float(self.cfg.get("crawl_timeout", 15.0))
         concurrency = int(self.cfg.get("crawl_concurrency", 10))
         if job_id is None:
@@ -345,6 +350,19 @@ class CrawlEngine:
                                      "render", dom_snapshot=dom[:200000])
         except Exception:  # noqa: BLE001
             return
+
+    def export_graph(self, job_id: int | None = None) -> dict:
+        rows = self.db.list_crawl_urls(
+            self.program_id, job_id, limit=5000)
+        job = self.db.get_crawl_job(job_id) if job_id else None
+        seed = (job or {}).get("seed", "")
+        nodes = [{"id": r["id"], "url": r["url"], "depth": r["depth"],
+                  "priority": r["priority"], "status": r["status"],
+                  "source": r["discovered_from"]} for r in rows]
+        edges = [{"from": seed, "to": r["url"]}
+                 for r in rows if r["depth"] == 0 and seed]
+        return {"job_id": job_id, "seed": seed,
+                "nodes": nodes, "edges": edges}
 
     async def import_sitemap(self, path: str) -> dict:
         if path.startswith(("http://", "https://")):

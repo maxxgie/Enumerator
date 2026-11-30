@@ -46,7 +46,7 @@ OPENAPI = {
 
 
 def test_schema_version_remains_18():
-    assert SCHEMA_VERSION == "18"
+    assert SCHEMA_VERSION == "19"
 
 
 def test_openapi_parser_maps_methods_params_auth_and_responses():

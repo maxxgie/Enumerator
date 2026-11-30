@@ -30,7 +30,7 @@ def _engine(db, pid, handler, **api):
 
 
 def test_schema_version_remains_18():
-    assert SCHEMA_VERSION == "18"
+    assert SCHEMA_VERSION == "19"
 
 
 def test_profile_add_encrypts_cookies_and_list_redacts():

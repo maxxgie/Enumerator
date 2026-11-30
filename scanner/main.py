@@ -1540,6 +1540,68 @@ def access_map(program_id: int, config: str, db: str) -> None:
 
 
 @click.group()
+def auth() -> None:
+    """Authentication flow, session, OAuth, MFA, and JWT analysis."""
+
+
+@auth.command("analyze")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--flow", required=True,
+              help="Flow JSON object or path to a JSON file.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def auth_analyze(program_id: int, flow: str, config: str, db: str) -> None:
+    """Capture and analyze a non-destructive authentication flow."""
+    from .platform.auth_security import AuthSecurityEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = AuthSecurityEngine.for_program(database, program_id, cfg)
+    payload = _access_json(flow) or {}
+    captured = engine.capture_flow(
+        str(payload.get("kind") or "login"),
+        str(payload.get("url") or ""),
+        list(payload.get("steps") or []))
+    out = engine.analyze_flow(int(captured["id"]))
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@auth.command("jwt")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--token-file", required=True,
+              help="File containing the JWT; the raw token is never stored.")
+@click.option("--secret", default=None,
+              help="Optional verification secret; never a cracking oracle.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def auth_jwt(program_id: int, token_file: str, secret: str | None, config: str,
+             db: str) -> None:
+    """Analyze JWT metadata and claims without storing the raw token."""
+    from .platform.auth_security import AuthSecurityEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = AuthSecurityEngine.for_program(database, program_id, cfg)
+    token = Path(token_file).read_text(encoding="utf-8").strip()
+    out = engine.analyze_jwt(token, secret=secret)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@auth.command("flows")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", default=None)
+@click.option("--limit", default=100, show_default=True)
+@click.option("--db", default="scanner.db")
+def auth_flows(program_id: int, kind: str | None, limit: int, db: str) -> None:
+    """List captured authentication flows."""
+    database = Database(db)
+    console.print(json.dumps(
+        database.list_auth_flows(program_id, kind=kind, limit=limit),
+        indent=2, default=str))
+    database.close()
+
+
+@click.group()
 def http() -> None:
     """HTTP security analysis and baseline diffing."""
 
@@ -2738,6 +2800,7 @@ cli.add_command(recon)
 cli.add_command(js)
 cli.add_command(api)
 cli.add_command(access)
+cli.add_command(auth)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)

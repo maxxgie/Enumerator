@@ -346,10 +346,22 @@ python -m scanner.main access map --program 1
 
 ---
 
+## 12e. Authentication security analysis
+
+```powershell
+python -m scanner.main auth analyze --program 1 --flow flow.json
+python -m scanner.main auth jwt --program 1 --token-file token.txt
+python -m scanner.main auth flows --program 1
+```
+
+`auth analyze` captures a sanitized login/registration/reset/session/OAuth/MFA flow and records non-destructive observations for cookie flags, rotation/expiry, OAuth state/PKCE/scope, MFA bypass indicators, and account-enumeration diffs. `auth jwt` parses token metadata and claims without storing the raw token; signature verification is opt-in via `--secret` and never cracks secrets. API: `GET /api/auth/flows`, `POST /api/auth/analyze`, `POST /api/auth/jwt`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (259)
+python -m pytest tests/ -q          # full suite (266)
 python -m pytest tests/test_phase8.py -q
 ```
 

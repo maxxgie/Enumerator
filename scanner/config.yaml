@@ -120,6 +120,12 @@ access:
   max_requests: 20
   max_body: 65536
 
+auth_security:
+  max_flows: 20
+  jwt_verify_signature: true
+  request_delay: 0.05
+  max_body: 65536
+
 fingerprints:
   # Cloud providers
   - service: AWS S3

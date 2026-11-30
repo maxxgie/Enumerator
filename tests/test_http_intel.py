@@ -35,7 +35,7 @@ GOOD_HEADERS = {
 
 
 def test_schema_version_remains_18():
-    assert SCHEMA_VERSION == "18"
+    assert SCHEMA_VERSION == "19"
 
 
 def test_http_rules_positive_and_negative():

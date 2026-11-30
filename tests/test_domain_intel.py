@@ -42,7 +42,7 @@ def _rdap(registrar="Example Registrar"):
 
 
 def test_schema_version_is_14():
-    assert SCHEMA_VERSION == "18"
+    assert SCHEMA_VERSION == "19"
 
 
 def test_whois_collect_persists_history_and_intel():

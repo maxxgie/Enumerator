@@ -1550,6 +1550,45 @@ class PermissionMap(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class AuthFlow(Base):
+    __tablename__ = "auth_flows"
+    __table_args__ = (Index("ix_authflow_program", "program_id", "kind"),
+                      Index("ix_authflow_url", "program_id", "url"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    url: Mapped[str] = mapped_column(String, default="")
+    steps: Mapped[str] = mapped_column(Text, default="[]")
+    observed_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AuthObservation(Base):
+    __tablename__ = "auth_observations"
+    __table_args__ = (Index("ix_auttobs_program", "program_id", "rule"),
+                      Index("ix_auttobs_flow", "flow_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    flow_id: Mapped[int] = mapped_column(ForeignKey("auth_flows.id"),
+                                         nullable=False)
+    rule: Mapped[str] = mapped_column(String, nullable=False)
+    severity: Mapped[str] = mapped_column(String, default="low")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class JwtAnalysis(Base):
+    __tablename__ = "jwt_analysis"
+    __table_args__ = (Index("ix_jwt_hash", "token_hash"),
+                      UniqueConstraint("token_hash", name="uq_jwt_token_hash"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String, nullable=False)
+    alg: Mapped[str] = mapped_column(String, default="")
+    claims: Mapped[str] = mapped_column(Text, default="{}")
+    signature_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    issues: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class TechSignature(Base):
     __tablename__ = "tech_signatures"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1562,7 +1601,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "18"
+SCHEMA_VERSION = "19"
 
 
 class Database:
@@ -4832,6 +4871,98 @@ class Database:
                 s.delete(row)
             s.commit()
             return len(rows)
+
+    def record_auth_flow(self, program_id: int, kind: str, url: str,
+                         steps: list | None = None) -> int:
+        with self.session() as s:
+            row = AuthFlow(program_id=program_id, kind=kind, url=url,
+                           steps=json.dumps(steps or [], default=str)[:200000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_auth_flows(self, program_id: int, kind: str | None = None,
+                        limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AuthFlow).where(AuthFlow.program_id == program_id)
+            if kind:
+                stmt = stmt.where(AuthFlow.kind == kind)
+            rows = s.execute(stmt.order_by(AuthFlow.id.desc())
+                             .limit(limit)).scalars().all()
+            return [self._auth_flow_row(r) for r in rows]
+
+    def get_auth_flow(self, program_id: int, flow_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(AuthFlow).where(
+                AuthFlow.program_id == program_id,
+                AuthFlow.id == flow_id)).scalar_one_or_none()
+            return self._auth_flow_row(row) if row else None
+
+    @staticmethod
+    def _auth_flow_row(row: AuthFlow) -> dict:
+        return {"id": row.id, "program_id": row.program_id, "kind": row.kind,
+                "url": row.url,
+                "steps": json.loads(row.steps or "[]"),
+                "observed_at": row.observed_at}
+
+    def record_auth_observation(self, program_id: int, flow_id: int,
+                                rule: str, severity: str,
+                                evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = AuthObservation(
+                program_id=program_id, flow_id=flow_id, rule=rule,
+                severity=severity,
+                evidence=json.dumps(evidence or {}, default=str)[:20000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_auth_observations(self, program_id: int,
+                               flow_id: int | None = None,
+                               rule: str | None = None,
+                               limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AuthObservation).where(
+                AuthObservation.program_id == program_id)
+            if flow_id is not None:
+                stmt = stmt.where(AuthObservation.flow_id == flow_id)
+            if rule:
+                stmt = stmt.where(AuthObservation.rule == rule)
+            rows = s.execute(stmt.order_by(AuthObservation.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "flow_id": r.flow_id, "rule": r.rule,
+                     "severity": r.severity,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_jwt_analysis(self, token_hash: str, alg: str,
+                            claims: dict | None = None,
+                            signature_verified: bool = False,
+                            issues: list | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(JwtAnalysis).where(
+                JwtAnalysis.token_hash == token_hash)).scalar_one_or_none()
+            if row is None:
+                row = JwtAnalysis(token_hash=token_hash)
+                s.add(row)
+            row.alg = alg
+            row.claims = json.dumps(claims or {}, default=str)[:20000]
+            row.signature_verified = bool(signature_verified)
+            row.issues = json.dumps(issues or [], default=str)[:20000]
+            s.commit()
+            return row.id
+
+    def list_jwt_analysis(self, limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(JwtAnalysis)
+                             .order_by(JwtAnalysis.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "token_hash": r.token_hash, "alg": r.alg,
+                     "claims": json.loads(r.claims or "{}"),
+                     "signature_verified": r.signature_verified,
+                     "issues": json.loads(r.issues or "[]"),
+                     "created_at": r.created_at} for r in rows]
 
     def add_tech_signature(self, name: str, category: str, pattern: str,
                            version_pattern: str = "", risk: int = 0,

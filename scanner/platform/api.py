@@ -523,6 +523,35 @@ class API:
             b = body or {}
             engine = AccessTestingEngine.for_program(self.db, int(b["program_id"]))
             return 200, {"result": engine.rebuild_permission_map()}
+        if method == "GET" and path == "/api/auth/flows":
+            pid = int((query.get("program_id") or ["0"])[0])
+            kind = (query.get("kind") or [None])[0]
+            return 200, {"flows": self.db.list_auth_flows(pid, kind=kind)}
+        if method == "POST" and path == "/api/auth/analyze":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.auth_security import AuthSecurityEngine
+            b = body or {}
+            engine = AuthSecurityEngine.for_program(self.db, int(b["program_id"]))
+            raw_flow = b.get("flow")
+            if not raw_flow and b.get("flow_id"):
+                result = engine.analyze_flow(int(b["flow_id"]))
+            else:
+                flow = raw_flow if isinstance(raw_flow, dict) else b
+                captured = engine.capture_flow(
+                    str(flow.get("kind") or "login"),
+                    str(flow.get("url") or ""),
+                    list(flow.get("steps") or []))
+                result = engine.analyze_flow(int(captured["id"]))
+            return 200, {"result": result}
+        if method == "POST" and path == "/api/auth/jwt":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.auth_security import AuthSecurityEngine
+            b = body or {}
+            engine = AuthSecurityEngine.for_program(self.db, int(b["program_id"]))
+            return 200, {"result": engine.analyze_jwt(
+                str(b["token"]), secret=b.get("secret"))}
         if method == "GET" and path == "/api/http/observations":
             pid = int((query.get("program_id") or ["0"])[0])
             raw_url = (query.get("url_id") or [None])[0]
@@ -1287,6 +1316,33 @@ def create_app(db: Database, auth, audit=None,
         from .access_control import AccessTestingEngine
         engine = AccessTestingEngine.for_program(db, int(body["program_id"]))
         return {"result": engine.rebuild_permission_map()}
+
+    @app.get("/api/auth/flows")
+    def auth_flows(program_id: int = Query(...),
+                   kind: str | None = Query(default=None),
+                   user=Depends(require_key)):
+        return {"flows": db.list_auth_flows(program_id, kind=kind)}
+
+    @app.post("/api/auth/analyze")
+    def auth_analyze(body: dict, user=Depends(require_perm("scan:run"))):
+        from .auth_security import AuthSecurityEngine
+        engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
+        raw_flow = body.get("flow")
+        if not raw_flow and body.get("flow_id"):
+            return {"result": engine.analyze_flow(int(body["flow_id"]))}
+        flow = raw_flow if isinstance(raw_flow, dict) else body
+        captured = engine.capture_flow(
+            str(flow.get("kind") or "login"),
+            str(flow.get("url") or ""),
+            list(flow.get("steps") or []))
+        return {"result": engine.analyze_flow(int(captured["id"]))}
+
+    @app.post("/api/auth/jwt")
+    def auth_jwt(body: dict, user=Depends(require_perm("scan:run"))):
+        from .auth_security import AuthSecurityEngine
+        engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
+        return {"result": engine.analyze_jwt(
+            str(body["token"]), secret=body.get("secret"))}
 
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):

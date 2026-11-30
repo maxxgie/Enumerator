@@ -4,7 +4,7 @@
 **Severity:** informational (CVSS 8.8)
 **Affected asset:** `a.example.com`
 **Status:** vulnerable
-**Generated:** 2026-11-30T15:38:02.664108+00:00
+**Generated:** 2026-11-30T16:43:52.417290+00:00
 
 ## Summary
 SQL injection in login affecting a.example.com.

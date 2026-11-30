@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
+from rich.progress import (
+    BarColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
 from rich.table import Table
 
 console = Console()
@@ -58,3 +66,43 @@ def kv(values: dict[str, Any]) -> None:
     for key, value in values.items():
         t.add_row(str(key), str(value))
     console.print(t)
+
+
+def panel(title: str, body: str, border: str = "blue") -> None:
+    console.print(Panel(body, title=f"[bold]{title}[/bold]", border_style=border))
+
+
+@contextmanager
+def status(message: str):
+    """Context manager that shows a transient spinner while work runs."""
+    with console.status(f"[cyan]{message}[/cyan]", spinner="dots"):
+        yield
+
+
+@contextmanager
+def progress(title: str, total: int):
+    """Context manager yielding a Rich progress with a single task.
+
+    Usage::
+
+        with progress("modules", len(mods)) as (bar, advance):
+            advance("recon")
+    """
+    bar = Progress(
+        SpinnerColumn(),
+        TextColumn("[bold]{task.description}"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        console=console,
+        transient=False,
+    )
+    with bar:
+        task = bar.add_task(title, total=max(total, 1))
+
+        def advance(label: str = "") -> None:
+            if label:
+                bar.update(task, description=label)
+            bar.advance(task)
+
+        yield bar, advance

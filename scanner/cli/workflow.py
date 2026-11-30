@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.audit import AuditLog
@@ -18,7 +19,9 @@ from ..core.scope import Scope
 from ..reporting import web
 from ..reporting.report import Report
 from . import display
+from .catalog import PRESETS, expand, preset, workflow_cards
 from .engagement import Engagement
+from .runstore import RunStore
 
 
 class InteractiveWorkflow:
@@ -282,8 +285,8 @@ class InteractiveWorkflow:
         return rows
 
     def run_worker(self, max_jobs: int = 1) -> int:
-        from ..platform.worker import Worker
         from ..main import scan_root
+        from ..platform.worker import Worker
         from ..verify.fingerprints import FingerprintDB
 
         cfg = self.cfg_dict
@@ -342,3 +345,119 @@ class InteractiveWorkflow:
                 display.error(f"{label} failed: {exc}")
         display.success("full assessment complete")
         return results
+
+    # -- Operator workflow (catalog + run_modules + history/resume) ---------
+
+    def catalog(self) -> dict:
+        """Return available workflow modules and presets for selection."""
+        cards = workflow_cards()
+        display.table(
+            "Workflow modules",
+            ["module", "dependencies", "description"],
+            [[c.name, ", ".join(c.dependencies) or "-", c.description]
+             for c in cards])
+        display.table(
+            "Presets",
+            ["preset", "modules", "description"],
+            [[p.name, ", ".join(p.modules), p.description] for p in PRESETS])
+        return {"modules": [c.name for c in cards],
+                "presets": {p.name: p.modules for p in PRESETS}}
+
+    def module_status(self) -> list[dict]:
+        rows = self.db.workflow_list(self.engagement.program_id, self._root())
+        display.table(
+            "Module state",
+            ["module", "status", "updated_at"],
+            [[r["module"], r["status"], r.get("updated_at")] for r in rows])
+        return rows
+
+    def run_modules(self, selected: list[str], *, force: bool = False,
+                    checks: list[str] | None = None,
+                    label: str = "") -> dict:
+        """Run selected workflow modules through the real engine with progress.
+
+        Persists a run record for history/resume and renders live progress.
+        Reuses :func:`scanner.workflow.run_modules`; no scanning logic is
+        duplicated here.
+        """
+        from ..verify.fingerprints import FingerprintDB
+        from ..workflow import run_modules as engine_run_modules
+
+        self._guard_scope()
+        modules = expand(selected, self.db)
+        cfg = self.cfg_dict
+        scope = Scope.from_config(cfg)
+        fpdb = FingerprintDB.from_config(cfg)
+        audit = AuditLog(cfg["settings"].get("audit_log", "reports/audit.jsonl"))
+        out_dir = str(Path(self.engagement.report_dir) / "runs" /
+                       datetime.now(UTC).strftime("%Y%m%d_%H%M%S"))
+        store = RunStore(self.db)
+        run_id = store.start(self.engagement.program_id, self._root(),
+                             modules, label=label)
+
+        display.section(f"Run {run_id}: {', '.join(modules)}")
+        results: list[dict] = []
+        with display.progress("workflow", len(modules)) as (_bar, advance):
+            for row in engine_run_modules(
+                    self.db, self.engagement.program_id, self._root(),
+                    modules, cfg, scope, audit, Metrics(), fpdb,
+                    output_dir=out_dir, force=force, checks=checks):
+                results.append(row)
+                store.append(run_id, row)
+                mark = {"completed": "completed", "skipped": "skipped",
+                        "failed": "failed", "blocked": "blocked"}.get(
+                            row["status"], row["status"])
+                display.console.print(
+                    f"  [bold]{row['module']}[/bold]: {mark} "
+                    f"{row.get('error') or ''}")
+                advance(row["module"])
+
+        failed = [r for r in results if r["status"] in ("failed", "blocked")]
+        store.finish(run_id, "failed" if failed else "completed")
+        if failed:
+            display.warn(f"run {run_id} finished with {len(failed)} issue(s)")
+        else:
+            display.success(f"run {run_id} complete -> {out_dir}")
+        return {"run_id": run_id, "results": results, "output_dir": out_dir}
+
+    def run_preset(self, name: str, *, force: bool = False) -> dict:
+        p = preset(name)
+        if not p:
+            raise ValueError(f"unknown preset: {name}")
+        return self.run_modules(p.modules, force=force, label=f"preset:{name}")
+
+    def run_history(self, limit: int = 20) -> list[dict]:
+        rows = RunStore(self.db).list(program_id=self.engagement.program_id,
+                                      limit=limit)
+        display.table(
+            "Run history",
+            ["run", "status", "modules", "started_at"],
+            [[r["id"], r["status"], ", ".join(r.get("modules", [])),
+              r.get("started_at")] for r in rows])
+        return rows
+
+    def show_run(self, run_id: str) -> dict | None:
+        record = RunStore(self.db).get(run_id)
+        if not record:
+            display.error(f"run {run_id} not found")
+            return None
+        display.kv({
+            "run": record["id"], "status": record["status"],
+            "root": record.get("root"), "started_at": record.get("started_at"),
+            "modules": ", ".join(record.get("modules", [])),
+        })
+        display.table(
+            "Results",
+            ["module", "status", "error"],
+            [[r["module"], r["status"], r.get("error") or ""]
+             for r in record.get("results", [])])
+        return record
+
+    def resume_run(self, run_id: str, *, force: bool = False) -> dict:
+        store = RunStore(self.db)
+        pending = store.pending(run_id)
+        if not pending:
+            display.info(f"run {run_id} has nothing pending")
+            return {"run_id": run_id, "results": []}
+        display.info(f"resuming {run_id}: {', '.join(pending)}")
+        return self.run_modules(pending, force=force, label=f"resume:{run_id}")

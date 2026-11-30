@@ -50,24 +50,51 @@ The console exposes the requested areas:
 11. Database management
 12. Worker/jobs
 13. System health
-14. Full assessment
+14. Programs, targets & scope
+15. Full assessment
+16. Run workflow (guided)
+17. Run history & resume
 
 All actions call the existing engines and helpers; no scanning logic was
 replaced.
 
+## Operator workflow
+
+The console now supports a guided operator flow on top of the existing
+engines (additive only):
+
+- **Discovery** — engagements are listed with a recent-engagement memory
+  (`workspaces/.recent.json`); programs, targets, and scope rules can be
+  browsed, added, removed, and paused/closed from menu 14.
+- **Module catalog** — menu 16 shows the real workflow modules
+  (`scanner.workflow.workflows.MODULES`) with dependencies and descriptions,
+  plus presets (`quick`, `recon-only`, `web-app`, `full`) and a custom
+  multi-select.
+- **Full / partial runs** — selections run through the canonical
+  `scanner.workflow.run_modules` engine with live Rich progress; dependency
+  expansion runs automatically.
+- **Run history & resume** — every run is persisted (`run:<id>` metadata) and
+  can be listed, inspected, and resumed (only pending modules re-run) from
+  menu 17.
+
 ## Changed files
 
 - `scanner/cli/__init__.py` — package export.
-- `scanner/cli/display.py` — Rich panels, tables, and status helpers.
+- `scanner/cli/display.py` — Rich panels, tables, status, and progress helpers.
 - `scanner/cli/prompts.py` — injectable prompts for interactive and test use.
 - `scanner/cli/engagement.py` — engagement creation, config generation, selection.
-- `scanner/cli/workflow.py` — actions backed by existing engines.
-- `scanner/cli/menu.py` — main menu, submenus, and full assessment loop.
+- `scanner/cli/workflow.py` — actions backed by existing engines; guided
+  `run_modules`, presets, history, and resume.
+- `scanner/cli/catalog.py` — workflow module & preset catalog (real registries).
+- `scanner/cli/runstore.py` — persistent run history and resume state.
+- `scanner/cli/discovery.py` — engagement memory, program/target/scope browser.
+- `scanner/cli/menu.py` — main menu, submenus, guided run, history, and full assessment loop.
 - `scanner/main.py` — no-argument interactive launch; registered `asset`, `api`, `access`, `auth`, `vuln`, `validate`, and `browser` groups.
 - `tests/test_interactive_cli.py` — engagement, menu, and compatibility tests.
+- `tests/test_cli_operator.py` — catalog, run store, discovery, guided run, and menu tests.
 
 ## Verification
 
 - `python -m compileall -q scanner tests`
-- `python -m pytest -q` → `347 passed`
+- `python -m pytest -q` → all green (existing suite plus operator CLI tests)
 - Existing `scan`, `network`, `email`, `asset`, `js`, `http`, `api`, `access`, `auth`, `vuln`, `validate`, and `browser` command groups still load.

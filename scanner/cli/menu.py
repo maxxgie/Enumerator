@@ -6,11 +6,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..core.db import Database
-from . import display
-from .engagement import Engagement, create_from_prompt, select_engagement
-from .prompts import ask
+from . import discovery, display
+from .engagement import Engagement, create_from_prompt
+from .prompts import ask, ask_choice, confirm
 from .workflow import InteractiveWorkflow
-
 
 MAIN_MENU = [
     ("1", "Create / Select Engagement"),
@@ -26,7 +25,10 @@ MAIN_MENU = [
     ("11", "Database Management"),
     ("12", "Worker / Jobs"),
     ("13", "System Health"),
+    ("14", "Programs, Targets & Scope"),
     ("15", "Run Complete Assessment"),
+    ("16", "Run Workflow (Guided)"),
+    ("17", "Run History & Resume"),
     ("0", "Exit"),
 ]
 
@@ -45,7 +47,7 @@ class ConsoleApp:
         if self.db is not None:
             self.db.close()
         if not self.engagement:
-            self.engagement = select_engagement(self.input_func)
+            self.engagement = discovery.choose_engagement(self.input_func)
         self.db = Database(self.engagement.db_path)
         self.wf = InteractiveWorkflow(self.db, self.engagement)
 
@@ -225,6 +227,91 @@ class ConsoleApp:
         assert self.wf is not None
         self.wf.health()
 
+    def _programs(self) -> None:
+        assert self.db is not None and self.engagement is not None
+        pid = self.engagement.program_id
+
+        def show() -> None:
+            discovery.browse_programs(self.db)
+            discovery.browse_targets(self.db, pid)
+            discovery.show_scope(self.db, pid)
+
+        def add() -> None:
+            kind = ask_choice("rule kind", ["allow", "deny"], "allow",
+                              self.input_func)
+            target_type = ask_choice("target type",
+                                     ["domain", "wildcard", "subdomain"],
+                                     "domain", self.input_func)
+            value = ask("scope value", "", self.input_func)
+            if value:
+                discovery.add_scope(self.db, pid, kind, target_type, value)
+
+        def remove() -> None:
+            rule_id = ask("rule id to remove", "", self.input_func)
+            if rule_id.isdigit():
+                discovery.remove_scope(self.db, pid, int(rule_id))
+
+        def status() -> None:
+            value = ask_choice("program status",
+                               ["active", "paused", "closed"], "active",
+                               self.input_func)
+            discovery.set_status(self.db, pid, value)
+
+        self._submenu("Programs, Targets & Scope", [
+            ("1", "Show programs / targets / scope", show),
+            ("2", "Add scope rule", add),
+            ("3", "Remove scope rule", remove),
+            ("4", "Set program status", status),
+        ])
+
+    def _guided_run(self) -> None:
+        assert self.wf is not None
+        self.wf.catalog()
+        self.wf.module_status()
+        presets = ["quick", "recon-only", "web-app", "full"]
+        options = presets + ["custom"]
+        choice = ask_choice("run mode", options, "quick", self.input_func)
+        force = confirm("force re-run (ignore completed state)?", False,
+                        self.input_func)
+        if choice == "custom":
+            selected: list[str] = []
+            available = [c.name for c in self._cards()]
+            display.table("Available modules", ["module"],
+                          [[n] for n in available])
+            while True:
+                name = ask("module to add (blank to finish)", "",
+                           self.input_func)
+                if not name:
+                    break
+                if name in available:
+                    selected.append(name)
+                else:
+                    display.error(f"unknown module: {name}")
+            if not selected:
+                display.error("no modules selected")
+                return
+            self.wf.run_modules(selected, force=force, label="custom")
+        else:
+            self.wf.run_preset(choice, force=force)
+
+    def _cards(self):
+        from .catalog import workflow_cards
+        return workflow_cards()
+
+    def _history(self) -> None:
+        assert self.wf is not None
+        rows = self.wf.run_history()
+        if not rows:
+            return
+        run_id = ask("run id to inspect/resume (blank to skip)", "",
+                     self.input_func)
+        if not run_id:
+            return
+        self.wf.show_run(run_id)
+        if confirm("resume pending modules for this run?", False,
+                   self.input_func):
+            self.wf.resume_run(run_id)
+
     def _run(self) -> None:
         assert self.wf is not None
         self.wf.full_assessment()
@@ -254,7 +341,9 @@ class ConsoleApp:
                     "7": self._takeover, "8": self._security,
                     "9": self._reports, "10": self._config,
                     "11": self._database, "12": self._worker,
-                    "13": self._health, "15": self._run,
+                    "13": self._health, "14": self._programs,
+                    "15": self._run, "16": self._guided_run,
+                    "17": self._history,
                 }
                 handler = handlers.get(choice)
                 if handler is None:

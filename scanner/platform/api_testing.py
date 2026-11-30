@@ -439,16 +439,24 @@ class ApiTestingEngine:
             raise ScopeError(f"cannot resolve API base URL for {path!r}")
         return urljoin(base.rstrip("/") + "/", path.lstrip("/"))
 
-    def _materialize_url(self, url: str, endpoint: dict) -> str:
+    def _materialize_url(self, url: str, endpoint: dict,
+                         object_id: str | None = None) -> str:
         parts = urlsplit(url)
-        path = re.sub(r"\{[^{}]+\}", "1", parts.path)
+        path = re.sub(r"\{[^{}]+\}", object_id or "1", parts.path)
         query = parse_qsl(parts.query, keep_blank_values=True)
         names = {str(p.get("name", "")).lower() for p in endpoint.get("params") or []
                  if isinstance(p, dict)}
-        if any(ID_PARAM_RE.search(name or "") for name in names):
-            if not any(key.lower() in {n.lower() for n, _ in query}
-                       for key in names if ID_PARAM_RE.search(key or "")):
-                query.append(("id", "1"))
+        id_names = {name for name in names if ID_PARAM_RE.search(name or "")}
+        if object_id and id_names:
+            replaced = False
+            for index, (key, _) in enumerate(query):
+                if key.lower() in id_names:
+                    query[index] = (key, object_id)
+                    replaced = True
+            if not replaced:
+                query.append(("id", object_id))
+        elif id_names and not any(key.lower() in id_names for key, _ in query):
+            query.append(("id", "1"))
         return urlunsplit((parts.scheme, parts.netloc, path,
                            urlencode(query, doseq=True), parts.fragment))
 
@@ -506,8 +514,11 @@ class ApiTestingEngine:
                     "final_url": url, "error": f"egress guard blocked {host}",
                     "started_at": started, "elapsed_ms": 0}
         try:
+            if cookies is not None:
+                client.cookies.clear()
+                client.cookies.update(cookies)
             response = await client.request(
-                method, url, headers=headers, cookies=cookies, content=content)
+                method, url, headers=headers, content=content)
         except Exception as exc:  # noqa: BLE001
             return {"request": {"method": method, "url": _redact_text(url),
                                 "headers": _redact_headers(headers),
@@ -691,11 +702,12 @@ class ApiTestingEngine:
                 "reason": "two authorized identities are required",
                 "object_param": object_param,
                 "identities": sorted(identities)})
-        url = self._materialize_url(self._endpoint_url(endpoint), endpoint)
+        url_a = self._materialize_url(self._endpoint_url(endpoint), endpoint, "1")
+        url_b = self._materialize_url(self._endpoint_url(endpoint), endpoint, "2")
         cookies_a, _ = self._load_session(identities[0])
         cookies_b, _ = self._load_session(identities[1])
-        left = await self._request(client, "GET", url, cookies=cookies_a)
-        right = await self._request(client, "GET", url, cookies=cookies_b)
+        left = await self._request(client, "GET", url_a, cookies=cookies_a)
+        right = await self._request(client, "GET", url_b, cookies=cookies_b)
         diff = _response_diff(left, right)
         la = (left.get("response") or {}).get("status", 0)
         rb = (right.get("response") or {}).get("status", 0)
@@ -704,6 +716,11 @@ class ApiTestingEngine:
         return self._record(endpoint, kind, status, {
             "object_param": object_param,
             "identities": [identities[0], identities[1]],
+            "substitutions": [
+                {"identity": identities[0], "object_id": "1",
+                 "url": _redact_text(url_a)},
+                {"identity": identities[1], "object_id": "2",
+                 "url": _redact_text(url_b)}],
             "request_response": [left, right], "diff": diff,
             "reason": ("two authorized sessions returned different object data"
                        if candidate else
@@ -774,11 +791,20 @@ class ApiTestingEngine:
                              if str(p.get("name", "")) and
                              sum(1 for q in params
                                  if str(q.get("name", "")) == str(p.get("name", ""))) > 1})
-        candidate = bool(body_params and (duplicates or len(body_params) > 1))
+        privileged = sorted({
+            str(p.get("name", "")) for p in body_params
+            if re.search(r"(?i)(?:^|[_-])(?:role|admin|is_?admin|privilege|"
+                         r"permission|user_?id|account_?id|plan|verified|"
+                         r"email_?verified)(?:[_-]|$)",
+                         str(p.get("name", ""))) or
+            str(p.get("name", "")).lower() in {"role", "admin", "isadmin",
+                                               "privilege", "permission"}})
+        candidate = bool(body_params and (duplicates or privileged))
         return self._record(endpoint, "massassign", "candidate" if candidate else "negative", {
             "spec_body_params": [p.get("name") for p in body_params],
             "observed_params": sorted(observed),
             "duplicate_params": duplicates,
+            "privileged_params": privileged,
             "allow_destructive": bool(self._conf("allow_destructive", False)),
             "reason": ("spec/observed parameter pollution candidates" if candidate else
                        "no mass-assignment candidate in stored spec/observed params")})

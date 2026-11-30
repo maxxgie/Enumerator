@@ -72,6 +72,14 @@ def test_http_cors_and_redirect_rules():
         request_headers={"origin": "https://recon.invalid"})
     assert "cors.credential-reflection" in {i["rule_id"] for i in reflected}
 
+    missing_origin = evaluate_rules(
+        "https://example.com/", 200,
+        {"access-control-allow-origin": "https://recon.invalid",
+         "access-control-allow-credentials": "true"},
+        request_headers={})
+    assert "cors.credential-reflection" not in {
+        i["rule_id"] for i in missing_origin}
+
     redirect = evaluate_rules(
         "https://example.com/", 302, {},
         redirect_chain=["https://example.com/", "https://evil.org/"],

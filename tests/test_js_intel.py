@@ -50,7 +50,7 @@ def test_js_secret_patterns_redaction_and_entropy():
     assert all("AKIA1234567890ABCDEF" not in json.dumps(r) for r in rows)
     assert all("AbCdEf0123456789AbCdEf0123456789" not in json.dumps(r)
                for r in rows)
-    assert all(r["redacted_preview"].endswith("***") for r in rows)
+    assert all(r["redacted_preview"] == "***" for r in rows)
     assert all(0.0 <= r["entropy"] <= 8.0 for r in rows)
     assert "<redacted>" in redact_text("token=abcdef123456")
 

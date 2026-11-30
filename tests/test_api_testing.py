@@ -133,6 +133,8 @@ def test_idor_diff_detects_cross_identity_data_change():
     test = out["tests"][0]
     assert test["status"] == "candidate"
     assert test["evidence"]["diff"]["body_changed"] is True
+    assert [row["object_id"] for row in test["evidence"]["substitutions"]] == [
+        "1", "2"]
     assert "sid=a" not in json.dumps(test["evidence"])
     assert db.list_api_tests(pid, endpoint_id=endpoint_id)
     db.close()
@@ -191,6 +193,7 @@ def test_sensitive_and_massassign_checks_are_evidence_producing():
         "massassign", endpoint_ids=[mass_id], authorized=True))["tests"][0]
     assert mass["status"] == "candidate"
     assert mass["evidence"]["duplicate_params"] == ["role"]
+    assert "role" in mass["evidence"]["privileged_params"]
     db.close()
 
 

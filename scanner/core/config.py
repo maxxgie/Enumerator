@@ -165,11 +165,19 @@ class ApiConfig(BaseModel):
     max_body: int = Field(65536, ge=1024)
 
 
+class AccessConfig(BaseModel):
+    require_two_profiles: bool = True
+    request_delay: float = Field(0.05, ge=0.0)
+    max_requests: int = Field(20, ge=1, le=1000)
+    max_body: int = Field(65536, ge=1024)
+
+
 class Config(BaseModel):
     settings: Settings = Field(default_factory=Settings)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
     authorization: AuthorizationConfig = Field(default_factory=AuthorizationConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
+    access: AccessConfig = Field(default_factory=AccessConfig)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

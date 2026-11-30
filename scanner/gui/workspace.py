@@ -302,7 +302,8 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("targets", "Targets",
                     [["id", "ID"], ["value", "Target"], ["type", "Type"], ["criticality", "Criticality"]], targets),
             _subtab("scope", "Scope Rules",
-                    [["id", "ID"], ["rule_type", "Type"], ["value", "Value"]], rules),
+                    [["id", "ID"], ["kind", "Type"], ["target_type", "Target Type"],
+                     ["value", "Value"]], rules),
         ]
         return out
 
@@ -470,11 +471,17 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             endpoints = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
             tests = _filter(_program_rows(db, pid, "list_api_tests", limit=3000), s)
             graphql = _filter(_program_rows(db, pid, "list_api_graphql", limit=1000), s)
+            profiles = _filter(_program_rows(db, pid, "list_auth_profiles", limit=1000), s)
+            access_tests = _filter(_program_rows(db, pid, "list_access_tests", limit=3000), s)
+            permission_map = _filter(_program_rows(db, pid, "list_permission_map", limit=3000), s)
             out["subtabs"] = [
                 _subtab("specs", "Specifications", [["id", "ID"], ["format", "Format"], ["source", "Source"], ["content_hash", "SHA256"]], specs),
                 _subtab("rest", "REST", [["method", "Method"], ["path", "Path"], ["auth_type", "Auth"], ["source", "Source"]], endpoints),
                 _subtab("graphql", "GraphQL", [["id", "ID"], ["endpoint_id", "Endpoint"], ["schema_hash", "Schema Hash"], ["types", "Types"]], graphql),
-                _subtab("tests", "Tests", [["id", "ID"], ["endpoint_id", "Endpoint"], ["kind", "Kind"], ["status", "Status"], ["created_at", "Timestamp"]], tests),
+                _subtab("tests", "API Tests", [["id", "ID"], ["endpoint_id", "Endpoint"], ["kind", "Kind"], ["status", "Status"], ["created_at", "Timestamp"]], tests),
+                _subtab("profiles", "Access Profiles", [["id", "ID"], ["name", "Name"], ["role", "Role"], ["user_ref", "User"], ["scopes", "Scopes"]], profiles),
+                _subtab("access", "Access Tests", [["id", "ID"], ["endpoint_id", "Endpoint"], ["kind", "Kind"], ["status", "Status"], ["created_at", "Timestamp"]], access_tests),
+                _subtab("map", "Permission Map", [["endpoint_id", "Endpoint"], ["role", "Role"], ["method", "Method"], ["allowed", "Allowed"], ["status", "Status"]], permission_map),
             ]
             out["evidence"] = [
                 {"kind": "api-test", "asset": str(r.get("path", "")),
@@ -482,6 +489,12 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                  "source": "api", "created_at": r.get("created_at", ""),
                  "raw": json.dumps(r.get("evidence") or {}, default=str)[:2000]}
                 for r in tests
+            ] + [
+                {"kind": "access-test", "asset": str(r.get("path", "")),
+                 "detail": f"{r.get('kind', '')} {r.get('status', '')}",
+                 "source": "access", "created_at": r.get("created_at", ""),
+                 "raw": json.dumps(r.get("evidence") or {}, default=str)[:2000]}
+                for r in access_tests
             ]
         elif module_id == "graphql":
             endpoints = [e for e in _program_rows(db, pid, "list_api_endpoints", limit=2000)

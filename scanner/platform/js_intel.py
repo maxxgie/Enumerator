@@ -166,7 +166,7 @@ def extract_secrets(body: str, js_url: str = "") -> list[dict]:
         seen.add(key)
         out.append({
             "kind": kind, "value_hash": digest,
-            "redacted_preview": raw[:4] + "***",
+            "redacted_preview": "***",
             "entropy": round(entropy(raw), 4), "line": line,
             "confidence": confidence,
             "snippet": redact_text(_snippet(text, position)).replace(

@@ -173,11 +173,11 @@ def evaluate_rules(url: str, status: int, headers: dict | None,
 
     acao = _header(hdr, "access-control-allow-origin").strip()
     acac = _header(hdr, "access-control-allow-credentials").strip().lower()
-    origin = req.get("origin", "https://recon.invalid")
+    origin = req.get("origin", "")
     if acao == "*":
         out.append(_observation("cors", "access-control-allow-origin", "*",
                                 "high", "cors.wildcard", evidence))
-    elif acao and acac == "true" and acao == origin:
+    elif origin and acao and acac == "true" and acao == origin:
         out.append(_observation("cors", "access-control-allow-origin", acao[:500],
                                 "high", "cors.credential-reflection", evidence))
 

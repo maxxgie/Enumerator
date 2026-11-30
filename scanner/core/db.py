@@ -1502,6 +1502,54 @@ class ApiTest(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class AuthProfile(Base):
+    __tablename__ = "auth_profiles"
+    __table_args__ = (Index("ix_authprofile_program", "program_id", "role"),
+                      UniqueConstraint("program_id", "name",
+                                       name="uq_authprofile_program_name"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    role: Mapped[str] = mapped_column(String, default="user")
+    user_ref: Mapped[str] = mapped_column(String, default="")
+    cookies_encrypted: Mapped[str] = mapped_column(Text, default="")
+    storage_state_encrypted: Mapped[str] = mapped_column(Text, default="")
+    scopes: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AccessTest(Base):
+    __tablename__ = "access_tests"
+    __table_args__ = (Index("ix_accesstest_program", "program_id", "kind"),
+                      Index("ix_accesstest_endpoint", "endpoint_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    endpoint_id: Mapped[int] = mapped_column(ForeignKey("api_endpoints.id"),
+                                             nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="negative")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class PermissionMap(Base):
+    __tablename__ = "permission_map"
+    __table_args__ = (Index("ix_permissionmap_program", "program_id", "role"),
+                      UniqueConstraint("program_id", "endpoint_id", "role",
+                                       "method",
+                                       name="uq_permissionmap_endpoint_role_method"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    endpoint_id: Mapped[int] = mapped_column(ForeignKey("api_endpoints.id"),
+                                             nullable=False)
+    role: Mapped[str] = mapped_column(String, default="user")
+    method: Mapped[str] = mapped_column(String, default="GET")
+    allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String, default="unknown")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class TechSignature(Base):
     __tablename__ = "tech_signatures"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -4644,6 +4692,146 @@ class Database:
                     s.delete(row)
                 s.commit()
             return len(ids)
+
+    def add_auth_profile(self, program_id: int, name: str, role: str,
+                         user_ref: str, cookies_encrypted: str,
+                         storage_state_encrypted: str = "",
+                         scopes: list | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.name == name)).scalar_one_or_none()
+            if row is None:
+                row = AuthProfile(program_id=program_id, name=name)
+                s.add(row)
+            row.role = role
+            row.user_ref = user_ref
+            row.cookies_encrypted = cookies_encrypted
+            row.storage_state_encrypted = storage_state_encrypted
+            row.scopes = json.dumps(scopes or [])
+            s.commit()
+            return row.id
+
+    def list_auth_profiles(self, program_id: int,
+                           limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AuthProfile)
+                             .where(AuthProfile.program_id == program_id)
+                             .order_by(AuthProfile.id)
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "name": r.name,
+                     "role": r.role, "user_ref": r.user_ref,
+                     "scopes": json.loads(r.scopes or "[]"),
+                     "has_cookies": bool(r.cookies_encrypted),
+                     "has_storage_state": bool(r.storage_state_encrypted),
+                     "created_at": r.created_at} for r in rows]
+
+    def get_auth_profile(self, program_id: int,
+                         profile_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return self._auth_profile_row(row)
+
+    def get_auth_profile_by_name(self, program_id: int,
+                                 name: str) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.name == name)).scalar_one_or_none()
+            if row is None:
+                return None
+            return self._auth_profile_row(row)
+
+    @staticmethod
+    def _auth_profile_row(row: AuthProfile) -> dict:
+        return {"id": row.id, "program_id": row.program_id, "name": row.name,
+                "role": row.role, "user_ref": row.user_ref,
+                "cookies_encrypted": row.cookies_encrypted,
+                "storage_state_encrypted": row.storage_state_encrypted,
+                "scopes": json.loads(row.scopes or "[]"),
+                "created_at": row.created_at}
+
+    def record_access_test(self, program_id: int, endpoint_id: int, kind: str,
+                           status: str, evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = AccessTest(program_id=program_id, endpoint_id=endpoint_id,
+                             kind=kind, status=status,
+                             evidence=json.dumps(evidence or {}, default=str))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_access_tests(self, program_id: int, endpoint_id: int | None = None,
+                          kind: str | None = None,
+                          limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AccessTest).where(AccessTest.program_id == program_id)
+            if endpoint_id is not None:
+                stmt = stmt.where(AccessTest.endpoint_id == endpoint_id)
+            if kind:
+                stmt = stmt.where(AccessTest.kind == kind)
+            rows = s.execute(stmt.order_by(AccessTest.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "endpoint_id": r.endpoint_id, "kind": r.kind,
+                     "status": r.status,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def upsert_permission_map(self, program_id: int, endpoint_id: int,
+                              role: str, method: str, allowed: bool,
+                              status: str = "unknown",
+                              evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(PermissionMap).where(
+                PermissionMap.program_id == program_id,
+                PermissionMap.endpoint_id == endpoint_id,
+                PermissionMap.role == role,
+                PermissionMap.method == method)).scalar_one_or_none()
+            if row is None:
+                row = PermissionMap(program_id=program_id,
+                                    endpoint_id=endpoint_id, role=role,
+                                    method=method)
+                s.add(row)
+            row.allowed = bool(allowed)
+            row.status = status
+            row.evidence = json.dumps(evidence or {}, default=str)
+            s.commit()
+            return row.id
+
+    def list_permission_map(self, program_id: int,
+                            endpoint_id: int | None = None,
+                            role: str | None = None,
+                            limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(PermissionMap).where(
+                PermissionMap.program_id == program_id)
+            if endpoint_id is not None:
+                stmt = stmt.where(PermissionMap.endpoint_id == endpoint_id)
+            if role:
+                stmt = stmt.where(PermissionMap.role == role)
+            rows = s.execute(stmt.order_by(PermissionMap.endpoint_id,
+                                           PermissionMap.role)
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "endpoint_id": r.endpoint_id, "role": r.role,
+                     "method": r.method, "allowed": r.allowed,
+                     "status": r.status,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def clear_permission_map(self, program_id: int) -> int:
+        with self.session() as s:
+            rows = s.execute(select(PermissionMap).where(
+                PermissionMap.program_id == program_id)).scalars().all()
+            for row in rows:
+                s.delete(row)
+            s.commit()
+            return len(rows)
 
     def add_tech_signature(self, name: str, category: str, pattern: str,
                            version_pattern: str = "", risk: int = 0,

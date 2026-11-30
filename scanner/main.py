@@ -363,6 +363,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         for root in targets:
             try:
                 if program_id:
+                    database.ensure_program_active(program_id)
                     scope.enforce(root)
                     auth = None
                 else:
@@ -1441,6 +1442,100 @@ def api_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
         kind, endpoint_ids=list(endpoint_ids) or None, limit=limit,
         authorized=True, identities=list(identities)))
     console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+def _access_json(value: str | None):
+    if not value:
+        return None
+    path = Path(value)
+    text = path.read_text(encoding="utf-8") if path.exists() else value
+    return json.loads(text)
+
+
+@click.group()
+def access() -> None:
+    """Access-control profiles, differential tests, and permission mapping."""
+
+
+@access.command("profile")
+@click.argument("action", type=click.Choice(["add", "list"]))
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--name", default="")
+@click.option("--role", default="user")
+@click.option("--user-ref", default="")
+@click.option("--cookies", default=None, help="Cookie JSON or path to JSON file.")
+@click.option("--storage-state", default=None,
+              help="Storage-state JSON or path to JSON file.")
+@click.option("--scope", "scopes", multiple=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def access_profile(action: str, program_id: int, name: str, role: str,
+                   user_ref: str, cookies: str | None,
+                   storage_state: str | None, scopes: tuple[str, ...],
+                   config: str, db: str) -> None:
+    """Add or list encrypted authorized access profiles."""
+    from .platform.access_control import AccessTestingEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = AccessTestingEngine.for_program(database, program_id, cfg)
+    if action == "list":
+        console.print(json.dumps(database.list_auth_profiles(program_id),
+                                 indent=2, default=str))
+        database.close()
+        return
+    if not name:
+        raise click.ClickException("--name is required for profile add")
+    out = engine.add_profile(name, role, user_ref,
+                             cookies=_access_json(cookies),
+                             storage_state=_access_json(storage_state),
+                             scopes=list(scopes))
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@access.command("test")
+@click.option("--kind", required=True,
+              type=click.Choice(["horizontal", "vertical", "idor", "bola"]))
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--endpoint", "endpoint_ids", type=int, multiple=True)
+@click.option("--profile", "profile_names", multiple=True,
+              help="Authorized profile name; repeat for two-profile tests.")
+@click.option("--limit", default=100, show_default=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--authorize", is_flag=True,
+              help="Assert explicit authorization for the in-scope API.")
+def access_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
+                profile_names: tuple[str, ...], limit: int, config: str,
+                db: str, authorize: bool) -> None:
+    """Run differential access-control tests with evidence."""
+    if not authorize:
+        raise click.ClickException(
+            "access testing requires --authorize and matching program scope")
+    from .platform.access_control import AccessTestingEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = AccessTestingEngine.for_program(database, program_id, cfg)
+    out = asyncio.run(engine.run_tests(
+        kind, endpoint_ids=list(endpoint_ids) or None, limit=limit,
+        authorized=True, profile_names=list(profile_names)))
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@access.command("map")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def access_map(program_id: int, config: str, db: str) -> None:
+    """Rebuild the observed role/endpoint permission matrix."""
+    from .platform.access_control import AccessTestingEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = AccessTestingEngine.for_program(database, program_id, cfg)
+    console.print(json.dumps(engine.rebuild_permission_map(), indent=2,
+                             default=str))
     database.close()
 
 
@@ -2642,6 +2737,7 @@ cli.add_command(intelligence)
 cli.add_command(recon)
 cli.add_command(js)
 cli.add_command(api)
+cli.add_command(access)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)
@@ -2665,7 +2761,7 @@ if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "asset", "recon", "js", "api", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
+             "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()

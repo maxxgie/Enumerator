@@ -103,6 +103,18 @@ def test_crawl_out_of_scope_rejected():
     db.close()
 
 
+def test_crawl_without_scope_rules_rejected():
+    db = Database(tempfile.mkdtemp() + "/crawl-no-scope.db")
+    pid = db.create_program("p")
+    engine = CrawlEngine.for_program(db, pid, transport=_transport())
+    try:
+        asyncio.run(engine.crawl("https://example.com/"))
+        raise AssertionError("expected ScopeError")
+    except ScopeError:
+        pass
+    db.close()
+
+
 def test_crawl_api_routes():
     from sqlalchemy import select
     from scanner.core.db import User

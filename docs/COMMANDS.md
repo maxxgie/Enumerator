@@ -334,10 +334,22 @@ python -m scanner.main api test --kind ratelimit --program 1 --authorize --endpo
 
 ---
 
+## 12d. Access-control testing
+
+```powershell
+python -m scanner.main access profile add --program 1 --name alice --role user --cookies cookies.json
+python -m scanner.main access test --program 1 --kind horizontal --authorize --profile alice --profile bob
+python -m scanner.main access map --program 1
+```
+
+`access profile add` stores encrypted session cookies/storage state without passwords. `access test` replays stored API endpoints across authorized profiles, substitutes object identifiers, compares status/body/length, and records differential evidence. `access map` rebuilds the observed role/endpoint permission matrix. API: `GET/POST /api/access/profiles`, `GET/POST /api/access/tests`, `GET/POST /api/access/map`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (250)
+python -m pytest tests/ -q          # full suite (259)
 python -m pytest tests/test_phase8.py -q
 ```
 

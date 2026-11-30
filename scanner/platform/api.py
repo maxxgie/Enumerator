@@ -478,6 +478,51 @@ class API:
                 authorized=bool(b.get("authorized", False)),
                 identities=list(b.get("identities") or [])))
             return 200, {"result": result}
+        if method == "GET" and path == "/api/access/profiles":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"profiles": self.db.list_auth_profiles(pid)}
+        if method == "GET" and path == "/api/access/tests":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_endpoint = (query.get("endpoint_id") or [None])[0]
+            endpoint_id = int(raw_endpoint) if raw_endpoint else None
+            kind = (query.get("kind") or [None])[0]
+            return 200, {"tests": self.db.list_access_tests(
+                pid, endpoint_id=endpoint_id, kind=kind)}
+        if method == "GET" and path == "/api/access/map":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"map": self.db.list_permission_map(pid)}
+        if method == "POST" and path == "/api/access/profiles":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.access_control import AccessTestingEngine
+            b = body or {}
+            engine = AccessTestingEngine.for_program(self.db, int(b["program_id"]))
+            return 200, {"result": engine.add_profile(
+                str(b["name"]), str(b.get("role", "user")),
+                str(b.get("user_ref", "")), cookies=b.get("cookies"),
+                storage_state=b.get("storage_state"),
+                scopes=list(b.get("scopes") or []))}
+        if method == "POST" and path == "/api/access/test":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.access_control import AccessTestingEngine
+            b = body or {}
+            engine = AccessTestingEngine.for_program(self.db, int(b["program_id"]))
+            raw_ids = b.get("endpoint_ids") or []
+            result = asyncio.run(engine.run_tests(
+                str(b["kind"]), endpoint_ids=[int(i) for i in raw_ids] or None,
+                limit=int(b.get("limit", 100)),
+                authorized=bool(b.get("authorized", False)),
+                profile_names=list(b.get("profiles") or [])))
+            return 200, {"result": result}
+        if method == "POST" and path == "/api/access/map":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.access_control import AccessTestingEngine
+            b = body or {}
+            engine = AccessTestingEngine.for_program(self.db, int(b["program_id"]))
+            return 200, {"result": engine.rebuild_permission_map()}
         if method == "GET" and path == "/api/http/observations":
             pid = int((query.get("program_id") or ["0"])[0])
             raw_url = (query.get("url_id") or [None])[0]
@@ -1196,6 +1241,52 @@ def create_app(db: Database, auth, audit=None,
             limit=int(body.get("limit", 100)),
             authorized=bool(body.get("authorized", False)),
             identities=list(body.get("identities") or []))}
+
+    @app.get("/api/access/profiles")
+    def access_profiles(program_id: int = Query(...), user=Depends(require_key)):
+        return {"profiles": db.list_auth_profiles(program_id)}
+
+    @app.get("/api/access/tests")
+    def access_tests(program_id: int = Query(...),
+                     endpoint_id: int | None = Query(default=None),
+                     kind: str | None = Query(default=None),
+                     user=Depends(require_key)):
+        return {"tests": db.list_access_tests(
+            program_id, endpoint_id=endpoint_id, kind=kind)}
+
+    @app.get("/api/access/map")
+    def access_map(program_id: int = Query(...), user=Depends(require_key)):
+        return {"map": db.list_permission_map(program_id)}
+
+    @app.post("/api/access/profiles")
+    def access_profile_add(body: dict,
+                           user=Depends(require_perm("scan:run"))):
+        from .access_control import AccessTestingEngine
+        engine = AccessTestingEngine.for_program(db, int(body["program_id"]))
+        return {"result": engine.add_profile(
+            str(body["name"]), str(body.get("role", "user")),
+            str(body.get("user_ref", "")), cookies=body.get("cookies"),
+            storage_state=body.get("storage_state"),
+            scopes=list(body.get("scopes") or []))}
+
+    @app.post("/api/access/test")
+    async def access_test(body: dict, user=Depends(require_perm("scan:run"))):
+        from .access_control import AccessTestingEngine
+        engine = AccessTestingEngine.for_program(db, int(body["program_id"]))
+        raw_ids = body.get("endpoint_ids") or []
+        return {"result": await engine.run_tests(
+            str(body["kind"]),
+            endpoint_ids=[int(i) for i in raw_ids] or None,
+            limit=int(body.get("limit", 100)),
+            authorized=bool(body.get("authorized", False)),
+            profile_names=list(body.get("profiles") or []))}
+
+    @app.post("/api/access/map")
+    def access_map_rebuild(body: dict,
+                           user=Depends(require_perm("scan:run"))):
+        from .access_control import AccessTestingEngine
+        engine = AccessTestingEngine.for_program(db, int(body["program_id"]))
+        return {"result": engine.rebuild_permission_map()}
 
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):

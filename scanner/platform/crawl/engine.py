@@ -71,11 +71,11 @@ class CrawlEngine:
 
     def _in_scope(self, url: str) -> bool:
         host = urlparse(url).hostname or ""
-        return not self.scope.rules or self.scope.is_in_scope(host)
+        return self.scope.is_in_scope(host)
 
     def _guard(self, url: str) -> str:
         host = urlparse(url).hostname or ""
-        if self.scope.rules and not self.scope.is_in_scope(host):
+        if not self.scope.is_in_scope(host):
             raise ScopeError(f"out-of-scope crawl target: {host}")
         return canonicalize(url)
 

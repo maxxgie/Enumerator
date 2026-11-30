@@ -124,6 +124,17 @@ auth_security:
   request_delay: 0.05
   max_body: 65536
 
+vuln:
+  # safe (default) uses non-destructive markers only; balanced adds more markers.
+  payload_level: safe
+  max_requests: 20
+  request_delay: 0.05
+  # block private/loopback targets unless explicitly allowed for lab testing.
+  allow_private: false
+  # no external collaborator is contacted unless this is set to an authorized host.
+  collaborator_domain: ""
+  max_body: 65536
+
 fingerprints:
   # Cloud providers
   - service: AWS S3

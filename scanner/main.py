@@ -1603,6 +1603,59 @@ def auth_flows(program_id: int, kind: str | None, limit: int, db: str) -> None:
 
 
 @click.group()
+def vuln() -> None:
+    """Vulnerability research assistance (evidence-driven, non-destructive)."""
+
+
+@vuln.command("scan")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--class", "vuln_class", required=True,
+              type=click.Choice(["xss", "sqli", "ssti", "ssrf", "redirect",
+                                 "upload", "traversal"]))
+@click.option("--location", required=True,
+              help="Target URL (scope-enforced, http(s) only).")
+@click.option("--param", default=None, help="Query/body parameter to inject.")
+@click.option("--method", default="GET", show_default=True)
+@click.option("--body", default=None, help="Raw request body for non-GET.")
+@click.option("--baseline-file", default=None,
+              help="JSON file with a captured baseline response dict.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def vuln_scan(program_id: int, vuln_class: str, location: str, param: str | None,
+              method: str, body: str | None, baseline_file: str | None,
+              config: str, db: str) -> None:
+    """Run evidence-driven, non-destructive vulnerability checks."""
+    from .platform.vuln_research import VulnResearchEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = VulnResearchEngine.for_program(database, program_id, cfg)
+    baseline = None
+    if baseline_file:
+        baseline = json.loads(Path(baseline_file).read_text(encoding="utf-8"))
+    out = engine.scan(vuln_class, location, param=param, method=method,
+                      body=body, baseline=baseline)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@vuln.command("show")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--class", "vuln_class", default=None)
+@click.option("--status", default=None)
+@click.option("--limit", default=100, show_default=True)
+@click.option("--db", default="scanner.db")
+def vuln_show(program_id: int, vuln_class: str | None, status: str | None,
+              limit: int, db: str) -> None:
+    """List recorded vulnerability candidates."""
+    database = Database(db)
+    console.print(json.dumps(
+        database.list_vuln_candidates(program_id, vuln_class=vuln_class,
+                                      status=status, limit=limit),
+        indent=2, default=str))
+    database.close()
+
+
+@click.group()
 def http() -> None:
     """HTTP security analysis and baseline diffing."""
 
@@ -2815,6 +2868,7 @@ cli.add_command(js)
 cli.add_command(api)
 cli.add_command(access)
 cli.add_command(auth)
+cli.add_command(vuln)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)
@@ -2839,7 +2893,7 @@ if __name__ == "__main__":
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
-             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical"}
+             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

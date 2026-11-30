@@ -17,21 +17,22 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Area | Built |
 |------|-------|
 | Modules | **30+** (`scanner/**`) + `config.yaml` |
-| Database entities | **109** (SQLAlchemy 2.0 ORM, schema v19) |
+| Database entities | **112** (SQLAlchemy 2.0 ORM, schema v20) |
 | Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
-| CLI groups | **40** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `access`, `auth`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
+| CLI groups | **41** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `access`, `auth`, `vuln`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **270 passing** |
+| Tests | **281 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 09 complete + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v19,
+> **Current state (Spec 10 complete + Spec 09 + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v20,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
 > web content intelligence, HTTP security analysis with baselines/diffs,
-> JavaScript endpoint/secret/source-map analysis, and a full Target
-> Intelligence dashboard.
+> JavaScript endpoint/secret/source-map analysis, vulnerability research
+> assistance (XSS/injection/SSRF/upload/traversal/redirect, evidence-driven
+> with negative controls), and a full Target Intelligence dashboard.
 
 ---
 
@@ -220,7 +221,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | `sanitize.py` | Input/output sanitization helpers |
 | `workflow/` | Persistent modular workflow engine (`recon`, `crawl`, `network`, `email`, `intelligence`, `takeover`, `security`, `report`, `full`) |
 | `security/` | Security Checks V2 engine and independent modules |
-| `platform/` | API, auth, DB, intelligence, WHOIS/domain RDAP, email/domain metadata, `network/` port and service discovery, DNS, web/API/JS collectors, queue, reporting, external intel |
+| `platform/` | API, auth, DB, intelligence, WHOIS/domain RDAP, email/domain metadata, `network/` port and service discovery, DNS, web/API/JS collectors, vulnerability research, queue, reporting, external intel |
 
 ---
 
@@ -520,7 +521,7 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 24. Testing
 
-**270 passing** (`python -m pytest -q`), including the current production-hardening, authentication-security, access-control,
+**281 passing** (`python -m pytest -q`), including the current vulnerability-research, production-hardening, authentication-security, access-control,
 API testing, JavaScript, network, email, web content, and Security Checks V2
 suites. `tests/mock_server.py` provides a real local HTTP server and
 `tests/fixtures/` holds offline fixtures.

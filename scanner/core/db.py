@@ -1589,6 +1589,44 @@ class JwtAnalysis(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class VulnCandidate(Base):
+    __tablename__ = "vuln_candidates"
+    __table_args__ = (Index("ix_vulncand_program_class", "program_id", "class"),
+                      Index("ix_vulncand_status", "program_id", "status"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vuln_class: Mapped[str] = mapped_column("class", String, nullable=False)
+    location: Mapped[str] = mapped_column(String, default="")
+    rule: Mapped[str] = mapped_column(String, default="")
+    confidence: Mapped[str] = mapped_column(String, default="low")
+    status: Mapped[str] = mapped_column(String, default="candidate")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class VulnPayload(Base):
+    __tablename__ = "vuln_payloads"
+    __table_args__ = (Index("ix_vulnpayload_candidate", "candidate_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("vuln_candidates.id"),
+                                              nullable=False)
+    payload_id: Mapped[str] = mapped_column(String, default="")
+    context: Mapped[str] = mapped_column(String, default="")
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class VulnEvidence(Base):
+    __tablename__ = "vuln_evidence"
+    __table_args__ = (Index("ix_vulnevid_candidate", "candidate_id"),
+                      Index("ix_vulnevid_hash", "evidence_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    candidate_id: Mapped[int] = mapped_column(ForeignKey("vuln_candidates.id"),
+                                              nullable=False)
+    evidence_id: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class TechSignature(Base):
     __tablename__ = "tech_signatures"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1601,7 +1639,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "19"
+SCHEMA_VERSION = "20"
 
 
 class Database:
@@ -5939,6 +5977,91 @@ class Database:
                 return None
             return {"data": _json.loads(r.data or "{}"),
                     "fetched_at": r.fetched_at}
+
+    def record_vuln_candidate(self, program_id: int, vuln_class: str,
+                              location: str = "", rule: str = "",
+                              confidence: str = "low",
+                              status: str = "candidate",
+                              asset_id: int | None = None) -> int:
+        with self.session() as s:
+            row = VulnCandidate(program_id=program_id, asset_id=asset_id,
+                                vuln_class=vuln_class, location=location,
+                                rule=rule, confidence=confidence, status=status)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_vuln_candidates(self, program_id: int,
+                             vuln_class: str | None = None,
+                             status: str | None = None,
+                             limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(VulnCandidate).where(
+                VulnCandidate.program_id == program_id)
+            if vuln_class:
+                stmt = stmt.where(VulnCandidate.vuln_class == vuln_class)
+            if status:
+                stmt = stmt.where(VulnCandidate.status == status)
+            rows = s.execute(stmt.order_by(VulnCandidate.id.desc())
+                             .limit(limit)).scalars().all()
+            return [self._vuln_candidate_row(r) for r in rows]
+
+    def get_vuln_candidate(self, program_id: int,
+                           candidate_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(VulnCandidate).where(
+                VulnCandidate.program_id == program_id,
+                VulnCandidate.id == candidate_id)).scalar_one_or_none()
+            return self._vuln_candidate_row(row) if row else None
+
+    @staticmethod
+    def _vuln_candidate_row(row: VulnCandidate) -> dict:
+        return {"id": row.id, "program_id": row.program_id,
+                "asset_id": row.asset_id, "class": row.vuln_class,
+                "location": row.location, "rule": row.rule,
+                "confidence": row.confidence, "status": row.status,
+                "created_at": row.created_at}
+
+    def record_vuln_payload(self, candidate_id: int, payload_id: str,
+                            context: str, result: dict | None = None) -> int:
+        with self.session() as s:
+            row = VulnPayload(candidate_id=candidate_id, payload_id=payload_id,
+                              context=context,
+                              result=json.dumps(result or {},
+                                                default=str)[:20000])
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_vuln_payloads(self, candidate_id: int,
+                           limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(VulnPayload).where(
+                VulnPayload.candidate_id == candidate_id)
+                .order_by(VulnPayload.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "candidate_id": r.candidate_id,
+                     "payload_id": r.payload_id, "context": r.context,
+                     "result": json.loads(r.result or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_vuln_evidence(self, candidate_id: int,
+                             evidence_id: str) -> int:
+        with self.session() as s:
+            row = VulnEvidence(candidate_id=candidate_id,
+                               evidence_id=evidence_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_vuln_evidence(self, candidate_id: int,
+                           limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(VulnEvidence).where(
+                VulnEvidence.candidate_id == candidate_id)
+                .order_by(VulnEvidence.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "candidate_id": r.candidate_id,
+                     "evidence_id": r.evidence_id,
+                     "created_at": r.created_at} for r in rows]
 
 
 class _ConnShim:

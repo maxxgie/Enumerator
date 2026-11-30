@@ -358,10 +358,22 @@ python -m scanner.main auth flows --program 1
 
 ---
 
+## 12f. Vulnerability research modules
+
+```powershell
+python -m scanner.main vuln scan --program 1 --class xss --location https://target.example/q --param q
+python -m scanner.main vuln scan --program 1 --class sqli --location https://target.example/q --param q --baseline baseline.json
+python -m scanner.main vuln show --program 1 --class xss
+```
+
+`vuln scan` runs evidence-driven, non-destructive checks for `xss|sqli|ssti|ssrf|redirect|upload|traversal` (plus internal `command`/`xxe`). Payloads are safe markers only (`vuln.payload_level: safe` by default, `balanced` adds more); every candidate requires a differential response and a negative control and never relies on a signature alone. Egress is guarded to in-scope http(s) targets, private/loopback is blocked unless `vuln.allow_private` is set, and no external collaborator is contacted unless `vuln.collaborator_domain` is configured. `vuln show` lists recorded candidates. API: `GET /api/vuln/candidates`, `POST /api/vuln/scan`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (270)
+python -m pytest tests/ -q          # full suite (281)
 python -m pytest tests/test_phase8.py -q
 ```
 

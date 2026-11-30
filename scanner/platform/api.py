@@ -552,6 +552,30 @@ class API:
             engine = AuthSecurityEngine.for_program(self.db, int(b["program_id"]))
             return 200, {"result": engine.analyze_jwt(
                 str(b["token"]), secret=b.get("secret"))}
+        if method == "GET" and path == "/api/vuln/candidates":
+            pid = int((query.get("program_id") or ["0"])[0])
+            vuln_class = (query.get("class") or [None])[0]
+            status = (query.get("status") or [None])[0]
+            return 200, {"candidates": self.db.list_vuln_candidates(
+                pid, vuln_class=vuln_class, status=status)}
+        if method == "POST" and path == "/api/vuln/scan":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.vuln_research import VulnResearchEngine
+            from ..core.scope import ScopeError
+            b = body or {}
+            engine = VulnResearchEngine.for_program(
+                self.db, int(b["program_id"]))
+            try:
+                result = engine.scan(
+                    str(b["class"]), str(b["location"]),
+                    param=b.get("param"),
+                    method=str(b.get("method") or "GET"),
+                    body=b.get("body"), baseline=b.get("baseline"),
+                    probes=b.get("probes"), marker=b.get("marker"))
+            except (ValueError, ScopeError) as exc:
+                return 400, {"error": str(exc)}
+            return 200, {"result": result}
         if method == "GET" and path == "/api/http/observations":
             pid = int((query.get("program_id") or ["0"])[0])
             raw_url = (query.get("url_id") or [None])[0]
@@ -1343,6 +1367,31 @@ def create_app(db: Database, auth, audit=None,
         engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
         return {"result": engine.analyze_jwt(
             str(body["token"]), secret=body.get("secret"))}
+
+    @app.get("/api/vuln/candidates")
+    def vuln_candidates(program_id: int = Query(...),
+                         vuln_class: str | None = Query(default=None,
+                                                        alias="class"),
+                         status: str | None = Query(default=None),
+                         user=Depends(require_key)):
+        return {"candidates": db.list_vuln_candidates(
+            program_id, vuln_class=vuln_class, status=status)}
+
+    @app.post("/api/vuln/scan")
+    def vuln_scan(body: dict, user=Depends(require_perm("scan:run"))):
+        from .vuln_research import VulnResearchEngine
+        from ..core.scope import ScopeError
+        engine = VulnResearchEngine.for_program(db, int(body["program_id"]))
+        try:
+            return {"result": engine.scan(
+                str(body["class"]), str(body["location"]),
+                param=body.get("param"),
+                method=str(body.get("method") or "GET"),
+                body=body.get("body"), baseline=body.get("baseline"),
+                probes=body.get("probes"), marker=body.get("marker"))}
+        except (ValueError, ScopeError) as exc:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):

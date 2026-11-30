@@ -179,6 +179,15 @@ class AuthSecurityConfig(BaseModel):
     max_body: int = Field(65536, ge=1024)
 
 
+class VulnConfig(BaseModel):
+    payload_level: str = "safe"
+    max_requests: int = Field(20, ge=1, le=1000)
+    request_delay: float = Field(0.05, ge=0.0)
+    allow_private: bool = False
+    collaborator_domain: str = ""
+    max_body: int = Field(65536, ge=1024)
+
+
 class Config(BaseModel):
     settings: Settings = Field(default_factory=Settings)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
@@ -186,6 +195,7 @@ class Config(BaseModel):
     api: ApiConfig = Field(default_factory=ApiConfig)
     access: AccessConfig = Field(default_factory=AccessConfig)
     auth_security: AuthSecurityConfig = Field(default_factory=AuthSecurityConfig)
+    vuln: VulnConfig = Field(default_factory=VulnConfig)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

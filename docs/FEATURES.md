@@ -22,10 +22,10 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
 | CLI groups | **40** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `access`, `auth`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **266 passing** |
+| Tests | **270 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 09 complete + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v19,
+> **Current state (Spec 09 complete + single-node production hardening + Spec 06 + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v19,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
@@ -520,7 +520,7 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 24. Testing
 
-**266 passing** (`python -m pytest -q`), including the current authentication-security, access-control,
+**270 passing** (`python -m pytest -q`), including the current production-hardening, authentication-security, access-control,
 API testing, JavaScript, network, email, web content, and Security Checks V2
 suites. `tests/mock_server.py` provides a real local HTTP server and
 `tests/fixtures/` holds offline fixtures.

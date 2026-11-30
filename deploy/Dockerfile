@@ -11,8 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential libssl-dev libffi-dev curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock \
     && playwright install --with-deps chromium
 
 COPY scanner/ ./scanner/

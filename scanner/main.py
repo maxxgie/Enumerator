@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2293,27 +2294,39 @@ def cli() -> None:
 
 
 @click.command()
-@click.option("--db", default="scanner.db")
-@click.option("--host", default="0.0.0.0")
-@click.option("--port", default=8088, type=int)
-def serve(db: str, host: str, port: int) -> None:
+@click.option("--db", default=None, help="Database path or server URL.")
+@click.option("--host", default=None, help="Bind address (default 127.0.0.1).")
+@click.option("--port", default=None, type=int, help="Bind port (default 8088).")
+@click.option("--audit-log", default=None, help="Audit JSONL path.")
+def serve(db: str | None, host: str | None, port: int | None,
+          audit_log: str | None) -> None:
     """Serve the REST API (FastAPI/uvicorn)."""
     from .platform.api import create_app, serve as serve_api
     from .platform.auth import Auth
+    db = db or os.environ.get("SCANNER_DB", "scanner.db")
+    host = host or os.environ.get("SCANNER_HOST", "127.0.0.1")
+    port = int(port or os.environ.get("SCANNER_PORT", "8088"))
+    audit_log = audit_log or os.environ.get(
+        "SCANNER_AUDIT_LOG", "reports/audit.jsonl")
+    rate_limit = int(os.environ.get("SCANNER_API_RATE_LIMIT", "120"))
     database = Database(db)
-    app = create_app(database, Auth(database), AuditLog("reports/audit.jsonl"))
+    app = create_app(database, Auth(database), AuditLog(audit_log),
+                     rate_limit=rate_limit)
     console.print(f"[green]API on http://{host}:{port} (docs at /docs)[/green]")
     serve_api(app, host=host, port=port)
 
 
 @click.command()
-@click.option("--db", default="scanner.db")
-@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default=None)
+@click.option("--config", default=None)
 @click.option("--worker-id", default=None)
 @click.option("--max-jobs", default=1000, type=int)
-def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
+def worker(db: str | None, config: str | None, worker_id: str | None,
+           max_jobs: int) -> None:
     """Run a distributed worker that drains the queued scan jobs."""
     from .platform.worker import Worker
+    db = db or os.environ.get("SCANNER_DB", "scanner.db")
+    config = config or os.environ.get("SCANNER_CONFIG", "scanner/config.yaml")
     cfg = load_config(config)
     cfg_dict = cfg.model_dump()
     audit = AuditLog(cfg.settings.audit_log)
@@ -2336,11 +2349,12 @@ def worker(db: str, config: str, worker_id: str | None, max_jobs: int) -> None:
 
 
 @click.command()
-@click.option("--db", default="scanner.db", help="Database path.")
+@click.option("--db", default=None, help="Database path or server URL.")
 @click.option("--config", default="scanner/config.yaml", help="Config path.")
-def health(db: str, config: str) -> None:
+def health(db: str | None, config: str) -> None:
     """Show local resource, database and schema health (no network)."""
     from .core.resources import ResourceMonitor
+    db = db or os.environ.get("SCANNER_DB", "scanner.db")
     database = Database(db)
     mon = ResourceMonitor()
     sample = mon.sample()

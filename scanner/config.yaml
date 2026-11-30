@@ -90,18 +90,16 @@ settings:
     webhook_url: null
 
 scope:
-  # Domains permitted to be touched. Empty list = no active scanning allowed.
-  allow:
-    - adselect.net
+  # Empty allow list = no active scanning until an operator configures a program.
+  allow: []
   # Substrings that always exclude a host, even if inside allow.
   exclude: []
 
 # Rules of engagement. With require_authorization: true the scanner refuses any
-# root not covered here unless you pass --authorize. Set your own program/roots.
+# root not covered here unless you pass --authorize. Configure a real program.
 authorization:
-  program: "adselect-public"
-  roots:
-    - adselect.net
+  program: "unconfigured"
+  roots: []
   actions:
     - scan
   expires: null          # ISO-8601; null = no expiry

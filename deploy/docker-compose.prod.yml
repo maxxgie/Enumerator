@@ -1,0 +1,92 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-scanner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-scanner}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-scanner} -d ${POSTGRES_DB:-scanner}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  scanner:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: takeover-scanner:prod
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}
+      SCANNER_DB: postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}
+      SCANNER_CONFIG: /app/deploy/config.prod.yaml
+      SCANNER_REPORT_DIR: /data/reports
+      SCANNER_AUDIT_LOG: /data/audit.jsonl
+      SCANNER_JWT_SECRET: ${SCANNER_JWT_SECRET:?set SCANNER_JWT_SECRET in .env}
+      SCANNER_ENCRYPTION_KEY: ${SCANNER_ENCRYPTION_KEY:?set SCANNER_ENCRYPTION_KEY in .env}
+      SCANNER_REPORT_SECRET: ${SCANNER_REPORT_SECRET:?set SCANNER_REPORT_SECRET in .env}
+      SCANNER_API_RATE_LIMIT: ${SCANNER_API_RATE_LIMIT:-120}
+    command: ["serve", "--db", "postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}", "--host", "0.0.0.0", "--port", "8088"]
+    volumes:
+      - scanner-data:/data
+      - ./config.prod.yaml:/app/deploy/config.prod.yaml:ro
+    expose:
+      - "8088"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from scanner.core.db import Database; import os; db=Database(os.environ['SCANNER_DB']); assert db.health_check()['healthy']; db.close()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: takeover-scanner:prod
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}
+      SCANNER_DB: postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}
+      SCANNER_CONFIG: /app/deploy/config.prod.yaml
+      SCANNER_REPORT_DIR: /data/reports
+      SCANNER_AUDIT_LOG: /data/audit.jsonl
+      SCANNER_JWT_SECRET: ${SCANNER_JWT_SECRET:?set SCANNER_JWT_SECRET in .env}
+      SCANNER_ENCRYPTION_KEY: ${SCANNER_ENCRYPTION_KEY:?set SCANNER_ENCRYPTION_KEY in .env}
+      SCANNER_REPORT_SECRET: ${SCANNER_REPORT_SECRET:?set SCANNER_REPORT_SECRET in .env}
+    command: ["worker", "--db", "postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}", "--config", "/app/deploy/config.prod.yaml"]
+    volumes:
+      - scanner-data:/data
+      - ./config.prod.yaml:/app/deploy/config.prod.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      scanner:
+        condition: service_started
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - scanner
+    ports:
+      - "127.0.0.1:${NGINX_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+
+volumes:
+  postgres-data:
+  scanner-data:

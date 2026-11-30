@@ -189,9 +189,32 @@ class Config(BaseModel):
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Merge override into base without mutating either mapping."""
+    out = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
 def load_config(path: str | Path) -> Config:
-    """Load and validate config; raise aggregated error before any network use."""
-    data: Any = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    """Load and validate config; raise aggregated error before any network use.
+
+    A config may set ``extends: relative/path.yaml`` to inherit a base file.
+    Relative paths resolve from the child config's directory, and child values
+    override base values recursively.
+    """
+    path = Path(path)
+    data: Any = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if isinstance(data, dict) and data.get("extends"):
+        base_path = Path(str(data.pop("extends")))
+        if not base_path.is_absolute():
+            base_path = path.parent / base_path
+        base = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}
+        data = _deep_merge(base, data)
     return validate_config(data)
 
 

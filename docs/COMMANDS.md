@@ -361,7 +361,7 @@ python -m scanner.main auth flows --program 1
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (266)
+python -m pytest tests/ -q          # full suite (270)
 python -m pytest tests/test_phase8.py -q
 ```
 

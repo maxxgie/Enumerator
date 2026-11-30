@@ -5225,6 +5225,15 @@ class Database:
 
     def backup(self, dest: str | Path) -> str:
         dest = str(dest)
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        if self.path.startswith(("postgresql", "postgres://")):
+            import subprocess
+            url = self.path.replace("postgresql+psycopg://", "postgresql://")
+            subprocess.run(["pg_dump", "--dbname", url, "--file", dest],
+                           check=True)
+            return dest
+        if self.path.startswith("mysql"):
+            raise RuntimeError("MySQL backup requires mysqldump integration")
         shutil.copyfile(self.path, dest)
         return dest
 
@@ -5233,6 +5242,18 @@ class Database:
         src = str(src)
         if not Path(src).exists():
             raise FileNotFoundError(f"backup not found: {src}")
+        if self.path.startswith(("postgresql", "postgres://")):
+            import subprocess
+            url = self.path.replace("postgresql+psycopg://", "postgresql://")
+            subprocess.run(["psql", "--dbname", url, "--file", src], check=True)
+            self.engine.dispose()
+            self.engine = create_engine(self.path, future=True)
+            Base.metadata.create_all(self.engine)
+            self.session_factory = sessionmaker(
+                bind=self.engine, expire_on_commit=False)
+            return
+        if self.path.startswith("mysql"):
+            raise RuntimeError("MySQL restore requires mysql integration")
         self.engine.dispose()
         shutil.copyfile(src, self.path)
         self.engine = create_engine(

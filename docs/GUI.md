@@ -111,4 +111,4 @@ python -m compileall -q scanner tests
 python -m pytest -q
 ```
 
-The full suite currently passes with `266 passed`. The Headers and CSP modules include read-only HTTP observation panels. The JavaScript module exposes files, endpoints, redacted secret candidates, libraries, and source-map metadata. The APIs module exposes imported API specifications, REST/GraphQL endpoints, API tests, encrypted access profiles, access tests, and the permission matrix. Authentication security flows and JWT metadata are available through the CLI/API.
+The full suite currently passes with `270 passed`. The Headers and CSP modules include read-only HTTP observation panels. The JavaScript module exposes files, endpoints, redacted secret candidates, libraries, and source-map metadata. The APIs module exposes imported API specifications, REST/GraphQL endpoints, API tests, encrypted access profiles, access tests, and the permission matrix. Authentication security flows and JWT metadata are available through the CLI/API.

@@ -1,0 +1,12 @@
+.git
+.github
+.kilo
+.pytest_cache
+venv
+reports
+scanner.db
+*.pyc
+__pycache__
+tests
+docs
+deploy/nginx/certs

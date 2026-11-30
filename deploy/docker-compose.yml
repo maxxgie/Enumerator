@@ -1,3 +1,5 @@
+# Development/demo Compose file (SQLite). For single-node production use
+# docker-compose.prod.yml with PostgreSQL and deploy/.env.
 services:
   scanner:
     build:

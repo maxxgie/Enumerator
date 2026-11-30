@@ -1,3 +1,6 @@
+# Development/HA example only. Single-node production uses
+# deploy/docker-compose.prod.yml. This manifest still uses SQLite and must not
+# be treated as a production database deployment.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,6 +11,9 @@ data:
     scope: {allow: ["example.com"], exclude: []}
     fingerprints: []
 ---
+# Development/HA example only. Single-node production uses
+# deploy/docker-compose.prod.yml. This manifest still uses SQLite and must not
+# be treated as a production database deployment.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -33,24 +39,27 @@ spec:
       containers:
         - name: scanner
           image: scanner:latest
-          args: ["serve", "--db", "/data/scanner.db"]
-          ports: [{containerPort: 8000}]
+          args: ["serve", "--db", "/data/scanner.db", "--port", "8088"]
+          ports: [{containerPort: 8088}]
           volumeMounts:
             - {name: data, mountPath: /data}
           readinessProbe:
-            httpGet: {path: /api/health, port: 8000}
+            httpGet: {path: /api/health, port: 8088}
             initialDelaySeconds: 5
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: scanner-reports}
 ---
+# Development/HA example only. Single-node production uses
+# deploy/docker-compose.prod.yml. This manifest still uses SQLite and must not
+# be treated as a production database deployment.
 apiVersion: v1
 kind: Service
 metadata:
   name: scanner
 spec:
   selector: {app: scanner}
-  ports: [{port: 80, targetPort: 8000}]
+  ports: [{port: 80, targetPort: 8088}]
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

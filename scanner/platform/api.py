@@ -428,6 +428,13 @@ class API:
                 respect_robots=b.get("respect_robots"),
                 render_js=b.get("render_js")))
             return 200, {"result": result}
+        if method == "GET" and path == "/api/http/observations":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_url = (query.get("url_id") or [None])[0]
+            url_id = int(raw_url) if raw_url else None
+            kind = (query.get("kind") or [None])[0]
+            return 200, {"observations": self.db.list_http_observations(
+                pid, url_id=url_id, kind=kind)}
         if method == "GET" and path == "/api/crawler/jobs":
             pid = int((query.get("program_id") or ["0"])[0])
             return 200, {"jobs": self.db.list_crawl_jobs(pid)}
@@ -997,6 +1004,22 @@ def create_app(db: Database, auth, audit=None,
             max_pages=body.get("max_pages"), max_depth=body.get("max_depth"),
             respect_robots=body.get("respect_robots"),
             render_js=body.get("render_js"))}
+
+    @app.get("/api/http/observations")
+    def http_observations(program_id: int = Query(...),
+                          url_id: int | None = Query(default=None),
+                          kind: str | None = Query(default=None),
+                          limit: int = Query(1000, ge=1, le=10000),
+                          user=Depends(require_key)):
+        return {"observations": db.list_http_observations(
+            program_id, url_id=url_id, kind=kind, limit=limit)}
+
+    @app.post("/api/http/analyze")
+    async def http_analyze(body: dict, user=Depends(require_perm("scan:run"))):
+        from .http_intel import HttpAnalysisEngine
+        engine = HttpAnalysisEngine.for_program(db, int(body["program_id"]))
+        return {"result": await engine.analyze_job(
+            int(body["job_id"]), limit=int(body.get("limit", 500)))}
 
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):

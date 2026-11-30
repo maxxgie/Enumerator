@@ -298,10 +298,21 @@ See `docs/CRAWLER.md` for the full crawler CLI/API reference.
 
 ---
 
+## 12a. HTTP security analysis
+
+```powershell
+python -m scanner.main http analyze --program 1 --job 1
+python -m scanner.main http diff --program 1 --baseline 1
+```
+
+`http analyze` consumes crawl responses, evaluates header/cookie/CORS/cache/error/redirect rules, redacts sensitive values, and stores observations plus a baseline. `http diff` creates a current baseline and records changed fields. API: `GET /api/http/observations`, `POST /api/http/analyze`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (220)
+python -m pytest tests/ -q          # full suite (229)
 python -m pytest tests/test_phase8.py -q
 ```
 

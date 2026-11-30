@@ -541,10 +541,30 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("findings", "Findings", [["id", "ID"], ["title", "Title"], ["asset", "Asset"], ["severity", "Severity"], ["confidence", "Confidence"]], findings),
             _subtab("evidence", "Evidence", [["id", "ID"], ["check_name", "Check"], ["asset", "Asset"], ["description", "Description"], ["created_at", "Created"]], evidence),
         ]
+        http_evidence: list[dict] = []
+        if check in ("headers", "csp") and pid:
+            http_rows = db.list_http_observations(
+                int(pid), kind="header" if check == "headers" else None,
+                limit=1000)
+            if check == "csp":
+                http_rows = [r for r in http_rows
+                             if "content-security-policy" in str(r.get("key", "")).lower()]
+            http_rows = _filter(http_rows, s)
+            out["subtabs"].append(_subtab(
+                "http", "HTTP", [["id", "ID"], ["key", "Header"], ["value", "Value"],
+                                 ["severity", "Severity"], ["rule_id", "Rule"]],
+                http_rows))
+            http_evidence.extend({
+                "kind": "http", "asset": str(r.get("key", "")),
+                "detail": str(r.get("value", ""))[:500],
+                "source": str(r.get("rule_id", "http")),
+                "created_at": r.get("created_at", ""),
+                "raw": json.dumps(r.get("evidence") or {}, default=str)[:2000]}
+                for r in http_rows)
         out["evidence"] = [{"kind": "security", "asset": e.get("asset", ""),
                             "detail": e.get("description", ""), "source": e.get("check_name", "security"),
                             "created_at": e.get("created_at", ""), "raw": e.get("raw_data", "")[:2000]}
-                           for e in evidence]
+                           for e in evidence] + http_evidence
         return out
 
     if module_id == "findings":

@@ -1245,6 +1245,51 @@ class CrawlSession(Base):
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class HttpObservation(Base):
+    __tablename__ = "http_observations"
+    __table_args__ = (
+        Index("ix_httpobs_program", "program_id", "kind"),
+        UniqueConstraint("url_id", "kind", "key", "rule_id",
+                         name="uq_httpobs_url_kind_key_rule"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url_id: Mapped[int] = mapped_column(ForeignKey("crawl_urls.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    key: Mapped[str] = mapped_column(String, default="")
+    value: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String, default="info")
+    rule_id: Mapped[str] = mapped_column(String, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class HttpBaseline(Base):
+    __tablename__ = "http_baselines"
+    __table_args__ = (Index("ix_httpbase_program", "program_id", "url_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url_id: Mapped[int] = mapped_column(ForeignKey("crawl_urls.id"), nullable=False)
+    status: Mapped[int] = mapped_column(Integer, default=0)
+    headers_hash: Mapped[str] = mapped_column(String, default="")
+    body_hash: Mapped[str] = mapped_column(String, default="")
+    content_length: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class HttpDiff(Base):
+    __tablename__ = "http_diffs"
+    __table_args__ = (Index("ix_httpdiff_program", "program_id", "baseline_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    baseline_id: Mapped[int] = mapped_column(
+        ForeignKey("http_baselines.id"), nullable=False)
+    current_id: Mapped[int] = mapped_column(
+        ForeignKey("http_baselines.id"), nullable=False)
+    changed_fields: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class Endpoint(Base):
     __tablename__ = "endpoints"
     __table_args__ = (
@@ -3610,9 +3655,27 @@ class Database:
                      "priority": r.priority,
                      "discovered_from": r.discovered_from,
                      "response_id": r.response_id,
+                     "request_headers": json.loads(r.request_headers or "{}"),
+                     "response_headers": json.loads(r.response_headers or "{}"),
                      "body_sha256": r.body_sha256, "body_size": r.body_size,
                      "dom_snapshot": r.dom_snapshot, "error": r.error,
                      "fetched_at": r.fetched_at} for r in rows]
+
+    def get_crawl_url(self, program_id: int, url_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(CrawlUrl).join(CrawlJob).where(
+                CrawlJob.program_id == program_id,
+                CrawlUrl.id == url_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "job_id": row.job_id, "url": row.url,
+                    "method": row.method, "status": row.status,
+                    "content_type": row.content_type,
+                    "request_headers": json.loads(row.request_headers or "{}"),
+                    "response_headers": json.loads(row.response_headers or "{}"),
+                    "body_sha256": row.body_sha256, "body_size": row.body_size,
+                    "dom_snapshot": row.dom_snapshot, "error": row.error,
+                    "fetched_at": row.fetched_at}
 
     def record_crawl_param(self, url_id: int, name: str,
                            location: str = "query",
@@ -3716,6 +3779,107 @@ class Database:
             return [{"id": r.id, "url_id": r.url_id, "action": r.action,
                      "method": r.method,
                      "fields": json.loads(r.fields or "[]")} for r in rows]
+
+    def record_http_observation(self, program_id: int, url_id: int, kind: str,
+                                key: str = "", value: str = "",
+                                severity: str = "info", rule_id: str = "",
+                                evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(HttpObservation).where(
+                HttpObservation.url_id == url_id,
+                HttpObservation.kind == kind,
+                HttpObservation.key == (key or ""),
+                HttpObservation.rule_id == (rule_id or ""))).scalar_one_or_none()
+            if row is None:
+                row = HttpObservation(
+                    program_id=program_id, url_id=url_id, kind=kind,
+                    key=(key or "")[:200], rule_id=(rule_id or "")[:100])
+                s.add(row)
+            row.value = (value or "")[:4000]
+            row.severity = (severity or "info")[:20]
+            row.evidence = json.dumps(evidence or {}, default=str)[:20000]
+            s.commit()
+            return row.id
+
+    def list_http_observations(self, program_id: int, url_id: int | None = None,
+                               kind: str | None = None,
+                               limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(HttpObservation).where(
+                HttpObservation.program_id == program_id)
+            if url_id is not None:
+                stmt = stmt.where(HttpObservation.url_id == url_id)
+            if kind:
+                stmt = stmt.where(HttpObservation.kind == kind)
+            rows = s.execute(stmt.order_by(HttpObservation.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "url_id": r.url_id,
+                     "kind": r.kind, "key": r.key, "value": r.value,
+                     "severity": r.severity, "rule_id": r.rule_id,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_http_baseline(self, program_id: int, url_id: int, status: int,
+                             headers_hash: str = "", body_hash: str = "",
+                             content_length: int = 0) -> int:
+        with self.session() as s:
+            row = HttpBaseline(program_id=program_id, url_id=url_id,
+                               status=int(status or 0),
+                               headers_hash=(headers_hash or "")[:128],
+                               body_hash=(body_hash or "")[:128],
+                               content_length=int(content_length or 0))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def get_http_baseline(self, program_id: int, baseline_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.get(HttpBaseline, baseline_id)
+            if row is None or row.program_id != program_id:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "url_id": row.url_id, "status": row.status,
+                    "headers_hash": row.headers_hash, "body_hash": row.body_hash,
+                    "content_length": row.content_length,
+                    "created_at": row.created_at}
+
+    def list_http_baselines(self, program_id: int, url_id: int | None = None,
+                            limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(HttpBaseline).where(
+                HttpBaseline.program_id == program_id)
+            if url_id is not None:
+                stmt = stmt.where(HttpBaseline.url_id == url_id)
+            rows = s.execute(stmt.order_by(HttpBaseline.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "url_id": r.url_id,
+                     "status": r.status, "headers_hash": r.headers_hash,
+                     "body_hash": r.body_hash,
+                     "content_length": r.content_length,
+                     "created_at": r.created_at} for r in rows]
+
+    def record_http_diff(self, program_id: int, baseline_id: int,
+                         current_id: int, changed_fields: list | None = None) -> int:
+        with self.session() as s:
+            row = HttpDiff(program_id=program_id, baseline_id=baseline_id,
+                           current_id=current_id,
+                           changed_fields=json.dumps(changed_fields or []))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_http_diffs(self, program_id: int, baseline_id: int | None = None,
+                        limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(HttpDiff).where(HttpDiff.program_id == program_id)
+            if baseline_id is not None:
+                stmt = stmt.where(HttpDiff.baseline_id == baseline_id)
+            rows = s.execute(stmt.order_by(HttpDiff.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "baseline_id": r.baseline_id, "current_id": r.current_id,
+                     "changed_fields": json.loads(r.changed_fields or "[]"),
+                     "created_at": r.created_at} for r in rows]
 
     def add_endpoint(self, program_id: int, method: str, path: str,
                      params: list | None = None, auth: str = "unknown",

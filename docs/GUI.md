@@ -111,4 +111,4 @@ python -m compileall -q scanner tests
 python -m pytest -q
 ```
 
-The full suite currently passes with `220 passed`.
+The full suite currently passes with `229 passed`. The Headers and CSP modules include read-only HTTP observation panels.

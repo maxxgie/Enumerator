@@ -1319,6 +1319,45 @@ def crawl_stats(program_id: int, db: str) -> None:
 
 
 @click.group()
+def http() -> None:
+    """HTTP security analysis and baseline diffing."""
+
+
+@http.command("analyze")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, required=True)
+@click.option("--limit", default=500, show_default=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def http_analyze(program_id: int, job_id: int, limit: int, config: str,
+                 db: str) -> None:
+    """Analyze crawl responses and persist HTTP observations."""
+    from .platform.http_intel import HttpAnalysisEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = HttpAnalysisEngine.for_program(database, program_id, cfg)
+    out = asyncio.run(engine.analyze_job(job_id, limit=limit))
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@http.command("diff")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--baseline", "baseline_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, default=None)
+@click.option("--db", default="scanner.db")
+def http_diff(program_id: int, baseline_id: int, job_id: int | None,
+              db: str) -> None:
+    """Create a current baseline and diff it against a stored baseline."""
+    from .platform.http_intel import HttpAnalysisEngine
+    database = Database(db)
+    engine = HttpAnalysisEngine.for_program(database, program_id)
+    out = engine.diff(baseline_id, job_id=job_id)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@click.group()
 def recon() -> None:
     """Reconnaissance intelligence modules."""
 
@@ -2475,6 +2514,7 @@ cli.add_command(engagement)
 cli.add_command(program)
 cli.add_command(intelligence)
 cli.add_command(recon)
+cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)
 cli.add_command(web_intel)
@@ -2497,7 +2537,7 @@ if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "asset", "recon", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
+             "program", "intelligence", "asset", "recon", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()

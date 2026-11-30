@@ -17,19 +17,20 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Area | Built |
 |------|-------|
 | Modules | **30+** (`scanner/**`) + `config.yaml` |
-| Database entities | **92** (SQLAlchemy 2.0 ORM, schema v17) |
+| Database entities | **95** (SQLAlchemy 2.0 ORM, schema v18) |
 | Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
-| CLI groups | **32** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
+| CLI groups | **33** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **220 passing** |
+| Tests | **229 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 04 complete + Web Content + Professional Crawler + Recon Engine):** schema v18,
+> **Current state (Spec 05 complete + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v18,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
-> web content intelligence, and a full Target Intelligence dashboard.
+> web content intelligence, HTTP security analysis with baselines/diffs, and a
+> full Target Intelligence dashboard.
 
 ---
 
@@ -141,6 +142,19 @@ local heuristic fallback, and notifications/integrations degrade to local files.
   `crawl_max_hosts`, `crawl_concurrency`, `crawl_timeout`,
   `crawl_respect_robots`, `crawl_render_js`.
 
+### HTTP Security Analysis
+- Consumes crawl responses and evaluates missing/weak CSP, HSTS, X-Frame-Options,
+  Referrer-Policy, Permissions-Policy, CORS wildcard/credential reflection,
+  cookie Secure/HttpOnly/SameSite, sensitive-path cache, stack/framework/debug/
+  version-banner leakage, and external/auth redirect behavior.
+- Stores `HttpObservation`, `HttpBaseline`, and `HttpDiff` records with sanitized
+  request/response evidence; Authorization/Cookie/Set-Cookie values are hashed.
+- CLI: `http analyze|diff`; API: `GET /api/http/observations`, POST
+  `/api/http/analyze`; dashboard headers/CSP panels show HTTP observations.
+- Config: `http_timeout`, `http_max_body`, `http_full_capture`,
+  `http_screenshots`, `egress_guard`, `allow_private`, `verify_ssl`,
+  `user_agent`.
+
 ### Security Checks V2
 - Modular engine with independent `auth`, `authz`, `misconfig`, `disclosure`,
   `headers`, `tls`, `csp`, and `cors` checks.
@@ -158,7 +172,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 - CLI: `workflow status` and `scan <module>`; legacy scan remains `scan full`.
 
 ### Platform Hardening Included
-- Schema v17 with Alembic baseline.
+- Schema v18 with Alembic baseline.
 - Persistent JWT secret and hashed API keys with legacy upgrade path.
 - DB-backed queue and async worker with heartbeat/graceful shutdown.
 - Report content signing, Jinja autoescape, dashboard autoescape.

@@ -69,5 +69,5 @@ replaced.
 ## Verification
 
 - `python -m compileall -q scanner tests`
-- `python -m pytest -q` → `220 passed`
-- Existing `scan`, `network`, `email`, and `asset` command groups still load.
+- `python -m pytest -q` → `229 passed`
+- Existing `scan`, `network`, `email`, `asset`, and `http` command groups still load.

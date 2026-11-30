@@ -3,9 +3,12 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import socket
+import ssl
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 
@@ -29,7 +32,10 @@ PASSIVE_CONFIDENCE = {
     "bufferover": 0.65, "wayback": 0.55, "urlscan": 0.7,
     "hackertarget": 0.6, "dns_history": 0.6, "local_cache": 0.5,
 }
-ACTIVE_CONFIDENCE = {"wordlist": 0.5, "permutation": 0.45, "vhost": 0.55}
+ACTIVE_CONFIDENCE = {"wordlist": 0.5, "permutation": 0.45, "vhost": 0.55,
+                     "asn": 0.8, "tls_sni": 0.6}
+CLOUD_CONFIDENCE = 0.75
+PORT_CONFIDENCE = 0.9
 
 
 @dataclass
@@ -48,13 +54,17 @@ class ReconEngine:
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
 
+    def _normalize(self, host: str) -> str:
+        return (host or "").strip().lower().rstrip(".")
+
     def _guard(self, host: str) -> str:
-        host = (host or "").lower().strip().rstrip(".")
+        host = self._normalize(host)
         if self.scope.rules and not self.scope.is_in_scope(host):
             raise ScopeError(f"out-of-scope recon target: {host}")
         return host
 
     def _in_scope(self, host: str) -> bool:
+        host = self._normalize(host)
         return not self.scope.rules or self.scope.is_in_scope(host)
 
     def _enabled(self, kind: str) -> bool:
@@ -190,7 +200,8 @@ class ReconEngine:
                 if await resolver.resolves(host):
                     found.add(host)
 
-        await asyncio.gather(*(check(w) for w in words))
+        if self._enabled("wordlist"):
+            await asyncio.gather(*(check(w) for w in words))
         vhost: set[str] = set()
         if self._enabled("vhost"):
             async def vcheck(prefix: str) -> None:
@@ -205,11 +216,17 @@ class ReconEngine:
                         pass
 
             await asyncio.gather(*(vcheck(w) for w in words))
-        return {"wordlist": found if self._enabled("wordlist") else set(),
-                "permutation": ({h for h in permutations(found)
-                                 if h.endswith(root)}
-                                if self._enabled("permutation") else set()),
-                "vhost": vhost}
+        permutation = ({h for h in permutations(found)
+                         if h.endswith(root)}
+                        if self._enabled("permutation") else set())
+        out: dict[str, set[str]] = {}
+        if self._enabled("wordlist"):
+            out["wordlist"] = found
+        if self._enabled("permutation"):
+            out["permutation"] = permutation
+        if self._enabled("vhost"):
+            out["vhost"] = vhost
+        return out
 
     async def _record_source(self, kind: str, query: str,
                              names: set[str], confidence: float,
@@ -217,7 +234,8 @@ class ReconEngine:
         source_id = self.db.create_recon_source(self.program_id, kind, query)
         count = 0
         for host in sorted(names):
-            if not self._in_scope(host):
+            host = self._normalize(host)
+            if not host or not self._in_scope(host):
                 continue
             asset_id = self.db.upsert_target(self.program_id, host, "subdomain")
             self.db.record_recon_result(source_id, host, confidence,
@@ -229,6 +247,69 @@ class ReconEngine:
         self._audit().write("recon_source", kind=kind, query=query,
                             found=count, confidence=confidence)
         return source_id
+
+    async def _record_ip_source(self, kind: str, query: str,
+                                ips: set[str], confidence: float,
+                                raw: dict | None = None) -> int:
+        source_id = self.db.create_recon_source(self.program_id, kind, query)
+        count = 0
+        for ip in sorted(ips):
+            info = classify_ip(ip)
+            self.db.record_recon_result(
+                source_id, ip, confidence,
+                raw or {"kind": kind, "ip": ip}, None)
+            self.db.record_ip_asset(
+                self.program_id, ip, info.get("asn", ""),
+                info.get("org", ""), [], [], kind)
+            self.db.record_intel(self.program_id, ip, "recon", kind,
+                                 int(confidence * 100), raw or {})
+            count += 1
+        self.db.finish_recon_source(source_id, "completed", count)
+        self._audit().write("recon_source", kind=kind, query=query,
+                            found=count, confidence=confidence)
+        return source_id
+
+    async def _cloud(self, root: str) -> set[str]:
+        found: set[str] = set()
+        for target in self.db.list_targets(self.program_id):
+            host = self._normalize(target.get("value", ""))
+            if not host or not self._in_scope(host):
+                continue
+            for dns in self.db.list_dns(host, limit=100):
+                if dns.get("record_type") not in ("A", "AAAA"):
+                    continue
+                info = classify_ip(dns.get("value", ""))
+                if info.get("cloud") or info.get("cdn"):
+                    found.add(host)
+                    break
+        return found
+
+    async def _asn(self, root: str) -> set[str]:
+        ips: set[str] = set()
+        for target in self.db.list_targets(self.program_id):
+            host = self._normalize(target.get("value", ""))
+            if not host or not self._in_scope(host):
+                continue
+            for dns in self.db.list_dns(host, limit=100):
+                if dns.get("record_type") in ("A", "AAAA") and dns.get("value"):
+                    ips.add(dns["value"])
+        return ips
+
+    async def _tls_sni(self, root: str,
+                       candidates: set[str]) -> set[str]:
+        found: set[str] = set()
+        timeout = float(self.cfg.get("http_timeout", 5.0))
+        for host in sorted(candidates)[:50]:
+            if not self._in_scope(host):
+                continue
+            try:
+                context = ssl.create_default_context()
+                with socket.create_connection((host, 443), timeout=timeout) as sock:
+                    with context.wrap_socket(sock, server_hostname=host):
+                        found.add(host)
+            except Exception:  # noqa: BLE001
+                continue
+        return found
 
     def merged_assets(self) -> dict[str, dict]:
         merged: dict[str, dict] = {}
@@ -278,6 +359,7 @@ class ReconEngine:
             self.program_id, kind="recon_manifest", asset_value=root, limit=1)
         previous = (previous_rows[0]["data"].get("merged", {})
                     if previous_rows else {})
+        started_at = datetime.now(timezone.utc).isoformat()
         source_manifest: list[dict] = []
         async with await self._client() as client:
             passive = await self._passive(client, root)
@@ -297,14 +379,48 @@ class ReconEngine:
                         {"kind": kind, "root": root})
                     source_manifest.append({"kind": kind, "source_id": sid,
                                             "count": len(names)})
+            if self._enabled("cloud"):
+                names = {h for h in await self._cloud(root) if self._in_scope(h)}
+                sid = await self._record_source(
+                    "cloud", root, names, CLOUD_CONFIDENCE,
+                    {"kind": "cloud", "root": root})
+                source_manifest.append({"kind": "cloud", "source_id": sid,
+                                        "count": len(names)})
+            if mode in ("active", "full") and self._enabled("asn"):
+                ips = await self._asn(root)
+                sid = await self._record_ip_source(
+                    "asn", root, ips, ACTIVE_CONFIDENCE["asn"],
+                    {"kind": "asn", "root": root})
+                source_manifest.append({"kind": "asn", "source_id": sid,
+                                        "count": len(ips)})
+            if mode in ("active", "full") and self._enabled("tls_sni"):
+                candidates = {t.get("value", "") for t in
+                              self.db.list_targets(self.program_id)
+                              if t.get("type") == "subdomain"}
+                names = {h for h in await self._tls_sni(root, candidates)
+                         if self._in_scope(h)}
+                sid = await self._record_source(
+                    "tls_sni", root, names, ACTIVE_CONFIDENCE["tls_sni"],
+                    {"kind": "tls_sni", "root": root})
+                source_manifest.append({"kind": "tls_sni", "source_id": sid,
+                                        "count": len(names)})
         await self._map_ips(root)
         if mode == "full" and self.cfg.get("recon_port_scan", False):
-            await self._ports(root)
+            port_out = await self._ports(root)
+            if port_out:
+                source_manifest.append(port_out)
         if mode == "full" and self.cfg.get("recon_enrich", True):
             await self._enrich(root)
         merged = self.merged_assets()
         manifest = {
-            "root": root, "mode": mode, "sources": source_manifest,
+            "root": root, "mode": mode, "started_at": started_at,
+            "sources": source_manifest,
+            "disabled_sources": sorted(set(
+                self.cfg.get("recon_disabled_sources") or [])),
+            "config": {"port_scan": bool(
+                self.cfg.get("recon_port_scan", False)),
+                "rate": float(self.cfg.get("recon_rate", 10.0)),
+                "top_ports": int(self.cfg.get("recon_top_ports", 20))},
             "assets": len(merged), "merged": merged,
             "diff": self._diff(previous, merged),
             "results": len(self.db.list_recon_results(self.program_id)),
@@ -340,14 +456,16 @@ class ReconEngine:
                     [p.get("port") for p in ports],
                     [s.get("service") for s in services], "recon")
 
-    async def _ports(self, root: str) -> None:
-        try:
-            enforce(root, self.cfg, "ports")
-        except Exception as exc:  # noqa: BLE001
-            source_id = self.db.create_recon_source(
-                self.program_id, "ports", root, status="error")
-            self.db.finish_recon_source(source_id, "error", 0, str(exc))
-            return
+    async def _ports(self, root: str) -> dict | None:
+        auth = self.cfg.get("authorization") or {}
+        if auth.get("ports") is not True:
+            try:
+                enforce(root, self.cfg, "ports")
+            except Exception as exc:  # noqa: BLE001
+                source_id = self.db.create_recon_source(
+                    self.program_id, "ports", root, status="error")
+                self.db.finish_recon_source(source_id, "error", 0, str(exc))
+                return {"kind": "ports", "source_id": source_id, "count": 0}
         guard = EgressGuard(bool(self.cfg.get("egress_guard", True)),
                             bool(self.cfg.get("allow_private", False)))
         check = guard.check(root)
@@ -357,8 +475,11 @@ class ReconEngine:
             self.db.finish_recon_source(
                 source_id, "error", 0,
                 f"egress guard blocked {check.get('blocked_ips')}")
-            return
+            return {"kind": "ports", "source_id": source_id, "count": 0}
         rate = float(self.cfg.get("recon_rate", 10.0))
+        global_rate = float(self.cfg.get("rate_limit_global", 0.0) or 0.0)
+        if global_rate > 0:
+            rate = min(rate, global_rate)
         top = int(self.cfg.get("recon_top_ports", len(TOP20_TCP)))
         cfg = dict(self.cfg)
         cfg.update({
@@ -370,8 +491,16 @@ class ReconEngine:
         })
         from .network_intel import NetworkEngine
         engine = NetworkEngine.for_program(self.db, self.program_id, cfg)
-        await engine.collect(root)
+        out = await engine.collect(root)
+        source_id = self.db.create_recon_source(self.program_id, "ports", root)
+        self.db.record_recon_result(
+            source_id, root, PORT_CONFIDENCE,
+            {"kind": "ports", "root": root, "result": out}, None)
+        self.db.finish_recon_source(
+            source_id, "completed", int(out.get("open", 0) or 0))
         await self._map_ips(root)
+        return {"kind": "ports", "source_id": source_id,
+                "count": int(out.get("open", 0) or 0)}
 
     async def _enrich(self, root: str) -> None:
         store = IntelStore.for_program(self.db, self.program_id, self.cfg)
@@ -389,6 +518,34 @@ class ReconEngine:
                     tech.get("version", ""), "recon",
                     float(tech.get("confidence", 0.5)), target.get("id"))
 
+    def export(self, root: str, out_dir: str) -> dict:
+        root = self._guard(root)
+        out = Path(out_dir)
+        raw_dir = out / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        rows = self.db.list_intel(
+            self.program_id, kind="recon_manifest", asset_value=root, limit=1)
+        manifest = rows[0]["data"] if rows else {
+            "root": root, "merged": self.merged_assets(),
+            "sources": []}
+        manifest_path = out / "manifest.json"
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+        for source in self.db.list_recon_sources(self.program_id):
+            results = self.db.list_recon_results(
+                self.program_id, source["id"], limit=5000)
+            raw_path = raw_dir / f"{source['kind']}-{source['id']}.json"
+            raw_path.write_text(
+                json.dumps({"source": source, "results": results},
+                           indent=2, default=str), encoding="utf-8")
+        previous = (rows[1]["data"].get("merged", {})
+                    if len(rows) > 1 else {})
+        diff = self._diff(previous, manifest.get("merged", {}))
+        diff_path = out / "diff.json"
+        diff_path.write_text(json.dumps(diff, indent=2), encoding="utf-8")
+        return {"root": root, "manifest": str(manifest_path),
+                "raw_dir": str(raw_dir), "diff": str(diff_path)}
+
     async def import_results(self, path: str) -> dict:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -397,6 +554,7 @@ class ReconEngine:
         count = 0
         for item in rows:
             host = item if isinstance(item, str) else item.get("host", "")
+            host = self._normalize(host)
             if not host or not self._in_scope(host):
                 continue
             asset_id = self.db.upsert_target(self.program_id, host, "subdomain")

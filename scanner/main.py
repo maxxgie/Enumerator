@@ -1368,6 +1368,21 @@ def recon_import(program_id: int, path: str, db: str) -> None:
     database.close()
 
 
+@recon.command("export")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True)
+@click.option("--out-dir", required=True)
+@click.option("--db", default="scanner.db")
+def recon_export(program_id: int, root: str, out_dir: str, db: str) -> None:
+    """Export a recon job manifest, raw source JSON, and diff."""
+    from .platform.recon_intel import ReconEngine
+    database = Database(db)
+    engine = ReconEngine.for_program(database, program_id)
+    out = engine.export(root, out_dir)
+    console.print(f"[green]Recon evidence exported: {out}[/green]")
+    database.close()
+
+
 @recon.command("import-nmap")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--path", required=True)

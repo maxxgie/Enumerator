@@ -1,6 +1,7 @@
 import asyncio
 import json
 import tempfile
+from pathlib import Path
 
 import httpx
 
@@ -193,4 +194,86 @@ def test_queue_submission():
     assert out["queued"] is True and out["task_id"]
     assert db.task_status(out["task_id"])["status"] == "queued"
     assert db.list_recon_sources(pid) == []
+    db.close()
+
+
+def test_disabled_wordlist_never_executes(monkeypatch):
+    db, pid = _db()
+
+    class CountingResolver:
+        calls = 0
+        concurrency = 5
+
+        def __init__(self, cfg=None):
+            pass
+
+        async def resolves(self, host: str) -> bool:
+            CountingResolver.calls += 1
+            return False
+
+    monkeypatch.setattr("scanner.platform.recon_intel.Resolver", CountingResolver)
+    engine = _engine(db, pid, recon_disabled_sources=["wordlist"])
+    asyncio.run(engine.run("example.com", "active"))
+    assert CountingResolver.calls == 0
+    kinds = {s["kind"] for s in db.list_recon_sources(pid)}
+    assert "wordlist" not in kinds
+    db.close()
+
+
+def test_cloud_and_asn_sources_and_tech_asset_id():
+    db, pid = _db()
+    db.upsert_target(pid, "a.example.com", "subdomain")
+    db.record_dns("a.example.com", "A", "a.example.com", "3.2.1.1")
+    engine = _engine(db, pid)
+    cloud = asyncio.run(engine._cloud("example.com"))
+    assert cloud == {"a.example.com"}
+    sid = asyncio.run(engine._record_source(
+        "cloud", "example.com", cloud, 0.75, {"kind": "cloud"}))
+    assert db.list_recon_sources(pid)[0]["kind"] == "cloud"
+    ips = asyncio.run(engine._asn("example.com"))
+    assert ips == {"3.2.1.1"}
+    asyncio.run(engine._record_ip_source(
+        "asn", "example.com", ips, 0.8, {"kind": "asn"}))
+    assert {s["kind"] for s in db.list_recon_sources(pid)} == {"cloud", "asn"}
+    target = db.get_target(pid, "a.example.com")
+    db.record_tech_hit(pid, "a.example.com", "AWS", source="recon",
+                       asset_id=target["id"])
+    hit = db.list_tech_hits(pid, "a.example.com")[0]
+    assert hit["asset_id"] == target["id"]
+    db.close()
+
+
+def test_tls_sni_source(monkeypatch):
+    db, pid = _db()
+    engine = _engine(db, pid)
+
+    class DummySocket:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class DummyContext:
+        def wrap_socket(self, sock, server_hostname):
+            return DummySocket()
+
+    monkeypatch.setattr("scanner.platform.recon_intel.socket.create_connection",
+                        lambda *a, **k: DummySocket())
+    monkeypatch.setattr("scanner.platform.recon_intel.ssl.create_default_context",
+                        lambda *a, **k: DummyContext())
+    found = asyncio.run(engine._tls_sni("example.com", {"a.example.com"}))
+    assert found == {"a.example.com"}
+    db.close()
+
+
+def test_recon_export_writes_manifest_raw_and_diff():
+    db, pid = _db()
+    engine = _engine(db, pid)
+    asyncio.run(engine.run("example.com", "passive"))
+    out_dir = tempfile.mkdtemp() + "/recon-evidence"
+    out = engine.export("example.com", out_dir)
+    assert (Path(out["manifest"]).exists())
+    assert Path(out["raw_dir"]).is_dir()
+    assert Path(out["diff"]).exists()
     db.close()

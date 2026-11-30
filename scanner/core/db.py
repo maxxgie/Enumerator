@@ -1024,6 +1024,7 @@ class CertRecord(Base):
 class TechHit(Base):
     __tablename__ = "tech_hits"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_value: Mapped[str] = mapped_column(String, nullable=False)
     name: Mapped[str] = mapped_column(String)
     category: Mapped[str] = mapped_column(String, default="other")
@@ -1410,6 +1411,7 @@ class Database:
             ("dns_records", "asset_id", "INTEGER"),
             ("cert_records", "asset_id", "INTEGER"),
             ("cert_records", "pem", "TEXT DEFAULT ''"),
+            ("tech_hits", "asset_id", "INTEGER"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -3939,9 +3941,10 @@ class Database:
             rows = s.execute(stmt.order_by(ReconResult.id.desc())
                              .limit(limit)).scalars().all()
             return [{"id": r.id, "source_id": r.source_id,
-                     "asset_id": r.asset_id, "asset_value": r.asset_value,
-                     "confidence": r.confidence,
-                     "raw": json.loads(r.raw or "{}")} for r in rows]
+                      "asset_id": r.asset_id, "asset_value": r.asset_value,
+                      "confidence": r.confidence,
+                      "raw": json.loads(r.raw or "{}"),
+                      "created_at": r.created_at} for r in rows]
 
     def record_ip_asset(self, program_id: int, ip: str, asn: str = "",
                         org: str = "", ports: list | None = None,
@@ -3981,7 +3984,7 @@ class Database:
                         source: str = "recon", confidence: float = 0.5,
                         asset_id: int | None = None) -> int:
         with self.session() as s:
-            row = TechHit(asset_value=asset_value, name=technology,
+            row = TechHit(asset_id=asset_id, asset_value=asset_value, name=technology,
                           version=version, method=source,
                           confidence=int(confidence * 100))
             s.add(row)
@@ -3999,8 +4002,8 @@ class Database:
                 stmt = stmt.where(TechHit.asset_value.in_(values))
             rows = s.execute(stmt.order_by(TechHit.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "asset_id": None,
-                     "asset_value": r.asset_value,
+            return [{"id": r.id, "asset_id": r.asset_id,
+                      "asset_value": r.asset_value,
                      "technology": r.name, "version": r.version,
                      "source": r.method,
                      "confidence": r.confidence / 100.0}

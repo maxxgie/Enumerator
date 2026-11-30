@@ -22,10 +22,10 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
 | CLI groups | **32** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **215 passing** |
+| Tests | **219 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
-> **Current state (Spec 22 complete + Web Content + Professional Crawler + Recon Engine):** schema v17,
+> **Current state (Spec 03 complete + Web Content + Professional Crawler + Recon Engine):** schema v18,
 > modular workflow engine, Security Checks V2, full Attack Surface Intelligence,
 > application inventory, queue/async-worker collection, binary-safe PDF
 > intelligence export, network discovery, email/domain metadata intelligence,
@@ -93,17 +93,22 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 
 - Passive sources: crt.sh, Anubis, RapidDNS, BufferOver, Wayback CDX, URLScan,
   HackerTarget, mnemonic DNS history, and local cache.
-- Active sources: resolver wordlist, permutation expansion, and vhost probing.
+- Active sources: resolver wordlist, permutation expansion, vhost probing,
+  ASN→IP mapping, and TLS SNI checks.
+- Passive cloud discovery infers cloud/CDN providers from DNS and local asset
+  history; every result keeps source, timestamp, and confidence.
 - Full mode adds opt-in technology enrichment and authorization-gated port
   scanning; results carry source provenance and confidence.
 - Parallel source execution, per-source enable/disable toggles, top-20 TCP
-  connect scans with `recon_rate`, egress-guard enforcement, ASN/IP mapping,
-  nmap XML/grepable import, confidence merge, and run-to-run diff manifests.
+  connect scans with `recon_rate`, egress-guard enforcement, nmap
+  XML/grepable import, confidence merge, and run-to-run diff manifests.
+- Evidence export writes a reproducible job manifest, raw JSON per source, and
+  a run diff.
 - Queue submission via `recon run --queue` or `queue: true` in the API.
-- Persists `ReconSource`, `ReconResult`, and `IpAsset` records with graph and
-  timeline integration.
-- CLI: `recon run|sources|import|import-nmap`; API:
-  `/api/recon/jobs|results|run|import-nmap`; workflow module: `recon`.
+- Persists `ReconSource`, `ReconResult`, `IpAsset`, and `TechHit` records with
+  graph and timeline integration.
+- CLI: `recon run|sources|import|import-nmap|export`; API:
+  `/api/recon/jobs|results|run|import-nmap|export`; workflow module: `recon`.
 - Config: `recon_mode`, `recon_port_scan`, `recon_rate`, `recon_top_ports`,
   `recon_enrich`, `recon_enabled_sources`, `recon_disabled_sources`.
 
@@ -407,6 +412,7 @@ DENY, no-referrer, CSP, HSTS, no-store) and standardized `{ok, error}` envelopes
 | GET | `/api/email/*` | key | Infrastructure, findings, metadata, WHOIS history |
 | POST | `/api/email/scan` | `scan:run` | Collect email/domain metadata |
 | GET | `/api/recon/ports` | key | Network assets, port observations, service fingerprints, network timeline |
+| GET | `/api/recon/export` | key | Recon manifest, raw source JSON, and run diff |
 | GET | `/api/intelligence/*` | key | Records, assets, graph, changes, scores, report, targets, applications, WHOIS, DNS, certs, infra, web, JS, APIs, neighbors, diff |
 | GET | `/api/security/*` | key | Modules, runs, evidence, findings |
 | POST | `/api/security/run` | `scan:run` | Execute Security Checks V2 modules |

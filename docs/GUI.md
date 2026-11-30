@@ -111,4 +111,4 @@ python -m compileall -q scanner tests
 python -m pytest -q
 ```
 
-The full suite currently passes with `215 passed`.
+The full suite currently passes with `219 passed`.

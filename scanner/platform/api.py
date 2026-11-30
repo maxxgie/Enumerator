@@ -472,6 +472,15 @@ class API:
             return 200, {"results": self.db.list_recon_results(pid, source_id),
                          "ips": self.db.list_ip_assets(pid),
                          "technologies": self.db.list_tech_hits(pid)}
+        if method == "GET" and path == "/api/recon/export":
+            pid = int((query.get("program_id") or ["0"])[0])
+            root = (query.get("root") or [""])[0]
+            out_dir = (query.get("out_dir") or [""])[0]
+            if not root or not out_dir:
+                return 400, {"error": "root and out_dir required"}
+            from ..platform.recon_intel import ReconEngine
+            engine = ReconEngine.for_program(self.db, pid)
+            return 200, engine.export(root, out_dir)
         if method == "POST" and path == "/api/recon/run":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
@@ -1036,6 +1045,15 @@ def create_app(db: Database, auth, audit=None,
         return {"results": db.list_recon_results(program_id, source_id),
                 "ips": db.list_ip_assets(program_id),
                 "technologies": db.list_tech_hits(program_id)}
+
+    @app.get("/api/recon/export")
+    def recon_export(program_id: int = Query(...),
+                     root: str = Query(...),
+                     out_dir: str = Query(...),
+                     user=Depends(require_key)):
+        from .recon_intel import ReconEngine
+        engine = ReconEngine.for_program(db, program_id)
+        return engine.export(root, out_dir)
 
     @app.post("/api/recon/run")
     async def recon_run(body: dict, user=Depends(require_perm("scan:run"))):

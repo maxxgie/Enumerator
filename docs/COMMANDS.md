@@ -301,7 +301,7 @@ See `docs/CRAWLER.md` for the full crawler CLI/API reference.
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (215)
+python -m pytest tests/ -q          # full suite (219)
 python -m pytest tests/test_phase8.py -q
 ```
 
@@ -409,6 +409,11 @@ Environment variables:
 | `asset enrich --program 1 --root example.com` | Passive cloud/CDN/tech/criticality enrichment |
 | `asset evidence --program 1 --value api.example.com --out-dir ev` | Snapshot, cert PEM, DNS diff, graph JSON/CSV |
 | `asset export --program 1 --format csv --output assets.csv` | Export graph JSON/CSV |
+| `recon run --program 1 --root example.com --mode passive` | Multi-source recon with provenance |
+| `recon sources --program 1` | List recon source runs |
+| `recon import --program 1 --path assets.json` | Import recon assets |
+| `recon import-nmap --program 1 --path scan.xml` | Import nmap XML/grepable output |
+| `recon export --program 1 --root example.com --out-dir ev` | Export manifest, raw source JSON, and diff |
 | `intelligence ingest --program 1 --results results.json` | Normalize scan results into intelligence records |
 | `intelligence score --program 1 --asset api.example.com` | Explainable asset risk score |
 | `intelligence graph --program 1 --out graph.json` | Relationship graph |

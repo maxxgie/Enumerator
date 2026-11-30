@@ -321,10 +321,23 @@ python -m scanner.main js secrets --program 1 --kind aws_key
 
 ---
 
+## 12c. API security testing
+
+```powershell
+python -m scanner.main api import --spec openapi.json --program 1
+python -m scanner.main api discover --program 1
+python -m scanner.main api test --kind idor --program 1 --authorize --identity session-a --identity session-b
+python -m scanner.main api test --kind ratelimit --program 1 --authorize --endpoint 7
+```
+
+`api import` accepts OpenAPI, Postman, or a GraphQL SDL/introspection file and stores parsed endpoints. `api discover` imports specs already attached to a program. `api test` runs `idor|bola|ratelimit|sensitive|massassign|graphql` checks; active testing requires `--authorize`, and destructive HTTP methods are blocked unless `api.allow_destructive` is enabled. API: `GET/POST /api/api/specs`, `GET /api/api/endpoints`, `GET /api/api/tests`, `POST /api/api/discover`, `POST /api/api/test`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (238)
+python -m pytest tests/ -q          # full suite (250)
 python -m pytest tests/test_phase8.py -q
 ```
 

@@ -1451,12 +1451,54 @@ class ApiEndpoint(Base):
     __tablename__ = "api_endpoints"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    spec_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source: Mapped[str] = mapped_column(String, default="crawl")
     method: Mapped[str] = mapped_column(String, default="GET")
     path: Mapped[str] = mapped_column(String)
     params: Mapped[str] = mapped_column(Text, default="[]")
     auth: Mapped[str] = mapped_column(String, default="unknown")
+    auth_type: Mapped[str] = mapped_column(String, default="unknown")
     response_types: Mapped[str] = mapped_column(Text, default="[]")
+    responses: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ApiSpec(Base):
+    __tablename__ = "api_specs"
+    __table_args__ = (Index("ix_apispec_program", "program_id", "format"),
+                      UniqueConstraint("program_id", "source", "content_hash",
+                                       name="uq_apispec_program_source_hash"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    format: Mapped[str] = mapped_column(String, nullable=False)
+    source: Mapped[str] = mapped_column(String, default="")
+    content_hash: Mapped[str] = mapped_column(String, default="")
+    imported_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ApiGraphQL(Base):
+    __tablename__ = "api_graphql"
+    __table_args__ = (Index("ix_apigraphql_endpoint", "endpoint_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    endpoint_id: Mapped[int] = mapped_column(ForeignKey("api_endpoints.id"),
+                                             nullable=False)
+    schema_hash: Mapped[str] = mapped_column(String, default="")
+    types: Mapped[str] = mapped_column(Text, default="[]")
+    queries: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ApiTest(Base):
+    __tablename__ = "api_tests"
+    __table_args__ = (Index("ix_apitest_program", "program_id", "kind"),
+                      Index("ix_apitest_endpoint", "endpoint_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    endpoint_id: Mapped[int] = mapped_column(ForeignKey("api_endpoints.id"),
+                                             nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="negative")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -1524,6 +1566,9 @@ class Database:
             ("js_files", "source_map_data", "TEXT DEFAULT '{}'"),
             ("js_files", "body_encrypted", "TEXT DEFAULT ''"),
             ("js_files", "parsed_at", "TEXT"),
+            ("api_endpoints", "spec_id", "INTEGER"),
+            ("api_endpoints", "auth_type", "TEXT DEFAULT 'unknown'"),
+            ("api_endpoints", "responses", "TEXT DEFAULT '[]'"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -4442,14 +4487,58 @@ class Database:
                      "evidence": json.loads(r.evidence or "{}"),
                      "created_at": r.created_at} for r in rows]
 
+    def add_api_spec(self, program_id: int, format: str, source: str,
+                         content_hash: str) -> int:
+        with self.session() as s:
+            row = s.execute(select(ApiSpec).where(
+                ApiSpec.program_id == program_id,
+                ApiSpec.source == source,
+                ApiSpec.content_hash == content_hash)).scalar_one_or_none()
+            if row is not None:
+                return row.id
+            row = ApiSpec(program_id=program_id, format=format,
+                          source=source, content_hash=content_hash)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_api_specs(self, program_id: int, limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ApiSpec)
+                             .where(ApiSpec.program_id == program_id)
+                             .order_by(ApiSpec.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "format": r.format, "source": r.source,
+                     "content_hash": r.content_hash,
+                     "imported_at": r.imported_at} for r in rows]
+
+    def get_api_spec(self, program_id: int, spec_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(ApiSpec).where(
+                ApiSpec.program_id == program_id,
+                ApiSpec.id == spec_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "format": row.format, "source": row.source,
+                    "content_hash": row.content_hash,
+                    "imported_at": row.imported_at}
+
     def add_api_endpoint(self, program_id: int, method: str, path: str,
                          params: list | None = None, auth: str = "unknown",
                          response_types: list | None = None,
-                         source: str = "crawl") -> int:
+                         source: str = "crawl", spec_id: int | None = None,
+                         auth_type: str | None = None,
+                         responses: list | None = None) -> int:
         with self.session() as s:
-            row = ApiEndpoint(program_id=program_id, method=method, path=path,
-                              params=json.dumps(params or []), auth=auth,
+            row = ApiEndpoint(program_id=program_id, spec_id=spec_id,
+                              method=method, path=path,
+                              params=json.dumps(params or []),
+                              auth=auth,
+                              auth_type=auth_type or auth,
                               response_types=json.dumps(response_types or []),
+                              responses=json.dumps(responses or []),
                               source=source)
             s.add(row)
             s.commit()
@@ -4461,10 +4550,100 @@ class Database:
                              .where(ApiEndpoint.program_id == program_id)
                              .order_by(ApiEndpoint.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "method": r.method, "path": r.path,
+            return [{"id": r.id, "program_id": r.program_id,
+                     "spec_id": r.spec_id, "method": r.method, "path": r.path,
                      "params": json.loads(r.params or "[]"), "auth": r.auth,
+                     "auth_type": r.auth_type or r.auth,
                      "response_types": json.loads(r.response_types or "[]"),
-                     "source": r.source} for r in rows]
+                     "responses": json.loads(r.responses or "[]"),
+                     "source": r.source, "created_at": r.created_at}
+                    for r in rows]
+
+    def get_api_endpoint(self, program_id: int,
+                         endpoint_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(ApiEndpoint).where(
+                ApiEndpoint.program_id == program_id,
+                ApiEndpoint.id == endpoint_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "spec_id": row.spec_id, "method": row.method,
+                    "path": row.path,
+                    "params": json.loads(row.params or "[]"),
+                    "auth": row.auth,
+                    "auth_type": row.auth_type or row.auth,
+                    "response_types": json.loads(row.response_types or "[]"),
+                    "responses": json.loads(row.responses or "[]"),
+                    "source": row.source, "created_at": row.created_at}
+
+    def add_api_graphql(self, endpoint_id: int, schema_hash: str,
+                        types: list | None = None,
+                        queries: list | None = None) -> int:
+        with self.session() as s:
+            row = ApiGraphQL(endpoint_id=endpoint_id, schema_hash=schema_hash,
+                             types=json.dumps(types or []),
+                             queries=json.dumps(queries or []))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_api_graphql(self, program_id: int, limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(ApiGraphQL)
+                             .join(ApiEndpoint,
+                                   ApiEndpoint.id == ApiGraphQL.endpoint_id)
+                             .where(ApiEndpoint.program_id == program_id)
+                             .order_by(ApiGraphQL.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "endpoint_id": r.endpoint_id,
+                     "schema_hash": r.schema_hash,
+                     "types": json.loads(r.types or "[]"),
+                     "queries": json.loads(r.queries or "[]"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_api_test(self, program_id: int, endpoint_id: int, kind: str,
+                        status: str, evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = ApiTest(program_id=program_id, endpoint_id=endpoint_id,
+                          kind=kind, status=status,
+                          evidence=json.dumps(evidence or {}, default=str))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_api_tests(self, program_id: int, endpoint_id: int | None = None,
+                       kind: str | None = None,
+                       limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ApiTest).where(ApiTest.program_id == program_id)
+            if endpoint_id is not None:
+                stmt = stmt.where(ApiTest.endpoint_id == endpoint_id)
+            if kind:
+                stmt = stmt.where(ApiTest.kind == kind)
+            rows = s.execute(stmt.order_by(ApiTest.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "endpoint_id": r.endpoint_id, "kind": r.kind,
+                     "status": r.status,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def clear_api_spec_endpoints(self, program_id: int, spec_id: int) -> int:
+        with self.session() as s:
+            endpoints = s.execute(select(ApiEndpoint).where(
+                ApiEndpoint.program_id == program_id,
+                ApiEndpoint.spec_id == spec_id)).scalars().all()
+            ids = [row.id for row in endpoints]
+            if ids:
+                s.execute(delete(ApiTest).where(
+                    ApiTest.endpoint_id.in_(ids)))
+                s.execute(delete(ApiGraphQL).where(
+                    ApiGraphQL.endpoint_id.in_(ids)))
+                for row in endpoints:
+                    s.delete(row)
+                s.commit()
+            return len(ids)
 
     def add_tech_signature(self, name: str, category: str, pattern: str,
                            version_pattern: str = "", risk: int = 0,

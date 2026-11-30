@@ -17,12 +17,12 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Area | Built |
 |------|-------|
 | Modules | **30+** (`scanner/**`) + `config.yaml` |
-| Database entities | **98** (SQLAlchemy 2.0 ORM, schema v18) |
+| Database entities | **103** (SQLAlchemy 2.0 ORM, schema v18) |
 | Fingerprint signatures | **65** (YAML, extensible) |
 | Report formats | **7** (JSON, CSV, Markdown, HTML, XML, SARIF, PDF) |
-| CLI groups | **34** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`) |
+| CLI groups | **38** (`scan`, `workflow`, `program`, `intelligence`, `recon`, `api`, `js`, `http`, `network`, `email`, `web-intel`, `crawl`, `security` under `scan`, `config`, `db`, `report`, `reports`, `findings`, `evidence`, `timeline`, `attack-paths`, `cloud`, `storage`, `graphql`, `historical`, `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`, `fingerprints`, `claim`, `validate`, `intel`, `assess`, `gui`) |
 | REST API | FastAPI + framework-agnostic router, API-key/JWT, RBAC, rate limit |
-| Tests | **238 passing** |
+| Tests | **250 passing** |
 | External services required | **none** (offline-capable; external intel is opt-in) |
 
 > **Current state (Spec 06 complete + Spec 05 + Spec 04 + Web Content + Professional Crawler + Recon Engine):** schema v18,
@@ -490,11 +490,11 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 21. CLI (`main.py`)
 
-21 command groups: `scan` (legacy full scan is `scan full`; modules are
+38 command groups: `scan` (legacy full scan is `scan full`; modules are
 `recon|crawl|network|email|intelligence|takeover|security|report|full`), `workflow`
-(status/module runs), `program`, `intelligence`, `recon`, `network`, `email`, `config`, `db`, `report`,
+(status/module runs), `program`, `intelligence`, `recon`, `api`, `js`, `http`, `network`, `email`, `config`, `db`, `report`,
 `serve`, `worker`, `tasks`, `platform`, `health`, `interactive`, `engagement`,
-`fingerprints`, `claim`, `validate`, and `intel`.
+`fingerprints`, `claim`, `validate`, `intel`, `assess`, and `gui`.
 `email` exposes `scan|infrastructure|findings|metadata|history`.
 `scan security` exposes `auth|authz|misconfig|disclosure|headers|tls|csp|cors|all`.
 
@@ -520,9 +520,10 @@ interval, notify config, network discovery, and email/DKIM settings.
 
 ## 24. Testing
 
-**184 passing** (`python -m pytest -q`), including the current Spec 22,
-network, email, web content, and Security Checks V2 suites. `tests/mock_server.py` provides a
-real local HTTP server and `tests/fixtures/` holds offline fixtures.
+**250 passing** (`python -m pytest -q`), including the current API testing,
+JavaScript, network, email, web content, and Security Checks V2 suites.
+`tests/mock_server.py` provides a real local HTTP server and `tests/fixtures/`
+holds offline fixtures.
 
 | Suite | Covers |
 |-------|--------|

@@ -157,10 +157,19 @@ class AuthorizationConfig(BaseModel):
     max_depth: int = Field(5, ge=1)
 
 
+class ApiConfig(BaseModel):
+    max_requests: int = Field(20, ge=1, le=1000)
+    allow_destructive: bool = False
+    request_delay: float = Field(0.05, ge=0.0)
+    graphql_introspection: bool = False
+    max_body: int = Field(65536, ge=1024)
+
+
 class Config(BaseModel):
     settings: Settings = Field(default_factory=Settings)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
     authorization: AuthorizationConfig = Field(default_factory=AuthorizationConfig)
+    api: ApiConfig = Field(default_factory=ApiConfig)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

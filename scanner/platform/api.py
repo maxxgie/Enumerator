@@ -428,6 +428,56 @@ class API:
                 respect_robots=b.get("respect_robots"),
                 render_js=b.get("render_js")))
             return 200, {"result": result}
+        if method == "GET" and path == "/api/api/specs":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, {"specs": self.db.list_api_specs(pid)}
+        if method == "GET" and path == "/api/api/endpoints":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_spec = (query.get("spec_id") or [None])[0]
+            spec_id = int(raw_spec) if raw_spec else None
+            rows = self.db.list_api_endpoints(pid)
+            if spec_id is not None:
+                rows = [r for r in rows if r.get("spec_id") == spec_id]
+            return 200, {"endpoints": rows}
+        if method == "GET" and path == "/api/api/tests":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_endpoint = (query.get("endpoint_id") or [None])[0]
+            endpoint_id = int(raw_endpoint) if raw_endpoint else None
+            kind = (query.get("kind") or [None])[0]
+            return 200, {"tests": self.db.list_api_tests(
+                pid, endpoint_id=endpoint_id, kind=kind)}
+        if method == "POST" and path == "/api/api/specs":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.api_testing import ApiTestingEngine
+            b = body or {}
+            engine = ApiTestingEngine.for_program(self.db, int(b["program_id"]))
+            return 200, {"result": engine.import_spec(
+                b["spec"], source=b.get("source"))}
+        if method == "POST" and path == "/api/api/discover":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.api_testing import ApiTestingEngine
+            b = body or {}
+            engine = ApiTestingEngine.for_program(self.db, int(b["program_id"]))
+            raw_job = b.get("job_id")
+            return 200, {"result": engine.discover(
+                job_id=int(raw_job) if raw_job else None,
+                limit=int(b.get("limit", 500)))}
+        if method == "POST" and path == "/api/api/test":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.api_testing import ApiTestingEngine
+            b = body or {}
+            engine = ApiTestingEngine.for_program(self.db, int(b["program_id"]))
+            raw_ids = b.get("endpoint_ids") or []
+            result = asyncio.run(engine.run_tests(
+                str(b["kind"]), endpoint_ids=[int(i) for i in raw_ids] or None,
+                limit=int(b.get("limit", 100)),
+                authorized=bool(b.get("authorized", False)),
+                identities=list(b.get("identities") or [])))
+            return 200, {"result": result}
         if method == "GET" and path == "/api/http/observations":
             pid = int((query.get("program_id") or ["0"])[0])
             raw_url = (query.get("url_id") or [None])[0]
@@ -1097,6 +1147,55 @@ def create_app(db: Database, auth, audit=None,
         return {"result": await engine.analyze(
             job_id=int(raw_job) if raw_job else None,
             limit=int(body.get("limit", 500)))}
+
+    @app.get("/api/api/specs")
+    def api_specs(program_id: int = Query(...), user=Depends(require_key)):
+        return {"specs": db.list_api_specs(program_id)}
+
+    @app.get("/api/api/endpoints")
+    def api_endpoints(program_id: int = Query(...),
+                      spec_id: int | None = Query(default=None),
+                      user=Depends(require_key)):
+        rows = db.list_api_endpoints(program_id)
+        if spec_id is not None:
+            rows = [row for row in rows if row.get("spec_id") == spec_id]
+        return {"endpoints": rows}
+
+    @app.get("/api/api/tests")
+    def api_tests(program_id: int = Query(...),
+                  endpoint_id: int | None = Query(default=None),
+                  kind: str | None = Query(default=None),
+                  user=Depends(require_key)):
+        return {"tests": db.list_api_tests(
+            program_id, endpoint_id=endpoint_id, kind=kind)}
+
+    @app.post("/api/api/specs")
+    def api_spec_import(body: dict, user=Depends(require_perm("scan:run"))):
+        from .api_testing import ApiTestingEngine
+        engine = ApiTestingEngine.for_program(db, int(body["program_id"]))
+        return {"result": engine.import_spec(body["spec"],
+                                             source=body.get("source"))}
+
+    @app.post("/api/api/discover")
+    def api_discover(body: dict, user=Depends(require_perm("scan:run"))):
+        from .api_testing import ApiTestingEngine
+        engine = ApiTestingEngine.for_program(db, int(body["program_id"]))
+        raw_job = body.get("job_id")
+        return {"result": engine.discover(
+            job_id=int(raw_job) if raw_job else None,
+            limit=int(body.get("limit", 500)))}
+
+    @app.post("/api/api/test")
+    async def api_test(body: dict, user=Depends(require_perm("scan:run"))):
+        from .api_testing import ApiTestingEngine
+        engine = ApiTestingEngine.for_program(db, int(body["program_id"]))
+        raw_ids = body.get("endpoint_ids") or []
+        return {"result": await engine.run_tests(
+            str(body["kind"]),
+            endpoint_ids=[int(i) for i in raw_ids] or None,
+            limit=int(body.get("limit", 100)),
+            authorized=bool(body.get("authorized", False)),
+            identities=list(body.get("identities") or []))}
 
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):

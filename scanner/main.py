@@ -1373,6 +1373,78 @@ def js_secrets(program_id: int, kind: str | None, limit: int, db: str) -> None:
 
 
 @click.group()
+def api() -> None:
+    """API specification import, discovery, and security testing."""
+
+
+@api.command("import")
+@click.option("--spec", required=True, help="OpenAPI, Postman, or GraphQL SDL file.")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--source", default=None, help="Source label or URL.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def api_import(spec: str, program_id: int, source: str | None, config: str,
+               db: str) -> None:
+    """Import an API specification and normalize its endpoints."""
+    from .platform.api_testing import ApiTestingEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = ApiTestingEngine.for_program(database, program_id, cfg)
+    out = engine.import_spec(spec, source=source)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@api.command("discover")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--job", "job_id", type=int, default=None)
+@click.option("--limit", default=500, show_default=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def api_discover(program_id: int, job_id: int | None, limit: int, config: str,
+                 db: str) -> None:
+    """Discover API endpoints from crawl URLs and JavaScript evidence."""
+    from .platform.api_testing import ApiTestingEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = ApiTestingEngine.for_program(database, program_id, cfg)
+    out = engine.discover(job_id=job_id, limit=limit)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@api.command("test")
+@click.option("--kind", required=True,
+              type=click.Choice(["idor", "bola", "ratelimit", "massassign",
+                                 "sensitive", "graphql"]))
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--endpoint", "endpoint_ids", type=int, multiple=True)
+@click.option("--identity", "identities", multiple=True,
+              help="Authorized crawl session name; repeat for two-user tests.")
+@click.option("--limit", default=100, show_default=True)
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--authorize", is_flag=True,
+              help="Assert explicit authorization for the in-scope API.")
+def api_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
+             identities: tuple[str, ...], limit: int, config: str, db: str,
+             authorize: bool) -> None:
+    """Run bounded, evidence-producing API assistance checks."""
+    if not authorize:
+        raise click.ClickException(
+            "API testing requires --authorize and matching program scope")
+    from .platform.api_testing import ApiTestingEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = ApiTestingEngine.for_program(database, program_id, cfg)
+    out = asyncio.run(engine.run_tests(
+        kind, endpoint_ids=list(endpoint_ids) or None, limit=limit,
+        authorized=True, identities=list(identities)))
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@click.group()
 def http() -> None:
     """HTTP security analysis and baseline diffing."""
 
@@ -2569,6 +2641,7 @@ cli.add_command(program)
 cli.add_command(intelligence)
 cli.add_command(recon)
 cli.add_command(js)
+cli.add_command(api)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)
@@ -2592,7 +2665,7 @@ if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "asset", "recon", "js", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
+             "program", "intelligence", "asset", "recon", "js", "api", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()

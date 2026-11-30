@@ -48,8 +48,8 @@ MODULES: list[dict] = [
             {"kind": "crawler", "label": "Start Crawl"}),
     _module("technologies", "Technologies", "Collection", "Detected technology stacks.",
             {"kind": "workflow", "modules": ["web"], "label": "Run Web"}),
-    _module("api", "APIs", "Application", "REST endpoints and parameters.",
-            {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
+_module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and test evidence.",
+             {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
     _module("javascript", "JavaScript", "Application", "JavaScript files and extracted secrets.",
             {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
     _module("parameters", "Parameters", "Application", "Parameters discovered in URLs and forms.",
@@ -466,17 +466,33 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 for r in secrets
             ]
         elif module_id == "api":
+            specs = _filter(_program_rows(db, pid, "list_api_specs", limit=1000), s)
+            endpoints = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
+            tests = _filter(_program_rows(db, pid, "list_api_tests", limit=3000), s)
+            graphql = _filter(_program_rows(db, pid, "list_api_graphql", limit=1000), s)
             out["subtabs"] = [
-                _subtab("rest", "REST", [["method", "Method"], ["path", "Path"], ["auth", "Auth"], ["source", "Source"]],
-                        _filter(_program_rows(db, pid, "list_api_endpoints", limit=2000), s)),
-                _subtab("params", "Parameters", [["name", "Name"], ["location", "Location"], ["value", "Value"]],
-                        _filter(_program_rows(db, pid, "list_parameters", limit=2000), s)),
+                _subtab("specs", "Specifications", [["id", "ID"], ["format", "Format"], ["source", "Source"], ["content_hash", "SHA256"]], specs),
+                _subtab("rest", "REST", [["method", "Method"], ["path", "Path"], ["auth_type", "Auth"], ["source", "Source"]], endpoints),
+                _subtab("graphql", "GraphQL", [["id", "ID"], ["endpoint_id", "Endpoint"], ["schema_hash", "Schema Hash"], ["types", "Types"]], graphql),
+                _subtab("tests", "Tests", [["id", "ID"], ["endpoint_id", "Endpoint"], ["kind", "Kind"], ["status", "Status"], ["created_at", "Timestamp"]], tests),
+            ]
+            out["evidence"] = [
+                {"kind": "api-test", "asset": str(r.get("path", "")),
+                 "detail": f"{r.get('kind', '')} {r.get('status', '')}",
+                 "source": "api", "created_at": r.get("created_at", ""),
+                 "raw": json.dumps(r.get("evidence") or {}, default=str)[:2000]}
+                for r in tests
             ]
         elif module_id == "graphql":
             endpoints = [e for e in _program_rows(db, pid, "list_api_endpoints", limit=2000)
                          if "graphql" in str(e.get("path", "")).lower()]
-            out["subtabs"] = [_subtab("graphql", "GraphQL Endpoints",
-                [["method", "Method"], ["path", "Path"], ["auth", "Auth"], ["source", "Source"]], _filter(endpoints, s))]
+            schemas = _filter(_program_rows(db, pid, "list_api_graphql", limit=1000), s)
+            out["subtabs"] = [
+                _subtab("endpoints", "GraphQL Endpoints",
+                    [["method", "Method"], ["path", "Path"], ["auth_type", "Auth"], ["source", "Source"]], _filter(endpoints, s)),
+                _subtab("schemas", "Schemas",
+                    [["id", "ID"], ["endpoint_id", "Endpoint"], ["schema_hash", "Schema Hash"], ["types", "Types"], ["queries", "Queries"]], schemas),
+            ]
         elif module_id == "parameters":
             out["subtabs"] = [_subtab("params", "Parameters",
                 [["name", "Name"], ["location", "Location"], ["value", "Value"], ["source", "Source"]],

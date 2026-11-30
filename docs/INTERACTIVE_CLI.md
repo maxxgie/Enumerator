@@ -63,11 +63,11 @@ replaced.
 - `scanner/cli/engagement.py` — engagement creation, config generation, selection.
 - `scanner/cli/workflow.py` — actions backed by existing engines.
 - `scanner/cli/menu.py` — main menu, submenus, and full assessment loop.
-- `scanner/main.py` — no-argument interactive launch; registered `asset` group.
+- `scanner/main.py` — no-argument interactive launch; registered `asset` and `api` groups.
 - `tests/test_interactive_cli.py` — engagement, menu, and compatibility tests.
 
 ## Verification
 
 - `python -m compileall -q scanner tests`
-- `python -m pytest -q` → `238 passed`
-- Existing `scan`, `network`, `email`, `asset`, `js`, and `http` command groups still load.
+- `python -m pytest -q` → `250 passed`
+- Existing `scan`, `network`, `email`, `asset`, `js`, `http`, and `api` command groups still load.

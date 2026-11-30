@@ -87,6 +87,9 @@ class Settings(BaseModel):
     crawl_queue: str = "crawler"
     crawl_retention_days: int | None = None
     crawl_max_pending: int = Field(1000, ge=1)
+    js_max_file_bytes: int = Field(2097152, ge=1024)
+    js_follow_source_maps: bool = True
+    js_encrypted_blob: bool = False
     recon_port_scan: bool = False
     recon_mode: str = "passive"
     recon_rate: float = Field(10.0, ge=0.0)

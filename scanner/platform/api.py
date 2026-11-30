@@ -435,6 +435,43 @@ class API:
             kind = (query.get("kind") or [None])[0]
             return 200, {"observations": self.db.list_http_observations(
                 pid, url_id=url_id, kind=kind)}
+        if method == "GET" and path == "/api/js/files":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_file = (query.get("js_file_id") or [None])[0]
+            js_file_id = int(raw_file) if raw_file else None
+            if js_file_id is not None:
+                row = self.db.get_js_file(pid, js_file_id)
+                return 200, {"files": [row] if row else []}
+            return 200, {"files": self.db.list_js_files(pid)}
+        if method == "GET" and path == "/api/js/secrets":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_file = (query.get("js_file_id") or [None])[0]
+            js_file_id = int(raw_file) if raw_file else None
+            kind = (query.get("kind") or [None])[0]
+            return 200, {"secrets": self.db.list_js_secrets(
+                pid, js_file_id=js_file_id, kind=kind)}
+        if method == "GET" and path == "/api/js/endpoints":
+            pid = int((query.get("program_id") or ["0"])[0])
+            raw_file = (query.get("js_file_id") or [None])[0]
+            js_file_id = int(raw_file) if raw_file else None
+            return 200, {"endpoints": self.db.list_js_endpoints(
+                pid, js_file_id=js_file_id)}
+        if method == "POST" and path in ("/api/js/collect", "/api/js/analyze"):
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            import asyncio
+            from ..platform.js_intel import JsAnalyzer
+            b = body or {}
+            engine = JsAnalyzer.for_program(self.db, int(b["program_id"]))
+            if path.endswith("/collect"):
+                result = asyncio.run(engine.collect_job(
+                    int(b["job_id"]), limit=int(b.get("limit", 500))))
+            else:
+                raw_job = b.get("job_id")
+                result = asyncio.run(engine.analyze(
+                    job_id=int(raw_job) if raw_job else None,
+                    limit=int(b.get("limit", 500))))
+            return 200, {"result": result}
         if method == "GET" and path == "/api/crawler/jobs":
             pid = int((query.get("program_id") or ["0"])[0])
             return 200, {"jobs": self.db.list_crawl_jobs(pid)}
@@ -1020,6 +1057,46 @@ def create_app(db: Database, auth, audit=None,
         engine = HttpAnalysisEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.analyze_job(
             int(body["job_id"]), limit=int(body.get("limit", 500)))}
+
+    @app.get("/api/js/files")
+    def js_files(program_id: int = Query(...),
+                 js_file_id: int | None = Query(default=None),
+                 user=Depends(require_key)):
+        if js_file_id is not None:
+            row = db.get_js_file(program_id, js_file_id)
+            return {"files": [row] if row else []}
+        return {"files": db.list_js_files(program_id)}
+
+    @app.get("/api/js/secrets")
+    def js_secrets(program_id: int = Query(...),
+                   js_file_id: int | None = Query(default=None),
+                   kind: str | None = Query(default=None),
+                   user=Depends(require_key)):
+        return {"secrets": db.list_js_secrets(
+            program_id, js_file_id=js_file_id, kind=kind)}
+
+    @app.get("/api/js/endpoints")
+    def js_endpoints(program_id: int = Query(...),
+                     js_file_id: int | None = Query(default=None),
+                     user=Depends(require_key)):
+        return {"endpoints": db.list_js_endpoints(
+            program_id, js_file_id=js_file_id)}
+
+    @app.post("/api/js/collect")
+    async def js_collect(body: dict, user=Depends(require_perm("scan:run"))):
+        from .js_intel import JsAnalyzer
+        engine = JsAnalyzer.for_program(db, int(body["program_id"]))
+        return {"result": await engine.collect_job(
+            int(body["job_id"]), limit=int(body.get("limit", 500)))}
+
+    @app.post("/api/js/analyze")
+    async def js_analyze(body: dict, user=Depends(require_perm("scan:run"))):
+        from .js_intel import JsAnalyzer
+        engine = JsAnalyzer.for_program(db, int(body["program_id"]))
+        raw_job = body.get("job_id")
+        return {"result": await engine.analyze(
+            job_id=int(raw_job) if raw_job else None,
+            limit=int(body.get("limit", 500)))}
 
     @app.get("/api/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):

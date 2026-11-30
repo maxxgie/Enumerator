@@ -1375,13 +1375,75 @@ class JsFile(Base):
     __tablename__ = "js_files"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url_id: Mapped[int | None] = mapped_column(
+        ForeignKey("crawl_urls.id"), nullable=True)
     url: Mapped[str] = mapped_column(String)
     sha256: Mapped[str] = mapped_column(String, default="")
     size: Mapped[int] = mapped_column(Integer, default=0)
     source_map: Mapped[str] = mapped_column(String, default="")
+    source_map_url: Mapped[str] = mapped_column(String, default="")
+    source_map_data: Mapped[str] = mapped_column(Text, default="{}")
     endpoints: Mapped[str] = mapped_column(Text, default="[]")
     secrets: Mapped[str] = mapped_column(Text, default="[]")
     libraries: Mapped[str] = mapped_column(Text, default="[]")
+    body_encrypted: Mapped[str] = mapped_column(Text, default="")
+    parsed_at: Mapped[str] = mapped_column(String, default=_now)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class JsEndpoint(Base):
+    __tablename__ = "js_endpoints"
+    __table_args__ = (
+        Index("ix_jsendpoint_program", "program_id", "js_file_id"),
+        UniqueConstraint("js_file_id", "method", "url", "line",
+                         name="uq_jsendpoint_file_method_url_line"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    js_file_id: Mapped[int] = mapped_column(ForeignKey("js_files.id"), nullable=False)
+    method: Mapped[str] = mapped_column(String, default="GET")
+    url: Mapped[str] = mapped_column(String)
+    params: Mapped[str] = mapped_column(Text, default="[]")
+    line: Mapped[int] = mapped_column(Integer, default=0)
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class JsSecret(Base):
+    __tablename__ = "js_secrets"
+    __table_args__ = (
+        Index("ix_jssecret_program", "program_id", "js_file_id"),
+        UniqueConstraint("js_file_id", "kind", "value_hash", "line",
+                         name="uq_jssecret_file_kind_hash_line"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    js_file_id: Mapped[int] = mapped_column(ForeignKey("js_files.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String)
+    value_hash: Mapped[str] = mapped_column(String)
+    redacted_preview: Mapped[str] = mapped_column(String, default="")
+    entropy: Mapped[float] = mapped_column(Float, default=0.0)
+    line: Mapped[int] = mapped_column(Integer, default=0)
+    confidence: Mapped[float] = mapped_column(Float, default=0.5)
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class JsLibrary(Base):
+    __tablename__ = "js_libraries"
+    __table_args__ = (
+        Index("ix_jslibrary_program", "program_id", "js_file_id"),
+        UniqueConstraint("js_file_id", "name", "version", "source",
+                         name="uq_jslibrary_file_name_version_source"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    js_file_id: Mapped[int] = mapped_column(ForeignKey("js_files.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String)
+    version: Mapped[str] = mapped_column(String, default="")
+    source: Mapped[str] = mapped_column(String, default="source")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -1457,6 +1519,11 @@ class Database:
             ("cert_records", "asset_id", "INTEGER"),
             ("cert_records", "pem", "TEXT DEFAULT ''"),
             ("tech_hits", "asset_id", "INTEGER"),
+            ("js_files", "url_id", "INTEGER"),
+            ("js_files", "source_map_url", "TEXT DEFAULT ''"),
+            ("js_files", "source_map_data", "TEXT DEFAULT '{}'"),
+            ("js_files", "body_encrypted", "TEXT DEFAULT ''"),
+            ("js_files", "parsed_at", "TEXT"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -4175,26 +4242,205 @@ class Database:
 
     def add_js_file(self, program_id: int, url: str, sha256: str, size: int,
                     source_map: str = "", endpoints: list | None = None,
-                    secrets: list | None = None, libraries: list | None = None) -> int:
+                    secrets: list | None = None, libraries: list | None = None,
+                    url_id: int | None = None, source_map_url: str = "",
+                    source_map_data: dict | None = None,
+                    body_encrypted: str = "",
+                    parsed_at: str | None = None) -> int:
         with self.session() as s:
             row = JsFile(program_id=program_id, url=url, sha256=sha256, size=size,
-                         source_map=source_map,
+                         source_map=source_map, url_id=url_id,
+                         source_map_url=source_map_url,
+                         source_map_data=json.dumps(source_map_data or {}, default=str),
                          endpoints=json.dumps(endpoints or []),
                          secrets=json.dumps(secrets or []),
-                         libraries=json.dumps(libraries or []))
+                         libraries=json.dumps(libraries or []),
+                         body_encrypted=body_encrypted,
+                         parsed_at=parsed_at or _now())
             s.add(row)
             s.commit()
             return row.id
+
+    def upsert_js_file(self, program_id: int, url: str, sha256: str, size: int,
+                       source_map: str = "", endpoints: list | None = None,
+                       secrets: list | None = None, libraries: list | None = None,
+                       url_id: int | None = None, source_map_url: str = "",
+                       source_map_data: dict | None = None,
+                       body_encrypted: str = "",
+                       parsed_at: str | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(JsFile).where(
+                JsFile.program_id == program_id,
+                JsFile.url == url)).scalar_one_or_none()
+            if row is None:
+                row = JsFile(program_id=program_id, url=url)
+                s.add(row)
+            row.sha256 = sha256
+            row.size = int(size or 0)
+            row.source_map = source_map
+            row.url_id = url_id
+            row.source_map_url = source_map_url
+            row.source_map_data = json.dumps(source_map_data or {}, default=str)
+            row.endpoints = json.dumps(endpoints or [])
+            row.secrets = json.dumps(secrets or [])
+            row.libraries = json.dumps(libraries or [])
+            row.body_encrypted = body_encrypted
+            row.parsed_at = parsed_at or _now()
+            s.commit()
+            return row.id
+
+    def get_js_file(self, program_id: int, js_file_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.get(JsFile, js_file_id)
+            if row is None or row.program_id != program_id:
+                return None
+            return {"id": row.id, "program_id": row.program_id,
+                    "url_id": row.url_id, "url": row.url,
+                    "sha256": row.sha256, "size": row.size,
+                    "source_map": row.source_map,
+                    "source_map_url": row.source_map_url,
+                    "source_map_data": json.loads(row.source_map_data or "{}"),
+                    "endpoints": json.loads(row.endpoints or "[]"),
+                    "secrets": json.loads(row.secrets or "[]"),
+                    "libraries": json.loads(row.libraries or "[]"),
+                    "parsed_at": row.parsed_at, "created_at": row.created_at}
+
+    def clear_js_file_facts(self, program_id: int, js_file_id: int) -> None:
+        with self.session() as s:
+            s.execute(delete(JsEndpoint).where(
+                JsEndpoint.program_id == program_id,
+                JsEndpoint.js_file_id == js_file_id))
+            s.execute(delete(JsSecret).where(
+                JsSecret.program_id == program_id,
+                JsSecret.js_file_id == js_file_id))
+            s.execute(delete(JsLibrary).where(
+                JsLibrary.program_id == program_id,
+                JsLibrary.js_file_id == js_file_id))
+            s.commit()
 
     def list_js_files(self, program_id: int, limit: int = 500) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(JsFile).where(JsFile.program_id == program_id)
                              .order_by(JsFile.id.desc()).limit(limit)).scalars().all()
-            return [{"id": r.id, "url": r.url, "sha256": r.sha256,
+            return [{"id": r.id, "program_id": r.program_id, "url_id": r.url_id,
+                     "url": r.url, "sha256": r.sha256,
                      "size": r.size, "source_map": r.source_map,
+                     "source_map_url": r.source_map_url,
+                     "source_map_data": json.loads(r.source_map_data or "{}"),
                      "endpoints": json.loads(r.endpoints or "[]"),
                      "secrets": json.loads(r.secrets or "[]"),
-                     "libraries": json.loads(r.libraries or "[]")} for r in rows]
+                     "libraries": json.loads(r.libraries or "[]"),
+                     "parsed_at": r.parsed_at, "created_at": r.created_at}
+                    for r in rows]
+
+    def record_js_endpoint(self, program_id: int, js_file_id: int, method: str,
+                           url: str, params: list | None = None,
+                           line: int = 0, confidence: float = 0.5,
+                           evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(JsEndpoint).where(
+                JsEndpoint.js_file_id == js_file_id,
+                JsEndpoint.method == method,
+                JsEndpoint.url == url,
+                JsEndpoint.line == int(line or 0))).scalar_one_or_none()
+            if row is None:
+                row = JsEndpoint(program_id=program_id, js_file_id=js_file_id,
+                                 method=method, url=url, line=int(line or 0))
+                s.add(row)
+            row.params = json.dumps(params or [])
+            row.confidence = float(confidence)
+            row.evidence = json.dumps(evidence or {}, default=str)[:20000]
+            s.commit()
+            return row.id
+
+    def list_js_endpoints(self, program_id: int, js_file_id: int | None = None,
+                          limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(JsEndpoint).where(JsEndpoint.program_id == program_id)
+            if js_file_id is not None:
+                stmt = stmt.where(JsEndpoint.js_file_id == js_file_id)
+            rows = s.execute(stmt.order_by(JsEndpoint.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "js_file_id": r.js_file_id, "method": r.method,
+                     "url": r.url, "params": json.loads(r.params or "[]"),
+                     "line": r.line, "confidence": r.confidence,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_js_secret(self, program_id: int, js_file_id: int, kind: str,
+                         value_hash: str, redacted_preview: str = "",
+                         entropy: float = 0.0, line: int = 0,
+                         confidence: float = 0.5,
+                         evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(JsSecret).where(
+                JsSecret.js_file_id == js_file_id,
+                JsSecret.kind == kind,
+                JsSecret.value_hash == value_hash,
+                JsSecret.line == int(line or 0))).scalar_one_or_none()
+            if row is None:
+                row = JsSecret(program_id=program_id, js_file_id=js_file_id,
+                               kind=kind, value_hash=value_hash,
+                               line=int(line or 0))
+                s.add(row)
+            row.redacted_preview = (redacted_preview or "")[:200]
+            row.entropy = float(entropy)
+            row.confidence = float(confidence)
+            row.evidence = json.dumps(evidence or {}, default=str)[:20000]
+            s.commit()
+            return row.id
+
+    def list_js_secrets(self, program_id: int, js_file_id: int | None = None,
+                        kind: str | None = None,
+                        limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(JsSecret).where(JsSecret.program_id == program_id)
+            if js_file_id is not None:
+                stmt = stmt.where(JsSecret.js_file_id == js_file_id)
+            if kind:
+                stmt = stmt.where(JsSecret.kind == kind)
+            rows = s.execute(stmt.order_by(JsSecret.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "js_file_id": r.js_file_id, "kind": r.kind,
+                     "value_hash": r.value_hash,
+                     "redacted_preview": r.redacted_preview,
+                     "entropy": r.entropy, "line": r.line,
+                     "confidence": r.confidence,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_js_library(self, program_id: int, js_file_id: int, name: str,
+                          version: str = "", source: str = "source",
+                          evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(JsLibrary).where(
+                JsLibrary.js_file_id == js_file_id,
+                JsLibrary.name == name,
+                JsLibrary.version == (version or ""),
+                JsLibrary.source == source)).scalar_one_or_none()
+            if row is None:
+                row = JsLibrary(program_id=program_id, js_file_id=js_file_id,
+                                name=name, version=version or "", source=source)
+                s.add(row)
+            row.evidence = json.dumps(evidence or {}, default=str)[:20000]
+            s.commit()
+            return row.id
+
+    def list_js_libraries(self, program_id: int, js_file_id: int | None = None,
+                          limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(JsLibrary).where(JsLibrary.program_id == program_id)
+            if js_file_id is not None:
+                stmt = stmt.where(JsLibrary.js_file_id == js_file_id)
+            rows = s.execute(stmt.order_by(JsLibrary.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "js_file_id": r.js_file_id, "name": r.name,
+                     "version": r.version, "source": r.source,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
 
     def add_api_endpoint(self, program_id: int, method: str, path: str,
                          params: list | None = None, auth: str = "unknown",

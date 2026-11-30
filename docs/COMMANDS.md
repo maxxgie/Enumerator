@@ -309,10 +309,22 @@ python -m scanner.main http diff --program 1 --baseline 1
 
 ---
 
+## 12b. JavaScript security analysis
+
+```powershell
+python -m scanner.main js collect --program 1 --job 1
+python -m scanner.main js analyze --program 1 --job 1
+python -m scanner.main js secrets --program 1 --kind aws_key
+```
+
+`js collect` downloads in-scope JavaScript supplied by a crawl job, extracts endpoints/secrets/libraries, follows source maps, and stores redacted evidence. `js analyze` re-processes stored files. `js secrets` lists hashed, redacted secret candidates. API: `GET /api/js/files`, `GET /api/js/secrets`, `GET /api/js/endpoints`, `POST /api/js/collect`, `POST /api/js/analyze`.
+
+---
+
 ## 13. Tests
 
 ```powershell
-python -m pytest tests/ -q          # full suite (229)
+python -m pytest tests/ -q          # full suite (238)
 python -m pytest tests/test_phase8.py -q
 ```
 

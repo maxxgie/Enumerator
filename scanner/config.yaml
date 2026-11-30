@@ -52,6 +52,9 @@ settings:
   crawl_queue: crawler
   crawl_retention_days: null
   crawl_max_pending: 1000
+  js_max_file_bytes: 2097152
+  js_follow_source_maps: true
+  js_encrypted_blob: false
   recon_port_scan: false
   recon_mode: passive
   recon_rate: 10.0

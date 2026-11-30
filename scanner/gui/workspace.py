@@ -448,10 +448,22 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 _filter(_program_rows(db, pid, "list_technology_stacks", limit=2000), s))]
         elif module_id == "javascript":
             files = _filter(_program_rows(db, pid, "list_js_files", limit=1000), s)
-            secrets = [{"file": f["url"], "secret": x} for f in files for x in (f.get("secrets") or [])]
+            endpoints = _program_rows(db, pid, "list_js_endpoints", limit=3000)
+            secrets = _program_rows(db, pid, "list_js_secrets", limit=3000)
+            libraries = _program_rows(db, pid, "list_js_libraries", limit=3000)
             out["subtabs"] = [
-                _subtab("files", "Files", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"]], files),
-                _subtab("secrets", "Secret Candidates", [["file", "File"], ["secret", "Secret"]], secrets),
+                _subtab("files", "Files", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"], ["source_map_url", "Source Map"]], files),
+                _subtab("endpoints", "Endpoints", [["method", "Method"], ["url", "URL"], ["line", "Line"], ["confidence", "Confidence"]], endpoints),
+                _subtab("secrets", "Secret Candidates", [["kind", "Kind"], ["redacted_preview", "Preview"], ["entropy", "Entropy"], ["line", "Line"]], secrets),
+                _subtab("libraries", "Libraries", [["name", "Name"], ["version", "Version"], ["source", "Source"]], libraries),
+            ]
+            out["evidence"] = [
+                {"kind": "javascript",
+                 "asset": (r.get("evidence") or {}).get("js_file", ""),
+                 "detail": f"{r.get('kind', '')} {r.get('redacted_preview', '')}",
+                 "source": "js", "created_at": r.get("created_at", ""),
+                 "raw": json.dumps(r.get("evidence") or {}, default=str)[:2000]}
+                for r in secrets
             ]
         elif module_id == "api":
             out["subtabs"] = [

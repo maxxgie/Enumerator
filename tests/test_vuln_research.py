@@ -1,11 +1,14 @@
-import json
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.vuln_research import (
-    VulnResearchEngine, detect_context, PAYLOAD_LEVELS, SUPPORTED_CLASSES)
+    PAYLOAD_LEVELS,
+    SUPPORTED_CLASSES,
+    VulnResearchEngine,
+    detect_context,
+)
 
 
 def _db():
@@ -27,7 +30,7 @@ def test_schema_version_is_20():
 def test_supported_classes_and_levels():
     assert {"xss", "sqli", "ssti", "ssrf", "redirect", "upload",
             "traversal"} <= SUPPORTED_CLASSES
-    assert PAYLOAD_LEVELS == {"safe", "balanced"}
+    assert {"safe", "balanced"} == PAYLOAD_LEVELS
 
 
 def test_detect_context_variants():
@@ -120,7 +123,7 @@ def test_egress_guard_blocks_out_of_scope_and_non_http():
     for bad in ("ftp://example.com/x", "https://evil.example.net/x"):
         try:
             engine.scan("xss", bad, baseline={}, probes={})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             assert "scope" in str(exc).lower() or "non-http" in str(exc).lower()
         else:
             raise AssertionError(f"expected guard failure for {bad}")
@@ -129,6 +132,7 @@ def test_egress_guard_blocks_out_of_scope_and_non_http():
 
 def test_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

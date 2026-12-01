@@ -1,5 +1,9 @@
-from scanner.platform.network import (NetworkRiskEngine, PortScanner,
-                                      ServiceDetector, detect)
+from scanner.platform.network import (
+    NetworkRiskEngine,
+    PortScanner,
+    ServiceDetector,
+    detect,
+)
 
 
 def test_protocol_detection_and_risk():

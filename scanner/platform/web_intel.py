@@ -23,7 +23,7 @@ SECRET_PATTERNS = {
     "firebase": re.compile(r"firebaseio\.com"),
     "generic_key": re.compile(r"""(?i)(api[_-]?key|secret|token)\s*[:=]\s*["']([^"']{12,})["']"""),
 }
-LIB_RE = re.compile(r"(jquery|react|angular|vue|bootstrap|lodash)[@/.-]?(\d+\.\d+\.\d+)?", re.I)
+LIB_RE = re.compile(r"(jquery|react|angular|vue|bootstrap|lodash)[@/.-]?(\d+\.\d+\.\d+)?", re.IGNORECASE)
 
 
 @dataclass

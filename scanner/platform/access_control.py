@@ -6,8 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -15,8 +14,13 @@ import httpx
 from ..core.audit import AuditLog
 from ..core.db import Database
 from ..core.scope import ProgramScope, ScopeError
-from .api_testing import (ID_PARAM_RE, PATH_ID_RE, _body_json, _redact_headers,
-                          _redact_text, _response_diff)
+from .api_testing import (
+    ID_PARAM_RE,
+    PATH_ID_RE,
+    _redact_headers,
+    _redact_text,
+    _response_diff,
+)
 from .security import EgressGuard
 
 ACCESS_KINDS = {"horizontal", "vertical", "idor", "bola"}
@@ -26,7 +30,7 @@ DENIED_STATUSES = {401, 403}
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -67,7 +71,7 @@ class AccessTestingEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     transport: httpx.AsyncBaseTransport | None = None
-                    ) -> "AccessTestingEngine":
+                    ) -> AccessTestingEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
@@ -184,6 +188,7 @@ class AccessTestingEngine:
 
     def _load_profile(self, profile: dict) -> tuple[dict, dict | None]:
         from cryptography.fernet import Fernet
+
         from ..core.crypto_store import load_key
         key = load_key()
         cookies = {}
@@ -237,7 +242,7 @@ class AccessTestingEngine:
             client.cookies.clear()
             client.cookies.update(cookies)
             response = await client.request(method, url)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"request": {"method": method, "url": _redact_text(url),
                                 "profile": profile.get("name", ""),
                                 "role": profile.get("role", ""),

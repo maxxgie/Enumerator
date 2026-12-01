@@ -41,7 +41,7 @@ class Metrics:
         p.write_text(self.render(), encoding="utf-8")
 
 
-def serve_metrics(metrics: "Metrics", port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def serve_metrics(metrics: Metrics, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
     """Start a background Prometheus exporter exposing ``metrics`` on ``/metrics``.
 
     Returns the running server; call ``shutdown()`` on it to stop. The handler
@@ -50,7 +50,7 @@ def serve_metrics(metrics: "Metrics", port: int, host: str = "127.0.0.1") -> Thr
     """
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
+        def do_GET(self) -> None:
             if self.path.rstrip("/") not in ("/metrics", ""):
                 self.send_response(404)
                 self.end_headers()

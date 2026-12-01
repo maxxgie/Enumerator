@@ -9,11 +9,11 @@ and is skipped for any program/asset under legal hold.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class SecurityQualityAudit:
@@ -39,7 +39,7 @@ class SecurityQualityAudit:
             from .auth import ROLES
             rbac = {"admin", "operator", "viewer"}.issubset(ROLES)
             add("auth", "rbac", rbac, f"roles={sorted(ROLES)}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             add("auth", "rbac", False, str(exc))
 
         # Crypto at rest
@@ -52,7 +52,7 @@ class SecurityQualityAudit:
         try:
             from ..core.audit import AuditLog  # noqa: F401
             add("audit", "audit_log", True, "AuditLog available")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             add("audit", "audit_log", False, str(exc))
 
         # Fail-closed scope
@@ -69,10 +69,11 @@ class SecurityQualityAudit:
         # Input validation (Pydantic at API boundary)
         try:
             import pydantic  # noqa: F401
+
             from . import api as api_mod
             has_models = hasattr(api_mod, "BaseModel")
             add("input", "pydantic", has_models, "pydantic models present")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             add("input", "pydantic", False, str(exc))
 
         # Sanitized errors (no stack traces to clients)
@@ -82,7 +83,7 @@ class SecurityQualityAudit:
             sanitized = "internal error" in src
             add("errors", "sanitized", sanitized,
                 "generic 500 handler present" if sanitized else "missing")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             add("errors", "sanitized", False, str(exc))
 
         # Retention configured
@@ -95,7 +96,7 @@ class SecurityQualityAudit:
         try:
             from . import sbom  # noqa: F401
             add("supply_chain", "sbom", True, "SBOM generator available")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             add("supply_chain", "sbom", False, str(exc))
 
         ok = all(c["status"] == "pass" for c in controls)

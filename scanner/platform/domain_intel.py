@@ -8,9 +8,8 @@ history row for later diffing.
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -21,7 +20,7 @@ RDAP_BASE = "https://rdap.org/domain/"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def normalize_domain(value: str) -> str:
@@ -105,7 +104,7 @@ class DomainIntelEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    client: RDAPClient | None = None) -> "DomainIntelEngine":
+                    client: RDAPClient | None = None) -> DomainIntelEngine:
         rules = db.list_scope_rules(program_id)
         return cls(db=db, program_id=program_id,
                    client=client or RDAPClient(),

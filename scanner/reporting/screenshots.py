@@ -6,7 +6,7 @@ from pathlib import Path
 
 try:
     from playwright.sync_api import sync_playwright
-except Exception:  # noqa: BLE001
+except Exception:
     sync_playwright = None
 
 
@@ -33,5 +33,5 @@ class Screenshotter:
                 page.screenshot(path=str(out), full_page=True)
                 browser.close()
             return str(out)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None

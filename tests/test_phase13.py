@@ -2,8 +2,7 @@ import os
 import tempfile
 
 from scanner.core.config import validate_config
-from scanner.core.crypto_store import (decrypt_file, encrypt_file,
-                                       is_encrypted, load_key)
+from scanner.core.crypto_store import decrypt_file, encrypt_file, is_encrypted, load_key
 from scanner.platform.claim import Claim
 from scanner.platform.register import register
 

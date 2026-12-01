@@ -8,7 +8,7 @@ import ipaddress
 import json
 import socket
 import ssl
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 BLOCKED_V4 = [
@@ -49,7 +49,7 @@ class EgressGuard:
             return {"ok": True, "host": host, "ips": [], "blocked": False}
         try:
             infos = socket.getaddrinfo(host, None)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"ok": False, "host": host, "ips": [],
                     "blocked": False, "error": str(exc)}
         ips = sorted({i[4][0] for i in infos})
@@ -91,7 +91,7 @@ class HashChainAudit:
         return last
 
     def write(self, event: str, **fields) -> str:
-        record = {"ts": datetime.now(timezone.utc).isoformat(),
+        record = {"ts": datetime.now(UTC).isoformat(),
                   "event": event, "prev": self._prev, **fields}
         body = json.dumps(record, sort_keys=True, ensure_ascii=False)
         digest = hashlib.sha256((self._prev + body).encode("utf-8")).hexdigest()

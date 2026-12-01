@@ -21,8 +21,8 @@ from cryptography.x509.oid import NameOID
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scanner.core.config import Settings
-from scanner.verify.fingerprints import Fingerprint, FingerprintDB
 from scanner.discovery.resolver import Resolver
+from scanner.verify.fingerprints import Fingerprint, FingerprintDB
 from scanner.verify.tls import _parse_cert, cert_hosts
 from scanner.verify.verifier import Verifier
 

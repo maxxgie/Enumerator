@@ -7,19 +7,19 @@ escalation, ownership and analytics. Persists to the ``alerts`` table.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from ..core.db import Database
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _parse(ts: str):
     try:
         return datetime.fromisoformat(ts)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -87,6 +87,7 @@ class AlertEngine:
 
     def _process(self, alerts: list[dict]) -> list[dict]:
         from sqlalchemy import select
+
         from ..core.db import Alert
         out = []
         for a in alerts:
@@ -101,7 +102,7 @@ class AlertEngine:
             # Deduplication within window.
             if a["dedup_key"]:
                 with self.db.session() as s:
-                    since = (datetime.now(timezone.utc) - timedelta(
+                    since = (datetime.now(UTC) - timedelta(
                         seconds=self.DEDUP_WINDOW_SECONDS)).isoformat()
                     dup = s.execute(select(Alert).where(
                         Alert.dedup_key == a["dedup_key"],
@@ -124,6 +125,7 @@ class AlertEngine:
     def list_alerts(self, acknowledged: bool | None = None,
                     limit: int = 100) -> list[dict]:
         from sqlalchemy import select
+
         from ..core.db import Alert
         with self.db.session() as s:
             stmt = select(Alert).order_by(Alert.id.desc()).limit(limit)
@@ -169,6 +171,7 @@ class AlertEngine:
 
     def analytics(self) -> dict:
         from sqlalchemy import select
+
         from ..core.db import Alert
         by_sev: dict[str, int] = {}
         by_rule: dict[str, int] = {}

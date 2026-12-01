@@ -1,8 +1,5 @@
-import json
 import os
-import tempfile
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 
 from click.testing import CliRunner
 
@@ -15,7 +12,7 @@ def _seed(tmp: str) -> tuple[str, int, int]:
     db = Database(db_path)
     program_id = db.create_program("cli-test", "private", "", "")
     domain_id = db.upsert_domain("example.com")
-    scan_id = db.record_scan(domain_id, {"total": 1}, datetime.now(timezone.utc).isoformat())
+    scan_id = db.record_scan(domain_id, {"total": 1}, datetime.now(UTC).isoformat())
     finding_id = db.record_finding(scan_id, {
         "subdomain": "www.example.com",
         "matched_service": "GitHub Pages",

@@ -13,8 +13,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -r requirements.lock
       - run: pip install -e .
-      - name: Lint (blocking: syntax/undefined-name errors only)
-        run: python -m ruff check --select E9,F63,F7,F82 scanner tests
+      - name: Lint (blocking)
+        run: python -m ruff check scanner tests
       - name: Type check (advisory)
         continue-on-error: true
         run: |
@@ -24,6 +24,10 @@ jobs:
       - run: python -m compileall -q scanner tests
       - run: alembic upgrade head --sql > /dev/null
       - run: python -m scanner.main config validate
+      - name: Browser smoke (real Chromium)
+        run: |
+          python -m playwright install --with-deps chromium
+          python scripts/browser_smoke.py
       - run: python scripts/distributed_smoke.py
   docker:
     runs-on: ubuntu-latest

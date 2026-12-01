@@ -45,7 +45,7 @@ async def passive_crtsh(root: str, audit, timeout: float = 20.0) -> set[str]:
                         if line.endswith(root) and line != root:
                             out.add(line)
         audit.write("passive_crtsh", root=root, found=len(out))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         audit.write("passive_crtsh_error", root=root, error=str(exc))
     return out
 
@@ -78,7 +78,7 @@ async def passive_anubis(root: str, audit, timeout: float = 20.0) -> set[str]:
                     if line.endswith(root) and line != root:
                         out.add(line)
         audit.write("passive_anubis", root=root, found=len(out))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         audit.write("passive_anubis_error", root=root, error=str(exc))
     return out
 
@@ -94,7 +94,7 @@ async def passive_rapiddns(root: str, audit, timeout: float = 20.0) -> set[str]:
                 for m in re.findall(r"([a-z0-9.\-]+\." + re.escape(root) + r")", resp.text.lower()):
                     out.add(m)
         audit.write("passive_rapiddns", root=root, found=len(out))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         audit.write("passive_rapiddns_error", root=root, error=str(exc))
     return out
 
@@ -111,7 +111,7 @@ async def passive_bufferover(root: str, audit, timeout: float = 20.0) -> set[str
                     if host.endswith(root) and host != root:
                         out.add(host)
         audit.write("passive_bufferover", root=root, found=len(out))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         audit.write("passive_bufferover_error", root=root, error=str(exc))
     return out
 
@@ -129,7 +129,7 @@ async def passive_wayback(root: str, audit, timeout: float = 20.0) -> set[str]:
                 for m in re.findall(r"([a-z0-9.\-]+\." + re.escape(root) + r")", resp.text.lower()):
                     out.add(m)
         audit.write("passive_wayback", root=root, found=len(out))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         audit.write("passive_wayback_error", root=root, error=str(exc))
     return out
 

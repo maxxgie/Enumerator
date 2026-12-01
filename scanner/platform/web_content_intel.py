@@ -7,11 +7,10 @@ attributed; failed fetches are recorded as errors rather than invented data.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlparse
 from xml.etree import ElementTree
@@ -68,9 +67,9 @@ SENSITIVE_PATH_RE = re.compile(
     r"secret|secrets|server|logs?|debug|test|dev|staging|phpmyadmin|"
     r"wp-admin|\.git|\.env|\.ssh|api|graphql|console|manage)"
 )
-FORM_RE = re.compile(r"<form\b[^>]*>(.*?)</form>", re.I | re.S)
-INPUT_RE = re.compile(r"<input\b[^>]*>", re.I)
-HREF_RE = re.compile(r"""<a\b[^>]*href\s*=\s*["']([^"']+)["']""", re.I)
+FORM_RE = re.compile(r"<form\b[^>]*>(.*?)</form>", re.IGNORECASE | re.DOTALL)
+INPUT_RE = re.compile(r"<input\b[^>]*>", re.IGNORECASE)
+HREF_RE = re.compile(r"""<a\b[^>]*href\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 ATTR_RE = re.compile(r"""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*["']([^"']*)["']""")
 API_PATH_MARKERS = ("/api", "/graphql", "/v1", "/v2", "/swagger")
 
@@ -85,7 +84,7 @@ def _is_api_path(path: str) -> bool:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _host(target: str) -> str:
@@ -144,7 +143,7 @@ class WebContentIntelligenceEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     transport: httpx.AsyncBaseTransport | None = None
-                    ) -> "WebContentIntelligenceEngine":
+                    ) -> WebContentIntelligenceEngine:
         rules = db.list_scope_rules(program_id)
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(rules), transport=transport)
@@ -162,7 +161,7 @@ class WebContentIntelligenceEngine:
     async def _get(self, client: httpx.AsyncClient, url: str):
         try:
             return await client.get(url)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.db.record_intel(self.program_id, url, "web_error",
                                  "web-intel", 10, {"error": str(exc)})
             return None
@@ -300,10 +299,10 @@ class WebContentIntelligenceEngine:
         hits = detect(dict(response.headers), response.text, self.db)
         body = (response.text or "")[:50000]
         for name, patterns in CMS_SIGNATURES.items():
-            if any(re.search(p, body, re.I) for p in patterns):
+            if any(re.search(p, body, re.IGNORECASE) for p in patterns):
                 hits.append({"name": name, "category": "cms",
                              "method": "signature", "confidence": 70})
-        for name in list(JS_FRAMEWORK_NAMES):
+        for name in JS_FRAMEWORK_NAMES:
             if re.search(rf"(?i){re.escape(name)}", body):
                 hits.append({"name": name, "category": "frontend",
                              "method": "signature", "confidence": 60})
@@ -329,7 +328,7 @@ class WebContentIntelligenceEngine:
             count += 1
         for form in FORM_RE.findall(response.text or ""):
             method_match = re.search(r"""method\s*=\s*["']([^"']+)["']""",
-                                     form, re.I)
+                                     form, re.IGNORECASE)
             method = (method_match.group(1).upper()
                       if method_match else "GET")
             for tag in INPUT_RE.findall(form):

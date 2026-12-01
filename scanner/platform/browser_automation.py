@@ -15,7 +15,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,7 +29,7 @@ EVENT_KINDS = {"request", "response", "dom", "screenshot"}
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -153,7 +153,7 @@ class BrowserAutomationEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "BrowserAutomationEngine":
+                    cfg: dict | None = None) -> BrowserAutomationEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)))
 
@@ -343,7 +343,7 @@ class BrowserAutomationEngine:
             if final_shot:
                 events.append(self._emit(run_id, "screenshot", final_shot,
                                          final_shot["evidence_id"]))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             status = "failed"
             self.db.record_browser_event(run_id, "error",
                                          {"error": str(exc)})
@@ -368,7 +368,7 @@ class BrowserAutomationEngine:
                          index: int) -> dict | None:
         try:
             data = driver.screenshot()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
         if not data:
             return None

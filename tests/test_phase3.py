@@ -8,12 +8,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.risk import risk as risk_mod
-from scanner.risk.assets import AssetInventory
-from scanner.verify.fingerprints import FingerprintDB, Fingerprint as FP
-from scanner.risk.monitor import Monitor
 from scanner.platform.plugins import load_custom_fingerprints, merge
 from scanner.reporting.report import Report
+from scanner.risk import risk as risk_mod
+from scanner.risk.assets import AssetInventory
+from scanner.risk.monitor import Monitor
+from scanner.verify.fingerprints import Fingerprint as FP
+from scanner.verify.fingerprints import FingerprintDB
 
 
 def make_db() -> FingerprintDB:

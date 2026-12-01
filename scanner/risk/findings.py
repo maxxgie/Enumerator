@@ -8,6 +8,7 @@ changes, and an immutable event timeline. All actions are persisted via the ORM.
 from __future__ import annotations
 
 import json
+from datetime import UTC
 
 from sqlalchemy import select
 
@@ -160,12 +161,12 @@ class FindingWorkflow:
     def _sla_state(due_at: str | None) -> str:
         if not due_at:
             return "ok"
-        from datetime import datetime, timezone
+        from datetime import datetime
         try:
             due = datetime.fromisoformat(due_at)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return "ok"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if now > due:
             return "breached"
         if (due - now).total_seconds() < 24 * 3600:
@@ -175,6 +176,7 @@ class FindingWorkflow:
     def refresh_sla(self) -> list[dict]:
         """Recompute SLA state for all findings; returns those breached/due."""
         from sqlalchemy import select
+
         from ..core.db import Finding
         flagged = []
         with self.db.session() as s:

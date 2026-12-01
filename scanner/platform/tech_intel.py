@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 
-from .intelligence import TECH_SIGNATURES, detect_technologies
+from .intelligence import detect_technologies
 
 
 def _version(text: str, patterns: tuple[str, ...]) -> str:
     for pat in patterns:
-        m = re.search(pat, text, re.I)
+        m = re.search(pat, text, re.IGNORECASE)
         if m:
             return m.group(1)
     return ""
@@ -35,7 +35,7 @@ def detect(headers: dict | None, body: str = "", db=None) -> list[dict]:
         blob = " ".join(f"{k}: {v}" for k, v in (headers or {}).items()).lower()
         blob += "\n" + (body or "")[:20000].lower()
         for sig in db.list_tech_signatures():
-            if re.search(sig["pattern"], blob, re.I):
+            if re.search(sig["pattern"], blob, re.IGNORECASE):
                 hits.append({"name": sig["name"], "category": sig["category"],
                              "method": "db_signature",
                              "confidence": 60 + min(sig["risk"], 30)})

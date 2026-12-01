@@ -7,11 +7,16 @@ import hashlib
 
 import httpx
 
+from ..platform.ratelimit import (
+    Backoff,
+    CircuitBreaker,
+    ProxyRotator,
+    RateLimiter,
+    UserAgentRotator,
+)
+from ..reporting.screenshots import Screenshotter
 from . import tls as tls_mod
 from .fingerprints import FingerprintDB
-from ..platform.ratelimit import (Backoff, CircuitBreaker, ProxyRotator, RateLimiter,
-                        UserAgentRotator)
-from ..reporting.screenshots import Screenshotter
 
 CDN_HINTS = ("cloudflare", "akamai", "fastly", "cloudfront", "incapsula", "sucuri")
 PARKING_HINTS = ("domain is for sale", "buy this domain", "parked free", "sedo", "godaddy")
@@ -99,7 +104,7 @@ class Verifier:
                     self.breaker.record(host, True)
                 redirect = " -> ".join(str(r.url) for r in resp.history) if resp.history else ""
                 return resp.status_code, resp.text, dict(resp.headers), redirect
-            except Exception:  # noqa: BLE001
+            except Exception:
                 self.breaker.record(host, False)
                 if attempt == 2:
                     return 0, "", {}, ""

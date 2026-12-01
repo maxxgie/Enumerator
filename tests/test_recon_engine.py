@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
 from scanner.platform.recon_intel import ReconEngine
 
@@ -227,7 +227,7 @@ def test_cloud_and_asn_sources_and_tech_asset_id():
     engine = _engine(db, pid)
     cloud = asyncio.run(engine._cloud("example.com"))
     assert cloud == {"a.example.com"}
-    sid = asyncio.run(engine._record_source(
+    asyncio.run(engine._record_source(
         "cloud", "example.com", cloud, 0.75, {"kind": "cloud"}))
     assert db.list_recon_sources(pid)[0]["kind"] == "cloud"
     ips = asyncio.run(engine._asn("example.com"))

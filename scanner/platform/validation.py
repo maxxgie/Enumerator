@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..core.audit import AuditLog
 from ..core.db import Database
@@ -32,7 +32,7 @@ NEEDS_MANUAL = "needs_manual"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
@@ -44,7 +44,7 @@ class ValidationEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "ValidationEngine":
+                    cfg: dict | None = None) -> ValidationEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(
                        db.list_scope_rules(program_id)))
@@ -311,5 +311,10 @@ class ValidationEngine:
                 "count": len(out)}
 
 
-__all__ = ["ValidationEngine", "CONFIRMED", "CANDIDATE", "NEEDS_MANUAL",
-           "ScopeError"]
+__all__ = [
+    "CANDIDATE",
+    "CONFIRMED",
+    "NEEDS_MANUAL",
+    "ScopeError",
+    "ValidationEngine",
+]

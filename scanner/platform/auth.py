@@ -10,7 +10,7 @@ import os
 import secrets
 import struct
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from passlib.context import CryptContext
@@ -38,7 +38,7 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, stored: str) -> bool:
     try:
         return _pwd.verify(password, stored)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 
@@ -122,6 +122,7 @@ class Auth:
 
     def get_user(self, username: str):
         from sqlalchemy import select
+
         from ..core.db import User
         with self.db.session() as s:
             return s.execute(select(User).where(
@@ -149,6 +150,7 @@ class Auth:
 
     def authenticate_key(self, api_key: str):
         from sqlalchemy import select
+
         from ..core.db import ApiKeyMeta
         if not api_key:
             return None
@@ -167,6 +169,7 @@ class Auth:
     def create_api_key(self, username: str, scopes: list[str] | None = None,
                        expires_at: str | None = None) -> str:
         from sqlalchemy import select
+
         from ..core.db import User
         key = new_api_key()
         with self.db.session() as s:
@@ -182,6 +185,7 @@ class Auth:
     def rotate_api_key(self, username: str, scopes: list[str] | None = None,
                        expires_at: str | None = None) -> str:
         from sqlalchemy import select
+
         from ..core.db import User
         with self.db.session() as s:
             user = s.execute(select(User).where(
@@ -202,6 +206,7 @@ class Auth:
     def login(self, username: str, password: str, totp_code: str | None = None,
               ip: str = "", user_agent: str = "") -> str | None:
         from sqlalchemy import select
+
         from ..core.db import User
         with self.db.session() as s:
             user = s.execute(select(User).where(User.username == username)).scalar_one_or_none()
@@ -233,7 +238,7 @@ class Auth:
             self.db.record_login(username, ip, user_agent, True, "ok")
             payload = {"sub": username, "role": user.role,
                        "jti": secrets.token_urlsafe(8),
-                       "exp": datetime.now(timezone.utc) + timedelta(hours=12)}
+                       "exp": datetime.now(UTC) + timedelta(hours=12)}
             token = jwt.encode(payload, self.secret, algorithm=self.algorithm)
             self._create_session(user.id, token)
             return token
@@ -256,12 +261,13 @@ class Auth:
     def decode_token(self, token: str) -> dict | None:
         try:
             return jwt.decode(token, self.secret, algorithms=[self.algorithm])
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     # ---- TOTP 2FA enrolment ----
     def enroll_totp(self, username: str) -> dict:
         from sqlalchemy import select
+
         from ..core.db import User
         secret = generate_totp_secret()
         with self.db.session() as s:
@@ -274,6 +280,7 @@ class Auth:
 
     def disable_totp(self, username: str) -> None:
         from sqlalchemy import select
+
         from ..core.db import User
         with self.db.session() as s:
             user = s.execute(select(User).where(User.username == username)).scalar_one_or_none()
@@ -284,6 +291,7 @@ class Auth:
     # ---- session management ----
     def _create_session(self, user_id: int, token: str, hours: int = 12) -> None:
         from sqlalchemy import select
+
         from ..core.db import AuthSession
         with self.db.session() as s:
             # Concurrent session control: revoke oldest beyond max_sessions.
@@ -300,6 +308,7 @@ class Auth:
 
     def revoke_all_sessions(self, username: str) -> int:
         from sqlalchemy import select
+
         from ..core.db import AuthSession, User
         with self.db.session() as s:
             user = s.execute(select(User).where(
@@ -316,6 +325,7 @@ class Auth:
 
     def revoke_session(self, token: str) -> None:
         from sqlalchemy import select
+
         from ..core.db import AuthSession
         with self.db.session() as s:
             sess = s.execute(select(AuthSession).where(AuthSession.token == token)).scalar_one_or_none()
@@ -325,6 +335,7 @@ class Auth:
 
     def list_sessions(self, username: str) -> list[dict]:
         from sqlalchemy import select
+
         from ..core.db import AuthSession, User
         with self.db.session() as s:
             user = s.execute(select(User).where(User.username == username)).scalar_one_or_none()
@@ -337,6 +348,7 @@ class Auth:
 
     def session_valid(self, token: str) -> bool:
         from sqlalchemy import select
+
         from ..core.db import AuthSession
         with self.db.session() as s:
             sess = s.execute(select(AuthSession).where(AuthSession.token == token)).scalar_one_or_none()
@@ -348,6 +360,7 @@ class Auth:
     def request_reset(self, username: str) -> str:
         """Create a single-use reset token (raw token returned to caller/CLI)."""
         from sqlalchemy import select
+
         from ..core.db import PasswordReset, User
         raw = secrets.token_urlsafe(32)
         with self.db.session() as s:
@@ -362,6 +375,7 @@ class Auth:
 
     def reset_password(self, username: str, raw_token: str, new_password: str) -> None:
         from sqlalchemy import select
+
         from ..core.db import PasswordReset, User
         problems = validate_password_policy(new_password)
         if problems:
@@ -388,15 +402,17 @@ class Auth:
             return False
         try:
             changed = datetime.fromisoformat(user.password_changed_at)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False
-        age = datetime.now(timezone.utc) - changed
+        age = datetime.now(UTC) - changed
         return age.days >= PASSWORD_MAX_AGE_DAYS
 
     # ---- custom roles & permission editor (fine-grained RBAC) ----
     def create_role(self, name: str, permissions: list[str]) -> int:
         import json
+
         from sqlalchemy import select
+
         from ..core.db import Role
         with self.db.session() as s:
             existing = s.execute(select(Role).where(Role.name == name)).scalar_one_or_none()
@@ -414,14 +430,16 @@ class Auth:
 
     def _db_permissions(self, role: str) -> set[str]:
         import json
+
         from sqlalchemy import select
+
         from ..core.db import Role
         with self.db.session() as s:
             r = s.execute(select(Role).where(Role.name == role)).scalar_one_or_none()
             if r:
                 try:
                     return set(json.loads(r.permissions))
-                except Exception:  # noqa: BLE001
+                except Exception:
                     return set()
         return set()
 
@@ -436,11 +454,11 @@ class Auth:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _from_now(hours: float) -> str:
-    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+    return (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
 
 
 def _lock_until() -> str:

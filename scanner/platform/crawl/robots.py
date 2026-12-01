@@ -10,7 +10,7 @@ class RobotsRules:
     sitemaps: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_text(cls, text: str) -> "RobotsRules":
+    def from_text(cls, text: str) -> RobotsRules:
         groups: dict[str, list[tuple[str, str]]] = {}
         agents: list[str] = []
         last_agent: str | None = None

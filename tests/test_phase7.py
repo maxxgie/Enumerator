@@ -14,26 +14,37 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.platform.aituning import AITuner
-from scanner.risk.alerts import AlertEngine
-from scanner.platform.api import create_app
-from scanner.risk.assetext import AssetIntelligence
-from scanner.platform.auth import Auth
-from scanner.platform.cliutil import CLIError, CLIHistory, JSONOutput, diagnostics, theme
 from scanner.core.db import Database
-from scanner.risk.findings import FindingWorkflow
-from scanner.verify.fingerprints import Fingerprint, FingerprintDB
-from scanner.reporting.fpstats import FingerprintStats
+from scanner.core.tenancy import TenantManager
+from scanner.platform.aituning import AITuner
+from scanner.platform.api import create_app
+from scanner.platform.auth import Auth
+from scanner.platform.cliutil import (
+    CLIError,
+    CLIHistory,
+    JSONOutput,
+    diagnostics,
+    theme,
+)
 from scanner.platform.ops import OpsCenter
 from scanner.platform.perf import TTLCache, benchmark, profile_memory, stress_test
+from scanner.platform.sbom import SBOM
+from scanner.platform.secrets import (
+    SecretManager,
+    decrypt_file,
+    derive_key,
+    encrypt_file,
+    generate_key,
+)
+from scanner.platform.workers import ScanCoordinator, ScanLock, WorkerRegistry
+from scanner.reporting.fpstats import FingerprintStats
 from scanner.reporting.report import Report
 from scanner.reporting.reporting import ReportPlatform
-from scanner.platform.sbom import SBOM
-from scanner.platform.secrets import (SecretManager, decrypt_file, derive_key,
-                             encrypt_file, generate_key)
-from scanner.core.tenancy import TenantManager
 from scanner.reporting.trends import TrendAnalyzer
-from scanner.platform.workers import ScanCoordinator, ScanLock, WorkerRegistry
+from scanner.risk.alerts import AlertEngine
+from scanner.risk.assetext import AssetIntelligence
+from scanner.risk.findings import FindingWorkflow
+from scanner.verify.fingerprints import Fingerprint, FingerprintDB
 
 STRONG = "Str0ng!Passw0rd"
 

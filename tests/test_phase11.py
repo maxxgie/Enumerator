@@ -1,9 +1,8 @@
 ﻿import asyncio
 import tempfile
 
-from scanner.platform.authorization import (Authorization, AuthorizationError,
-                                   enforce)
 from scanner.core.config import validate_config
+from scanner.platform.authorization import Authorization, AuthorizationError, enforce
 from scanner.verify.validate import ContentHistory, Validator, safe_poc
 
 
@@ -14,7 +13,7 @@ def test_authorization_gate():
     assert enforce("a.example.com", cfg).program == "p1"
     try:
         enforce("evil.com", cfg)
-        assert False, "should refuse"
+        raise AssertionError("should refuse")
     except AuthorizationError:
         pass
     open_cfg = {"settings": {"require_authorization": False}}
@@ -70,6 +69,7 @@ def test_config_authorization_parsed():
 
 def test_security_headers_present():
     from fastapi.testclient import TestClient
+
     from scanner.platform.api import create_app
 
     class StubAuth:
@@ -124,8 +124,8 @@ def test_distributed_sharding_and_rebalance():
 
 
 def test_rbac_roles_and_config_defaults():
-    from scanner.platform.auth import ROLES
     from scanner.core.config import Settings
+    from scanner.platform.auth import ROLES
     assert "scan:run" in ROLES["operator"]
     assert "*" in ROLES["admin"]
     s = Settings()

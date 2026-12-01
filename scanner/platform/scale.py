@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 try:  # optional Redis-backed dedupe
     import redis as _redis  # type: ignore
     _REDIS_AVAILABLE = True
-except Exception:  # noqa: BLE001
+except Exception:
     _redis = None  # type: ignore
     _REDIS_AVAILABLE = False
 
@@ -29,7 +29,7 @@ class Dedupe:
         if self.redis is not None:
             try:
                 return bool(self.redis.sadd(self.prefix + "set", host))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         if host in self._seen:
             return False

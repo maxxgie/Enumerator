@@ -31,7 +31,7 @@ class Worker:
             self.db.finish_job(job["id"], "done", summary)
             self.processed += 1
             self.last_error = None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.db.finish_job(job["id"], "failed", {"error": str(exc)})
             self.failed += 1
             self.last_error = str(exc)

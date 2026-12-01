@@ -9,13 +9,11 @@ unavailable rather than faking an authenticator.
 from __future__ import annotations
 
 import base64
-import hashlib
-import json
 import secrets
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -25,7 +23,7 @@ try:  # optional, real WebAuthn when present
     from fido2.client import Fido2Client  # type: ignore
     from fido2.server import Fido2Server  # type: ignore
     _FIDO2_AVAILABLE = True
-except Exception:  # noqa: BLE001
+except Exception:
     Fido2Client = None  # type: ignore
     Fido2Server = None  # type: ignore
     _FIDO2_AVAILABLE = False
@@ -116,7 +114,7 @@ class OIDCProvider:
             try:
                 key = jwt.PyJWK(jwk).key
                 break
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         if key is None:
             raise SSOError("no usable JWKS key for id_token")
@@ -173,13 +171,13 @@ class SAMLProvider:
     def _verify(self, xml: str) -> bool:
         try:
             from signxml import XMLVerifier  # type: ignore
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False
         try:
             cert = self.cfg.idp_cert or ""
             XMLVerifier().verify(xml, x509_cert=cert.encode() if cert else None)
             return True
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False
 
 
@@ -332,5 +330,5 @@ class SSO:
     def _user_exists(self, username: str) -> bool:
         try:
             return self.auth.get_user(username) is not None  # type: ignore[union-attr]
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False

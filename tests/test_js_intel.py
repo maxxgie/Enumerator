@@ -5,11 +5,16 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
-from scanner.platform.js_intel import (JsAnalyzer, entropy,
-                                       extract_endpoints, extract_libraries,
-                                       extract_secrets, parse_source_map,
-                                       redact_text, source_map_url)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.platform.js_intel import (
+    JsAnalyzer,
+    extract_endpoints,
+    extract_libraries,
+    extract_secrets,
+    parse_source_map,
+    redact_text,
+    source_map_url,
+)
 
 
 def _db():
@@ -177,6 +182,7 @@ def test_js_clear_facts_removes_stale_rows():
 
 def test_js_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

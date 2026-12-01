@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ...core.db import Endpoint, JsFile, Parameter, TechHit, WebUrl
+from ...core.db import Endpoint, JsFile, Parameter, TechHit, WebUrl  # noqa: F401
 
 WebURL = WebUrl
 JavaScriptFile = JsFile

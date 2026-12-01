@@ -5,7 +5,6 @@ from __future__ import annotations
 import socket
 import struct
 from dataclasses import dataclass, field
-from typing import Callable
 
 from .banner import BannerGrabber
 from .protocols import SERVICE_BY_PORT

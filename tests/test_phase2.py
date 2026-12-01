@@ -8,12 +8,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.core.config import load_config, Config, Fingerprint, Settings
-from scanner.verify.fingerprints import FingerprintDB, Fingerprint as FP
+from scanner.core.config import Fingerprint, load_config
 from scanner.core.metrics import Metrics
-from scanner.reporting.report import Report
-from scanner.platform.queue import apply_speed, ScanQueue, QueueControl
 from scanner.core.state import ScanState
+from scanner.platform.queue import ScanQueue, apply_speed
+from scanner.reporting.report import Report
+from scanner.verify.fingerprints import Fingerprint as FP
+from scanner.verify.fingerprints import FingerprintDB
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 
@@ -42,7 +43,7 @@ def test_config_validation_bad():
         p.write_text(yaml.safe_dump(bad), encoding="utf-8")
         try:
             load_config(p)
-            assert False, "expected ValueError"
+            raise AssertionError("expected ValueError")
         except ValueError as exc:
             assert "speed" in str(exc) or "confidence" in str(exc)
 

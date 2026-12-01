@@ -42,10 +42,19 @@ SSH tunnel in front of it; do not publish the API container directly.
 ## 4. Health and smoke checks
 
 ```powershell
+docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml exec scanner python -m scanner.main config preflight
 docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml exec scanner python -m scanner.main health
 docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml exec postgres pg_isready -U scanner -d scanner
 curl -k https://127.0.0.1:8443/api/health
 ```
+
+`config preflight` fails closed if any of `POSTGRES_PASSWORD`,
+`SCANNER_JWT_SECRET`, `SCANNER_ENCRYPTION_KEY`, `SCANNER_REPORT_SECRET` is
+unset or still the `change-me` default, or if the TLS cert/key is missing.
+
+Browser-automation and screenshot verification need Playwright's Chromium
+installed in the image (`python -m playwright install --with-deps chromium`);
+without it those features are unavailable but the rest of the scanner runs.
 
 ## 5. Backup and restore
 

@@ -11,9 +11,8 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.cookies import SimpleCookie
-from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import jwt
@@ -46,7 +45,7 @@ OVERREACH_SCOPES = {"*", "admin", "write", "full", "readwrite", "root"}
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -90,11 +89,11 @@ def _cookie_pairs(set_cookie: str) -> list[dict]:
     jar = SimpleCookie()
     try:
         jar.load(set_cookie)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return pairs
     for name, morsel in jar.items():
         pairs.append({"name": name, "value": morsel.value,
-                      "attrs": {key: morsel[key] for key in morsel.keys()
+                      "attrs": {key: morsel[key] for key in morsel
                                 if morsel[key]}})
     return pairs
 
@@ -181,7 +180,7 @@ class AuthSecurityEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "AuthSecurityEngine":
+                    cfg: dict | None = None) -> AuthSecurityEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)))
 
@@ -276,7 +275,7 @@ class AuthSecurityEngine:
         previous: dict[str, str] = {}
         for step in steps:
             name = str(step.get("name") or "").lower()
-            request_headers = (step.get("request") or {}).get("headers") or {}
+            (step.get("request") or {}).get("headers") or {}
             response_headers = (step.get("response") or {}).get("headers") or {}
             set_cookie = _header(response_headers, "set-cookie")
             request_cookies = _request_cookie_values(step)
@@ -430,11 +429,11 @@ class AuthSecurityEngine:
         issues: list[str] = []
         try:
             header = jwt.get_unverified_header(token)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             issues.append(f"jwt.header_invalid: {exc}")
         try:
             claims = jwt.decode(token, options={"verify_signature": False})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             issues.append(f"jwt.payload_invalid: {exc}")
         alg = str(header.get("alg") or "").lower()
         if alg == "none":
@@ -448,7 +447,7 @@ class AuthSecurityEngine:
                 jwt.decode(token, secret, algorithms=[alg.upper()],
                            options={"verify_aud": False})
                 verified = True
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 issues.append(f"jwt.signature_invalid: {exc}")
         if secret and (len(secret) < 8 or secret.lower() in COMMON_SECRETS):
             issues.append("jwt.weak_secret_indicator")
@@ -459,7 +458,7 @@ class AuthSecurityEngine:
             if lifetime > 86400:
                 issues.append("jwt.exp_too_long")
         if "nbf" in claims and int(claims["nbf"] or 0) > int(
-                datetime.now(timezone.utc).timestamp()):
+                datetime.now(UTC).timestamp()):
             issues.append("jwt.nbf_future")
         if not claims.get("iss"):
             issues.append("jwt.iss_missing")

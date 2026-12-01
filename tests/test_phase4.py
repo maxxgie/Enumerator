@@ -8,14 +8,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scanner.core.db import Database
+from scanner.core.orgs import Orgs
 from scanner.platform.ai import AI
 from scanner.platform.api import API, create_app
 from scanner.platform.auth import Auth, hash_password, verify_password
-from scanner.core.db import Database
 from scanner.platform.integrations import Integrations
-from scanner.core.orgs import Orgs
-from scanner.reporting import web
 from scanner.platform.worker import Worker
+from scanner.reporting import web
 
 
 class _Audit:
@@ -66,6 +66,7 @@ def test_auth_rbac():
 
 def _first_key(db):
     from sqlalchemy import select
+
     from scanner.core.db import User
     with db.session() as s:
         return s.execute(select(User.api_key).where(User.username == "alice")).scalar_one()
@@ -101,6 +102,7 @@ def test_api_router_and_app():
         auth = Auth(db)
         auth.create_user("bob", "b@x.com", "Str0ng!Passw0rd", role="viewer")
         from sqlalchemy import select
+
         from scanner.core.db import User
         with db.session() as s:
             key = s.execute(select(User.api_key).where(User.username == "bob")).scalar_one()

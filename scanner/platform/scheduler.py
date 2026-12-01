@@ -45,7 +45,7 @@ def run_due(db, runner, *, now_iso: str | None = None,
         try:
             result = runner(sch["task_name"], sch.get("payload") or {})
             status = "ok"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             result, status = str(exc), "error"
         nxt = None
         if status == "ok" and next_run_fn is not None:

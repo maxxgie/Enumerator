@@ -25,7 +25,7 @@ class Baseline:
     resolver: object | None = None
 
     @classmethod
-    async def build(cls, root: str, resolver, probes: int = 3) -> "Baseline":
+    async def build(cls, root: str, resolver, probes: int = 3) -> Baseline:
         b = cls(resolver=resolver)
         a: set[str] = set()
         aaaa: set[str] = set()

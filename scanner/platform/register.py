@@ -49,7 +49,7 @@ class S3Provider(Provider):
             s3.put_object(Bucket=bucket, Key=".well-known/takeover-claim.txt",
                           Body=claim.token.encode())
             return RegistrationResult(self.name, True, True, f"bucket {bucket}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return RegistrationResult(self.name, True, False, str(exc))
 
 
@@ -76,7 +76,7 @@ class GitHubPagesProvider(Provider):
                                 "content": _b64(claim.token)})
             ok = r.status_code in (200, 201)
             return RegistrationResult(self.name, True, ok, f"http {r.status_code}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return RegistrationResult(self.name, True, False, str(exc))
 
 
@@ -84,7 +84,7 @@ def _has_boto3() -> bool:
     try:
         import boto3  # noqa: F401
         return True
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 

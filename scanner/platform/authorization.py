@@ -8,7 +8,7 @@ covers the root/action, the scan is refused.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 
 class AuthorizationError(PermissionError):
@@ -27,8 +27,8 @@ class Authorization:
         if not self.expires:
             return False
         try:
-            return datetime.fromisoformat(self.expires) < datetime.now(timezone.utc)
-        except Exception:  # noqa: BLE001
+            return datetime.fromisoformat(self.expires) < datetime.now(UTC)
+        except Exception:
             return True
 
     def covers(self, root: str, action: str = "scan") -> bool:
@@ -42,7 +42,7 @@ class Authorization:
                    for a in self.roots)
 
     @classmethod
-    def from_config(cls, cfg: dict) -> "Authorization | None":
+    def from_config(cls, cfg: dict) -> Authorization | None:
         auth = (cfg or {}).get("authorization") or {}
         roots = auth.get("roots") or []
         if not roots:

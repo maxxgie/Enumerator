@@ -12,7 +12,7 @@ class CrawlerEngine(CrawlEngine):
     @classmethod
     def for_program(cls, db: Database, program_id: int,
                     cfg: dict | None = None,
-                    transport=None) -> "CrawlerEngine":
+                    transport=None) -> CrawlerEngine:
         config = CrawlerConfig.from_mapping(cfg)
         engine_cfg = config.to_engine_cfg()
         engine_cfg.update({

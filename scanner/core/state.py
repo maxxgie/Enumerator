@@ -23,7 +23,7 @@ class ScanState:
         try:
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
             return True
-        except Exception:  # noqa: BLE001
+        except Exception:
             self.data = {"root": self.root, "completed": {}, "records": {}}
             return False
 

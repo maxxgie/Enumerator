@@ -1,11 +1,10 @@
 import asyncio
 import json
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from scanner.core.db import Database, SCHEMA_VERSION
-from scanner.platform.asset_intel import (
-    AssetIntelligenceEngine, parse_certificate_pem)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.platform.asset_intel import AssetIntelligenceEngine, parse_certificate_pem
 
 
 def _db():
@@ -143,7 +142,7 @@ def test_certificate_pem_parsing_and_evidence_export():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([
         x509.NameAttribute(NameOID.COMMON_NAME, "api.example.com")])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cert = (x509.CertificateBuilder()
             .subject_name(subject).issuer_name(issuer)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
@@ -174,6 +173,7 @@ def test_certificate_pem_parsing_and_evidence_export():
 
 def test_asset_api_id_routes_and_filters():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
@@ -207,6 +207,7 @@ def test_asset_api_id_routes_and_filters():
 
 def test_asset_cli_evidence_and_report_pages():
     from click.testing import CliRunner
+
     from scanner.main import cli
     from scanner.reporting.report import Report
 

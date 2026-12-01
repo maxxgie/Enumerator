@@ -7,7 +7,7 @@ import json
 import random
 import string
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import dns.asyncresolver
@@ -76,7 +76,7 @@ class Resolver:
             except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
                 self._cache_set(key, [])
                 return []
-            except Exception:  # noqa: BLE001
+            except Exception:
                 await asyncio.sleep(0.5 * (2 ** attempt))
         self._cache_set(key, [])
         return []
@@ -89,14 +89,14 @@ class Resolver:
         if p.exists():
             try:
                 return json.loads(p.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 return {}
         return {}
 
     def save_history(self, host: str, record: dict) -> None:
         hist = self.load_history(host)
         hist.setdefault("seen", []).append({
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "a": record.get("a_records", []),
             "cname": record.get("cname_chain", []),
         })
@@ -113,7 +113,7 @@ class Resolver:
             try:
                 ans = await r.resolve(host, "A")
                 results[res_ip] = sorted(a.to_text() for a in ans)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 results[res_ip] = []
         unique = {tuple(v) for v in results.values()}
         return {"resolvers": results, "consistent": len(unique) <= 1}
@@ -184,7 +184,7 @@ class Resolver:
                     dns.query.xfr(ns, root, timeout=self.timeout))
                 names.extend(n.to_text().rstrip(".") for n in z.nodes
                              if n != "@" and n.endswith(root))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         return sorted(set(names))
 
@@ -197,7 +197,7 @@ class Resolver:
                 ans = await self._resolver.resolve(current, "NSEC",
                                                    raise_on_no_answer=False)
                 rdatas = list(ans)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 break
             if not rdatas:
                 break
@@ -219,5 +219,5 @@ class Resolver:
         try:
             ans = await self._resolver.resolve(host, "A", raise_on_no_answer=False)
             return bool(getattr(ans.response, "flags", 0) & 0x0020)  # AD flag
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False

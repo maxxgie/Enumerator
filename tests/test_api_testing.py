@@ -5,10 +5,14 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.api_testing import (
-    ApiTestingEngine, detect_format, graphql_query_metrics, parse_graphql_schema,
-    parse_openapi, parse_postman,
+    ApiTestingEngine,
+    detect_format,
+    graphql_query_metrics,
+    parse_graphql_schema,
+    parse_openapi,
+    parse_postman,
 )
 
 
@@ -238,6 +242,7 @@ def test_graphql_introspection_updates_schema_and_complexity():
 
 def test_api_routes_expose_specs_endpoints_and_tests():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

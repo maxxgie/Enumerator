@@ -19,7 +19,7 @@ import socket
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ..core.audit import AuditLog
@@ -39,7 +39,7 @@ SQL_ERROR_RE = re.compile(
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -121,7 +121,7 @@ class VulnResearchEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "VulnResearchEngine":
+                    cfg: dict | None = None) -> VulnResearchEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)))
 
@@ -260,13 +260,13 @@ class VulnResearchEngine:
         req = urllib.request.Request(url, data=data, method=method.upper(),
                                      headers=headers or {})
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 raw = resp.read(65536)
                 return {"status": int(resp.status),
                         "headers": {k: v for k, v in resp.headers.items()},
                         "body": raw.decode("utf-8", "replace"),
                         "body_size": len(raw)}
-        except urllib.error.HTTPError as exc:  # noqa: PERF203
+        except urllib.error.HTTPError as exc:
             raw = exc.read(65536) if exc.fp else b""
             return {"status": int(exc.code),
                     "headers": dict(exc.headers or {}),
@@ -314,7 +314,7 @@ class VulnResearchEngine:
                 triggered = bool(diff["body_changed"] or
                                  diff["length_changed"])
                 reason = "boolean_differential"
-        elif vuln_class in ("ssti",):
+        elif vuln_class == "ssti":
             if "49" in body and "49" not in _body(baseline):
                 triggered, reason = True, "template_eval_marker"
         elif vuln_class == "redirect":

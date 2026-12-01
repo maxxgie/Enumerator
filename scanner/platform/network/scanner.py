@@ -10,9 +10,9 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Callable
+from datetime import UTC, datetime
 
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
@@ -27,7 +27,7 @@ from .service_detector import ServiceDetector
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def normalize_asset(value: str) -> str:
@@ -45,7 +45,7 @@ class NetworkScanner:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     connector: Callable[[str, int, float], dict] | None = None
-                    ) -> "NetworkScanner":
+                    ) -> NetworkScanner:
         rules = db.list_scope_rules(program_id)
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(rules), connector=connector)

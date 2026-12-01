@@ -7,7 +7,7 @@ color themes. Integrates with click/rich when available.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -44,19 +44,19 @@ class CLIHistory:
 
     def record(self, command: str, args: dict | None = None) -> None:
         with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(),
+            fh.write(json.dumps({"ts": datetime.now(UTC).isoformat(),
                                  "command": command, "args": args or {}}) + "\n")
 
     def tail(self, limit: int = 50) -> list[dict]:
         try:
             lines = self.path.read_text(encoding="utf-8").splitlines()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return []
         out = []
         for ln in lines[-limit:]:
             try:
                 out.append(json.loads(ln))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         return out
 
@@ -86,6 +86,6 @@ def diagnostics(db=None, config_path: str | Path | None = None) -> dict:
             cfg = load_config(config_path)
             out["config"] = {"ok": True,
                              "fingerprints": len(cfg.fingerprints)}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             out["config"] = {"ok": False, "error": str(exc)}
     return out

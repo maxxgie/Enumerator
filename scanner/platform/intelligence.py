@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.db import Database
@@ -53,7 +53,7 @@ def detect_technologies(headers: dict | None, body: str = "") -> list[dict]:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def normalize_asset(value: str) -> str:
@@ -81,7 +81,7 @@ class IntelStore:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "IntelStore":
+                    cfg: dict | None = None) -> IntelStore:
         rules = db.list_scope_rules(program_id)
         return cls(db=db, program_id=program_id,
                    scope=ProgramScope.from_rules(rules), cfg=cfg or {})
@@ -330,7 +330,7 @@ class IntelStore:
                         "title": _title(r.text),
                         "server": r.headers.get("server", ""),
                     }, source="http", confidence=80)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 self.record(target, "http_error", {"error": str(exc)},
                             source="http", confidence=20)
         self.db.add_timeline(self.program_id, target, "intelligence_collected",
@@ -362,16 +362,16 @@ class IntelStore:
                 "failed": worker.failed, "queue": queue_name}
 
     def cert_status(self, asset: str) -> dict:
-        from datetime import datetime, timezone
+        from datetime import datetime
         rows = self.db.list_certs(self._guard(asset))
         if not rows:
             return {"asset": asset, "status": "unknown"}
         latest = rows[0]
         try:
-            expiry = datetime.fromisoformat(latest["not_after"].replace("Z", "+00:00"))
-        except Exception:  # noqa: BLE001
+            expiry = datetime.fromisoformat(latest["not_after"])
+        except Exception:
             return {"asset": asset, "status": "unknown"}
-        days = (expiry - datetime.now(timezone.utc)).days
+        days = (expiry - datetime.now(UTC)).days
         status = "expired" if days < 0 else ("expiring" if days <= 30 else "valid")
         return {"asset": asset, "status": status, "days": days,
                 "sans": latest["sans"]}
@@ -438,7 +438,7 @@ class IntelStore:
 
 def _title(body: str) -> str:
     import re
-    m = re.search(r"<title[^>]*>(.*?)</title>", body or "", re.I | re.S)
+    m = re.search(r"<title[^>]*>(.*?)</title>", body or "", re.IGNORECASE | re.DOTALL)
     return (m.group(1).strip() if m else "")[:200]
 
 
@@ -493,9 +493,10 @@ def render_report(report: dict, fmt: str = "json") -> str | bytes:
                 f"<body style='font-family:sans-serif'>{body}</body>")
     if fmt == "pdf":
         try:
+            import tempfile
+
             from reportlab.lib.pagesizes import letter
             from reportlab.pdfgen import canvas
-            import tempfile
             path = Path(tempfile.mkdtemp()) / "intelligence.pdf"
             c = canvas.Canvas(str(path), pagesize=letter)
             y = 750
@@ -507,7 +508,7 @@ def render_report(report: dict, fmt: str = "json") -> str | bytes:
                     y = 750
             c.save()
             return path.read_bytes()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return md.encode("utf-8")
     return md
 
@@ -529,7 +530,7 @@ def save_report(report: dict, out: str, fmt: str = "json") -> str:
                     y = 750
             c.save()
             return str(path)
-        except Exception:  # noqa: BLE001
+        except Exception:
             path.write_text(render_report(report, "md"), encoding="utf-8")
             return str(path)
     path.write_text(render_report(report, fmt), encoding="utf-8")

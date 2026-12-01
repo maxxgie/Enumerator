@@ -4,6 +4,7 @@ retry with backoff, resource limits, and speed-mode presets."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import dataclass, field
 
@@ -103,10 +104,8 @@ class ScanQueue:
     def _notify(self) -> None:
         if self.on_progress is None:
             return
-        try:
+        with contextlib.suppress(Exception):
             self.on_progress(self.stats)
-        except Exception:  # noqa: BLE001
-            pass
 
     async def run(self, worker, concurrency: int) -> list[dict]:
         """Process hosts with pause/cancel support, priority ordering, live stats.
@@ -146,7 +145,7 @@ class ScanQueue:
                         self.stats.elapsed = self.stats.updated_at - (self.stats.started_at or 0)
                         self._notify()
                     return
-                except Exception:  # noqa: BLE001
+                except Exception:
                     async with lock:
                         self.failed.append(host)
                         self.stats.failed += 1
@@ -223,7 +222,7 @@ class AsyncWorker:
                                   else {"result": result})
             self.processed += 1
             self.last_error = None
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.db.fail_task(task["id"], str(exc))
             self.failed += 1
             self.last_error = str(exc)
@@ -239,10 +238,8 @@ class AsyncWorker:
             idle += 1
             if max_idle and idle >= max_idle:
                 break
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), self.poll_interval)
-            except asyncio.TimeoutError:
-                pass
         return self.processed
 
     def health(self) -> dict:

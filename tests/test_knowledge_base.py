@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.kb import KBStore
 
 
@@ -91,11 +91,12 @@ def test_export_import_roundtrip():
 
 def test_api_kb():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
 
-    db, pid = _db()
+    db, _pid = _db()
     auth = Auth(db)
     auth.create_user("kb", "kb@example.com", "Str0ng!Passw0rd", role="admin")
     with db.session() as s:

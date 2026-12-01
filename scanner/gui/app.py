@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,20 +21,40 @@ from ..core.audit import AuditLog
 from ..core.config import Config
 from ..core.db import Database
 from ..core.metrics import Metrics
-from ..platform.authorization import AuthorizationError, enforce
+from ..core.scope import ProgramScope, Scope, ScopeError
 from ..platform.auth import Auth
-from ..platform.queue import ScanQueue, apply_speed
+from ..platform.authorization import AuthorizationError, enforce
+from ..platform.queue import apply_speed
 from ..platform.tasks import TaskQueue, TaskWorker
 from ..reporting.report import Report
 from ..verify.fingerprints import FingerprintDB
-from ..core.scope import ProgramScope, Scope, ScopeError
-from . import assets, main_window, service, workspace
-from . import (page_apis, page_assets, page_attack_surface, page_crawler,
-               page_dashboard, page_dns, page_email, page_findings,
-               page_integrations, page_javascript, page_network, page_recon,
-               page_reports, page_risk, page_scans, page_settings,
-               page_technologies, page_timeline, page_users, page_workflows,
-               page_workers)
+from . import (
+    assets,
+    main_window,
+    page_apis,
+    page_assets,
+    page_attack_surface,
+    page_crawler,
+    page_dashboard,
+    page_dns,
+    page_email,
+    page_findings,
+    page_integrations,
+    page_javascript,
+    page_network,
+    page_recon,
+    page_reports,
+    page_risk,
+    page_scans,
+    page_settings,
+    page_technologies,
+    page_timeline,
+    page_users,
+    page_workers,
+    page_workflows,
+    service,
+    workspace,
+)
 
 PAGES = {
     "dashboard": page_dashboard,
@@ -233,7 +253,7 @@ def create_gui_app(db: Database, auth: Auth, audit: AuditLog | None = None,
 
     @app.get("/gui/api/page/{page}")
     def gui_page(page: str, request: Request, program_id: int | None = Query(None)):
-        user = require(current_user(request), PAGE_PERMS.get(page, "scan:read"))
+        require(current_user(request), PAGE_PERMS.get(page, "scan:read"))
         module = PAGES.get(page)
         if module is None:
             raise HTTPException(status_code=404, detail="unknown page")
@@ -449,7 +469,7 @@ def create_gui_app(db: Database, auth: Auth, audit: AuditLog | None = None,
             fpdb = FingerprintDB.from_config(data)
             audit_log = AuditLog(data["settings"].get("audit_log", "reports/audit.jsonl"))
             output = str(Path(data["settings"].get("report_dir", "reports")) / "gui" /
-                         datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
+                         datetime.now(UTC).strftime("%Y%m%d_%H%M%S"))
             from ..workflow.engine import run_modules
             results = run_modules(db, pid, root, modules, data, scope, audit_log,
                                   Metrics(), fpdb, output_dir=output, force=True)
@@ -465,7 +485,7 @@ def create_gui_app(db: Database, auth: Auth, audit: AuditLog | None = None,
             scope = Scope.from_config(data)
             fpdb = FingerprintDB.from_config(data)
             audit_log = AuditLog(data["settings"].get("audit_log", "reports/audit.jsonl"))
-            from ..workflow.engine import run_modules, module_names
+            from ..workflow.engine import module_names, run_modules
             results = run_modules(db, pid, root, modules or module_names(), data,
                                   scope, audit_log, Metrics(), fpdb, force=True)
             return {"program_id": pid, "root": root, "modules": _jsonable(results)}
@@ -634,7 +654,7 @@ def create_gui_app(db: Database, auth: Auth, audit: AuditLog | None = None,
 
     @app.post("/gui/api/roles")
     async def gui_role(request: Request):
-        user = require(current_user(request), "admin")
+        require(current_user(request), "admin")
         body = await request.json()
         name = str(body.get("name", "")).strip()
         perms = list(body.get("permissions") or [])

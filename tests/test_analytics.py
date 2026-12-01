@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.reporting.analytics import AnalyticsEngine
 
 
@@ -86,7 +86,7 @@ def test_trend_and_export():
     assert "date,assets,findings,confirmed,risk_score" in csv_text
     try:
         engine.trend(pid, "bogus")
-        assert False
+        raise AssertionError()
     except ValueError:
         pass
     db.close()
@@ -94,6 +94,7 @@ def test_trend_and_export():
 
 def test_api_analytics():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

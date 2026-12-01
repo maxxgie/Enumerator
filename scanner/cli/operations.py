@@ -1109,7 +1109,7 @@ def _paths_from(start: str, adjacency: dict[str, list[tuple[str, str]]],
             if dst in seen:
                 continue
             step = {"node": dst, "relation": relation}
-            new_path = path + [step]
+            new_path = [*path, step]
             if dst in critical:
                 found.append(new_path)
             walk(dst, new_path, seen | {dst})
@@ -1397,8 +1397,8 @@ def quality() -> None:
 @click.option("--db", default="scanner.db")
 def quality_audit(program_id: int, config_path: str, db: str) -> None:
     """Run the controls-matrix self-audit and print pass/fail per control."""
-    from ..platform.quality import SecurityQualityAudit
     from ..core.config import load_config
+    from ..platform.quality import SecurityQualityAudit
     database = _database(db)
     cfg = load_config(config_path)
     report = SecurityQualityAudit.for_program(
@@ -1465,6 +1465,7 @@ def parameters() -> None:
 @click.option("--db", default="scanner.db")
 def parameters_collect(program_id: int, config_path: str, db: str) -> None:
     """Collect and classify parameters from existing crawl/API/JS records."""
+    from ..core.config import load_config
     from ..platform.param_intel import ParameterIntelligenceEngine
     database = _database(db)
     try:

@@ -198,7 +198,7 @@ async def security_legacy(ctx: WorkflowContext) -> dict:
             host = t["value"]
             try:
                 r = await client.get(f"https://{host}/")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 db.record_intel(pid, host, "security", "security", 20,
                                 {"check": "http", "error": str(exc)})
                 continue

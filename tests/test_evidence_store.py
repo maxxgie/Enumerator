@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.evidence import EvidenceStore, redact
 
 
@@ -106,6 +106,7 @@ def test_api_evidence(tmp_path, monkeypatch):
     # isolate the default relative "reports/evidence" dir from other tests
     monkeypatch.chdir(tmp_path)
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

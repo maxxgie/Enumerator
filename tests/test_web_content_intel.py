@@ -3,7 +3,7 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
 from scanner.platform.web_content_intel import WebContentIntelligenceEngine
 
@@ -149,6 +149,7 @@ def test_web_out_of_scope_rejected():
 
 def test_web_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
@@ -183,6 +184,7 @@ def test_web_api_routes():
 
 def test_web_cli_lists_technologies():
     from click.testing import CliRunner
+
     from scanner.main import cli
 
     db, pid = _db()

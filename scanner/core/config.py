@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -339,10 +340,10 @@ def export_config(config: Config, path: str | Path) -> str:
 def backup_config(path: str | Path, dest: str | Path | None = None) -> str:
     """Copy a config file to a timestamped backup and return the backup path."""
     import shutil
-    from datetime import datetime, timezone
+    from datetime import datetime
     src = Path(path)
     if not dest:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         dest = src.with_name(f"{src.stem}.bak_{stamp}{src.suffix}")
     shutil.copyfile(src, dest)
     return str(dest)
@@ -359,8 +360,8 @@ class ConfigVersionStore:
         self.versions_dir.mkdir(parents=True, exist_ok=True)
 
     def save_version(self, label: str = "") -> str:
-        from datetime import datetime, timezone
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+        from datetime import datetime
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
         safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in label)[:40]
         dest = self.versions_dir / f"{stamp}_{safe or 'version'}{self.config_path.suffix}"
         if self.config_path.exists():

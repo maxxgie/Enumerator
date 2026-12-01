@@ -48,9 +48,7 @@ class ResourceMonitor:
         s = self.sample()
         if s["cpu_percent"] > max_cpu_percent:
             return False
-        if max_memory_mb is not None and s["memory_current_mb"] > max_memory_mb:
-            return False
-        return True
+        return not (max_memory_mb is not None and s["memory_current_mb"] > max_memory_mb)
 
 
 class AdaptiveConcurrency:

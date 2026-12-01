@@ -15,19 +15,29 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.risk.assets import AssetInventory
 from scanner.core.audit import AuditLog, StructuredLogger
-from scanner.platform.auth import (Auth, generate_totp_secret, totp_now, totp_uri,
-                          validate_password_policy, verify_totp)
-from scanner.core.config import (apply_profile, export_config, load_config,
-                            validate_config, backup_config)
+from scanner.core.config import (
+    apply_profile,
+    backup_config,
+    export_config,
+    load_config,
+)
 from scanner.core.db import Database
-from scanner.risk.findings import FindingWorkflow, WorkflowError
-from scanner.verify.fingerprints import Fingerprint, FingerprintDB
-from scanner.risk.monitor import ScanScheduler
-from scanner.platform.queue import ScanQueue, ScanStats, RetryableError, retry_delay
-from scanner.reporting.report import Report
+from scanner.platform.auth import (
+    Auth,
+    generate_totp_secret,
+    totp_now,
+    totp_uri,
+    validate_password_policy,
+    verify_totp,
+)
+from scanner.platform.queue import RetryableError, ScanQueue, retry_delay
 from scanner.reporting import web
+from scanner.reporting.report import Report
+from scanner.risk.assets import AssetInventory
+from scanner.risk.findings import FindingWorkflow, WorkflowError
+from scanner.risk.monitor import ScanScheduler
+from scanner.verify.fingerprints import Fingerprint, FingerprintDB
 
 STRONG = "Str0ng!Passw0rd"
 
@@ -173,7 +183,7 @@ def test_finding_workflow():
         assert "assigned" in board
         try:
             wf.transition(fid, "new")  # assigned -> new invalid
-            assert False
+            raise AssertionError()
         except WorkflowError:
             pass
         db.close()
@@ -228,9 +238,7 @@ def test_executive_and_comparison():
                     "risk": {"severity": "high"}}]
         path = report.save_executive(["example.com"], results, 1.0)
         assert "Executive Summary" in Path(path).read_text(encoding="utf-8")
-        cmp = report.compare(results, results + [{"subdomain": "b.github.io",
-                            "status": "vulnerable", "matched_service": "GitHub Pages",
-                            "risk": {"severity": "high"}}])
+        cmp = report.compare(results, [*results, {"subdomain": "b.github.io", "status": "vulnerable", "matched_service": "GitHub Pages", "risk": {"severity": "high"}}])
         assert "b.github.io" in cmp["new_takeover_risk"]
 
 

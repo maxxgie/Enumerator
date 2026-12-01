@@ -4,10 +4,17 @@ import tempfile
 import httpx
 
 from scanner.core.db import Database
-from scanner.platform.crawler import (CrawlerConfig, CrawlerEngine,
-                                      CrawlerStorage, PriorityScheduler,
-                                      WebURL, analyze_js, detect_technologies,
-                                      parse_html, parse_sitemap)
+from scanner.platform.crawler import (
+    CrawlerConfig,
+    CrawlerEngine,
+    CrawlerStorage,
+    PriorityScheduler,
+    WebURL,
+    analyze_js,
+    detect_technologies,
+    parse_html,
+    parse_sitemap,
+)
 
 
 def _db():
@@ -81,11 +88,12 @@ def test_crawler_resume_and_storage():
 
 def test_crawler_api_and_cli():
     from click.testing import CliRunner
+    from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.main import cli
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
-    from sqlalchemy import select
 
     db, pid = _db()
     db.create_crawl_job(pid, "https://example.com/")

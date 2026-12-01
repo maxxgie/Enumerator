@@ -1,13 +1,12 @@
-import json
 import os
 import tempfile
 
 import pytest
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.vuln_research import VulnResearchEngine
 from scanner.platform.validation import ValidationEngine
+from scanner.platform.vuln_research import VulnResearchEngine
 
 MARKER = "kiloTEST1234"
 BASELINE = {"status": 200, "headers": {},
@@ -139,6 +138,7 @@ def test_validate_run_lists_runs():
 
 def test_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

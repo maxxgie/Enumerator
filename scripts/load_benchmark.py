@@ -36,12 +36,11 @@ def main() -> int:
     dead = []
     retries = 0
     lock = threading.Lock()
-    claim_lock = threading.Lock()  # SQLite: serialize claim, complete concurrently
     barrier = threading.Barrier(workers)
 
     def with_retry(fn, *args):
         nonlocal retries
-        for _ in range(200):
+        for _ in range(500):
             try:
                 return fn(*args)
             except Exception as exc:  # noqa: BLE001
@@ -59,11 +58,10 @@ def main() -> int:
         barrier.wait()
         while True:
             task = None
-            with claim_lock:
-                for q in queues:
-                    task = with_retry(db.claim_task, wid, q)
-                    if task is not None:
-                        break
+            for q in queues:
+                task = with_retry(db.claim_task, wid, q)
+                if task is not None:
+                    break
             if task is None:
                 break
             try:

@@ -6,12 +6,11 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
-import yaml
 
 from ..core.audit import AuditLog
 from ..core.db import Database
@@ -53,7 +52,7 @@ GRAPHQL_INTROSPECTION = json.dumps({
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -88,9 +87,7 @@ def _redact_headers(headers: dict | None) -> dict:
     out: dict[str, str] = {}
     for key, value in (headers or {}).items():
         lower = str(key).lower()
-        if lower in SECRET_KEYS or lower.startswith("x-api-"):
-            out[lower] = "<redacted>"
-        elif lower == "set-cookie":
+        if lower in SECRET_KEYS or lower.startswith("x-api-") or lower == "set-cookie":
             out[lower] = "<redacted>"
         else:
             out[lower] = _redact_text(str(value), 500)
@@ -356,7 +353,7 @@ def detect_format(path: str, text: str) -> str:
     if lower.endswith((".graphql", ".gql")):
         return "graphql"
     stripped = (text or "").lstrip()
-    if stripped.startswith("{") or stripped.startswith("["):
+    if stripped.startswith(("{", "[")):
         data = _json(stripped, {})
         if isinstance(data, dict):
             if "openapi" in data or "swagger" in data or "paths" in data:
@@ -383,7 +380,7 @@ class ApiTestingEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     transport: httpx.AsyncBaseTransport | None = None
-                    ) -> "ApiTestingEngine":
+                    ) -> ApiTestingEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
@@ -465,6 +462,7 @@ class ApiTestingEngine:
         if not session:
             raise ValueError(f"unknown authorized API identity: {name}")
         from cryptography.fernet import Fernet
+
         from ..core.crypto_store import load_key
         key = load_key()
         cookies = {}
@@ -519,7 +517,7 @@ class ApiTestingEngine:
                 client.cookies.update(cookies)
             response = await client.request(
                 method, url, headers=headers, content=content)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"request": {"method": method, "url": _redact_text(url),
                                 "headers": _redact_headers(headers),
                                 "body": _redact_text(content or "")},

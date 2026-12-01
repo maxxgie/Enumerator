@@ -42,7 +42,7 @@ class AI:
                               json={"model": self.model,
                                     "messages": [{"role": "user", "content": prompt}]})
             return resp.json()["choices"][0]["message"]["content"]
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def summarize(self, findings: list[dict]) -> str:

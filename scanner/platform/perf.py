@@ -12,7 +12,6 @@ import pstats
 import time
 import tracemalloc
 from collections import OrderedDict
-from pathlib import Path
 
 
 class TTLCache:
@@ -83,7 +82,7 @@ def stress_test(func, workers: int = 8, per_worker: int = 100) -> dict:
         for _ in range(per_worker):
             try:
                 func()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 errors.append(str(exc))
 
     threads = [threading.Thread(target=_run) for _ in range(workers)]
@@ -103,7 +102,8 @@ def scaling_probe(func, sizes=(10, 100, 1000)) -> list[dict]:
     """Measure per-call time at increasing input sizes (scaling test)."""
     out = []
     for n in sizes:
-        r = benchmark(lambda: func(n), iterations=max(1, 1000 // max(n, 1)))
+        r = benchmark(lambda n=n: func(n),
+                      iterations=max(1, 1000 // max(n, 1)))
         r["size"] = n
         out.append(r)
     return out

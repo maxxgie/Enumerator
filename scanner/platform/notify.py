@@ -34,7 +34,7 @@ class Notifier:
     def _post(self, url: str, payload: dict) -> None:
         try:
             httpx.post(url, json=payload, timeout=10.0)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.audit.write("notify_error", url=url, error=str(exc))
 
     def _email(self, text: str) -> None:
@@ -49,5 +49,5 @@ class Notifier:
                     s.starttls()
                     s.login(self.cfg["smtp_user"], self.cfg.get("smtp_pass", ""))
                 s.send_message(msg)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.audit.write("notify_error", channel="email", error=str(exc))

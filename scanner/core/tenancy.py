@@ -7,8 +7,6 @@ Backed by the ``tenants`` / ``tenant_usage`` tables + ``User.tenant_id``.
 
 from __future__ import annotations
 
-import json
-
 from .db import Database
 
 
@@ -100,6 +98,7 @@ class TenantManager:
     # ---- isolation helper ----
     def visible_user_ids(self, name: str) -> list[int]:
         from sqlalchemy import select
+
         from .db import User
         t = self.get(name)
         if not t:

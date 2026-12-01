@@ -1,9 +1,8 @@
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
-from scanner.platform.attack_surface import (
-    AttackSurfaceEngine, dedupe, normalize)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.platform.attack_surface import AttackSurfaceEngine, dedupe, normalize
 
 
 def _db():
@@ -24,7 +23,7 @@ def test_normalize_canonical():
         "https://a.example.com/x"
     try:
         normalize("x", "bogus")
-        assert False
+        raise AssertionError()
     except ValueError:
         pass
 
@@ -61,6 +60,7 @@ def test_picture_complete_and_source_attributed():
 
 def test_api_intelligence_records_and_picture():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

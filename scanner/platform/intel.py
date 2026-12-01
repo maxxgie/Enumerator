@@ -9,17 +9,14 @@ for offline tests.
 
 from __future__ import annotations
 
-import json
-import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
 
 import httpx
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
@@ -45,7 +42,7 @@ class CrtSh(IntelSource):
                                  params={"q": f"%.{host}", "output": "json"})
             r.raise_for_status()
             rows = r.json()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"source": self.name, "available": True, "host": host,
                     "error": str(exc), "subdomains": []}
         subs: set[str] = set()
@@ -86,7 +83,7 @@ class VirusTotal(IntelSource):
                     "malicious": stats.get("malicious", 0),
                     "suspicious": stats.get("suspicious", 0),
                     "harmless": stats.get("harmless", 0)}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"source": self.name, "available": True, "host": host,
                     "error": str(exc)}
 
@@ -114,7 +111,7 @@ class Shodan(IntelSource):
                     "subdomains": [f"{s}.{host}" for s in subs if s],
                     "open_ports": sorted({p for e in data.get("data", [])
                                           for p in e.get("ports", [])})}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"source": self.name, "available": True, "host": host,
                     "error": str(exc)}
 
@@ -141,7 +138,7 @@ class Censys(IntelSource):
             hits = r.json().get("result", {}).get("hits", [])
             return {"source": self.name, "available": True, "host": host,
                     "services": [h.get("service_name") for h in hits]}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"source": self.name, "available": True, "host": host,
                     "error": str(exc)}
 
@@ -167,7 +164,7 @@ class SecurityTrails(IntelSource):
             subs = r.json().get("subdomains", [])
             return {"source": self.name, "available": True, "host": host,
                     "subdomains": [f"{s}.{host}" for s in subs]}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"source": self.name, "available": True, "host": host,
                     "error": str(exc)}
 
@@ -202,7 +199,7 @@ class Intel:
         if not row:
             return None
         fetched = datetime.fromisoformat(row["fetched_at"])
-        if (datetime.now(timezone.utc) - fetched).total_seconds() > self.ttl:
+        if (datetime.now(UTC) - fetched).total_seconds() > self.ttl:
             return None
         return row["data"]
 
@@ -236,5 +233,5 @@ class Intel:
         for s in self.sources.values():
             try:
                 s.close()  # type: ignore[attr-defined]
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass

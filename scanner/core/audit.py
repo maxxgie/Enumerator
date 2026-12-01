@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,7 @@ class AuditLog:
 
     def write(self, event: str, **fields: Any) -> None:
         record = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "event": event,
             **fields,
         }
@@ -42,7 +42,7 @@ class AuditLog:
                     if src.exists():
                         src.replace(dst)
                 self.path.replace(self.path.with_suffix(self.path.suffix + ".1"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
     def tail(self, limit: int = 100) -> list[dict]:
@@ -94,7 +94,7 @@ class StructuredLogger:
 
     def _emit(self, level: int, event: str, **fields: Any) -> None:
         self.logger.log(level, json.dumps(
-            {"ts": datetime.now(timezone.utc).isoformat(), "level": logging.getLevelName(level),
+            {"ts": datetime.now(UTC).isoformat(), "level": logging.getLevelName(level),
              "event": event, **fields}, ensure_ascii=False))
 
     def debug(self, event: str, **f: Any) -> None:
@@ -115,6 +115,6 @@ class StructuredLogger:
             try:
                 h.flush()
                 h.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             self.logger.removeHandler(h)

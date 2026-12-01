@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
-import dns.resolver
 import dns.exception
+import dns.resolver
 
 from ..core.db import Database
 
@@ -17,7 +17,7 @@ DKIM_SELECTORS = ["google", "selector1", "selector2", "facebook", "default"]
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass

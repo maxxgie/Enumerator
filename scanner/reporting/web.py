@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 DASH_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8">
@@ -520,6 +520,7 @@ def _intel_graph_svg(relations: list[dict]) -> str:
 def render(db) -> str:
     from jinja2 import Template
     from markupsafe import Markup
+
     from ..platform.auth import ROLES
     stats = db.stats()
     severity = db.severity_distribution()
@@ -660,7 +661,7 @@ def render(db) -> str:
     stats = dict(stats)
     stats["critical_high"] = severity.get("critical", 0) + severity.get("high", 0)
     return Template(DASH_TEMPLATE, autoescape=True).render(
-        generated=datetime.now(timezone.utc).isoformat(), stats=stats,
+        generated=datetime.now(UTC).isoformat(), stats=stats,
         sev_svg=Markup(_donut_svg(sev_pairs)),
         prov_svg=Markup(_bar_svg(prov_pairs)),
         heat_html=Markup(_heat_html(severity)),

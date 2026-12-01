@@ -8,12 +8,12 @@ advanced search and analytics. File-backed under ``reports/asset_intel.json``.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class AssetIntelligence:
@@ -27,7 +27,7 @@ class AssetIntelligence:
     def _load(self) -> dict:
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return {}
 
     def _save(self, data: dict) -> None:
@@ -107,7 +107,7 @@ class AssetIntelligence:
         by_life: dict[str, int] = {}
         by_service: dict[str, int] = {}
         verified = 0
-        for host, rec in data.items():
+        for rec in data.values():
             by_life[rec["lifecycle"]] = by_life.get(rec["lifecycle"], 0) + 1
             if rec.get("ownership", {}) and rec["ownership"].get("verified"):
                 verified += 1

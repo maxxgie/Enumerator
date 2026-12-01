@@ -7,7 +7,7 @@ import socket
 import ssl
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -49,7 +49,7 @@ class ReconEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     transport: httpx.AsyncBaseTransport | None = None
-                    ) -> "ReconEngine":
+                    ) -> ReconEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
@@ -185,7 +185,7 @@ class ReconEngine:
             *(plugins[k](client, root) for k in kinds),
             return_exceptions=True)
         return {kind: (set() if isinstance(res, Exception) else res)
-                for kind, res in zip(kinds, results)}
+                for kind, res in zip(kinds, results, strict=False)}
 
     async def _active(self, client: httpx.AsyncClient,
                       root: str) -> dict[str, set[str]]:
@@ -212,7 +212,7 @@ class ReconEngine:
                             f"http://{root}/", headers={"Host": host})
                         if r.status_code < 400:
                             vhost.add(host)
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         pass
 
             await asyncio.gather(*(vcheck(w) for w in words))
@@ -307,7 +307,7 @@ class ReconEngine:
                 with socket.create_connection((host, 443), timeout=timeout) as sock:
                     with context.wrap_socket(sock, server_hostname=host):
                         found.add(host)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         return found
 
@@ -322,8 +322,7 @@ class ReconEngine:
                                 "sources": [row["source_id"]]}
             else:
                 current["sources"].append(row["source_id"])
-                if confidence > current["confidence"]:
-                    current["confidence"] = confidence
+                current["confidence"] = max(current["confidence"], confidence)
         return merged
 
     def _diff(self, previous: dict, current: dict) -> dict:
@@ -351,7 +350,7 @@ class ReconEngine:
                           "mode": mode}, "recon")
             manifest = {"root": root, "mode": mode, "queued": True,
                         "task_id": task_id,
-                        "finished_at": datetime.now(timezone.utc).isoformat()}
+                        "finished_at": datetime.now(UTC).isoformat()}
             self.db.record_intel(self.program_id, root, "recon_manifest",
                                  "recon", 100, manifest)
             return manifest
@@ -359,7 +358,7 @@ class ReconEngine:
             self.program_id, kind="recon_manifest", asset_value=root, limit=1)
         previous = (previous_rows[0]["data"].get("merged", {})
                     if previous_rows else {})
-        started_at = datetime.now(timezone.utc).isoformat()
+        started_at = datetime.now(UTC).isoformat()
         source_manifest: list[dict] = []
         async with await self._client() as client:
             passive = await self._passive(client, root)
@@ -424,7 +423,7 @@ class ReconEngine:
             "assets": len(merged), "merged": merged,
             "diff": self._diff(previous, merged),
             "results": len(self.db.list_recon_results(self.program_id)),
-            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "finished_at": datetime.now(UTC).isoformat(),
         }
         self.db.record_intel(self.program_id, root, "recon_manifest", "recon",
                              100, manifest)
@@ -461,7 +460,7 @@ class ReconEngine:
         if auth.get("ports") is not True:
             try:
                 enforce(root, self.cfg, "ports")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 source_id = self.db.create_recon_source(
                     self.program_id, "ports", root, status="error")
                 self.db.finish_recon_source(source_id, "error", 0, str(exc))
@@ -510,7 +509,7 @@ class ReconEngine:
             host = target["value"]
             try:
                 await store.collect_target(host, do_http=True)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
             for tech in self.db.list_tech(host):
                 self.db.record_tech_hit(

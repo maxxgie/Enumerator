@@ -1,9 +1,8 @@
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
-from scanner.reporting.dashboard import (
-    PAGES, index, page, render_page, risk_score)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.reporting.dashboard import PAGES, index, page, render_page, risk_score
 
 
 def _db():
@@ -77,7 +76,7 @@ def test_rbac_denies_settings_for_viewer():
     # viewer cannot open settings (admin-only)
     try:
         page(db, pid, "settings", "viewer")
-        assert False, "expected PermissionError"
+        raise AssertionError("expected PermissionError")
     except PermissionError:
         pass
     # admin can
@@ -102,6 +101,7 @@ def test_render_page_html():
 
 def test_api_dashboard():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

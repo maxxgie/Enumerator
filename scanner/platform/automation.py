@@ -11,9 +11,8 @@ No arbitrary code execution — steps are fixed handlers over persisted data.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..core.db import Database
 
@@ -22,7 +21,7 @@ STEP_TYPES = ("recon", "assets", "crawl", "http", "js", "api", "vuln",
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def validate_definition(definition: dict) -> tuple[list[str], list[str]]:
@@ -60,7 +59,7 @@ def validate_definition(definition: dict) -> tuple[list[str], list[str]]:
 
     def dfs(n: str, stack: list[str]) -> bool:
         if n in visiting:
-            errors.append("cycle detected: " + " -> ".join(stack + [n]))
+            errors.append("cycle detected: " + " -> ".join([*stack, n]))
             return False
         if n in visited:
             return True
@@ -69,7 +68,7 @@ def validate_definition(definition: dict) -> tuple[list[str], list[str]]:
             if d not in nodes:
                 errors.append(f"step {n} depends on unknown step {d}")
             else:
-                dfs(d, stack + [n])
+                dfs(d, [*stack, n])
         visiting.discard(n)
         visited.add(n)
         return True
@@ -105,7 +104,7 @@ class AutomationEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "AutomationEngine":
+                    cfg: dict | None = None) -> AutomationEngine:
         return cls(db, program_id, cfg or {})
 
     def _conf(self, name: str, default):
@@ -115,7 +114,7 @@ class AutomationEngine:
         return nested.get(name, default)
 
     def create_workflow(self, name: str, definition: dict) -> dict:
-        order, errors = validate_definition(definition)
+        _order, errors = validate_definition(definition)
         if errors:
             raise ValueError("; ".join(errors))
         wid = self.db.create_auto_workflow(self.program_id, name, definition)
@@ -224,7 +223,7 @@ class AutomationEngine:
                     output = self._step_handler(step)(args)
                     status = "done"
                     break
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     output = {"error": str(exc)}
                     status = "failed"
             self.db.update_auto_step(step_id, status, attempts, output)
@@ -257,4 +256,4 @@ class AutomationEngine:
         return self.db.list_auto_schedules(workflow_id)
 
 
-__all__ = ["AutomationEngine", "validate_definition", "STEP_TYPES"]
+__all__ = ["STEP_TYPES", "AutomationEngine", "validate_definition"]

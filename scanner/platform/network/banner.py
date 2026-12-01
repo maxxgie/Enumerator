@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import socket
 import ssl
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 TLS_PORTS = {443, 465, 587, 636, 993, 995, 2376, 6443, 8443, 10250}
 HTTP_PORTS = {80, 443, 8080, 8443}
@@ -61,8 +62,6 @@ class BannerGrabber:
             result["error"] = str(exc)
         finally:
             if sock is not None:
-                try:
+                with contextlib.suppress(OSError):
                     sock.close()
-                except OSError:
-                    pass
         return result

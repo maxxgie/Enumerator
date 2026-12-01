@@ -5,12 +5,15 @@ import types
 
 import httpx
 
-from scanner.core.db import Database, Endpoint, Parameter, SCHEMA_VERSION
-from scanner.core.scope import ScopeError
-from scanner.platform.crawler import (CrawlerEngine, CrawlerTaskWorker,
-                                      PriorityScheduler, Spider,
-                                      enqueue_crawl)
-from scanner.core.scope import ProgramScope
+from scanner.core.db import SCHEMA_VERSION, Database, Endpoint, Parameter
+from scanner.core.scope import ProgramScope, ScopeError
+from scanner.platform.crawler import (
+    CrawlerEngine,
+    CrawlerTaskWorker,
+    PriorityScheduler,
+    Spider,
+    enqueue_crawl,
+)
 
 
 def _db():
@@ -126,6 +129,7 @@ def test_robots_and_sitemap_failures():
 
 def test_api_permission_and_stats():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

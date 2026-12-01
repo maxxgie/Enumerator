@@ -7,18 +7,38 @@ distributed job queue. Exposes a stable Database facade used across the app.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import (Boolean, Float, ForeignKey, Index, Integer, String, Text,
-                        UniqueConstraint, create_engine, delete, func, select)
+from sqlalchemy import (
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    delete,
+    func,
+    select,
+    update,
+)
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import (DeclarativeBase, Mapped, Session, mapped_column,
-                            relationship, sessionmaker)
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+    sessionmaker,
+)
 
 
 class Base(DeclarativeBase):
@@ -26,7 +46,7 @@ class Base(DeclarativeBase):
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class ProgramStatusError(ValueError):
@@ -45,8 +65,8 @@ class Domain(Base):
     tags: Mapped[str] = mapped_column(Text, default="[]")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
-    subdomains: Mapped[list["Subdomain"]] = relationship(back_populates="domain")
-    scans: Mapped[list["Scan"]] = relationship(back_populates="domain")
+    subdomains: Mapped[list[Subdomain]] = relationship(back_populates="domain")
+    scans: Mapped[list[Scan]] = relationship(back_populates="domain")
 
 
 class Subdomain(Base):
@@ -67,7 +87,7 @@ class Subdomain(Base):
     first_seen: Mapped[str] = mapped_column(String, default=_now)
     last_seen: Mapped[str] = mapped_column(String, default=_now)
 
-    domain: Mapped["Domain"] = relationship(back_populates="subdomains")
+    domain: Mapped[Domain] = relationship(back_populates="subdomains")
 
 
 class Scan(Base):
@@ -84,8 +104,8 @@ class Scan(Base):
     manual: Mapped[int] = mapped_column(Integer, default=0)
     elapsed: Mapped[float] = mapped_column(Float, default=0.0)
 
-    domain: Mapped["Domain"] = relationship(back_populates="scans")
-    findings: Mapped[list["Finding"]] = relationship(back_populates="scan")
+    domain: Mapped[Domain] = relationship(back_populates="scans")
+    findings: Mapped[list[Finding]] = relationship(back_populates="scan")
 
 
 class Finding(Base):
@@ -126,7 +146,7 @@ class Finding(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
-    scan: Mapped["Scan"] = relationship(back_populates="findings")
+    scan: Mapped[Scan] = relationship(back_populates="findings")
 
 
 class FindingComment(Base):
@@ -2022,7 +2042,7 @@ class Database:
 
     def _ensure_program_columns(self) -> None:
         """Add additive program-scope columns to existing databases."""
-        from sqlalchemy import inspect, text
+        from sqlalchemy import inspect
         inspector = inspect(self.engine)
         existing = set(inspector.get_table_names())
         additions = [
@@ -2228,7 +2248,7 @@ class Database:
             return None
         try:
             return json.loads(raw)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def workflow_list(self, program_id: int, root: str) -> list[dict]:
@@ -2240,7 +2260,7 @@ class Database:
             for r in rows:
                 try:
                     item = json.loads(r.value)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     continue
                 item["module"] = r.key[len(prefix):]
                 out.append(item)
@@ -2254,7 +2274,7 @@ class Database:
             for r in rows:
                 try:
                     item = json.loads(r.value)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     continue
                 parts = r.key.split(":")
                 if len(parts) >= 4:
@@ -2763,7 +2783,7 @@ class Database:
             from .crypto_store import encrypt_text, load_key
             load_key()
             stored = encrypt_text(body)
-        except Exception:  # noqa: BLE001
+        except Exception:
             stored = body
         with self.session() as s:
             n = ResearchNote(program_id=program_id, body=stored,
@@ -2788,7 +2808,7 @@ class Database:
                     from .crypto_store import decrypt_text, load_key
                     load_key()
                     body = decrypt_text(n.body)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     body = n.body
                 out.append({"id": n.id, "body": body,
                             "tags": json.loads(n.tags or "[]"),
@@ -4630,7 +4650,7 @@ class Database:
             return [self._parameter_intel_row(r) for r in rows]
 
     @staticmethod
-    def _parameter_intel_row(r: "ParameterIntel") -> dict:
+    def _parameter_intel_row(r: ParameterIntel) -> dict:
         return {"id": r.id, "program_id": r.program_id, "name": r.name,
                 "location": r.location, "endpoint": r.endpoint,
                 "method": r.method, "datatype": r.datatype, "risk": r.risk,
@@ -4679,8 +4699,8 @@ class Database:
         if retention_days < 0:
             raise ValueError("retention_days must be >= 0")
         cutoff = datetime.fromtimestamp(
-            datetime.now(timezone.utc).timestamp() - retention_days * 86400,
-            timezone.utc).isoformat()
+            datetime.now(UTC).timestamp() - retention_days * 86400,
+            UTC).isoformat()
         removed = {"jobs": 0, "urls": 0, "params": 0, "endpoints": 0}
         with self.session() as s:
             stmt = select(CrawlJob).where(CrawlJob.created_at < cutoff)
@@ -6321,15 +6341,6 @@ class Database:
                      "body": r.body, "internal": r.internal,
                      "created_at": r.created_at} for r in rows]
 
-    def list_finding_events(self, finding_id: int) -> list[dict]:
-        with self.session() as s:
-            rows = s.execute(select(FindingEvent).where(
-                FindingEvent.finding_id == finding_id)
-                .order_by(FindingEvent.id)).scalars().all()
-            return [{"id": r.id, "finding_id": r.finding_id, "event": r.event,
-                     "detail": r.detail, "actor": r.actor,
-                     "created_at": r.created_at} for r in rows]
-
     def list_notifications(self, limit: int = 100) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(Notification).order_by(
@@ -6432,7 +6443,7 @@ class Database:
                     return {"ok": ok, "detail": str(res)}
                 conn.exec_driver_sql("SELECT 1")
                 return {"ok": True, "detail": "ok"}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"ok": False, "detail": str(exc)}
 
     # ---- distributed job queue ----
@@ -6510,14 +6521,14 @@ class Database:
             with self.session() as s:
                 s.execute(select(func.count()).select_from(Domain))
             checks["connectivity"] = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             checks["connectivity"] = False
         try:
             with self.session() as s:
                 tables = s.execute(select(func.count()).select_from(Subdomain)).scalar() or 0
                 findings = s.execute(select(func.count()).select_from(Finding)).scalar() or 0
             checks["schema"] = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             tables = findings = 0
             checks["schema"] = False
         size = Path(self.path).stat().st_size if Path(self.path).exists() else 0
@@ -6546,7 +6557,7 @@ class Database:
         if retention_days < 0:
             raise ValueError("retention_days must be >= 0")
         cutoff = datetime.fromtimestamp(
-            datetime.now(timezone.utc).timestamp() - retention_days * 86400, timezone.utc
+            datetime.now(UTC).timestamp() - retention_days * 86400, UTC
         ).isoformat()
         removed = {"scans": 0, "findings": 0}
         with self.session() as s:
@@ -6642,14 +6653,14 @@ class Database:
 
     def list_workers(self, stale_seconds: int = 60) -> list[dict]:
         from .db import WorkerNode
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         out = []
         with self.session() as s:
             for w in s.execute(select(WorkerNode)).scalars().all():
                 try:
                     hb = datetime.fromisoformat(w.last_heartbeat)
                     alive = (now - hb).total_seconds() <= stale_seconds
-                except Exception:  # noqa: BLE001
+                except Exception:
                     alive = False
                 out.append({"worker_id": w.worker_id, "hostname": w.hostname,
                             "status": w.status, "load": w.load,
@@ -6684,6 +6695,7 @@ class Database:
                          expires_at: str | None = None,
                          rotated_from: str | None = None) -> None:
         import json as _json
+
         from .db import ApiKeyMeta
         with self.session() as s:
             row = s.execute(select(ApiKeyMeta).where(
@@ -6700,6 +6712,7 @@ class Database:
 
     def api_key_meta(self, key_prefix: str) -> dict | None:
         import json as _json
+
         from .db import ApiKeyMeta
         with self.session() as s:
             row = s.execute(select(ApiKeyMeta).where(
@@ -6788,6 +6801,7 @@ class Database:
                       policy: dict | None = None,
                       quotas: dict | None = None) -> int:
         import json as _json
+
         from .db import Tenant
         with self.session() as s:
             t = s.execute(select(Tenant).where(
@@ -6810,6 +6824,7 @@ class Database:
 
     def get_tenant(self, name: str) -> dict | None:
         import json as _json
+
         from .db import Tenant
         with self.session() as s:
             t = s.execute(select(Tenant).where(
@@ -6868,6 +6883,7 @@ class Database:
                           severity: str = "medium", group: str = "default",
                           dedup_key: str = "", owner: str | None = None) -> int:
         import json as _json
+
         from .db import AlertRule
         with self.session() as s:
             r = s.execute(select(AlertRule).where(
@@ -6889,6 +6905,7 @@ class Database:
 
     def list_alert_rules(self) -> list[dict]:
         import json as _json
+
         from .db import AlertRule
         with self.session() as s:
             rows = s.execute(select(AlertRule)).scalars().all()
@@ -6924,17 +6941,21 @@ class Database:
     def claim_task(self, worker: str, queue: str = "default") -> dict | None:
         import json as _json
         with self.session() as s:
-            t = s.execute(select(Task).where(
-                Task.status == "queued", Task.queue == queue,
-                Task.run_at <= _now()).order_by(Task.priority.desc(),
-                                                Task.created_at.asc())).scalars().first()
+            now = _now()
+            pick = (select(Task.id)
+                    .where(Task.status == "queued", Task.queue == queue,
+                           Task.run_at <= now)
+                    .order_by(Task.priority.desc(),
+                              Task.created_at.asc()).limit(1).scalar_subquery())
+            t = s.execute(
+                update(Task)
+                .where(Task.id == pick, Task.status == "queued")
+                .values(status="running", worker=worker,
+                        attempts=Task.attempts + 1,
+                        updated_at=now, heartbeat_at=now)
+                .returning(Task)).scalars().first()
             if not t:
                 return None
-            t.status = "running"
-            t.worker = worker
-            t.attempts += 1
-            t.updated_at = _now()
-            t.heartbeat_at = t.updated_at
             s.add(TaskRun(task_id=t.id, worker=worker, status="started"))
             s.commit()
             return {"id": t.id, "name": t.name, "queue": t.queue,
@@ -7219,10 +7240,8 @@ class Database:
                    "temp_store": "MEMORY", "foreign_keys": "ON"}
         with self.engine.begin() as conn:
             for k, v in pragmas.items():
-                try:
+                with contextlib.suppress(Exception):
                     conn.execute(text(f"PRAGMA {k}={v}"))
-                except Exception:  # noqa: BLE001
-                    pass
         return {"applied": True, "engine": "sqlite", "pragmas": pragmas}
 
     def bulk_add_subdomains(self, records: list[dict]) -> int:

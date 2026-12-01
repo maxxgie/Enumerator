@@ -6,6 +6,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import UTC
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import httpx
@@ -61,8 +62,8 @@ STRING_RE = re.compile(r"[\"'`]([A-Za-z0-9+/=_\-]{20,})[\"'`]")
 
 
 def _now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+    from datetime import datetime
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -120,7 +121,7 @@ def extract_endpoints(body: str, js_url: str = "") -> list[dict]:
 
     def add(method: str, raw: str, position: int, confidence: float) -> None:
         raw = (raw or "").strip()
-        if not raw or raw.startswith("data:") or raw.startswith("javascript:"):
+        if not raw or raw.startswith(("data:", "javascript:")):
             return
         url = urljoin(js_url, raw) if js_url else raw
         if method == "POST" and raw.startswith("query "):
@@ -144,7 +145,7 @@ def extract_endpoints(body: str, js_url: str = "") -> list[dict]:
 
     open_re = re.compile(
         r"\.open\s*\(\s*[\"'`](GET|POST|PUT|PATCH|DELETE)[\"'`]\s*,\s*"
-        r"[\"'`]([^\"'`]+)[\"'`]", re.I)
+        r"[\"'`]([^\"'`]+)[\"'`]", re.IGNORECASE)
     for match in open_re.finditer(text):
         add(match.group(1).upper(), match.group(2), match.start(2), 0.9)
     return out
@@ -262,7 +263,7 @@ class JsAnalyzer:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     transport: httpx.AsyncBaseTransport | None = None
-                    ) -> "JsAnalyzer":
+                    ) -> JsAnalyzer:
         raw = dict(cfg or {})
         settings = raw.get("settings")
         if isinstance(settings, dict):
@@ -335,7 +336,7 @@ class JsAnalyzer:
                     return {"status": status, "headers": headers, "body": body,
                             "chain": chain, "final_url": str(resp.url),
                             "error": error}
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 return {"status": 0, "headers": {}, "body": "",
                         "chain": chain or [current], "final_url": current,
                         "error": str(exc)}
@@ -376,7 +377,7 @@ class JsAnalyzer:
             try:
                 from ..core.crypto_store import encrypt_text
                 encrypted = encrypt_text(body)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 map_data.setdefault("errors", []).append(
                     f"encrypted blob unavailable: {exc}")
         file_id = self.db.upsert_js_file(

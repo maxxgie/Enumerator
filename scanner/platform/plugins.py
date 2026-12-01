@@ -16,13 +16,13 @@ def load_fingerprint_plugins(group: str = "subdomain_takeover_plugins") -> list[
     try:
         eps = entry_points()
         selected = eps.select(group=group) if hasattr(eps, "select") else eps.get(group, [])
-    except Exception:  # noqa: BLE001
+    except Exception:
         return fps
     for ep in selected:
         try:
             loaded = ep.load()()
             fps.extend(loaded)
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
     return fps
 

@@ -1,7 +1,7 @@
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.tech_engine import TechEngine
 
 
@@ -86,6 +86,7 @@ def test_custom_rule():
 
 def test_api_tech():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

@@ -63,10 +63,7 @@ def cvss31_base(vector: str) -> dict:
            "I": {"H": 0.56, "L": 0.22, "N": 0.0}.get(m.get("I", "N"), 0.0),
            "A": {"H": 0.56, "L": 0.22, "N": 0.0}.get(m.get("A", "N"), 0.0)}
     iss = 1.0 - (1.0 - cia["C"]) * (1.0 - cia["I"]) * (1.0 - cia["A"])
-    if scope_changed:
-        impact = 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15
-    else:
-        impact = 6.42 * iss
+    impact = 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 if scope_changed else 6.42 * iss
     exploitability = 8.22 * av * ac * pr * ui
     if impact <= 0:
         score = 0.0
@@ -148,5 +145,12 @@ def derive_severity(vector: str | None = None,
             "detail": {}}
 
 
-__all__ = ["score_vector", "cvss31_base", "cvss40_base", "derive_severity",
-           "cwe_severity", "severity_from_score", "CWE_SEVERITY"]
+__all__ = [
+    "CWE_SEVERITY",
+    "cvss31_base",
+    "cvss40_base",
+    "cwe_severity",
+    "derive_severity",
+    "score_vector",
+    "severity_from_score",
+]

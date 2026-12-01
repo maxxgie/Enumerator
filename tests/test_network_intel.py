@@ -1,7 +1,7 @@
 import asyncio
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
 from scanner.platform.network_intel import NetworkEngine
 
@@ -60,10 +60,11 @@ def test_network_collect_records_assets_ports_and_relations():
 
 def test_network_api_route():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
-    db, pid = _db()
+    db, _pid = _db()
     auth = Auth(db)
     auth.create_user("net", "net@example.com", "Str0ng!Passw0rd", role="viewer")
     with db.session() as s:

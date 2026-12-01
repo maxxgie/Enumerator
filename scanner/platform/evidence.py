@@ -12,11 +12,10 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
-import os
 import re
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.audit import AuditLog
@@ -33,7 +32,7 @@ _INLINE_SECRET_RE = re.compile(
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(data: bytes) -> str:
@@ -55,7 +54,7 @@ class EvidenceStore:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "EvidenceStore":
+                    cfg: dict | None = None) -> EvidenceStore:
         return cls(db=db, program_id=program_id, cfg=cfg or {})
 
     def _conf(self, name: str, default):
@@ -73,7 +72,7 @@ class EvidenceStore:
     def _key(self) -> bytes | None:
         try:
             return load_key()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def _audit(self) -> AuditLog:
@@ -161,7 +160,7 @@ class EvidenceStore:
                 continue
             try:
                 actual = _sha(self._read_plaintext(row))
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 results.append({"id": row["id"], "state": "error",
                                 "detail": str(exc)})
                 continue
@@ -208,4 +207,4 @@ class EvidenceStore:
                 "manifest": str(out / "manifest.json")}
 
 
-__all__ = ["EvidenceStore", "redact", "TEXT_KINDS"]
+__all__ = ["TEXT_KINDS", "EvidenceStore", "redact"]

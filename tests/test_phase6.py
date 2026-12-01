@@ -8,20 +8,25 @@ from __future__ import annotations
 
 import sys
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.risk.alerts import AlertEngine
-from scanner.platform.auth import Auth
 from scanner.core.config import ConfigVersionStore
-from scanner.core.db import Database, SCHEMA_VERSION, User
-from scanner.risk.findings import FindingWorkflow
+from scanner.core.db import SCHEMA_VERSION, Database, User
 from scanner.core.resources import AdaptiveConcurrency, ResourceMonitor
-from scanner.platform.sanitize import (redact_secrets, safe_host, sanitize_filename,
-                              sanitize_html, sanitize_text)
+from scanner.platform.auth import Auth
+from scanner.platform.sanitize import (
+    redact_secrets,
+    safe_host,
+    sanitize_filename,
+    sanitize_html,
+    sanitize_text,
+)
 from scanner.platform.worker import Worker
+from scanner.risk.alerts import AlertEngine
+from scanner.risk.findings import FindingWorkflow
 
 STRONG = "Str0ng!Passw0rd"
 
@@ -79,7 +84,7 @@ def test_password_expiration_blocks_login():
         db = _db(d)
         auth = Auth(db)
         auth.create_user("alice", "a@example.com", STRONG, role="admin")
-        old = (datetime.now(timezone.utc) - timedelta(days=120)).isoformat()
+        old = (datetime.now(UTC) - timedelta(days=120)).isoformat()
         with db.session() as s:
             u = s.get(User, 1)
             u.password_changed_at = old
@@ -178,6 +183,7 @@ def test_sanitize_helpers():
 # ---- Module 10: CLI health ----
 def test_cli_health():
     from click.testing import CliRunner
+
     from scanner.main import cli
     with tempfile.TemporaryDirectory() as d:
         res = CliRunner().invoke(cli, ["health", "--db", str(Path(d) / "h.db")])

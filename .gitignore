@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local databases / state
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+scanner.db
+workspaces/
+
+# Generated reports / evidence / audit output
+reports/*
+!reports/.gitkeep
+
+# Secrets / local config
+.env
+deploy/.env
+*.pem
+*.key
+deploy/nginx/certs/*
+!deploy/nginx/certs/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db

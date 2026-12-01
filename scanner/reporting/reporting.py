@@ -18,7 +18,7 @@ import hmac
 import json
 import os
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.db import Database
@@ -26,7 +26,7 @@ from .report import Report
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class ReportPlatform:
@@ -76,12 +76,12 @@ class ReportPlatform:
         return self._load(self.sched_path)
 
     def due_schedules(self) -> list[str]:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         due = []
         for name, s in self._load(self.sched_path).items():
             try:
                 nxt = datetime.fromisoformat(s["next_run"])
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
             if now >= nxt:
                 due.append(name)
@@ -96,7 +96,7 @@ class ReportPlatform:
         try:
             from jinja2 import Template
             return Template(body).render(**context)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return body.format(**context)
 
     # ---- branding ----
@@ -162,8 +162,8 @@ class ReportPlatform:
             return hmac.compare_digest(r.signature, expected)
 
     def encrypt(self, report_id: int, key: bytes) -> str:
-        from ..platform.secrets import encrypt_file
         from ..core.db import ReportMeta
+        from ..platform.secrets import encrypt_file
         with self.db.session() as s:
             r = s.get(ReportMeta, report_id)
             if not r:
@@ -179,7 +179,7 @@ class ReportPlatform:
     def _load(path: Path) -> dict:
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return {}
 
     @staticmethod

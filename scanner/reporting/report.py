@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -97,7 +97,7 @@ class Report:
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def _stamp(self) -> str:
-        return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        return datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
 
     def save(self, roots: list[str], results: list[dict], elapsed: float) -> dict:
         stamp = self._stamp()
@@ -135,14 +135,14 @@ class Report:
 
         md_path = self.dir / f"scan_{stamp}.md"
         md = Template(MARKDOWN_TEMPLATE).render(
-            roots=roots, generated=datetime.now(timezone.utc).isoformat(),
+            roots=roots, generated=datetime.now(UTC).isoformat(),
             summary=summary, findings=findings,
             evidence=[f for f in findings if f.get("evidence")])
         md_path.write_text(md, encoding="utf-8")
 
         html_path = self.dir / f"scan_{stamp}.html"
         html_path.write_text(Template(HTML_TEMPLATE, autoescape=True).render(
-            roots=roots, generated=datetime.now(timezone.utc).isoformat(),
+            roots=roots, generated=datetime.now(UTC).isoformat(),
             summary=summary, findings=findings,
             evidence=[f for f in findings if f.get("evidence")]), encoding="utf-8")
 
@@ -179,11 +179,17 @@ class Report:
 
     def _maybe_pdf(self, stamp, roots, summary, findings) -> str | None:
         try:
-            from reportlab.lib.pagesizes import letter
             from reportlab.lib import colors
+            from reportlab.lib.pagesizes import letter
             from reportlab.lib.styles import getSampleStyleSheet
-            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-        except Exception:  # noqa: BLE001
+            from reportlab.platypus import (
+                Paragraph,
+                SimpleDocTemplate,
+                Spacer,
+                Table,
+                TableStyle,
+            )
+        except Exception:
             return None
         try:
             pdf_path = self.dir / f"scan_{stamp}.pdf"
@@ -213,7 +219,7 @@ class Report:
                 story.append(tbl)
             doc.build(story)
             return str(pdf_path)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def _sarif(self, roots: list[str], findings: list[dict]) -> dict:
@@ -373,7 +379,7 @@ class Report:
             "# Executive Summary — Subdomain Takeover Assessment",
             "",
             f"**Roots:** {', '.join(roots)}",
-            f"**Generated:** {datetime.now(timezone.utc).isoformat()}",
+            f"**Generated:** {datetime.now(UTC).isoformat()}",
             f"**Scan duration:** {round(elapsed, 2)}s",
             "",
             "## Key Figures",

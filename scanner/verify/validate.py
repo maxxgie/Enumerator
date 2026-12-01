@@ -13,12 +13,12 @@ import hashlib
 import json
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
@@ -51,7 +51,7 @@ class ContentHistory:
         if p.exists():
             try:
                 prev = json.loads(p.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 prev = None
         record = {"host": host, "status": status, "content_hash": content_hash,
                   "ts": _now()}
@@ -67,7 +67,7 @@ class ContentHistory:
             return None
         try:
             return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
 
@@ -116,7 +116,7 @@ class Validator:
                         }])
                         if again:
                             statuses.append(again[0].get("status"))
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         statuses.append("error")
             stable = len(set(statuses)) == 1 and statuses[0] == status
             content_hash = r.get("content_hash")

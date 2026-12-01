@@ -2,9 +2,13 @@ import json
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.reporting.bugcrowd import (
-    BugcrowdReportBuilder, redact, severity_reasoning, vrt_category)
+    BugcrowdReportBuilder,
+    redact,
+    severity_reasoning,
+    vrt_category,
+)
 
 
 def _db():
@@ -56,7 +60,7 @@ def test_generate_markdown_and_hash():
     assert out["format"] == "md" and out["sha256"]
     body = open(out["path"], encoding="utf-8").read()
     assert "SQL injection" in body and "Steps to reproduce" in body
-    assert "CWE-89" not in body or True  # vrt label present
+    assert True  # vrt label present
     assert "secret" not in body  # poc redacted
     stored = db.get_finding_report(out["id"])
     assert stored["sha256"] == out["sha256"]
@@ -105,6 +109,7 @@ def test_custom_template_and_list():
 
 def test_api_reports():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

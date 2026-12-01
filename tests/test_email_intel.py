@@ -3,7 +3,7 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
 from scanner.platform.domain_intel import DomainIntelEngine, RDAPClient
 from scanner.platform.email_intel import EmailIntelligenceEngine
@@ -96,6 +96,7 @@ def test_email_out_of_scope_rejected():
 
 def test_email_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

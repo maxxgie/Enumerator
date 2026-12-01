@@ -8,12 +8,12 @@ statistics. Wraps the existing ``AI`` client (heuristic fallback preserved).
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class AITuner:
@@ -34,7 +34,7 @@ class AITuner:
     def _load(self, path: Path, default):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return default
 
     def _save(self, path: Path, data) -> None:
@@ -63,7 +63,7 @@ class AITuner:
         text = self.get_prompt(name)
         try:
             return text.format(**context)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return text
 
     # ---- audit / usage ----
@@ -84,13 +84,13 @@ class AITuner:
     def audit_log(self, limit: int = 100) -> list[dict]:
         try:
             lines = self.audit_path.read_text(encoding="utf-8").splitlines()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return []
         out = []
         for ln in lines[-limit:]:
             try:
                 out.append(json.loads(ln))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         return out
 

@@ -2,9 +2,8 @@ import json
 import os
 import tempfile
 
-from scanner.core.db import Database, SCHEMA_VERSION
-from scanner.platform.browser_automation import (
-    BrowserAutomationEngine, BrowserDriver)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.platform.browser_automation import BrowserAutomationEngine, BrowserDriver
 
 
 class FakeDriver(BrowserDriver):
@@ -125,7 +124,7 @@ def test_scope_guard_blocks_out_of_scope_navigation():
         engine.run(steps=[{"action": "navigate",
                            "url": "https://evil.example.net/"}],
                    driver=driver, screenshot_dir=tempfile.mkdtemp())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         assert "out-of-scope" in str(exc).lower()
     else:
         raise AssertionError("expected scope guard failure")
@@ -153,6 +152,7 @@ def test_integration_local_app_login_and_dom_capture():
 
 def test_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

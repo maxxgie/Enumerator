@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.crypto_store import load_key
@@ -23,7 +23,7 @@ _TOKEN_RE = re.compile(r"[a-z0-9_./-]+")
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _tokenize(text: str) -> set[str]:
@@ -38,7 +38,7 @@ class KBStore:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "KBStore":
+                    cfg: dict | None = None) -> KBStore:
         return cls(db, program_id, cfg or {})
 
     def _conf(self, name: str, default):
@@ -49,7 +49,7 @@ class KBStore:
     def _key(self):
         try:
             return load_key()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def _encrypt(self, body: str) -> tuple[str, bool]:
@@ -110,7 +110,7 @@ class KBStore:
             # encrypted flag is not in the allowed update set; set directly.
             row = self.db.get_kb_entry(entry_id)
             if row and encrypted:
-                from sqlalchemy import select
+
                 from ..core.db import KBEntry
                 with self.db.session() as s:
                     r = s.get(KBEntry, entry_id)

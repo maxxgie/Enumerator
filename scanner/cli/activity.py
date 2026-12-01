@@ -55,7 +55,7 @@ def _supports_animation() -> bool:
         return True
     try:
         return bool(sys.stdout.isatty())
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 
@@ -220,7 +220,7 @@ class Activity:
             out.write("\r" + text + " " * pad)
             out.flush()
             self._prev_width = len(text)
-        except Exception:  # noqa: BLE001
+        except Exception:
             self._enabled = False
 
     def _clear_line(self) -> None:
@@ -228,7 +228,7 @@ class Activity:
         try:
             out.write("\r" + " " * self._prev_width + "\r")
             out.flush()
-        except Exception:  # noqa: BLE001, S110
+        except Exception:
             pass
         self._prev_width = 0
 

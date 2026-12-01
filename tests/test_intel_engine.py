@@ -1,10 +1,10 @@
 import asyncio
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ProgramScope
 from scanner.platform.dns_intel import DNSEngine
 from scanner.platform.infrastructure import classify_ip
@@ -60,7 +60,7 @@ def test_dns_engine_cache_history_and_diff():
 def test_infrastructure_and_tech_version():
     info = classify_ip("104.16.0.1")
     assert info["cdn"] == "cloudflare"
-    db, pid = _db()
+    db, _pid = _db()
     db.add_tech_signature("Custom", "server", r"custom-x", r"custom/(\d+\.\d+)", 20)
     hits = detect_tech({"Server": "nginx/1.25.3", "X-Custom": "custom-x/2.1"}, "", db)
     names = {h["name"] for h in hits}
@@ -72,7 +72,7 @@ def test_infrastructure_and_tech_version():
 def test_cert_status_and_neighbors():
     db, pid = _db()
     store = IntelStore.for_program(db, pid)
-    future = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    future = (datetime.now(UTC) + timedelta(days=10)).isoformat()
     store.record_cert("www.example.com", {
         "serial": "1", "sans": ["www.example.com", "api.example.com"],
         "not_after": future,

@@ -6,38 +6,52 @@ import asyncio
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.table import Table
 
-from .platform import accuracy as accuracy_mod
-from .risk import risk as risk_mod
-from .platform.authorization import AuthorizationError, enforce
-from .platform.claim import ClaimStore, ClaimVerifier
-from .verify.proof import ProofEngine
-from .verify.validate import Validator
-from .risk.assets import AssetInventory
+from .cli.operations import (
+    analytics,
+    attack_paths,
+    cloud,
+    dashboard,
+    evidence,
+    findings,
+    graphql,
+    historical,
+    kb,
+    parameters,
+    quality,
+    reports,
+    storage,
+    tech,
+    timeline,
+)
 from .core.audit import AuditLog
 from .core.config import load_config
 from .core.db import Database, ProgramStatusError
-from .discovery.discovery import discover
-from .verify.fingerprints import FingerprintDB
 from .core.metrics import Metrics
-from .risk.monitor import Monitor
+from .core.scope import ProgramScope, Scope, ScopeError
+from .core.state import ScanState
+from .discovery.discovery import discover
+from .discovery.resolver import Resolver
+from .platform import accuracy as accuracy_mod
+from .platform.authorization import AuthorizationError, enforce
+from .platform.claim import ClaimStore, ClaimVerifier
 from .platform.notify import Notifier
 from .platform.plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
 from .platform.queue import ScanQueue, apply_speed
 from .reporting.report import Report
-from .cli.operations import (analytics, attack_paths, cloud, dashboard, evidence,
-                             findings, graphql, historical, kb, parameters, quality,
-                             reports, storage, tech, timeline)
-from .discovery.resolver import Resolver
-from .core.scope import Scope, ProgramScope, ScopeError
-from .core.state import ScanState
+from .risk import risk as risk_mod
+from .risk.assets import AssetInventory
+from .risk.monitor import Monitor
+from .verify.fingerprints import FingerprintDB
+from .verify.proof import ProofEngine
+from .verify.validate import Validator
 from .verify.verifier import Verifier
-from rich.table import Table
 
 console = Console()
 
@@ -239,7 +253,7 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
     console.print(f"[bold]Confirmed:[/bold] [green]{confirmed}[/green] vulnerable.")
     if run_dir is not None:
         local = Report(str(out_dir))
-        saved = local.save([root], results, 0.0)
+        local.save([root], results, 0.0)
         console.print(f"[dim]Reports saved to {out_dir}[/dim]")
     return results
 
@@ -352,7 +366,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
     targets = read_targets(target)
     start = time.perf_counter()
     per_scan = bool(settings.get("per_scan_dirs", True))
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
 
     def _run_dir(root: str) -> Path | None:
         if not per_scan:
@@ -396,8 +410,8 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         metrics_server.server_close()
 
     if program_id:
-        from .platform.intelligence import IntelStore
         from .platform.asset_intel import AssetIntelligenceEngine
+        from .platform.intelligence import IntelStore
 
         intel_db = Database(db)
         store = IntelStore.for_program(intel_db, program_id)
@@ -421,7 +435,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         console.print(f"[bold]Reports:[/bold] per-scan under {Path(settings.report_dir) / 'scans'}")
     else:
         saved = report.save(targets, results, elapsed)
-        console.print(f"[bold]Reports:[/bold] " + ", ".join(
+        console.print("[bold]Reports:[/bold] " + ", ".join(
             saved[k] for k in ("json", "csv", "markdown", "html", "xml", "sarif") if k in saved))
     if program_id and saved.get("markdown"):
         report.append_program_timeline(saved["markdown"], database, program_id)
@@ -435,7 +449,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
     for root in targets:
         domain_id = database.upsert_domain(root)
         scan_id = database.record_scan(domain_id, saved["summary"],
-                                       datetime.now(timezone.utc).isoformat(),
+                                       datetime.now(UTC).isoformat(),
                                        program_id=program_id)
         if program_id:
             database.add_history(program_id, "scan_completed",
@@ -481,7 +495,8 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         console.print(f"[dim]Dashboard: {web.save(database, dashboard)}[/dim]")
 
     if serve:
-        from .platform.api import create_app, serve as serve_api
+        from .platform.api import create_app
+        from .platform.api import serve as serve_api
         from .platform.auth import Auth
         app = create_app(database, Auth(database), audit)
         console.print(f"[green]API on http://127.0.0.1:{serve} (docs at /docs)[/green]")
@@ -527,6 +542,38 @@ def config_validate(config: str) -> None:
         raise SystemExit(1)
 
 
+@config.command("preflight")
+@click.option("--cert", default="deploy/nginx/certs/fullchain.pem",
+              help="TLS certificate path to verify exists.")
+@click.option("--key", default="deploy/nginx/certs/privkey.pem",
+              help="TLS private key path to verify exists.")
+@click.option("--skip-tls", is_flag=True, default=False,
+              help="Skip TLS certificate existence checks.")
+def config_preflight(cert: str, key: str, skip_tls: bool) -> None:
+    """Fail if production secrets are missing or left at change-me defaults."""
+    import os
+    from pathlib import Path
+
+    required = ["POSTGRES_PASSWORD", "SCANNER_JWT_SECRET",
+                "SCANNER_ENCRYPTION_KEY", "SCANNER_REPORT_SECRET"]
+    problems: list[str] = []
+    for name in required:
+        val = os.environ.get(name, "")
+        if not val:
+            problems.append(f"{name} is not set")
+        elif val.startswith("change-me"):
+            problems.append(f"{name} is still the change-me default")
+    if not skip_tls:
+        for label, p in (("cert", cert), ("key", key)):
+            if not Path(p).is_file():
+                problems.append(f"TLS {label} not found: {p}")
+    if problems:
+        for p in problems:
+            console.print(f"[red]preflight: {p}[/red]")
+        raise SystemExit(1)
+    console.print("[green]Preflight OK: secrets set, TLS present.[/green]")
+
+
 @config.command("export")
 @click.option("--config", default="scanner/config.yaml")
 @click.option("--out", required=True)
@@ -540,8 +587,9 @@ def config_export(config: str, out: str) -> None:
 @click.option("--profile", required=True, type=click.Choice(["fast", "normal", "deep"]))
 @click.option("--kind", default="scan", type=click.Choice(["scan", "environment"]))
 def config_profile(config: str, profile: str, kind: str) -> None:
-    from .core.config import apply_profile
     import yaml
+
+    from .core.config import apply_profile
     data = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
     merged = apply_profile(data, profile, kind)
     console.print(yaml.safe_dump(merged["settings"], sort_keys=False))
@@ -640,6 +688,7 @@ def report_dashboard(db: str, out: str) -> None:
 def report_run_due(db: str, out: str | None) -> None:
     """Run every due schedule (report tasks rendered from the database)."""
     import json as _json
+
     from .platform.scheduler import run_due
     database = Database(db)
     report_dir = out or "reports"
@@ -805,7 +854,7 @@ def queue_cancel(task_id: int, reason: str, db: str) -> None:
 
 
 # Merge bugcrowd per-finding report commands (spec 15) into the report group.
-from .cli.operations import report as _report_bugcrowd  # noqa: E402
+from .cli.operations import report as _report_bugcrowd
 
 for _rc_name, _rc_cmd in _report_bugcrowd.commands.items():
     report.add_command(_rc_cmd, name=_rc_name)
@@ -1362,6 +1411,7 @@ def crawl_graph(program_id: int, job_id: int | None, output: str | None,
                 db: str) -> None:
     """Export the crawl URL graph as JSON."""
     import json as _json
+
     from .platform.crawl import CrawlEngine
     database = Database(db)
     engine = CrawlEngine.for_program(database, program_id)
@@ -2243,6 +2293,7 @@ def intelligence() -> None:
 def intelligence_ingest(program_id: int, results_path: str, source: str,
                         db: str) -> None:
     import json
+
     from .platform.intelligence import IntelStore
     database = Database(db)
     data = json.loads(Path(results_path).read_text(encoding="utf-8"))
@@ -2400,6 +2451,7 @@ def intelligence_picture(program_id: int, asset: str | None, db: str) -> None:
 def intelligence_dns(program_id: int, target: str, out: str | None, db: str) -> None:
     """Collect DNS records with multi-resolver cache and history."""
     import json as _json
+
     from .platform.dns_intel import DNSEngine
     database = Database(db)
     engine = DNSEngine(database, program_id)
@@ -2419,6 +2471,7 @@ def intelligence_whois(program_id: int, target: str, out: str | None,
                        db: str) -> None:
     """Collect domain registration facts from RDAP."""
     import json as _json
+
     from .platform.domain_intel import DomainIntelEngine
     database = Database(db)
     engine = DomainIntelEngine.for_program(database, program_id)
@@ -2490,8 +2543,8 @@ def intelligence_infra(program_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def intelligence_crawl(program_id: int, seed: str, max_pages: int, db: str) -> None:
     """Crawl a program-scoped web surface and store URLs/JS/API facts."""
-    from .platform.web_intel import WebCrawler
     from .platform.intelligence import IntelStore
+    from .platform.web_intel import WebCrawler
     database = Database(db)
     crawler = WebCrawler(database, program_id,
                          IntelStore.for_program(database, program_id).scope,
@@ -2509,6 +2562,7 @@ def intelligence_crawl(program_id: int, seed: str, max_pages: int, db: str) -> N
 def intelligence_apis(program_id: int, openapi: str | None, db: str) -> None:
     """Discover API endpoints from crawled URLs/JS or import OpenAPI."""
     import json as _json
+
     from .platform.web_intel import APIDiscovery
     database = Database(db)
     api = APIDiscovery(database, program_id)
@@ -2552,7 +2606,8 @@ def intelligence_diff(program_id: int, db: str) -> None:
 @click.option("--port", default=8090, type=int)
 def gui(db: str, config: str, host: str, port: int) -> None:
     """Serve the local operations GUI (FastAPI/uvicorn)."""
-    from .gui import create_gui_app, serve as serve_gui
+    from .gui import create_gui_app
+    from .gui import serve as serve_gui
     from .platform.auth import Auth
     try:
         cfg = load_config(config)
@@ -2600,7 +2655,7 @@ def assess(target: str | None, config: str, db: str, program_id: int | None,
         scope = Scope.from_config(data)
         fpdb = FingerprintDB.from_config(data)
         out = output or str(Path(cfg.settings.report_dir) / "assessments" /
-                            datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S"))
+                            datetime.now(UTC).strftime("%Y%m%d_%H%M%S"))
         selected = [m.strip() for m in modules.split(",") if m.strip()]
         results = run_modules(database, pid, target, selected, data, scope, audit,
                               Metrics(), fpdb, output_dir=out, force=force)
@@ -2628,7 +2683,8 @@ def cli() -> None:
 def serve(db: str | None, host: str | None, port: int | None,
           audit_log: str | None) -> None:
     """Serve the REST API (FastAPI/uvicorn)."""
-    from .platform.api import create_app, serve as serve_api
+    from .platform.api import create_app
+    from .platform.api import serve as serve_api
     from .platform.auth import Auth
     db = db or os.environ.get("SCANNER_DB", "scanner.db")
     host = host or os.environ.get("SCANNER_HOST", "127.0.0.1")
@@ -2726,6 +2782,7 @@ def tasks() -> None:
 @click.option("--payload", default="{}")
 def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -> None:
     import json
+
     from .core.db import Database
     from .platform.tasks import TaskQueue
     database = Database(db)
@@ -2755,6 +2812,7 @@ def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
 @click.option("--db", default="scanner.db")
 def tasks_stats(db: str) -> None:
     import json
+
     from .core.db import Database
     from .platform.tasks import TaskQueue
     database = Database(db)
@@ -2780,6 +2838,7 @@ def tasks_schedule_add(db: str, name: str, cron: str, task_name: str) -> None:
 @click.option("--db", default="scanner.db")
 def tasks_schedule_list(db: str) -> None:
     import json
+
     from .core.db import Database
     database = Database(db)
     click.echo(json.dumps(database.list_schedules(), indent=2))
@@ -2958,6 +3017,7 @@ def validate_run(program_id: int, status: str | None, db: str) -> None:
 def intel(db: str, host: str, source: str | None, refresh: bool) -> None:
     """Query external intelligence sources for a host (opt-in)."""
     import json
+
     from .core.db import Database
     from .platform.intel import Intel
     database = Database(db)
@@ -3160,7 +3220,7 @@ scan.add_command(security_cli, name="security")
 scan.add_command(workflow_report, name="report")
 
 # Merge automation workflow commands (spec 18) into the workflow group.
-from .cli.operations import automation as _automation_cli  # noqa: E402
+from .cli.operations import automation as _automation_cli
 
 for _ac_name, _ac_cmd in _automation_cli.commands.items():
     workflow.add_command(_ac_cmd, name=_ac_name)

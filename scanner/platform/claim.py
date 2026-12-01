@@ -11,14 +11,14 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 CLAIM_PREFIX = "takeover-claim"
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
@@ -50,7 +50,7 @@ class ClaimStore:
             return None
         try:
             return Claim(**json.loads(p.read_text(encoding="utf-8")))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def all(self) -> list[Claim]:
@@ -58,7 +58,7 @@ class ClaimStore:
         for p in self.dir.glob("*.json"):
             try:
                 out.append(Claim(**json.loads(p.read_text(encoding="utf-8"))))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         return out
 
@@ -82,8 +82,8 @@ class ClaimVerifier:
             return False
         for name in (host, f"_takeover.{host}"):
             try:
-                rec = await self.resolver._query(name, "TXT")  # noqa: SLF001
-            except Exception:  # noqa: BLE001
+                rec = await self.resolver._query(name, "TXT")
+            except Exception:
                 rec = []
             for r in rec or []:
                 if token in str(r):
@@ -101,7 +101,7 @@ class ClaimVerifier:
                     r = await c.get(url)
                     status, body = r.status_code, r.text
             return status == 200 and token in (body or "")
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False
 
     async def verify(self, host: str, token: str | None = None) -> Claim:

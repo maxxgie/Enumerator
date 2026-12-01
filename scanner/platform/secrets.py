@@ -45,7 +45,7 @@ class SecretManager:
     def _load(self) -> dict:
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return {}
 
     def _save(self, data: dict) -> None:

@@ -2,7 +2,7 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
 from scanner.platform.domain_intel import DomainIntelEngine, RDAPClient
 

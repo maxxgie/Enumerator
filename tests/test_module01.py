@@ -135,7 +135,6 @@ def test_notes_encrypted_at_rest():
     os.environ["SCANNER_ENCRYPTION_KEY"] = key
     try:
         nid = db.add_note(pid, "secret note", ["recon"])
-        from sqlalchemy import select
         from scanner.core.db import ResearchNote
         with db.session() as s:
             row = s.get(ResearchNote, nid)
@@ -157,7 +156,7 @@ def test_program_id_propagates_to_scan_finding_evidence():
         "matched_service": "test", "final_target": "x.example.com",
         "risk": {"severity": "high"},
     }, pid)
-    evidence_id = db.add_evidence(finding_id, "poc.txt", "poc.txt", "deadbeef")
+    db.add_evidence(finding_id, "poc.txt", "poc.txt", "deadbeef")
     assert db.list_scans(program_id=pid)[0]["id"] == scan_id
     assert db.list_findings(program_id=pid)[0]["program_id"] == pid
     assert db.list_evidence(finding_id)[0]["program_id"] == pid
@@ -169,6 +168,7 @@ def test_program_id_propagates_to_scan_finding_evidence():
 
 def test_fastapi_program_rbac():
     from fastapi.testclient import TestClient
+
     from scanner.platform.api import create_app
 
     db = _db()

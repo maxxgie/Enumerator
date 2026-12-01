@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -18,7 +18,7 @@ class Monitor:
         if self.snapshot.exists():
             try:
                 return json.loads(self.snapshot.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         return {"hosts": {}, "ts": None}
 
@@ -36,7 +36,7 @@ class Monitor:
                    and prev_hosts[h].get("status") != curr[h]["status"]]
 
         event = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "root": root,
             "added": added,
             "removed": removed,
@@ -66,7 +66,7 @@ class ScanScheduler:
         if self.path.exists():
             try:
                 self.data = json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 self.data = {}
 
     def schedule(self, root: str, interval_seconds: int) -> None:

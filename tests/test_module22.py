@@ -85,7 +85,7 @@ def test_tech_detection_and_report_formats():
 
 def test_applications_pdf_and_queued_collection():
     import asyncio
-    import tempfile
+
     from scanner.platform.intelligence import render_report
     db, pid = _setup()
     db.record_intel(pid, "app.example.com", "application", "manual", 90,

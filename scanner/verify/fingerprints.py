@@ -28,7 +28,7 @@ class Fingerprint:
         target = target.lower()
         pat = self.cname_pattern.lower()
         if pat.startswith("*."):
-            return target == pat[2:] or target.endswith(pat[1:]) or target.endswith(pat)
+            return target == pat[2:] or target.endswith((pat[1:], pat))
         return pat in target or target == pat
 
     def validate(self) -> list[str]:
@@ -52,7 +52,7 @@ class FingerprintDB:
         self.fingerprints = fingerprints
 
     @classmethod
-    def from_config(cls, cfg: dict) -> "FingerprintDB":
+    def from_config(cls, cfg: dict) -> FingerprintDB:
         fps = []
         for raw in cfg.get("fingerprints", []) or []:
             fps.append(
@@ -71,18 +71,18 @@ class FingerprintDB:
         return cls(fps)
 
     @classmethod
-    def from_yaml(cls, path: str | Path) -> "FingerprintDB":
+    def from_yaml(cls, path: str | Path) -> FingerprintDB:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
         return cls.from_config(data)
 
-    def merge(self, other: "FingerprintDB") -> "FingerprintDB":
+    def merge(self, other: FingerprintDB) -> FingerprintDB:
         """Return a new DB with ``other``'s fingerprints overriding by service."""
         merged: dict[str, Fingerprint] = {fp.service: fp for fp in self.fingerprints}
         for fp in other.fingerprints:
             merged[fp.service] = fp
         return FingerprintDB(list(merged.values()))
 
-    def reload(self, path: str | Path) -> "FingerprintDB":
+    def reload(self, path: str | Path) -> FingerprintDB:
         """Replace this DB's contents in place from a YAML file and return self."""
         fresh = FingerprintDB.from_yaml(path)
         self.fingerprints = fresh.fingerprints

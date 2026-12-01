@@ -27,7 +27,7 @@ def load_key(env: str = ENV_KEY) -> bytes:
         decoded = base64.urlsafe_b64decode(raw.encode("utf-8"))
         if len(decoded) == 32:
             return raw.encode("utf-8")
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     digest = hashlib.sha256(raw.encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest)
@@ -57,7 +57,7 @@ def is_encrypted(path: str | Path) -> bool:
     try:
         Fernet(load_key()).decrypt(Path(path).read_bytes())
         return True
-    except Exception:  # noqa: BLE001
+    except Exception:
         return False
 
 

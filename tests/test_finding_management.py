@@ -4,7 +4,7 @@ import tempfile
 
 import pytest
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.risk.cvss import cwe_severity, derive_severity, score_vector
 from scanner.risk.findings import FindingWorkflow, WorkflowError
 
@@ -112,6 +112,7 @@ def test_candidate_to_finding_lifecycle():
 
 def test_api_findings_crud_and_transition():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

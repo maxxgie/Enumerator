@@ -1,0 +1,27 @@
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations", "build", "dist"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "RUF", "PERF", "PIE", "ISC", "FURB"]
+ignore = [
+  "B008",    # function call in default arg: click/FastAPI idiom
+  "B904",    # raise-without-from: legacy exception chaining style
+  "S110",    # try-except-pass: intentional best-effort paths
+  "S112",    # try-except-continue: intentional best-effort loops
+  "SIM115",  # open() without context manager: low-level file handles
+  "SIM102",  # nested if: readability preference
+  "SIM105",  # contextlib.suppress: style preference
+  "SIM117",  # nested with: readability preference
+  "ASYNC230",# blocking open() in async: aiofiles not a dependency
+  "RUF012",  # mutable class default: dataclass/classvar style used intentionally
+  "RUF034",  # useless if-else: readability preference
+  "PERF401", # manual list comprehension: readability preference
+  "PERF403",# manual dict comprehension: readability preference
+  "E402",    # module import not at top: intentional late/deferred imports
+  "E741",    # ambiguous variable name: legacy short names
+  "ISC002",  # implicit string concat over lines: style preference
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["F841", "RUF059", "SIM222", "BLE001", "UP031"]

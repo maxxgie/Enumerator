@@ -12,21 +12,21 @@ from __future__ import annotations
 import csv
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 _METRICS = ("assets", "findings", "confirmed", "risk_score")
 _SEVERITIES = ["critical", "high", "medium", "low", "informational"]
 
 
 def _today() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
+    return datetime.now(UTC).date().isoformat()
 
 
 def _parse(ts: str | None) -> datetime | None:
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return datetime.fromisoformat(str(ts))
     except ValueError:
         return None
 
@@ -36,7 +36,7 @@ class AnalyticsEngine:
         self.db = db
 
     @classmethod
-    def for_program(cls, db, program_id: int) -> "AnalyticsEngine":
+    def for_program(cls, db, program_id: int) -> AnalyticsEngine:
         return cls(db)
 
     # -- aggregation ------------------------------------------------------

@@ -15,7 +15,7 @@ class CrawlerConfig:
     user_agent: str = "takeover-scanner/0.5"
 
     @classmethod
-    def from_mapping(cls, data: dict | None) -> "CrawlerConfig":
+    def from_mapping(cls, data: dict | None) -> CrawlerConfig:
         data = data or {}
         known = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in data.items() if k in known})

@@ -3,10 +3,9 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
-from scanner.core.scope import ProgramScope, ScopeError
-from scanner.platform.crawl import (CrawlEngine, RobotsRules, canonicalize,
-                                    priority_for)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.core.scope import ScopeError
+from scanner.platform.crawl import CrawlEngine, RobotsRules, canonicalize, priority_for
 
 HOME = """<!doctype html><html><body>
 <a href="/a?z=1&a=2#frag">a</a>
@@ -117,6 +116,7 @@ def test_crawl_without_scope_rules_rejected():
 
 def test_crawl_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
@@ -144,6 +144,7 @@ def test_crawl_api_routes():
 
 def test_crawl_cli_jobs():
     from click.testing import CliRunner
+
     from scanner.main import cli
 
     db, pid = _db()

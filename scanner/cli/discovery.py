@@ -29,7 +29,7 @@ def recent_engagements(limit: int = 10) -> list[str]:
         return []
     try:
         data = json.loads(_RECENT_FILE.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    except Exception:
         return []
     return [s for s in data if isinstance(s, str)][:limit]
 
@@ -48,7 +48,7 @@ def choose_engagement(input_func=input) -> Engagement:
     ordered = recent + [c for c in configs if c not in recent]
     if not ordered:
         return select_engagement(input_func)
-    labels = ordered + ["Create new engagement"]
+    labels = [*ordered, "Create new engagement"]
     display.table("Engagements", ["slug", "recent"],
                   [[s, "yes" if s in recent else ""] for s in ordered])
     choice = display_input("select engagement", labels[0], labels, input_func)

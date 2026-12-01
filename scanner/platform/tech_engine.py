@@ -210,7 +210,7 @@ def _normalize(text: str) -> str:
 
 
 def _evidence(blob: str, pattern: str) -> str:
-    m = re.search(pattern, blob, re.I)
+    m = re.search(pattern, blob, re.IGNORECASE)
     if not m:
         return ""
     start = max(0, m.start() - 20)
@@ -226,7 +226,7 @@ class TechEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "TechEngine":
+                    cfg: dict | None = None) -> TechEngine:
         return cls(db, program_id, cfg or {})
 
     def _conf(self, name: str, default):
@@ -266,7 +266,7 @@ class TechEngine:
         for rule in self._rules():
             matched = None
             for pat in rule.get("patterns") or []:
-                if pat and re.search(pat, blob, re.I):
+                if pat and re.search(pat, blob, re.IGNORECASE):
                     matched = pat
                     break
             if not matched:
@@ -274,7 +274,7 @@ class TechEngine:
             version = ""
             vpat = rule.get("version") or ""
             if vpat:
-                m = re.search(vpat, blob, re.I)
+                m = re.search(vpat, blob, re.IGNORECASE)
                 if m:
                     version = m.group(1)
             if strict and not version:
@@ -285,7 +285,7 @@ class TechEngine:
             if confidence < min_conf:
                 continue
             source = "header" if re.search(matched, "\n".join(
-                f"{k}: {v}" for k, v in headers.items()), re.I) else "body"
+                f"{k}: {v}" for k, v in headers.items()), re.IGNORECASE) else "body"
             hits.append({
                 "name": rule["name"], "category": rule["category"],
                 "version": version, "source": source,
@@ -316,4 +316,4 @@ class TechEngine:
         return self.persist(asset_id, self.detect(sources))
 
 
-__all__ = ["TechEngine", "TECH_RULES", "RISK_ORDER"]
+__all__ = ["RISK_ORDER", "TECH_RULES", "TechEngine"]

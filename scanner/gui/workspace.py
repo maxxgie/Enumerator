@@ -8,7 +8,6 @@ loader returns only rows that exist in the platform database.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from ..core.config import Config
 
@@ -268,7 +267,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
     s = scope or ""
 
     if module_id == "dashboard":
-        stats = dict(db.stats())
+        dict(db.stats())
         findings = _filter(db.list_findings(limit=5000), s)
         out["cards"] = [
             {"label": "Assets", "value": len(_filter(_program_rows(db, pid, "list_targets", limit=5000), s))},

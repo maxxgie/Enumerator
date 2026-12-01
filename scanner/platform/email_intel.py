@@ -8,10 +8,9 @@ Every observation is source-attributed and persisted for history and risk use.
 
 from __future__ import annotations
 
-import asyncio
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from ..core.db import Database
@@ -39,7 +38,7 @@ PROVIDER_MARKERS = (
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _clean_txt(values: list[str]) -> list[str]:
@@ -77,7 +76,7 @@ class EmailIntelligenceEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     dns: Any | None = None,
-                    domain: Any | None = None) -> "EmailIntelligenceEngine":
+                    domain: Any | None = None) -> EmailIntelligenceEngine:
         rules = db.list_scope_rules(program_id)
         return cls(
             db=db, program_id=program_id, cfg=cfg or {},

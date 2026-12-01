@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -18,7 +18,7 @@ class Integrations:
         self.out.mkdir(parents=True, exist_ok=True)
 
     def _record(self, target: str, payload: dict) -> None:
-        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         (self.out / f"{target}_{ts}.json").write_text(json.dumps(payload, indent=2),
                                                        encoding="utf-8")
 
@@ -52,7 +52,7 @@ class Integrations:
                                     "Accept": "application/vnd.github+json"}, timeout=15.0)
             self.audit.write("github_issue", host=finding["subdomain"], status=r.status_code)
             return t
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.audit.write("integration_error", target="github", error=str(exc))
             return t
 
@@ -71,7 +71,7 @@ class Integrations:
                                         "issuetype": {"name": "Bug"}}},
                        headers={"Authorization": f"Bearer {token}"}, timeout=15.0)
             self.audit.write("jira_issue", host=finding["subdomain"])
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.audit.write("integration_error", target="jira", error=str(exc))
         return t
 
@@ -79,7 +79,7 @@ class Integrations:
         try:
             httpx.post(url, json={"text": self._text(finding)}, timeout=10.0)
             self.audit.write("webhook_sent", url=url, host=finding["subdomain"])
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.audit.write("integration_error", target=url, error=str(exc))
 
     def slack(self, finding: dict) -> None:
@@ -88,7 +88,7 @@ class Integrations:
             self.send_webhook(url, finding)
 
     def to_siem(self, finding: dict) -> dict:
-        event = {"ts": datetime.now(timezone.utc).isoformat(),
+        event = {"ts": datetime.now(UTC).isoformat(),
                  "event": "subdomain_takeover", "host": finding["subdomain"],
                  "service": finding.get("matched_service"),
                  "severity": (finding.get("risk") or {}).get("severity")}
@@ -97,7 +97,7 @@ class Integrations:
         if splunk:
             try:
                 httpx.post(splunk, json={"event": event}, timeout=10.0)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 self.audit.write("integration_error", target="splunk", error=str(exc))
         return event
 

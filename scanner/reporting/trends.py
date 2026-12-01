@@ -8,12 +8,12 @@ monitoring SLA tracking.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class TrendAnalyzer:
@@ -28,7 +28,7 @@ class TrendAnalyzer:
     def _load(self, path: Path, default):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return default
 
     def _save(self, path: Path, data) -> None:

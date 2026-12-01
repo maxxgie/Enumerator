@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.verify.fingerprints import FingerprintDB, Fingerprint
-from scanner.reporting.report import Report
 from scanner.core.scope import Scope, ScopeError
+from scanner.reporting.report import Report
+from scanner.verify.fingerprints import Fingerprint, FingerprintDB
 
 
 def make_db() -> FingerprintDB:
@@ -28,7 +28,7 @@ def test_scope_in_and_out():
     assert not scope.is_in_scope("bad.example.com")
     try:
         scope.enforce("evil.com")
-        assert False, "expected ScopeError"
+        raise AssertionError("expected ScopeError")
     except ScopeError:
         pass
 

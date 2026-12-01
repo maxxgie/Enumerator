@@ -5,7 +5,7 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.access_control import AccessTestingEngine
 
 
@@ -154,13 +154,14 @@ def test_permission_map_rebuilds_from_stored_tests():
 
 def test_access_api_routes_expose_profiles_tests_and_map():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
 
     db, pid = _db()
     os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
-    endpoint_id = _endpoint(db, pid)
+    _endpoint(db, pid)
     auth = Auth(db)
     auth.create_user("access", "access@example.com", "Str0ng!Passw0rd",
                      role="admin")

@@ -380,7 +380,7 @@ class InteractiveWorkflow:
             display.info(f"phase: {label}")
             try:
                 results[label] = action()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 display.error(f"{label} failed: {exc}")
         display.success("full assessment complete")
         return results

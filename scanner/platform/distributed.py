@@ -6,12 +6,13 @@ heartbeats and rebalancing. Works fully in-memory for single-node use and tests.
 
 from __future__ import annotations
 
+import contextlib
 import time
 from dataclasses import dataclass, field
 
 try:  # optional
     import redis as _redis  # type: ignore
-except Exception:  # noqa: BLE001
+except Exception:
     _redis = None  # type: ignore
 
 
@@ -42,7 +43,7 @@ class Coordinator:
         if redis_url and _redis is not None:
             try:
                 self.redis = _redis.Redis.from_url(redis_url)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 self.redis = None
         self._workers: dict[str, Worker] = {}
 
@@ -53,11 +54,9 @@ class Coordinator:
         w = Worker(worker_id=worker_id, shard=shard % self.shard_count,
                    hosts=hosts)
         if self.redis is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self.redis.hset("scanner:workers", worker_id,
                                 f"{w.shard}:{w.last_heartbeat}:{hosts}")
-            except Exception:  # noqa: BLE001
-                pass
         self._workers[worker_id] = w
         return w
 
@@ -67,11 +66,9 @@ class Coordinator:
             return False
         w.last_heartbeat = time.monotonic()
         if self.redis is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self.redis.hset("scanner:workers", worker_id,
                                 f"{w.shard}:{w.last_heartbeat}:{w.hosts}")
-            except Exception:  # noqa: BLE001
-                pass
         return True
 
     def live_workers(self) -> list[Worker]:
@@ -85,7 +82,7 @@ class Coordinator:
             return {str(i): part for i, part in enumerate(self.plan(hosts))}
         parts = shard_hosts(hosts, len(live))
         out: dict[str, list[str]] = {}
-        for w, part in zip(live, parts):
+        for w, part in zip(live, parts, strict=False):
             w.hosts = len(part)
             out[w.worker_id] = part
         return out

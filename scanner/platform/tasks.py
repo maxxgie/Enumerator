@@ -10,20 +10,20 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Callable
+from datetime import UTC, datetime, timedelta
 
 try:  # optional real Redis backend
     import redis as _redis  # type: ignore
     _REDIS_AVAILABLE = True
-except Exception:  # noqa: BLE001
+except Exception:
     _redis = None  # type: ignore
     _REDIS_AVAILABLE = False
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def retry_delay(attempt: int, base: float = 0.5, cap: float = 300.0) -> float:
@@ -38,7 +38,7 @@ def parse_cron(expr: str) -> dict[str, set[int]]:
     names = ("minute", "hour", "dom", "month", "dow")
     ranges = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 6))
     out: dict[str, set[int]] = {}
-    for name, field, (lo, hi) in zip(names, parts, ranges):
+    for name, field, (lo, hi) in zip(names, parts, ranges, strict=False):
         allowed: set[int] = set()
         for token in field.split(","):
             step = 1
@@ -215,7 +215,7 @@ class TaskWorker:
         try:
             result = handler(handle.payload)
             self.queue.complete(handle, result)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             delay = retry_delay(handle.attempt)
             self.queue.fail(handle, f"{type(exc).__name__}: {exc}")
             if handle.attempt < handle.max_attempts:

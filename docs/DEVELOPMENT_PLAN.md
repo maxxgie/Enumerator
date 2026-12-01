@@ -116,12 +116,12 @@ Legend: **F** fully implemented, **P** partial, **M** missing, **W** weak/placeh
 6. [x] Add intelligence dashboard section.
 7. [x] Add Alembic baseline.
 8. [x] Remove `requirements.lock` bloat; CI still needs lint/typecheck hardening.
-9. [ ] Consolidate duplicate `Org`/`Organization` models.
-10. [ ] Fix recursive discovery, resolver cache TTL, verifier async/blocking, proof scoring.
-11. [ ] Add queue DLQ and priority/cancellation persistence.
-12. [ ] Wire report scheduler into CLI and run reports.
-13. [ ] Add API key migration/reset command for legacy plaintext keys.
-14. [ ] Add Alembic migration tests and existing-DB upgrade path.
+9. [x] Consolidate duplicate `Org`/`Organization` models.
+10. [x] Fix recursive discovery, resolver cache TTL, verifier async/blocking, proof scoring.
+11. [x] Add queue DLQ and priority/cancellation persistence.
+12. [x] Wire report scheduler into CLI and run reports.
+13. [x] Add API key migration/reset command for legacy plaintext keys.
+14. [x] Add Alembic migration tests and existing-DB upgrade path.
 
 ## 6. Risks
 

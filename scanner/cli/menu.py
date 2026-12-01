@@ -72,7 +72,7 @@ class ConsoleApp:
                 continue
             try:
                 match[2]()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 display.error(str(exc))
 
     def _recon(self) -> None:
@@ -269,7 +269,7 @@ class ConsoleApp:
         self.wf.catalog()
         self.wf.module_status()
         presets = ["quick", "recon-only", "web-app", "full"]
-        options = presets + ["custom"]
+        options = [*presets, "custom"]
         choice = ask_choice("run mode", options, "quick", self.input_func)
         force = confirm("force re-run (ignore completed state)?", False,
                         self.input_func)
@@ -351,7 +351,7 @@ class ConsoleApp:
                     continue
                 try:
                     handler()
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     display.error(str(exc))
         finally:
             self._close()

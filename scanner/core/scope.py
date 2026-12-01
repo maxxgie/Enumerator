@@ -17,7 +17,7 @@ class Scope:
     exclude: list[str]
 
     @classmethod
-    def from_config(cls, cfg: dict) -> "Scope":
+    def from_config(cls, cfg: dict) -> Scope:
         scope = cfg.get("scope", {}) or {}
         allow = [d.strip().lower().rstrip(".") for d in scope.get("allow", []) if d and d.strip()]
         exclude = [d.strip().lower() for d in scope.get("exclude", []) if d and d.strip()]
@@ -53,15 +53,14 @@ class ProgramScope:
         self.rules = rules or []
 
     @classmethod
-    def from_rules(cls, rules: list[dict]) -> "ProgramScope":
+    def from_rules(cls, rules: list[dict]) -> ProgramScope:
         return cls(rules=rules)
 
     @staticmethod
     def _domain_match(host: str, pattern: str) -> bool:
         host = host.lower().rstrip(".")
         pattern = pattern.lower().rstrip(".")
-        if pattern.startswith("*."):
-            pattern = pattern[2:]
+        pattern = pattern.removeprefix("*.")
         return host == pattern or host.endswith("." + pattern)
 
     @staticmethod

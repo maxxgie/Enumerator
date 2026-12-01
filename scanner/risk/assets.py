@@ -3,8 +3,9 @@ classification, criticality, grouping, notes, relationships, and risk ranking.""
 
 from __future__ import annotations
 
+import contextlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 CRITICALITY_LEVELS = {"informational": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
@@ -18,10 +19,8 @@ class AssetInventory:
         self.path = self.dir / "assets.json"
         self.data: dict = {"domains": {}, "history": []}
         if self.path.exists():
-            try:
+            with contextlib.suppress(Exception):
                 self.data = json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
-                pass
 
     def _domain(self, root: str) -> dict:
         return self.data["domains"].setdefault(
@@ -35,7 +34,7 @@ class AssetInventory:
 
     def record(self, root: str, results: list[dict]) -> None:
         ts = _now()
-        domain = self._domain(root)
+        self._domain(root)
         for r in results:
             host = r["subdomain"]
             entry = self._entry(root, host)
@@ -114,4 +113,4 @@ class AssetInventory:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()

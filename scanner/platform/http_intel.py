@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import UTC
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -34,8 +35,8 @@ SECRET_QUERY = re.compile(
 
 
 def _now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat()
+    from datetime import datetime
+    return datetime.now(UTC).isoformat()
 
 
 def _sha(value: str) -> str:
@@ -244,7 +245,7 @@ class HttpAnalysisEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     transport: httpx.AsyncBaseTransport | None = None
-                    ) -> "HttpAnalysisEngine":
+                    ) -> HttpAnalysisEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
@@ -288,7 +289,7 @@ class HttpAnalysisEngine:
             try:
                 resp = await client.get(current, headers={"User-Agent": self.cfg.get(
                     "user_agent", "takeover-scanner/0.5")})
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 return {"status": 0, "headers": {}, "body": "",
                         "chain": chain or [current], "final_url": current,
                         "error": str(exc)}
@@ -399,9 +400,10 @@ class HttpAnalysisEngine:
             current_id = self._baseline_from_row(row)
         current = self.db.get_http_baseline(self.program_id, current_id) or {}
         changed = []
-        for field in ("status", "headers_hash", "body_hash", "content_length"):
-            if base.get(field) != current.get(field):
-                changed.append(field)
+        for field_name in ("status", "headers_hash", "body_hash",
+                           "content_length"):
+            if base.get(field_name) != current.get(field_name):
+                changed.append(field_name)
         diff_id = self.db.record_http_diff(
             self.program_id, baseline_id, current_id, changed)
         return {"id": diff_id, "baseline_id": baseline_id,

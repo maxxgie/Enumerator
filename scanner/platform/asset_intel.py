@@ -4,7 +4,7 @@ import csv
 import io
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.db import Database
@@ -23,7 +23,7 @@ CDN_HINTS = ("cloudflare", "fastly", "akamai", "cloudfront", "azure", "google")
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def normalize_asset(value: str) -> str:
@@ -63,7 +63,7 @@ class AssetIntelligenceEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "AssetIntelligenceEngine":
+                    cfg: dict | None = None) -> AssetIntelligenceEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(
                        db.list_scope_rules(program_id)))

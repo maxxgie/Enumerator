@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import socket
 import ssl
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from cryptography import x509
 
 
 def _parse_cert(der: bytes) -> dict:
     cert = x509.load_der_x509_certificate(der)
-    not_after = cert.not_valid_after_utc if hasattr(cert, "not_valid_after_utc") else cert.not_valid_after.replace(tzinfo=timezone.utc)
-    not_before = cert.not_valid_before_utc if hasattr(cert, "not_valid_before_utc") else cert.not_valid_before.replace(tzinfo=timezone.utc)
-    now = datetime.now(timezone.utc)
+    not_after = cert.not_valid_after_utc if hasattr(cert, "not_valid_after_utc") else cert.not_valid_after.replace(tzinfo=UTC)
+    not_before = cert.not_valid_before_utc if hasattr(cert, "not_valid_before_utc") else cert.not_valid_before.replace(tzinfo=UTC)
+    now = datetime.now(UTC)
     try:
         san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         sans = san.get_values_for_type(x509.DNSName)
-    except Exception:  # noqa: BLE001
+    except Exception:
         sans = []
     issuer = cert.issuer.rfc4514_string()
     return {
@@ -48,7 +48,7 @@ def cert_hosts(host: str, timeout: float = 10.0) -> list[str]:
                     part = part.strip()
                     if part.startswith("CN="):
                         names.add(part[3:].strip())
-    except Exception:  # noqa: BLE001
+    except Exception:
         return []
     return sorted(n for n in names if n)
 
@@ -72,6 +72,6 @@ def analyze(host: str, timeout: float = 10.0) -> dict:
                 result["mismatch"] = not any(
                     host == s or (s.startswith("*.") and host.endswith(s[1:])) for s in info["san"]
                 ) if info["san"] else False
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         result["error"] = str(exc)
     return result

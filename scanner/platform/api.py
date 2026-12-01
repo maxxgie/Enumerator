@@ -11,8 +11,16 @@ import re
 import time
 from collections import defaultdict, deque
 
-from fastapi import (Depends, FastAPI, Header, HTTPException, Query,
-                     Request, WebSocket, WebSocketDisconnect)
+from fastapi import (
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -190,7 +198,7 @@ class API:
             return 403, {"error": str(exc)}
         except ProgramStatusError as exc:
             return 403, {"error": str(exc)}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return 404, {"error": str(exc)}
 
         if method == "GET" and path == "/api/programs":
@@ -325,6 +333,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import base64
+
             from ..platform.evidence import EvidenceStore
             b = body or {}
             data = None
@@ -520,10 +529,10 @@ class API:
         if method == "POST" and path == "/api/workflows/run":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            from ..workflow import run_modules
             from ..core.config import load_config
             from ..core.scope import ProgramScope
             from ..verify.fingerprints import FingerprintDB
+            from ..workflow import run_modules
             b = body or {}
             cfg = load_config("scanner/config.yaml")
             results = run_modules(self.db, int(b["program_id"]), b["root"],
@@ -579,6 +588,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.network import NetworkScanner
             b = body or {}
             engine = NetworkScanner.for_program(self.db, int(b["program_id"]))
@@ -604,6 +614,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.email_intel import EmailIntelligenceEngine
             b = body or {}
             engine = EmailIntelligenceEngine.for_program(self.db, int(b["program_id"]))
@@ -637,6 +648,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.web_content_intel import WebContentIntelligenceEngine
             b = body or {}
             engine = WebContentIntelligenceEngine.for_program(
@@ -672,6 +684,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.crawl import CrawlEngine
             b = body or {}
             engine = CrawlEngine.for_program(self.db, int(b["program_id"]))
@@ -721,6 +734,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.api_testing import ApiTestingEngine
             b = body or {}
             engine = ApiTestingEngine.for_program(self.db, int(b["program_id"]))
@@ -759,6 +773,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.access_control import AccessTestingEngine
             b = body or {}
             engine = AccessTestingEngine.for_program(self.db, int(b["program_id"]))
@@ -814,8 +829,8 @@ class API:
         if method == "POST" and path == "/api/vuln/scan":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            from ..platform.vuln_research import VulnResearchEngine
             from ..core.scope import ScopeError
+            from ..platform.vuln_research import VulnResearchEngine
             b = body or {}
             engine = VulnResearchEngine.for_program(
                 self.db, int(b["program_id"]))
@@ -841,8 +856,8 @@ class API:
         if method == "POST" and path == "/api/validate":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            from ..platform.validation import ValidationEngine
             from ..core.scope import ScopeError
+            from ..platform.validation import ValidationEngine
             b = body or {}
             engine = ValidationEngine.for_program(
                 self.db, int(b["program_id"]))
@@ -854,8 +869,8 @@ class API:
         if method == "POST" and path == "/api/browser/run":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            from ..platform.browser_automation import BrowserAutomationEngine
             from ..core.scope import ScopeError
+            from ..platform.browser_automation import BrowserAutomationEngine
             b = body or {}
             engine = BrowserAutomationEngine.for_program(
                 self.db, int(b["program_id"]))
@@ -900,6 +915,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.js_intel import JsAnalyzer
             b = body or {}
             engine = JsAnalyzer.for_program(self.db, int(b["program_id"]))
@@ -941,6 +957,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.crawler import CrawlerEngine
             b = body or {}
             engine = CrawlerEngine.for_program(self.db, int(b["program_id"]))
@@ -976,6 +993,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.recon_intel import ReconEngine
             b = body or {}
             engine = ReconEngine.for_program(self.db, int(b["program_id"]))
@@ -987,6 +1005,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from ..platform.recon_intel import ReconEngine
             b = body or {}
             engine = ReconEngine.for_program(self.db, int(b["program_id"]))
@@ -1057,6 +1076,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             import asyncio
+
             from .asset_intel import AssetIntelligenceEngine
             b = body or {}
             engine = AssetIntelligenceEngine.for_program(
@@ -1128,7 +1148,7 @@ def create_app(db: Database, auth, audit=None,
                     payload = _json.loads(raw)
                     pid = API._program_id(request.method, request.url.path,
                                           dict(request.query_params), payload)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pid = None
         if pid is not None:
             role = getattr(user, "role", "viewer")
@@ -1146,7 +1166,7 @@ def create_app(db: Database, auth, audit=None,
                 raise HTTPException(status_code=403, detail=str(exc)) from exc
             except ProgramStatusError as exc:
                 raise HTTPException(status_code=403, detail=str(exc)) from exc
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
         return user
 
@@ -1671,8 +1691,8 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/api/vuln/scan")
     def vuln_scan(body: dict, user=Depends(require_perm("scan:run"))):
-        from .vuln_research import VulnResearchEngine
         from ..core.scope import ScopeError
+        from .vuln_research import VulnResearchEngine
         engine = VulnResearchEngine.for_program(db, int(body["program_id"]))
         try:
             return {"result": engine.scan(
@@ -1699,8 +1719,8 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/api/validate")
     def validate_candidate(body: dict, user=Depends(require_perm("scan:run"))):
-        from .validation import ValidationEngine
         from ..core.scope import ScopeError
+        from .validation import ValidationEngine
         engine = ValidationEngine.for_program(db, int(body["program_id"]))
         try:
             return {"result": engine.validate_candidate(
@@ -1711,8 +1731,8 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/api/browser/run")
     def browser_run(body: dict, user=Depends(require_perm("scan:run"))):
-        from .browser_automation import BrowserAutomationEngine
         from ..core.scope import ScopeError
+        from .browser_automation import BrowserAutomationEngine
         engine = BrowserAutomationEngine.for_program(db, int(body["program_id"]))
         try:
             return {"result": engine.run(
@@ -2021,6 +2041,7 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/api/evidence", status_code=201)
     def evidence_add(body: dict, user=Depends(require_perm("scan:run"))):
         import base64
+
         from .evidence import EvidenceStore
         data = base64.b64decode(body["content_b64"]) if body.get(
             "content_b64") else None
@@ -2152,8 +2173,8 @@ def create_app(db: Database, auth, audit=None,
     @app.get("/api/quality")
     def quality_audit(program_id: int = Query(default=1),
                       user=Depends(require_key)):
-        from .quality import SecurityQualityAudit
         from ..core.config import load_config
+        from .quality import SecurityQualityAudit
         cfg = load_config("scanner/config.yaml")
         return SecurityQualityAudit.for_program(db, program_id, cfg).run()
 
@@ -2212,10 +2233,10 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/api/workflows/run")
     async def workflow_run(body: WorkflowRunIn,
                            user=Depends(require_perm("scan:run"))):
-        from ..workflow import build_engine
         from ..core.config import load_config
         from ..core.scope import ProgramScope
         from ..verify.fingerprints import FingerprintDB
+        from ..workflow import build_engine
         cfg = load_config("scanner/config.yaml")
         engine = build_engine(db, body.program_id, body.root, cfg.model_dump(),
                               ProgramScope.from_rules(

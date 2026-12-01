@@ -8,15 +8,14 @@ recommendations, and check results.
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..core.db import Database
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
@@ -178,7 +177,7 @@ class SecurityEngine:
                       "details": out.details}
             self.db.update_security_run(run_id, "completed", 100, result)
             return result
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.db.update_security_run(run_id, "failed", 0,
                                         {"error": str(exc)}, str(exc))
             return {"check": module.name, "asset": asset, "status": "failed",

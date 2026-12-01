@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jinja2 import Template
@@ -121,7 +121,7 @@ BUILTIN_TEMPLATES = {
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def vrt_category(finding: dict) -> str:
@@ -175,7 +175,7 @@ class BugcrowdReportBuilder:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "BugcrowdReportBuilder":
+                    cfg: dict | None = None) -> BugcrowdReportBuilder:
         return cls(db, program_id, cfg or {})
 
     def _conf(self, name: str, default):
@@ -291,5 +291,11 @@ class BugcrowdReportBuilder:
         return self.db.get_report_template(name) or {"id": tid, "name": name}
 
 
-__all__ = ["BugcrowdReportBuilder", "vrt_category", "severity_reasoning",
-           "redact", "BUILTIN_TEMPLATES", "VRT_BY_CWE"]
+__all__ = [
+    "BUILTIN_TEMPLATES",
+    "VRT_BY_CWE",
+    "BugcrowdReportBuilder",
+    "redact",
+    "severity_reasoning",
+    "vrt_category",
+]

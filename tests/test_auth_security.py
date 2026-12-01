@@ -1,10 +1,9 @@
 import json
-import os
 import tempfile
 
 import jwt
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.auth_security import AuthSecurityEngine
 
 
@@ -118,6 +117,7 @@ def test_oauth_and_mfa_checks():
 
 def test_auth_api_routes():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

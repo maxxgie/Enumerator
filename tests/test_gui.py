@@ -2,8 +2,7 @@ from fastapi.testclient import TestClient
 
 from scanner.core.config import load_config
 from scanner.core.db import Database
-from scanner.gui import create_gui_app
-from scanner.gui import workspace
+from scanner.gui import create_gui_app, workspace
 from scanner.platform.auth import Auth
 
 

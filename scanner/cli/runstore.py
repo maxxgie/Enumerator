@@ -34,7 +34,7 @@ class RunStore:
             return []
         try:
             return json.loads(raw)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return []
 
     def _write_index(self, ids: list[str]) -> None:
@@ -61,7 +61,7 @@ class RunStore:
             return None
         try:
             return json.loads(raw)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def append(self, run_id: str, result: dict) -> None:
@@ -120,6 +120,6 @@ class RunStore:
                 if row:
                     s.delete(row)
                     s.commit()
-        except Exception:  # noqa: BLE001
+        except Exception:
             return True
         return True

@@ -4,9 +4,13 @@ import tempfile
 
 import httpx
 
-from scanner.core.db import CrawlUrl, Database, SCHEMA_VERSION
-from scanner.platform.http_intel import (HttpAnalysisEngine, evaluate_rules,
-                                         redact_headers, redact_url)
+from scanner.core.db import SCHEMA_VERSION, CrawlUrl, Database
+from scanner.platform.http_intel import (
+    HttpAnalysisEngine,
+    evaluate_rules,
+    redact_headers,
+    redact_url,
+)
 
 
 def _db():
@@ -177,12 +181,13 @@ def test_http_full_capture_is_opt_in_encrypted():
 
 def test_http_api_route():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth
 
     db, pid = _db()
-    job_id, url_id = _job_url(db, pid)
+    _job_id, url_id = _job_url(db, pid)
     db.record_http_observation(pid, url_id, "header", "x-test", "v", "low",
                                "test.rule", {"ok": True})
     auth = Auth(db)

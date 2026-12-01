@@ -15,19 +15,19 @@ Real, DB-backed coordination built on the existing ``Database`` facade and the
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..core.db import Database
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _parse(ts: str) -> datetime | None:
     try:
         return datetime.fromisoformat(ts)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -50,8 +50,9 @@ class WorkerRegistry:
         return w
 
     def _persist_health(self, worker_id: str, health: dict) -> None:
-        from ..core.db import WorkerNode
         from sqlalchemy import select
+
+        from ..core.db import WorkerNode
         with self.db.session() as s:
             node = s.execute(select(WorkerNode).where(
                 WorkerNode.worker_id == worker_id)).scalar_one_or_none()
@@ -60,8 +61,9 @@ class WorkerRegistry:
                 s.commit()
 
     def health(self, worker_id: str) -> dict:
-        from ..core.db import WorkerNode
         from sqlalchemy import select
+
+        from ..core.db import WorkerNode
         with self.db.session() as s:
             node = s.execute(select(WorkerNode).where(
                 WorkerNode.worker_id == worker_id)).scalar_one_or_none()
@@ -69,7 +71,7 @@ class WorkerRegistry:
                 return {}
             try:
                 return json.loads(node.meta or "{}")
-            except Exception:  # noqa: BLE001
+            except Exception:
                 return {}
 
     def discover(self) -> list[dict]:
@@ -104,10 +106,10 @@ class ScanLock:
     def acquire(self, root: str, owner: str = "worker") -> bool:
         """Try to acquire the scan lock. False if another live lock exists."""
         with self.db.session() as s:
+
             from ..core.db import Meta
-            from sqlalchemy import select
             row = s.get(Meta, self._key(root))
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if row:
                 holder = _parse(row.value)
                 if holder and (now - holder).total_seconds() < self.ttl:
@@ -134,7 +136,7 @@ class ScanLock:
             if not row:
                 return None
             ts = _parse(row.value)
-            if ts and (datetime.now(timezone.utc) - ts).total_seconds() < self.ttl:
+            if ts and (datetime.now(UTC) - ts).total_seconds() < self.ttl:
                 return row.value
             return None
 
@@ -162,7 +164,7 @@ class ScanCoordinator:
         ts = _parse(started_at)
         if not ts:
             return False
-        return (datetime.now(timezone.utc) - ts).total_seconds() > timeout_seconds
+        return (datetime.now(UTC) - ts).total_seconds() > timeout_seconds
 
     # ---- execution history ----
     def history(self, status: str | None = None, limit: int = 100) -> list[dict]:

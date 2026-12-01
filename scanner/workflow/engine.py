@@ -9,9 +9,8 @@ dependencies are executed automatically unless ``strict`` is set.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Awaitable, Callable
 
 from ..core.db import Database
 
@@ -117,7 +116,7 @@ class WorkflowEngine:
                 self.db.workflow_set(self.program_id, self.root, name,
                                      "completed", result)
                 results.append(ModuleResult(name, "completed", result))
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 self.db.workflow_set(self.program_id, self.root, name,
                                      "failed", {"error": str(exc)})
                 results.append(ModuleResult(name, "failed", {}, str(exc)))

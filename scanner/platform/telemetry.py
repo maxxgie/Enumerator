@@ -12,8 +12,8 @@ import json
 import logging
 import threading
 import time
-from contextlib import contextmanager
-from datetime import datetime, timezone
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
@@ -21,10 +21,9 @@ from typing import Any
 try:  # optional, real integration when present
     from opentelemetry import trace as _otel_trace  # type: ignore
     from opentelemetry.sdk.trace import TracerProvider  # type: ignore
-    from opentelemetry.sdk.trace.export import (  # type: ignore
-        BatchSpanProcessor, ConsoleSpanExporter)
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor  # type: ignore
     _OTEL_AVAILABLE = True
-except Exception:  # noqa: BLE001
+except Exception:
     _otel_trace = None  # type: ignore
     _OTEL_AVAILABLE = False
 
@@ -34,7 +33,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -70,7 +69,7 @@ def setup_logging(level: str = "INFO", path: str | Path | None = None,
 
 
 class _Counter:
-    __slots__ = ("name", "help", "labels", "value", "lock")
+    __slots__ = ("help", "labels", "lock", "name", "value")
 
     def __init__(self, name: str, help_text: str, labels: tuple[str, ...]):
         self.name = name
@@ -86,7 +85,7 @@ class _Counter:
 
 
 class _Gauge:
-    __slots__ = ("name", "help", "labels", "value", "lock")
+    __slots__ = ("help", "labels", "lock", "name", "value")
 
     def __init__(self, name: str, help_text: str, labels: tuple[str, ...]):
         self.name = name
@@ -102,7 +101,7 @@ class _Gauge:
 
 
 class _Histogram:
-    __slots__ = ("name", "help", "labels", "buckets", "sums", "counts", "lock")
+    __slots__ = ("buckets", "counts", "help", "labels", "lock", "name", "sums")
 
     def __init__(self, name: str, help_text: str, labels: tuple[str, ...],
                  buckets: tuple[float, ...]):
@@ -169,8 +168,8 @@ class PrometheusRegistry:
                 for key, total in m.sums.items():
                     labels = self._fmt_labels(m.labels, key)
                     for b in m.buckets:
-                        le = key + (str(b),)
-                        lines.append(f"{m.name}_bucket{self._fmt_labels(m.labels + ('le',), le)} {int(total <= b)}")
+                        le = (*key, str(b))
+                        lines.append(f"{m.name}_bucket{self._fmt_labels((*m.labels, 'le'), le)} {int(total <= b)}")
                     lines.append(f"{m.name}_sum{labels} {total}")
                     lines.append(f"{m.name}_count{labels} {m.counts.get(key, 0)}")
             else:
@@ -182,7 +181,7 @@ class PrometheusRegistry:
     def _fmt_labels(names: tuple[str, ...], key: tuple) -> str:
         if not names:
             return ""
-        parts = [f'{n}="{v}"' for n, v in zip(names, key)]
+        parts = [f'{n}="{v}"' for n, v in zip(names, key, strict=False)]
         return "{" + ",".join(parts) + "}"
 
 
@@ -198,7 +197,8 @@ class OTelTracer:
             endpoint = __import__("os").environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
             if endpoint:
                 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (  # type: ignore
-                    OTLPSpanExporter)
+                    OTLPSpanExporter,
+                )
                 provider.add_span_processor(
                     BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint)))
             _otel_trace.set_tracer_provider(provider)  # type: ignore[union-attr]
@@ -211,10 +211,8 @@ class OTelTracer:
             return
         with self._tracer.start_as_current_span(name) as span:  # type: ignore[union-attr]
             for k, v in attrs.items():
-                try:
+                with suppress(Exception):
                     span.set_attribute(k, v)
-                except Exception:  # noqa: BLE001
-                    pass
             yield span
 
 

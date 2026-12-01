@@ -269,7 +269,7 @@ def _params_from_json(raw) -> list[str]:
         return []
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
-    except Exception:  # noqa: BLE001
+    except Exception:
         return []
     names: list[str] = []
     if isinstance(data, dict):
@@ -288,7 +288,7 @@ def _params_from_js(raw) -> list[dict]:
         return []
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
-    except Exception:  # noqa: BLE001
+    except Exception:
         return []
     out: list[dict] = []
     if isinstance(data, list):

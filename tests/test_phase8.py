@@ -18,14 +18,35 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scanner.core.db import Database, SCHEMA_VERSION
+from datetime import UTC
+
+from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.intel import CrtSh, Intel
-from scanner.platform.sso import (OIDCConfig, OIDCProvider, SAMLConfig, SAMLProvider,
-                         SCIMClient, SSO, WebAuthnManager, SSOError)
-from scanner.platform.tasks import (Scheduler, TaskQueue, TaskWorker, cron_matches,
-                           next_cron_run, parse_cron)
-from scanner.platform.telemetry import (JsonFormatter, PrometheusRegistry, Telemetry,
-                               OTelTracer, setup_logging)
+from scanner.platform.sso import (
+    SSO,
+    OIDCConfig,
+    OIDCProvider,
+    SAMLConfig,
+    SAMLProvider,
+    SCIMClient,
+    SSOError,
+    WebAuthnManager,
+)
+from scanner.platform.tasks import (
+    Scheduler,
+    TaskQueue,
+    TaskWorker,
+    cron_matches,
+    next_cron_run,
+    parse_cron,
+)
+from scanner.platform.telemetry import (
+    JsonFormatter,
+    OTelTracer,
+    PrometheusRegistry,
+    Telemetry,
+    setup_logging,
+)
 
 
 def _db(d):
@@ -163,9 +184,9 @@ def test_sso_webauthn_optional():
 def test_tasks_cron_and_queue():
     sets = parse_cron("*/15 9-17 * * 1-5")
     assert 15 in sets["minute"] and 9 in sets["hour"] and 1 in sets["dow"]
-    from datetime import datetime, timezone
-    assert cron_matches("0 0 * * *", datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc))
-    nxt = next_cron_run("0 0 * * *", datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc))
+    from datetime import datetime
+    assert cron_matches("0 0 * * *", datetime(2026, 1, 1, 0, 0, tzinfo=UTC))
+    nxt = next_cron_run("0 0 * * *", datetime(2026, 1, 1, 0, 1, tzinfo=UTC))
     assert nxt.day == 2
 
     d = tempfile.mkdtemp()
@@ -184,7 +205,7 @@ def test_tasks_cron_and_queue():
     assert q.stats()["backend"] == "db"
 
     sched = Scheduler(q, db)
-    sid = sched.add("nightly", "0 0 * * *", "scan")
+    sched.add("nightly", "0 0 * * *", "scan")
     assert db.list_schedules()[0]["name"] == "nightly"
     db.close()
 
@@ -237,6 +258,7 @@ def test_intel_crtsh_direct():
 # ------------------------------------------------------------- api wiring
 def test_api_metrics_and_sso_routes():
     from fastapi.testclient import TestClient
+
     from scanner.platform.api import create_app
     from scanner.platform.auth import Auth
     d = tempfile.mkdtemp()

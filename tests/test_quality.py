@@ -1,11 +1,10 @@
 import os
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from scanner.core.db import Database, SCHEMA_VERSION
 from scanner.core.config import load_config
-from scanner.platform.quality import (
-    RetentionEngine, SecurityQualityAudit)
+from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.platform.quality import RetentionEngine, SecurityQualityAudit
 
 
 def _db():
@@ -15,7 +14,7 @@ def _db():
 
 
 def _old_scan(db, pid):
-    old = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
+    old = (datetime.now(UTC) - timedelta(days=400)).isoformat()
     sid = db.record_scan(0, {"total": 1}, old, program_id=pid)
     db.record_finding(sid, {"subdomain": "old.example.com",
                             "status": "vulnerable", "class": "xss",
@@ -80,6 +79,7 @@ def test_purge_without_hold_removes_all():
 
 def test_api_quality_and_hold():
     from sqlalchemy import select
+
     from scanner.core.db import User
     from scanner.platform.api import API
     from scanner.platform.auth import Auth

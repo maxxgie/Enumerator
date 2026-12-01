@@ -10,16 +10,15 @@ from __future__ import annotations
 import json
 import platform
 import threading
-import time
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.db import Database
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class BackgroundTask:
@@ -45,7 +44,7 @@ class BackgroundTask:
                 self.func()
                 self.runs += 1
                 self.last_error = None
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 self.last_error = str(exc)
             self._stop.wait(self.interval)
 
@@ -71,7 +70,7 @@ class OpsCenter:
     def _load(self, path: Path, default):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        except Exception:
             return default
 
     def _save(self, path: Path, data) -> None:
@@ -97,7 +96,7 @@ class OpsCenter:
             from ..core.config import load_config
             load_config(self.config_path)
             return {"ok": True}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
     # ---- feature flags ----

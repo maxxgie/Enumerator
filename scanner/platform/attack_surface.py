@@ -23,10 +23,7 @@ def normalize(value: str, type_: str = "subdomain") -> dict:
     if type_ not in _TYPES:
         raise ValueError(f"type must be one of {list(_TYPES)}")
     v = (value or "").strip().lower()
-    if type_ == "url":
-        v = urlparse(v).geturl()
-    else:
-        v = v.rstrip(".")
+    v = urlparse(v).geturl() if type_ == "url" else v.rstrip(".")
     return {"value": v, "type": type_}
 
 
@@ -49,7 +46,7 @@ class AttackSurfaceEngine:
         self.db = db
 
     @classmethod
-    def for_program(cls, db, program_id: int) -> "AttackSurfaceEngine":
+    def for_program(cls, db, program_id: int) -> AttackSurfaceEngine:
         return cls(db)
 
     def picture(self, program_id: int, asset: str | None = None) -> dict:

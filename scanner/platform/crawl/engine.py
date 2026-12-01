@@ -3,11 +3,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html.parser import HTMLParser
-from typing import Any
 from urllib.parse import parse_qs, urljoin, urlparse
 from xml.etree import ElementTree
 
@@ -18,7 +16,7 @@ from ...core.crypto_store import load_key
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
 from ..web_intel import JS_ENDPOINT_RE, LIB_RE, SECRET_PATTERNS
-from .canonical import canonicalize, has_query, is_api, is_static
+from .canonical import canonicalize, has_query, is_api
 from .priority import priority_for
 from .robots import RobotsRules
 
@@ -64,7 +62,7 @@ class CrawlEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
-                    transport: httpx.AsyncBaseTransport | None = None) -> "CrawlEngine":
+                    transport: httpx.AsyncBaseTransport | None = None) -> CrawlEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
@@ -82,7 +80,7 @@ class CrawlEngine:
     async def _get(self, client: httpx.AsyncClient, url: str):
         try:
             return await client.get(url)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.db.record_intel(self.program_id, url, "web_error", "crawl",
                                  10, {"error": str(exc)})
             return None
@@ -231,7 +229,7 @@ class CrawlEngine:
                         dict(response.headers),
                         hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest(),
                         len(response.content), error="",
-                        fetched_at=datetime.now(timezone.utc).isoformat())
+                        fetched_at=datetime.now(UTC).isoformat())
                     if is_api(url):
                         self.db.add_endpoint(
                             self.program_id, "GET", urlparse(url).path,
@@ -287,7 +285,7 @@ class CrawlEngine:
                                    cookies=cookies, transport=self.transport)
         try:
             return await client.get(url)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
         finally:
             await client.aclose()
@@ -336,7 +334,7 @@ class CrawlEngine:
     async def _render(self, url: str, job_id: int) -> None:
         try:
             from playwright.async_api import async_playwright
-        except Exception:  # noqa: BLE001
+        except Exception:
             return
         try:
             async with async_playwright() as p:
@@ -348,7 +346,7 @@ class CrawlEngine:
             self.db.record_crawl_url(job_id, canonicalize(url), "GET", 200,
                                      "text/html", 0, priority_for(url),
                                      "render", dom_snapshot=dom[:200000])
-        except Exception:  # noqa: BLE001
+        except Exception:
             return
 
     def export_graph(self, job_id: int | None = None) -> dict:

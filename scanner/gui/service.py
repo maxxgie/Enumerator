@@ -7,8 +7,6 @@ presentation layer over the existing platform services.
 
 from __future__ import annotations
 
-from typing import Any
-
 from ..core.config import Config
 
 
@@ -259,7 +257,7 @@ def users(db, auth=None) -> dict:
         for row in rows:
             try:
                 row["sessions"] = auth.list_sessions(row["username"])
-            except Exception:  # noqa: BLE001
+            except Exception:
                 row["sessions"] = []
     return {"users": rows, "roles": db.list_roles(),
             "login_history": db.login_history(limit=100)}

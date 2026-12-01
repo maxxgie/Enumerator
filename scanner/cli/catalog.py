@@ -39,9 +39,12 @@ PRESETS: list[Preset] = [
            ["recon"]),
     Preset("web-app", "Recon, crawl, web content, and security checks.",
            ["recon", "crawl", "web", "security", "report"]),
+    Preset("api-app", "Recon, crawl, API discovery, access map, and HTTP/JS analysis.",
+           ["recon", "crawl", "api", "access", "http", "js", "report"]),
     Preset("full", "Every workflow module in dependency order.",
-           ["recon", "crawl", "network", "email", "web", "intelligence",
-            "takeover", "security", "report"]),
+           ["recon", "crawl", "api", "access", "http", "js", "network", "email",
+            "web", "intelligence", "takeover", "security", "parameters",
+            "auth", "validate", "report"]),
 ]
 
 

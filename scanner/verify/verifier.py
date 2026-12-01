@@ -166,12 +166,13 @@ class Verifier:
             result["status"] = "needs_manual_verification"
 
         if self.enable_tls:
-            result["tls"] = tls_mod.analyze(host, self.timeout)
+            result["tls"] = await asyncio.to_thread(
+                tls_mod.analyze, host, self.timeout)
 
         if self.enable_screenshots and result["status"] in ("vulnerable", "needs_manual_verification"):
             if self._shots is None:
                 self._shots = Screenshotter(self.report_dir)
-            shot = self._shots.capture(host)
+            shot = await asyncio.to_thread(self._shots.capture, host)
             if shot:
                 result["screenshot"] = shot
 

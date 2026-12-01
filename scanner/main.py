@@ -634,6 +634,176 @@ def report_dashboard(db: str, out: str) -> None:
     database.close()
 
 
+@report.command("run-due")
+@click.option("--db", default="scanner.db")
+@click.option("--out", default=None, help="Report output directory.")
+def report_run_due(db: str, out: str | None) -> None:
+    """Run every due schedule (report tasks rendered from the database)."""
+    import json as _json
+    from .platform.scheduler import run_due
+    database = Database(db)
+    report_dir = out or "reports"
+
+    def _runner(task_name: str, payload: dict) -> dict:
+        if task_name != "report":
+            return {"skipped": task_name}
+        pid = payload.get("program_id")
+        if not pid:
+            return {"skipped": "no program_id"}
+        return Report(report_dir).save_asset_report(database, int(pid))
+
+    results = run_due(database, _runner)
+    for r in results:
+        console.print(f"[green]{r['name']}[/green] {r['status']} "
+                      f"{_json.dumps(r.get('result'), default=str)}")
+    if not results:
+        console.print("[dim]no due schedules[/dim]")
+    database.close()
+
+
+@click.group()
+def schedule() -> None:
+    """Manage scheduled tasks persisted in the database."""
+
+
+@schedule.command("add")
+@click.option("--name", required=True)
+@click.option("--cron", default="", help="Display/recurring spec (e.g. 'every 1 h').")
+@click.option("--task", "task_name", required=True)
+@click.option("--payload", default="{}", help="JSON payload.")
+@click.option("--next-run", default=None, help="ISO next-run timestamp.")
+@click.option("--db", default="scanner.db")
+def schedule_add(name: str, cron: str, task_name: str, payload: str,
+                 next_run: str | None, db: str) -> None:
+    import json as _json
+    database = Database(db)
+    data = _json.loads(payload or "{}")
+    sid = database.add_schedule(name, cron, task_name, data, next_run)
+    console.print(f"[green]schedule {sid}: {name} ({task_name})[/green]")
+    database.close()
+
+
+@schedule.command("list")
+@click.option("--db", default="scanner.db")
+def schedule_list(db: str) -> None:
+    database = Database(db)
+    for r in database.list_schedules():
+        console.print(f"{r['id']:>3}  {r['name']:<20} {r['task_name']:<12} "
+                      f"enabled={r['enabled']} next={r['next_run']}")
+    database.close()
+
+
+@schedule.command("enable")
+@click.option("--name", required=True)
+@click.option("--disable", is_flag=True, default=False)
+@click.option("--db", default="scanner.db")
+def schedule_enable(name: str, disable: bool, db: str) -> None:
+    database = Database(db)
+    database.set_schedule_enabled(name, not disable)
+    console.print(f"[green]{name} {'disabled' if disable else 'enabled'}[/green]")
+    database.close()
+
+
+@schedule.command("rm")
+@click.option("--name", required=True)
+@click.option("--db", default="scanner.db")
+def schedule_rm(name: str, db: str) -> None:
+    database = Database(db)
+    ok = database.delete_schedule(name)
+    console.print(f"[green]removed {name}[/green]" if ok
+                  else f"[yellow]no schedule {name}[/yellow]")
+    database.close()
+
+
+@schedule.command("run")
+@click.option("--db", default="scanner.db")
+def schedule_run(db: str) -> None:
+    """Run all due schedules now."""
+    from .platform.scheduler import run_due
+    database = Database(db)
+    results = run_due(database, lambda t, p: {"task": t})
+    for r in results:
+        console.print(f"[green]{r['name']}[/green] {r['status']}")
+    if not results:
+        console.print("[dim]no due schedules[/dim]")
+    database.close()
+
+
+@click.group()
+def apikey() -> None:
+    """Manage API keys: migrate legacy plaintext keys and reset keys."""
+
+
+@apikey.command("migrate")
+@click.option("--db", default="scanner.db")
+def apikey_migrate(db: str) -> None:
+    """Hash any legacy plaintext API keys stored in the database."""
+    database = Database(db)
+    n = database.migrate_plaintext_keys()
+    console.print(f"[green]migrated {n} plaintext key(s)[/green]")
+    database.close()
+
+
+@apikey.command("reset")
+@click.option("--username", required=True)
+@click.option("--key", required=True, help="New plaintext API key.")
+@click.option("--db", default="scanner.db")
+def apikey_reset(username: str, key: str, db: str) -> None:
+    """Reset a user's API key to the hash of the supplied key."""
+    database = Database(db)
+    ok = database.reset_api_key(username, key)
+    console.print(f"[green]reset key for {username}[/green]" if ok
+                  else f"[yellow]no user {username}[/yellow]")
+    database.close()
+
+
+@click.group()
+def queue() -> None:
+    """Inspect and re-drive the persisted task queue / dead-letter set."""
+
+
+@queue.command("dead")
+@click.option("--queue", "queue_name", default=None,
+              help="Filter to a single queue name.")
+@click.option("--limit", default=50, show_default=True)
+@click.option("--db", default="scanner.db")
+def queue_dead(queue_name: str | None, limit: int, db: str) -> None:
+    """List dead-letter (failed) tasks, newest first."""
+    database = Database(db)
+    rows = database.list_dead_tasks(queue_name, limit)
+    if not rows:
+        console.print("[dim]no dead tasks[/dim]")
+    for r in rows:
+        console.print(f"[red]{r['id']}[/red] {r.get('queue')} "
+                      f"{r.get('task_name')} {r.get('error') or ''}")
+    database.close()
+
+
+@queue.command("requeue")
+@click.argument("task_id", type=int)
+@click.option("--db", default="scanner.db")
+def queue_requeue(task_id: int, db: str) -> None:
+    """Requeue a dead task for another attempt."""
+    database = Database(db)
+    ok = database.requeue_task(task_id)
+    console.print(f"[green]requeued {task_id}[/green]" if ok
+                  else f"[yellow]no dead task {task_id}[/yellow]")
+    database.close()
+
+
+@queue.command("cancel")
+@click.argument("task_id", type=int)
+@click.option("--reason", default="", help="Cancellation reason.")
+@click.option("--db", default="scanner.db")
+def queue_cancel(task_id: int, reason: str, db: str) -> None:
+    """Cancel a queued task."""
+    database = Database(db)
+    ok = database.cancel_task(task_id, reason)
+    console.print(f"[green]cancelled {task_id}[/green]" if ok
+                  else f"[yellow]no task {task_id}[/yellow]")
+    database.close()
+
+
 # Merge bugcrowd per-finding report commands (spec 15) into the report group.
 from .cli.operations import report as _report_bugcrowd  # noqa: E402
 
@@ -3043,6 +3213,9 @@ cli.add_command(graphql)
 cli.add_command(historical)
 cli.add_command(gui)
 cli.add_command(assess)
+cli.add_command(schedule)
+cli.add_command(apikey)
+cli.add_command(queue)
 
 
 if __name__ == "__main__":
@@ -3050,7 +3223,8 @@ if __name__ == "__main__":
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
-             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters"}
+             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
+              "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

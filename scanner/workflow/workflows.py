@@ -7,8 +7,7 @@ platform engines so the legacy full scan remains available.
 
 from __future__ import annotations
 
-import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ..core.db import Database
 from ..platform.intelligence import IntelStore
@@ -16,7 +15,7 @@ from .engine import ModuleSpec, WorkflowContext
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _targets(db: Database, program_id: int) -> list[dict]:
@@ -151,9 +150,9 @@ async def takeover(ctx: WorkflowContext) -> dict:
     targets = _targets(db, pid)
     if not targets:
         raise ValueError("no recon targets; run recon first")
-    from ..verify.verifier import Verifier
-    from ..verify.proof import ProofEngine
     from ..risk import risk as risk_mod
+    from ..verify.proof import ProofEngine
+    from ..verify.verifier import Verifier
     records = [_record_from_target(db, t) for t in targets]
     domain_id = db.upsert_domain(root)
     scan_id = db.record_scan(domain_id, {"total": len(records)}, _now(),
@@ -187,6 +186,7 @@ async def security_legacy(ctx: WorkflowContext) -> dict:
     if db.list_intel(pid, kind="security") and not ctx.force:
         return {"skipped": True, "reason": "security records exist"}
     import httpx
+
     from ..verify import tls
     targets = _targets(db, pid)
     domain_id = db.upsert_domain(ctx.root)
@@ -234,7 +234,7 @@ async def security_legacy(ctx: WorkflowContext) -> dict:
 
 
 async def reporting(ctx: WorkflowContext) -> dict:
-    db, pid, root = ctx.db, ctx.program_id, ctx.root
+    db, _pid, root = ctx.db, ctx.program_id, ctx.root
     from ..reporting.report import Report
     findings = db.list_findings(limit=1000)
     results = [{
@@ -277,10 +277,84 @@ async def security(ctx: WorkflowContext) -> dict:
             "evidence": len(db.list_security_evidence())}
 
 
+async def api_discover(ctx: WorkflowContext) -> dict:
+    """Discover API endpoints from already-collected crawl/JS data (offline)."""
+    db, pid = ctx.db, ctx.program_id
+    from ..platform.api_testing import ApiTestingEngine
+    engine = ApiTestingEngine.for_program(db, pid, ctx.cfg_dict)
+    out = engine.discover()
+    if isinstance(out, dict):
+        return out
+    return {"discovered": len(out or [])}
+
+
+async def access_map(ctx: WorkflowContext) -> dict:
+    """Rebuild the observed role/endpoint permission matrix (offline)."""
+    from ..platform.access_control import AccessTestingEngine
+    engine = AccessTestingEngine.for_program(ctx.db, ctx.program_id,
+                                             ctx.cfg_dict)
+    return engine.rebuild_permission_map()
+
+
+async def http_analyze(ctx: WorkflowContext) -> dict:
+    """Analyze HTTP observations for the latest crawl job (offline)."""
+    db, pid = ctx.db, ctx.program_id
+    jobs = db.list_crawl_jobs(pid)
+    if not jobs:
+        return {"skipped": True, "reason": "no crawl jobs"}
+    from ..platform.http_intel import HttpAnalysisEngine
+    engine = HttpAnalysisEngine.for_program(db, pid, ctx.cfg_dict)
+    return engine.run(int(jobs[0]["id"]))
+
+
+async def js_analyze(ctx: WorkflowContext) -> dict:
+    """Analyze collected JavaScript for the latest crawl job (offline)."""
+    db, pid = ctx.db, ctx.program_id
+    jobs = db.list_crawl_jobs(pid)
+    if not jobs:
+        return {"skipped": True, "reason": "no crawl jobs"}
+    from ..platform.js_intel import JsAnalyzer
+    engine = JsAnalyzer.for_program(db, pid, ctx.cfg_dict)
+    return engine.run(int(jobs[0]["id"]))
+
+
+async def auth_analyze(ctx: WorkflowContext) -> dict:
+    """Analyze every captured authentication flow (offline, batch-safe)."""
+    db, pid = ctx.db, ctx.program_id
+    flows = db.list_auth_flows(pid)
+    if not flows:
+        return {"skipped": True, "reason": "no auth flows"}
+    from ..platform.auth_security import AuthSecurityEngine
+    engine = AuthSecurityEngine.for_program(db, pid, ctx.cfg_dict)
+    analyzed = 0
+    candidates = 0
+    for flow in flows:
+        out = engine.analyze_flow(int(flow["id"]))
+        analyzed += 1
+        candidates += int(out.get("candidate", 0))
+    return {"analyzed": analyzed, "candidates": candidates}
+
+
+async def validate(ctx: WorkflowContext) -> dict:
+    """Aggregate validation state for stored candidates (offline)."""
+    from ..platform.validation import ValidationEngine
+    engine = ValidationEngine.for_program(ctx.db, ctx.program_id, ctx.cfg_dict)
+    out = engine.validate_run()
+    return {"count": out.get("count", 0)}
+
+
 MODULES = [
     ModuleSpec("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
                [], recon),
     ModuleSpec("crawl", "Build an application map from recon assets.", ["recon"], crawl),
+    ModuleSpec("api", "Discover API endpoints from crawl and JavaScript evidence.",
+               ["crawl"], api_discover),
+    ModuleSpec("access", "Rebuild the role/endpoint permission matrix.",
+               ["api"], access_map),
+    ModuleSpec("http", "Analyze HTTP observations for the latest crawl job.",
+               ["crawl"], http_analyze),
+    ModuleSpec("js", "Analyze collected JavaScript for the latest crawl job.",
+               ["crawl"], js_analyze),
     ModuleSpec("network", "Collect port, service, and network exposure facts.",
                ["recon"], network),
     ModuleSpec("email", "Collect mail routing, email authentication, and domain metadata.",
@@ -294,5 +368,9 @@ MODULES = [
                ["recon"], security),
     ModuleSpec("parameters", "Classify and prioritise parameters from stored data.",
                ["recon"], parameters),
+    ModuleSpec("auth", "Analyze captured authentication flows for weaknesses.",
+               ["crawl"], auth_analyze),
+    ModuleSpec("validate", "Aggregate validation state for stored candidates.",
+               ["crawl"], validate),
     ModuleSpec("report", "Render reports from the database.", ["recon"], reporting),
 ]

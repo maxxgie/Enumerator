@@ -13,8 +13,9 @@ and are audited there. This module never emits secrets into rendered HTML.
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from ..core.config import DashboardConfig
 
@@ -28,6 +29,13 @@ PAGES: dict[str, tuple[str, str]] = {
     "endpoints": ("Endpoints", "scan:read"),
     "technologies": ("Technologies", "scan:read"),
     "apis": ("APIs", "scan:read"),
+    "http": ("HTTP", "scan:read"),
+    "js": ("JavaScript", "scan:read"),
+    "access": ("Access Control", "scan:read"),
+    "auth": ("Auth Security", "scan:read"),
+    "vuln": ("Vulnerabilities", "scan:read"),
+    "browser": ("Browser", "scan:read"),
+    "validate": ("Validations", "scan:read"),
     "parameters": ("Parameters", "scan:read"),
     "findings": ("Findings", "scan:read"),
     "evidence": ("Evidence", "scan:read"),
@@ -152,6 +160,34 @@ def _apis(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_api_endpoints(program_id, limit=100000)
 
 
+def _http(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_http_observations(program_id)
+
+
+def _js(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_js_files(program_id, limit=100000)
+
+
+def _access(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_access_tests(program_id)
+
+
+def _auth(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_auth_flows(program_id, limit=100000)
+
+
+def _vuln(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_vuln_candidates(program_id, limit=100000)
+
+
+def _browser(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_browser_runs(program_id)
+
+
+def _validate(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_validations(program_id)
+
+
 def _parameters(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_parameter_intel(program_id, limit=100000)
 
@@ -193,6 +229,13 @@ _BUILDERS: dict[str, Callable[..., list[dict]]] = {
     "endpoints": _endpoints,
     "technologies": _technologies,
     "apis": _apis,
+    "http": _http,
+    "js": _js,
+    "access": _access,
+    "auth": _auth,
+    "vuln": _vuln,
+    "browser": _browser,
+    "validate": _validate,
     "parameters": _parameters,
     "findings": _findings,
     "evidence": _evidence,

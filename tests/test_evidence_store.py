@@ -15,7 +15,7 @@ def _db():
 
 
 def test_schema_version_is_24():
-    assert SCHEMA_VERSION == "31"
+    assert SCHEMA_VERSION == "32"
 
 
 def test_add_hashes_and_encrypts():
@@ -102,7 +102,9 @@ def test_finding_evidence_roundtrip():
     db.close()
 
 
-def test_api_evidence():
+def test_api_evidence(tmp_path, monkeypatch):
+    # isolate the default relative "reports/evidence" dir from other tests
+    monkeypatch.chdir(tmp_path)
     from sqlalchemy import select
     from scanner.core.db import User
     from scanner.platform.api import API

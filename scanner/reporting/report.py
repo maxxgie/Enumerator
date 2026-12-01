@@ -315,6 +315,46 @@ class Report:
         paths["markdown"] = str(md_path)
         return paths
 
+    def _save_rows_report(self, name: str, title: str, rows: list[dict],
+                          out_dir: str | Path | None = None) -> dict:
+        """Write a row set as JSON + Markdown and return the paths."""
+        out = Path(out_dir or self.dir)
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = self._stamp()
+        paths = {}
+        json_path = out / f"{name}_{stamp}.json"
+        json_path.write_text(json.dumps(rows, indent=2, default=str),
+                             encoding="utf-8")
+        paths["json"] = str(json_path)
+        lines = [f"# {title}", ""]
+        if rows:
+            headers = list(rows[0].keys())
+            lines.append("| " + " | ".join(headers) + " |")
+            lines.append("|" + "|".join("---" for _ in headers) + "|")
+            for r in rows:
+                lines.append("| " + " | ".join(
+                    str(r.get(h, "")) for h in headers) + " |")
+        else:
+            lines.append("_No data._")
+        md_path = out / f"{name}_{stamp}.md"
+        md_path.write_text("\n".join(lines), encoding="utf-8")
+        paths["markdown"] = str(md_path)
+        return paths
+
+    def save_http_report(self, db, program_id: int,
+                         out_dir: str | Path | None = None) -> dict:
+        """Write HTTP analysis observations (JSON + Markdown) and return paths."""
+        rows = db.list_http_observations(program_id, limit=100000)
+        return self._save_rows_report("http", f"HTTP Analysis {program_id}",
+                                      rows, out_dir)
+
+    def save_js_report(self, db, program_id: int,
+                       out_dir: str | Path | None = None) -> dict:
+        """Write JavaScript analysis files (JSON + Markdown) and return paths."""
+        rows = db.list_js_files(program_id, limit=100000)
+        return self._save_rows_report("js", f"JavaScript Analysis {program_id}",
+                                      rows, out_dir)
+
     def save_executive(self, roots: list[str], results: list[dict],
                        elapsed: float) -> str:
         """Write an executive (non-technical) summary report and return its path."""

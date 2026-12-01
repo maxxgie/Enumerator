@@ -6,6 +6,7 @@ import asyncio
 import json
 import random
 import string
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,7 +31,9 @@ class Resolver:
         self._resolver.timeout = self.timeout
         self._resolver.lifetime = self.timeout
         self._wildcard = False
-        self._cache: dict[tuple[str, str], list[str]] = {}
+        self._cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
+        self.cache_ttl = float(settings.get("dns_cache_ttl", 300.0))
+        self.max_cache_entries = int(settings.get("dns_cache_max_entries", 10000))
         self.failures: list[str] = []
         self.history_dir = Path(settings.get("report_dir", "reports")) / "dns_history"
         self.history_dir.mkdir(parents=True, exist_ok=True)
@@ -38,11 +41,29 @@ class Resolver:
             enabled=bool(settings.get("egress_guard", False)),
             allow_private=bool(settings.get("allow_private", False)))
 
+    def _cache_get(self, key: tuple[str, str]) -> list[str] | None:
+        entry = self._cache.get(key)
+        if entry is None:
+            return None
+        ts, value = entry
+        if self.cache_ttl > 0 and (time.monotonic() - ts) > self.cache_ttl:
+            self._cache.pop(key, None)
+            return None
+        return value
+
+    def _cache_set(self, key: tuple[str, str], value: list[str]) -> None:
+        if len(self._cache) >= self.max_cache_entries and key not in self._cache:
+            # evict oldest entries to bound memory
+            for old in sorted(self._cache, key=lambda k: self._cache[k][0])[
+                    :max(1, self.max_cache_entries // 10)]:
+                self._cache.pop(old, None)
+        self._cache[key] = (time.monotonic(), value)
+
     async def _query(self, host: str, rdtype: str) -> list[str]:
         key = (host, rdtype)
-        if key in self._cache:
-            return self._cache[key]
-        last_exc: Exception | None = None
+        cached = self._cache_get(key)
+        if cached is not None:
+            return cached
         for attempt in range(self.retries + 1):
             try:
                 ans = await self._resolver.resolve(host, rdtype)
@@ -50,15 +71,14 @@ class Resolver:
                     out = [r.target.to_text().rstrip(".") for r in ans]
                 else:
                     out = [r.to_text() for r in ans]
-                self._cache[key] = out
+                self._cache_set(key, out)
                 return out
             except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
-                self._cache[key] = []
+                self._cache_set(key, [])
                 return []
-            except Exception as exc:  # noqa: BLE001
-                last_exc = exc
+            except Exception:  # noqa: BLE001
                 await asyncio.sleep(0.5 * (2 ** attempt))
-        self._cache[key] = []
+        self._cache_set(key, [])
         return []
 
     def _history_path(self, host: str) -> Path:

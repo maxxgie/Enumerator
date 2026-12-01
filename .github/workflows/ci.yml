@@ -11,8 +11,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.lock
       - run: pip install -e .
+      - name: Lint (blocking: syntax/undefined-name errors only)
+        run: python -m ruff check --select E9,F63,F7,F82 scanner tests
+      - name: Type check (advisory)
+        continue-on-error: true
+        run: |
+          pip install mypy
+          python -m mypy scanner --ignore-missing-imports --no-error-summary || true
       - run: python -m pytest tests/ -q
       - run: python -m compileall -q scanner tests
       - run: alembic upgrade head --sql > /dev/null

@@ -176,9 +176,38 @@ def environment_discovery(root: str) -> set[str]:
     return {f"{p}.{root}" for p in ENV_PREFIXES}
 
 
-def recursive_discovery(names: set[str], resolver, audit) -> set[str]:
-    """Discover deeper subdomains under found names (best-effort, sync via caller)."""
-    return set(names)
+async def recursive_discovery(names: set[str], resolver, audit,
+                              *, max_depth: int = 2, cap: int = 500) -> set[str]:
+    """Discover deeper subdomains under found names, bounded by depth and cap."""
+    out: set[str] = set()
+    seen: set[str] = set(names)
+    frontier: set[str] = set(names)
+    sem = asyncio.Semaphore(resolver.concurrency)
+
+    async def check(host: str) -> None:
+        async with sem:
+            if await resolver.resolves(host):
+                out.add(host)
+
+    for _ in range(max(0, max_depth)):
+        candidates: set[str] = set()
+        for name in frontier:
+            first = name.split(".")[0]
+            rest = name[len(first):]
+            for word in DEFAULT_WORDLIST:
+                candidates.add(f"{word}{rest}")
+        candidates -= seen
+        if not candidates:
+            break
+        if len(candidates) > cap:
+            candidates = set(sorted(candidates)[:cap])
+        await asyncio.gather(*(check(h) for h in candidates))
+        seen |= candidates
+        frontier = out & candidates
+        if not frontier:
+            break
+    audit.write("recursive_discovery", found=len(out))
+    return out
 
 
 async def _gather_passive(root: str, audit) -> set[str]:
@@ -219,7 +248,10 @@ async def discover(root: str, cfg: dict, resolver, audit) -> set[str]:
     merged |= environment_discovery(root)
 
     if recursive and merged:
-        merged |= recursive_discovery(merged, resolver, audit)
+        merged |= await recursive_discovery(
+            merged, resolver, audit,
+            max_depth=int(settings.get("recursive_depth", 2)),
+            cap=int(settings.get("recursive_cap", 500)))
 
     merged = {h for h in merged if h.endswith(root)}
     audit.write("discover_done", root=root, total=len(merged),

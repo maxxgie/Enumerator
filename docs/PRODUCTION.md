@@ -59,9 +59,21 @@ file-copy path remains for local development only.
 
 ## 6. Schema and upgrades
 
-Alembic revisions live in `migrations/versions`. The current baseline plus
-`0002_schema_v19` creates the schema and stamps `schema_version` to `19`.
-Before an upgrade, back up PostgreSQL and test `alembic upgrade head` on a copy.
+Alembic revisions live in `migrations/versions`; the chain runs
+`0001_baseline` through `0015_schema_v32` and stamps `schema_version` to `32`
+(v32 consolidates the legacy `orgs` table into `organizations`). Before an
+upgrade, back up PostgreSQL and test `alembic upgrade head` on a copy.
+
+## 6a. Scheduled reports, API keys, and the dead-letter queue
+
+- Scheduled reports: `python -m scanner.main schedule add/list/enable/rm` and
+  `report run-due`. Drive `run-due` from cron/systemd; one-shot schedules
+  disable themselves after running, `every <n> <unit>` schedules recur.
+- API keys: `apikey migrate` bulk-hashes any legacy plaintext keys;
+  `apikey reset <user>` rotates a key. Keys auto-upgrade to hashed form on use.
+- Queue: failed tasks move to a persisted dead-letter state; inspect with
+  `queue dead` and re-drive with `queue requeue <id>`. Cancel with
+  `queue cancel <id>`.
 
 ## 7. Operational limits
 

@@ -460,24 +460,17 @@ class Notification(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-class Org(Base):
-    __tablename__ = "orgs"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String, unique=True)
-    created_at: Mapped[str] = mapped_column(String, default=_now)
-
-
 class Team(Base):
     __tablename__ = "teams"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"))
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"))
     name: Mapped[str] = mapped_column(String)
 
 
 class Project(Base):
     __tablename__ = "projects"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"))
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"))
     name: Mapped[str] = mapped_column(String)
     root: Mapped[str] = mapped_column(String)
     created_at: Mapped[str] = mapped_column(String, default=_now)
@@ -829,6 +822,11 @@ class Organization(Base):
     domain: Mapped[str] = mapped_column(String, default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+# Backward-compatible alias: the legacy ``Org`` model is consolidated into
+# ``Organization`` (single canonical ``organizations`` table).
+Org = Organization
 
 
 class Program(Base):
@@ -1995,7 +1993,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "31"
+SCHEMA_VERSION = "32"
 
 
 class Database:
@@ -2174,6 +2172,34 @@ class Database:
                     row.api_key = digest
                     s.commit()
             return row
+
+    def migrate_plaintext_keys(self) -> int:
+        """Hash any legacy plaintext ``User.api_key`` values. Returns count."""
+        with self.session() as s:
+            rows = s.execute(select(User)).scalars().all()
+            migrated = 0
+            for u in rows:
+                k = u.api_key
+                if not k:
+                    continue
+                is_digest = len(k) == 64 and all(
+                    c in "0123456789abcdef" for c in k.lower())
+                if not is_digest:
+                    u.api_key = hashlib.sha256(k.encode()).hexdigest()
+                    migrated += 1
+            s.commit()
+            return migrated
+
+    def reset_api_key(self, username: str, new_key: str) -> bool:
+        """Set a user's API key to the hash of ``new_key``. True if updated."""
+        with self.session() as s:
+            u = s.execute(select(User).where(
+                User.username == username)).scalar_one_or_none()
+            if not u:
+                return False
+            u.api_key = hashlib.sha256(new_key.encode()).hexdigest()
+            s.commit()
+            return True
 
     def get_meta(self, key: str, default: str = "") -> str:
         with self.session() as s:
@@ -6988,6 +7014,53 @@ class Database:
                 Task.status)).all()
             return {status: count for status, count in rows}
 
+    def cancel_task(self, task_id: int, reason: str = "") -> bool:
+        """Cancel a queued/running task (persisted). Returns True if changed."""
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if not t or t.status in ("done", "dead", "cancelled"):
+                return False
+            t.status = "cancelled"
+            if reason:
+                t.error = reason[:4000]
+            t.worker = None
+            t.updated_at = _now()
+            run = s.execute(select(TaskRun).where(
+                TaskRun.task_id == task_id,
+                TaskRun.status == "started").order_by(TaskRun.id.desc())).scalars().first()
+            if run:
+                run.status = "cancelled"
+                run.finished_at = _now()
+            s.commit()
+            return True
+
+    def list_dead_tasks(self, queue: str | None = None,
+                        limit: int = 100) -> list[dict]:
+        """List dead-letter tasks (exhausted retries), newest first."""
+        with self.session() as s:
+            q = select(Task).where(Task.status == "dead")
+            if queue:
+                q = q.where(Task.queue == queue)
+            rows = s.execute(q.order_by(Task.updated_at.desc()).limit(
+                limit)).scalars().all()
+            return [{"id": t.id, "name": t.name, "queue": t.queue,
+                     "attempts": t.attempts, "max_attempts": t.max_attempts,
+                     "error": t.error, "updated_at": t.updated_at}
+                    for t in rows]
+
+    def requeue_task(self, task_id: int) -> bool:
+        """Replay a dead-letter task by returning it to the queued state."""
+        with self.session() as s:
+            t = s.get(Task, task_id)
+            if not t or t.status != "dead":
+                return False
+            t.status = "queued"
+            t.attempts = 0
+            t.worker = None
+            t.updated_at = _now()
+            s.commit()
+            return True
+
     def add_schedule(self, name: str, cron: str, task_name: str,
                      payload: dict | None = None, next_run: str | None = None) -> int:
         import json as _json
@@ -7023,6 +7096,46 @@ class Database:
                 r.last_run = _now()
                 r.next_run = next_run
                 s.commit()
+
+    def get_schedule(self, name: str) -> dict | None:
+        with self.session() as s:
+            r = s.execute(select(Schedule).where(
+                Schedule.name == name)).scalar_one_or_none()
+            if not r:
+                return None
+            import json as _json
+            return {"id": r.id, "name": r.name, "cron": r.cron,
+                    "task_name": r.task_name,
+                    "payload": _json.loads(r.payload or "{}"),
+                    "enabled": r.enabled, "last_run": r.last_run,
+                    "next_run": r.next_run}
+
+    def delete_schedule(self, name: str) -> bool:
+        with self.session() as s:
+            r = s.execute(select(Schedule).where(
+                Schedule.name == name)).scalar_one_or_none()
+            if not r:
+                return False
+            s.delete(r)
+            s.commit()
+            return True
+
+    def due_schedules(self, now_iso: str | None = None) -> list[dict]:
+        """Enabled schedules whose next_run is due (null next_run = due now)."""
+        now = now_iso or _now()
+        with self.session() as s:
+            rows = s.execute(select(Schedule).where(
+                Schedule.enabled.is_(True))).scalars().all()
+            out = []
+            for r in rows:
+                if r.next_run is None or r.next_run <= now:
+                    import json as _json
+                    out.append({"id": r.id, "name": r.name,
+                                "task_name": r.task_name,
+                                "cron": r.cron,
+                                "payload": _json.loads(r.payload or "{}"),
+                                "next_run": r.next_run})
+            return out
 
     # ---- Phase 8: SSO / WebAuthn ----
     def set_sso_config(self, provider: str, kind: str, config: dict) -> int:

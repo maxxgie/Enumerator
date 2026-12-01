@@ -1113,3 +1113,24 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 - Module-specific ASCII mascot animations (recon/crawler/dns/security/report/worker) with smooth frame animation and live stats: current module, elapsed, items, discoveries, findings, errors.
 - Auto start/stop across workflows, workers, crawler, intelligence collection, and reports; plain no-ANSI fallback for CI/non-TTY (`ENUMERATOR_ACTIVITY=0|1`).
 - `scanner/cli/activity.py`; `tests/test_activity.py` (7 tests).
+
+## Analysis modules in workflow + dashboard (specs 02/05/06/07/08/09/10/11/12)
+
+Batch-safe analysis steps now run in the workflow pipeline and appear on the
+dashboard. All are offline and operate on already-collected data (no active
+testing, no `--authorize` needed):
+
+- `api` — discover API endpoints from crawl/JS evidence (`ApiTestingEngine.discover`).
+- `access` — rebuild the role/endpoint permission matrix (`AccessTestingEngine`).
+- `http` — analyze HTTP observations for the latest crawl job (`HttpAnalysisEngine`).
+- `js` — analyze collected JavaScript for the latest crawl job (`JsAnalyzer`).
+
+New dashboard pages: `http`, `js`, `access`, `auth`, `vuln`, `browser`,
+`validate`. New presets: `api-app`; `full` now includes the analysis modules.
+
+CLI dispatch fix: `tech`, `kb`, `dashboard`, `analytics`, `quality` are now in
+the `__main__` known-command set (previously registered but not dispatched).
+
+Tests: `tests/test_spec_wiring.py` (modules, deps, pages, CLI registration,
+offline-safe runners). `scanner/workflow/workflows.py`,
+`scanner/reporting/dashboard.py`, `scanner/cli/catalog.py`, `scanner/main.py`.

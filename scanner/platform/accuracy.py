@@ -52,11 +52,27 @@ class Baseline:
         return False
 
 
+DEFAULT_WEIGHTS = {
+    "vulnerable": 8.0,
+    "needs_manual_verification": 5.0,
+    "no_fingerprint_match": 0.0,
+    "high": 1.0,
+    "medium": 0.7,
+    "low": 0.4,
+    "tls_valid": 1.5,
+    "wildcard": -2.0,
+    "criticality": 0.5,
+    "validated": 2.0,
+}
+
+
 class AccuracyScorer:
     """Adjust status/confidence using a baseline and multi-signal evidence."""
 
-    def __init__(self, baseline: Baseline | None = None):
+    def __init__(self, baseline: Baseline | None = None,
+                 weights: dict | None = None):
         self.baseline = baseline
+        self.weights = {**DEFAULT_WEIGHTS, **(weights or {})}
 
     def score(self, result: dict) -> dict:
         status = result.get("status", "no_fingerprint_match")
@@ -85,14 +101,24 @@ class AccuracyScorer:
 
         return {"status": status, "confidence": confidence,
                 "reasons": reasons,
-                "risk_score": self._risk(status, confidence)}
+                "risk_score": self._risk(status, confidence, result)}
 
-    @staticmethod
-    def _risk(status: str, confidence: str) -> float:
-        base = {"vulnerable": 8.0, "needs_manual_verification": 5.0,
-                "no_fingerprint_match": 0.0}.get(status, 0.0)
-        mult = {"high": 1.0, "medium": 0.7, "low": 0.4}.get(confidence, 0.5)
-        return round(base * mult, 2)
+    def _risk(self, status: str, confidence: str,
+              result: dict | None = None) -> float:
+        w = self.weights
+        score = w.get(status, 0.0) * w.get(confidence, 0.5)
+        r = result or {}
+        tls = r.get("tls") or {}
+        if isinstance(tls, dict) and tls.get("valid"):
+            score += w.get("tls_valid", 0.0)
+        if self.baseline is not None and self.baseline.is_wildcard(r):
+            score += w.get("wildcard", 0.0)
+        crit = r.get("criticality")
+        if isinstance(crit, (int, float)) and not isinstance(crit, bool):
+            score += w.get("criticality", 0.0) * crit
+        if r.get("validated"):
+            score += w.get("validated", 0.0)
+        return round(max(0.0, score), 2)
 
 
 async def second_pass(results: list[dict], verifier,

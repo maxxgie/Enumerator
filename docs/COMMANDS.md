@@ -584,3 +584,19 @@ Environment variables:
 | `parameters dangerous --program 1` | List high-risk parameters |
 | `parameters stats --program 1` | Parameter counts by risk/location/category |
 | `parameters export --program 1 --out params.json` | Export parameter intelligence |
+
+## Analysis workflow modules (specs 05-12)
+
+`workflow run` now includes batch-safe analysis modules that process
+already-collected data offline (no active testing):
+
+| Module | Purpose |
+|--------|---------|
+| `api` | Discover API endpoints from crawl/JS evidence |
+| `access` | Rebuild role/endpoint permission matrix |
+| `http` | Analyze HTTP observations (latest crawl job) |
+| `js` | Analyze collected JavaScript (latest crawl job) |
+
+Presets: `api-app` (recon→crawl→api→access→http→js→report); `full` includes
+these. Dashboard pages added: `http`, `js`, `access`, `auth`, `vuln`,
+`browser`, `validate`. See `docs/FEATURES.md`.

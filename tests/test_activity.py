@@ -1,72 +1,83 @@
-"""Tests for the animated terminal activity system."""
+"""Tests for the animated active-work indicator (``>`` -> ``>>`` -> ``>>>``)."""
 
 from __future__ import annotations
 
 import time
 
-from scanner.cli.activity import Activity, family_for
+from scanner.cli.activity import Activity
 
 
-def test_family_for_maps_modules():
-    assert family_for("recon") == "recon"
-    assert family_for("crawl") == "crawler"
-    assert family_for("dns") == "dns"
-    assert family_for("security") == "security"
-    assert family_for("takeover") == "security"
-    assert family_for("report") == "report"
-    assert family_for("worker") == "worker"
-    assert family_for("unknown") == "generic"
-    assert family_for("") == "generic"
-    assert family_for("preset:quick") == "generic"
-
-
-def test_plain_mode_emits_no_ansi(capsys):
-    with Activity("recon", enabled=False) as act:
-        act.bump(items=3, discoveries=5, findings=1, errors=2)
+def test_start_emits_module_marker(capsys):
+    with Activity("recon"):
+        pass
     out = capsys.readouterr().out
-    assert "\033" not in out
-    assert "recon" in out
-    assert "started" in out
-    assert "done" in out
+    assert ">>>recon" in out
+    assert "<<<recon" in out
 
 
-def test_plain_mode_reports_real_stats(capsys):
-    with Activity("crawl", total=10, enabled=False) as act:
+def test_set_module_emits_marker(capsys):
+    with Activity("recon") as act:
+        act.set_module("crawl")
+    out = capsys.readouterr().out
+    assert ">>>recon" in out
+    assert ">>>crawl" in out
+    assert "<<<crawl" in out  # stop reports the latest module
+
+
+def test_not_animated_without_tty():
+    # pytest captures stdout (not a TTY) -> static mode.
+    act = Activity("recon")
+    assert act.animated is False
+
+
+def test_complete_and_fail_markers(capsys):
+    with Activity("recon") as act:
+        act.complete()
+    assert "<<<recon ok" in capsys.readouterr().out
+
+    with Activity("recon") as act:
+        act.fail("boom")
+    out = capsys.readouterr().out
+    assert "<<<recon failed: boom" in out
+
+
+def test_stats_tracked_silently(capsys):
+    with Activity("crawl", total=10) as act:
         act.bump(items=4, discoveries=7, findings=2)
         act.apply_result({"pages": 6, "js_files": 9, "findings": 3})
+        assert act.stats.items == 10
+        assert act.stats.discoveries == 16
+        assert act.stats.findings == 5
+    # only the start/stop markers are printed, no stats
     out = capsys.readouterr().out
-    # items 4 + 6 pages = 10 of 10; discoveries 7 + 9 = 16; findings 2 + 3 = 5
-    assert "items=10/10" in out
-    assert "discoveries=16" in out
-    assert "findings=5" in out
+    assert "items" not in out
 
 
-def test_stats_start_at_zero():
-    act = Activity("recon", enabled=False)
-    assert act.stats.items == 0
-    assert act.stats.discoveries == 0
-    assert act.stats.findings == 0
-    assert act.stats.errors == 0
+def test_static_mode_uses_no_carriage_return(capsys):
+    with Activity("recon", enabled=False):
+        pass
+    out = capsys.readouterr().out
+    assert ">>>recon" in out
+    assert "\r" not in out  # static mode never rewrites the line
 
 
-def test_apply_result_ignores_non_dict():
-    act = Activity("recon", enabled=False)
-    act.apply_result(["not", "a", "dict"])  # type: ignore[arg-type]
-    assert act.stats.items == 0
+def test_animated_cycles_prefix(capsys):
+    act = Activity("recon", enabled=True, fps=60.0)
+    with act:
+        assert act.animated is True
+        time.sleep(0.12)  # several frames at 60fps
+    out = capsys.readouterr().out
+    # animation rewrote the line in place with growing ``>`` prefixes
+    assert "\r" in out
+    assert "recon" in out
+    assert act._thread is None  # thread joined on stop
 
 
-def test_animated_thread_starts_and_stops():
-    act = Activity("security", enabled=True, fps=20.0)
-    act.start()
-    assert act.animated is True
-    time.sleep(0.05)
-    act.bump(items=1, findings=1)
-    act.stop()
-    assert act._thread is None
-
-
-def test_context_manager_stops_thread():
-    with Activity("report", enabled=True, fps=20.0) as act:
-        act.bump(items=2)
-        assert act._thread is not None
-    assert act._thread is None
+def test_set_state_rejects_unknown():
+    act = Activity("recon")
+    try:
+        act.set_state("nonsense")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")

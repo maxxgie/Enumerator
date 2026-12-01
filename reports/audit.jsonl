@@ -10699,3 +10699,91 @@
 {"ts": "2026-11-30T19:10:45.874926+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "89f3c8fbf4c0b919b5fced08ddb870af87e162f932a3213f1dd2aa439ef8e8b2", "encrypted": false}
 {"ts": "2026-11-30T19:10:50.903552+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "screenshot", "sha256": "823ceb99fcef5252333ede1b2202341c3b287b6d47571963e6b0ddf393a24f82", "encrypted": true}
 {"ts": "2026-11-30T19:11:34.051015+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "note", "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "encrypted": true}
+{"ts": "2026-12-01T00:49:27.741435+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 126, "confidence": 0.8}
+{"ts": "2026-12-01T00:49:27.783409+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T00:49:32.563095+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T00:49:32.608914+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T00:49:45.728351+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 212, "confidence": 0.55}
+{"ts": "2026-12-01T00:49:45.872152+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T00:49:48.830290+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T00:49:48.869938+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T00:49:48.914543+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 0, "confidence": 0.5}
+{"ts": "2026-12-01T00:49:55.508599+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T00:51:44.413708+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 126, "confidence": 0.8}
+{"ts": "2026-12-01T00:51:44.447922+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T00:51:46.213738+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T00:51:46.264539+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T00:51:46.304816+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 0, "confidence": 0.55}
+{"ts": "2026-12-01T00:51:46.414356+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T00:51:48.270556+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T00:51:48.302900+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T00:52:06.156254+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T00:52:10.802174+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:02:05.980766+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 126, "confidence": 0.8}
+{"ts": "2026-12-01T01:02:06.015850+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T01:02:07.914153+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T01:02:07.959706+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T01:02:08.005806+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 0, "confidence": 0.55}
+{"ts": "2026-12-01T01:02:08.130732+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T01:02:10.095863+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T01:02:10.133557+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T01:02:22.792160+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T01:02:27.339309+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:05:58.573500+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 126, "confidence": 0.8}
+{"ts": "2026-12-01T01:05:58.609699+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T01:06:00.503783+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T01:06:00.539288+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T01:06:00.574236+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 0, "confidence": 0.55}
+{"ts": "2026-12-01T01:06:00.691654+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T01:06:02.540834+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T01:06:02.585839+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T01:06:15.215176+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T01:06:20.043821+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:14:07.999430+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-12-01T01:14:08.092875+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T01:14:10.664443+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T01:14:10.723435+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T01:14:20.194005+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 212, "confidence": 0.55}
+{"ts": "2026-12-01T01:14:20.300042+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T01:14:22.480507+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T01:14:22.515185+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T01:14:43.692319+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T01:14:55.105104+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:30:55.085591+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-12-01T01:30:55.706905+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T01:31:08.691919+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T01:31:08.744053+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T01:31:08.806341+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 0, "confidence": 0.55}
+{"ts": "2026-12-01T01:31:09.024845+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T01:31:14.269422+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T01:31:14.313767+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T01:32:00.767767+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T01:32:20.300019+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:42:03.086623+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 0, "confidence": 0.8}
+{"ts": "2026-12-01T01:42:03.146547+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T01:42:05.175395+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T01:42:05.207061+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T01:42:05.239619+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 0, "confidence": 0.55}
+{"ts": "2026-12-01T01:42:05.359320+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T01:42:07.360071+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T01:42:07.393968+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T01:42:20.953380+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T01:42:25.745840+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:49:20.689795+00:00", "event": "recon_source", "kind": "crtsh", "query": "crypto.com", "found": 126, "confidence": 0.8}
+{"ts": "2026-12-01T01:49:20.732798+00:00", "event": "recon_source", "kind": "anubis", "query": "crypto.com", "found": 0, "confidence": 0.7}
+{"ts": "2026-12-01T01:49:22.919449+00:00", "event": "recon_source", "kind": "rapiddns", "query": "crypto.com", "found": 48, "confidence": 0.65}
+{"ts": "2026-12-01T01:49:22.964361+00:00", "event": "recon_source", "kind": "bufferover", "query": "crypto.com", "found": 0, "confidence": 0.65}
+{"ts": "2026-12-01T01:49:23.012735+00:00", "event": "recon_source", "kind": "wayback", "query": "crypto.com", "found": 0, "confidence": 0.55}
+{"ts": "2026-12-01T01:49:23.122645+00:00", "event": "recon_source", "kind": "urlscan", "query": "crypto.com", "found": 2, "confidence": 0.7}
+{"ts": "2026-12-01T01:49:25.157816+00:00", "event": "recon_source", "kind": "hackertarget", "query": "crypto.com", "found": 50, "confidence": 0.6}
+{"ts": "2026-12-01T01:49:25.196973+00:00", "event": "recon_source", "kind": "dns_history", "query": "crypto.com", "found": 0, "confidence": 0.6}
+{"ts": "2026-12-01T01:49:38.279650+00:00", "event": "recon_source", "kind": "local_cache", "query": "crypto.com", "found": 310, "confidence": 0.5}
+{"ts": "2026-12-01T01:49:42.966882+00:00", "event": "recon_source", "kind": "cloud", "query": "crypto.com", "found": 93, "confidence": 0.75}
+{"ts": "2026-12-01T01:52:39.257819+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "parameter", "sha256": "2673585f3b6a3a45c0a6f71c6189dfb72ef48c2b33f8d9449477eeb7fefc1101", "encrypted": true}
+{"ts": "2026-12-01T01:53:21.655806+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "d7fdf42dd816cc74a27b05331110463f8d459ff6287913ab433e295a90673994", "encrypted": true}
+{"ts": "2026-12-01T01:53:26.735824+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "log", "sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e", "encrypted": false}
+{"ts": "2026-12-01T01:53:26.803961+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 2, "kind": "log", "sha256": "16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4", "encrypted": false}
+{"ts": "2026-12-01T01:53:31.989961+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "proof", "sha256": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5", "encrypted": false}
+{"ts": "2026-12-01T01:53:37.654435+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "request", "sha256": "89f3c8fbf4c0b919b5fced08ddb870af87e162f932a3213f1dd2aa439ef8e8b2", "encrypted": false}
+{"ts": "2026-12-01T01:53:42.619623+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "screenshot", "sha256": "823ceb99fcef5252333ede1b2202341c3b287b6d47571963e6b0ddf393a24f82", "encrypted": true}
+{"ts": "2026-12-01T01:53:48.038714+00:00", "event": "evidence_added", "program_id": 1, "evidence_id": 1, "kind": "note", "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", "encrypted": true}

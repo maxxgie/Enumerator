@@ -137,7 +137,6 @@ authorization:
   actions:
   - scan
   - ports
-  - crawl
   expires: null
   max_depth: 5
 api:

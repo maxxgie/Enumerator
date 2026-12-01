@@ -49,7 +49,11 @@ class InteractiveWorkflow:
         nothing is fabricated.
         """
         with display.activity(module, total=total) as act:
-            result = fn()
+            try:
+                result = fn()
+            except Exception as exc:
+                act.fail(str(exc))
+                raise
             if isinstance(result, dict):
                 act.apply_result(result)
             return result
@@ -443,6 +447,7 @@ class InteractiveWorkflow:
                         "failed": "failed", "blocked": "blocked"}.get(
                             row["status"], row["status"])
                 act.set_module(row["module"])
+                act.set_task(row["module"])
                 act.bump(items=1)
                 if isinstance(row.get("result"), dict):
                     act.apply_result(row["result"])
@@ -452,6 +457,10 @@ class InteractiveWorkflow:
                     display.console.print(
                         f"  [bold]{row['module']}[/bold]: {mark} "
                         f"{row.get('error') or ''}")
+            if any(r["status"] in ("failed", "blocked") for r in results):
+                act.fail("one or more modules failed")
+            else:
+                act.complete()
 
         failed = [r for r in results if r["status"] in ("failed", "blocked")]
         store.finish(run_id, "failed" if failed else "completed")

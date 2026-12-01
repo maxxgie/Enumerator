@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 
-from .display import error
+from .display import console, error
 
 
 def ask(label: str, default: str = "", input_func: Callable[[], str] = input) -> str:
     suffix = f" [{default}]" if default else ""
+    console.print(f"[cyan]{label}{suffix}:[/cyan] ", end="")
+    with contextlib.suppress(Exception):
+        console.file.flush()
     try:
         value = input_func().strip()
     except (EOFError, KeyboardInterrupt):

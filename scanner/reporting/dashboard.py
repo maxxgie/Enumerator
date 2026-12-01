@@ -28,6 +28,7 @@ PAGES: dict[str, tuple[str, str]] = {
     "endpoints": ("Endpoints", "scan:read"),
     "technologies": ("Technologies", "scan:read"),
     "apis": ("APIs", "scan:read"),
+    "parameters": ("Parameters", "scan:read"),
     "findings": ("Findings", "scan:read"),
     "evidence": ("Evidence", "scan:read"),
     "reports": ("Reports", "report:read"),
@@ -151,6 +152,10 @@ def _apis(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_api_endpoints(program_id, limit=100000)
 
 
+def _parameters(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    return db.list_parameter_intel(program_id, limit=100000)
+
+
 def _findings(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_findings(limit=100000, program_id=program_id)
 
@@ -188,6 +193,7 @@ _BUILDERS: dict[str, Callable[..., list[dict]]] = {
     "endpoints": _endpoints,
     "technologies": _technologies,
     "apis": _apis,
+    "parameters": _parameters,
     "findings": _findings,
     "evidence": _evidence,
     "reports": _reports,

@@ -1452,3 +1452,90 @@ def quality_hold(action: str, program_id: int | None, asset_value: str | None,
         ok = database.remove_legal_hold(hold_id)
         console.print(f"hold {hold_id} removed" if ok else "not found")
     _close(database)
+
+
+@click.group()
+def parameters() -> None:
+    """Parameter intelligence: collect, classify, and prioritise (phase 1)."""
+
+
+@parameters.command("collect")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--config", "config_path", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def parameters_collect(program_id: int, config_path: str, db: str) -> None:
+    """Collect and classify parameters from existing crawl/API/JS records."""
+    from ..platform.param_intel import ParameterIntelligenceEngine
+    database = _database(db)
+    try:
+        cfg = load_config(config_path).model_dump()
+        engine = ParameterIntelligenceEngine.for_program(database, program_id, cfg)
+        result = engine.run()
+        console.print_json(json.dumps(result, default=str))
+    finally:
+        _close(database)
+
+
+@parameters.command("list")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--risk", default=None)
+@click.option("--location", default=None)
+@click.option("--category", default=None)
+@click.option("--db", default="scanner.db")
+def parameters_list(program_id: int, risk: str | None, location: str | None,
+                    category: str | None, db: str) -> None:
+    """List stored parameters (filter by risk/location/category)."""
+    database = _database(db)
+    try:
+        rows = database.list_parameter_intel(
+            program_id, risk=risk, location=location, category=category)
+        for r in rows:
+            console.print(
+                f"{r['risk']:<7} {r['category']:<10} {r['location']:<7} "
+                f"{r['method']:<5} {r['name']:<20} {r['endpoint']}")
+    finally:
+        _close(database)
+
+
+@parameters.command("dangerous")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def parameters_dangerous(program_id: int, db: str) -> None:
+    """List high-risk (dangerous) parameters only."""
+    database = _database(db)
+    try:
+        rows = database.list_parameter_intel(program_id, risk="high")
+        for r in rows:
+            console.print(
+                f"{r['category']:<10} {r['name']:<20} {r['endpoint']}")
+    finally:
+        _close(database)
+
+
+@parameters.command("stats")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def parameters_stats(program_id: int, db: str) -> None:
+    """Show parameter counts by risk, category, and location."""
+    database = _database(db)
+    try:
+        console.print_json(json.dumps(
+            database.parameter_intel_stats(program_id), default=str))
+    finally:
+        _close(database)
+
+
+@parameters.command("export")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--out", "out_dir", default=None)
+@click.option("--db", default="scanner.db")
+def parameters_export(program_id: int, out_dir: str | None, db: str) -> None:
+    """Write a parameter intelligence report (JSON + Markdown)."""
+    from ..reporting.report import Report
+    database = _database(db)
+    try:
+        paths = Report(out_dir or "reports").save_parameter_report(
+            database, program_id, out_dir)
+        console.print_json(json.dumps(paths, default=str))
+    finally:
+        _close(database)

@@ -232,6 +232,24 @@ class API:
                                 {"user_id": b["user_id"],
                                  "role": b.get("role", "researcher")})
             return 201, {"id": mid}
+        if method == "GET" and path == "/api/parameters":
+            pid = int((query.get("program_id") or ["0"])[0])
+            risk = (query.get("risk") or [None])[0]
+            location = (query.get("location") or [None])[0]
+            category = (query.get("category") or [None])[0]
+            return 200, {"parameters": self.db.list_parameter_intel(
+                pid, risk=risk, location=location, category=category)}
+        if method == "GET" and path == "/api/parameters/stats":
+            pid = int((query.get("program_id") or ["0"])[0])
+            return 200, self.db.parameter_intel_stats(pid)
+        if method == "POST" and path == "/api/parameters/collect":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..platform.param_intel import ParameterIntelligenceEngine
+            b = body or {}
+            engine = ParameterIntelligenceEngine.for_program(
+                self.db, int(b["program_id"]))
+            return 200, {"result": engine.run()}
         if method == "GET" and path == "/api/stats":
             return 200, self.db.stats()
         if method == "GET" and path == "/api/severity":
@@ -1740,6 +1758,28 @@ def create_app(db: Database, auth, audit=None,
     def crawler_stats(program_id: int = Query(...),
                       user=Depends(require_key)):
         return {"stats": db.crawler_stats(program_id)}
+
+    @app.get("/api/parameters")
+    def parameters(program_id: int = Query(...),
+                   risk: str | None = Query(default=None),
+                   location: str | None = Query(default=None),
+                   category: str | None = Query(default=None),
+                   user=Depends(require_key)):
+        return {"parameters": db.list_parameter_intel(
+            program_id, risk=risk, location=location, category=category)}
+
+    @app.get("/api/parameters/stats")
+    def parameters_stats(program_id: int = Query(...),
+                         user=Depends(require_key)):
+        return db.parameter_intel_stats(program_id)
+
+    @app.post("/api/parameters/collect")
+    def parameters_collect(body: dict,
+                           user=Depends(require_perm("scan:run"))):
+        from .param_intel import ParameterIntelligenceEngine
+        engine = ParameterIntelligenceEngine.for_program(
+            db, int(body["program_id"]))
+        return {"result": engine.run()}
 
     @app.post("/api/crawler/run")
     async def crawler_run(body: dict, user=Depends(require_perm("scan:run"))):

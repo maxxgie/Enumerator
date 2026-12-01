@@ -253,6 +253,17 @@ async def reporting(ctx: WorkflowContext) -> dict:
     return {"reports": saved, "dashboard": dash, "findings": len(findings)}
 
 
+async def parameters(ctx: WorkflowContext) -> dict:
+    db, pid = ctx.db, ctx.program_id
+    from ..platform.param_intel import ParameterIntelligenceEngine
+    engine = ParameterIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
+    stats = engine.run()
+    return {"collected": stats.get("collected", 0),
+            "total": stats.get("total", 0),
+            "by_risk": stats.get("by_risk", {}),
+            "findings_created": stats.get("findings_created", 0)}
+
+
 async def security(ctx: WorkflowContext) -> dict:
     from ..security import run_security_checks
     db, pid = ctx.db, ctx.program_id
@@ -281,5 +292,7 @@ MODULES = [
                ["recon"], takeover),
     ModuleSpec("security", "Run selectable security checks against stored assets.",
                ["recon"], security),
+    ModuleSpec("parameters", "Classify and prioritise parameters from stored data.",
+               ["recon"], parameters),
     ModuleSpec("report", "Render reports from the database.", ["recon"], reporting),
 ]

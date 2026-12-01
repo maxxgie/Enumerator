@@ -14,7 +14,7 @@ def _db():
 
 
 def test_schema_version_is_30():
-    assert SCHEMA_VERSION == "30"
+    assert SCHEMA_VERSION == "31"
 
 
 def test_normalize_canonical():

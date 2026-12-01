@@ -28,13 +28,13 @@ def _seed(db, pid):
 
 
 def test_schema_unchanged():
-    assert SCHEMA_VERSION == "30"
+    assert SCHEMA_VERSION == "31"
 
 
 def test_pages_registry_complete():
     for name in ("overview", "programs", "assets", "recon", "endpoints",
                  "technologies", "apis", "findings", "evidence", "reports",
-                 "kb", "settings"):
+                 "kb", "settings", "parameters"):
         assert name in PAGES
 
 

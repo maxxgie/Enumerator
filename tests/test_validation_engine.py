@@ -41,7 +41,7 @@ def _make_candidate(db, pid, probes=None):
 
 
 def test_schema_version_is_22():
-    assert SCHEMA_VERSION == "30"
+    assert SCHEMA_VERSION == "31"
 
 
 def test_candidate_to_confirmed_integration():

@@ -97,4 +97,24 @@ engines (additive only):
 
 - `python -m compileall -q scanner tests`
 - `python -m pytest -q` → all green (existing suite plus operator CLI tests)
-- Existing `scan`, `network`, `email`, `asset`, `js`, `http`, `api`, `access`, `auth`, `vuln`, `validate`, and `browser` command groups still load.
+- Existing `scan`, `network`, `email`, `asset`, `js`, `http`, `api`, `access`, `auth`, `vuln`, `validate`, and `browser` command groups still load.## Animated Activity System
+
+Long-running operations render a smooth, module-specific ASCII mascot animation
+with live statistics instead of an idle terminal.
+
+- `scanner/cli/activity.py` — `Activity` context manager and mascot frames.
+  Families: recon (radar), crawler (spider), dns (globe), security (shield),
+  report (document), worker (bot), generic. Frames animate at ~8 fps.
+- Live stats: current module, elapsed time (real monotonic clock), items
+  processed, discoveries, findings, errors/retries. Every value is supplied by
+  the caller from the running process (module results, worker counters, engine
+  return values); nothing is fabricated.
+- Auto start/stop: `display.activity(...)` wraps workflows (`run_modules`),
+  the worker loop, crawler, recon, DNS, web/email/network intelligence, asset
+  enrichment, takeover, scoring, and report/dashboard generation.
+- Graceful degradation: on CI / non-TTY / `TERM=dumb` it prints plain
+  start/finish lines with the same real stats and no escape codes. Force with
+  `ENUMERATOR_ACTIVITY=0` (plain) or `=1` (animate on a TTY).
+- `tests/test_activity.py` — 7 tests (family mapping, plain mode, real stats,
+  zero defaults, animated thread lifecycle).
+

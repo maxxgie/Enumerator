@@ -42,12 +42,25 @@ class InteractiveWorkflow:
         scope.enforce(self._root())
         return scope
 
+    def _activity_call(self, module: str, fn, *, total: int | None = None):
+        """Run ``fn`` under an animated activity display.
+
+        Real counts from the returned result are folded into the live stats;
+        nothing is fabricated.
+        """
+        with display.activity(module, total=total) as act:
+            result = fn()
+            if isinstance(result, dict):
+                act.apply_result(result)
+            return result
+
     def recon(self, mode: str = "passive") -> dict:
         from ..platform.recon_intel import ReconEngine
         self._guard_scope()
         engine = ReconEngine.for_program(self.db, self.engagement.program_id,
                                          self.cfg_dict)
-        out = asyncio.run(engine.run(self._root(), mode=mode))
+        out = self._activity_call(
+            "recon", lambda: asyncio.run(engine.run(self._root(), mode=mode)))
         display.success(
             f"recon {mode}: {out.get('assets', 0)} asset(s), "
             f"{out.get('results', 0)} result(s)")
@@ -62,8 +75,9 @@ class InteractiveWorkflow:
         engine = ReconEngine.for_program(
             self.db, self.engagement.program_id,
             {**self.cfg_dict, "recon_enabled_sources": [kind],
-             "recon_disabled_sources": []})
-        out = asyncio.run(engine.run(self._root(), mode="passive"))
+              "recon_disabled_sources": []})
+        out = self._activity_call(
+            "recon", lambda: asyncio.run(engine.run(self._root(), mode="passive")))
         display.success(f"recon source {kind}: {out.get('assets', 0)} asset(s)")
         return out
 
@@ -72,7 +86,8 @@ class InteractiveWorkflow:
         self._guard_scope()
         engine = CrawlerEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
-        out = asyncio.run(engine.crawl(self._root(), max_pages=max_pages))
+        out = self._activity_call(
+            "crawl", lambda: asyncio.run(engine.crawl(self._root(), max_pages=max_pages)))
         display.success(
             f"crawl: {out.get('pages', 0)} page(s), "
             f"{out.get('params', 0)} parameter(s)")
@@ -87,7 +102,8 @@ class InteractiveWorkflow:
             return {}
         engine = CrawlerEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
-        out = asyncio.run(engine.resume(int(jobs[0]["id"])))
+        out = self._activity_call(
+            "crawl", lambda: asyncio.run(engine.resume(int(jobs[0]["id"]))))
         display.success(f"crawl resumed: {out.get('pages', 0)} page(s)")
         return out
 
@@ -126,7 +142,8 @@ class InteractiveWorkflow:
         self._guard_scope()
         engine = AssetIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
-        out = asyncio.run(engine.enrich(self._root()))
+        out = self._activity_call(
+            "intelligence", lambda: asyncio.run(engine.enrich(self._root())))
         display.success(
             f"asset enrichment: {out.get('assets', 0)} asset(s), "
             f"{out.get('relations', 0)} relation(s)")
@@ -136,7 +153,8 @@ class InteractiveWorkflow:
         from ..platform.dns_intel import DNSEngine
         self._guard_scope()
         engine = DNSEngine(self.db, self.engagement.program_id)
-        out = asyncio.run(engine.collect(self._root()))
+        out = self._activity_call(
+            "dns", lambda: asyncio.run(engine.collect(self._root())))
         display.success(f"DNS intelligence collected for {self._root()}")
         return out
 
@@ -145,7 +163,8 @@ class InteractiveWorkflow:
         self._guard_scope()
         engine = WebContentIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
-        out = asyncio.run(engine.collect(self._root()))
+        out = self._activity_call(
+            "web", lambda: asyncio.run(engine.collect(self._root())))
         display.success(f"web intelligence collected for {self._root()}")
         return out
 
@@ -154,7 +173,8 @@ class InteractiveWorkflow:
         self._guard_scope()
         engine = EmailIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
-        out = asyncio.run(engine.collect(self._root()))
+        out = self._activity_call(
+            "email", lambda: asyncio.run(engine.collect(self._root())))
         display.success(f"email intelligence collected for {self._root()}")
         return out
 
@@ -166,7 +186,8 @@ class InteractiveWorkflow:
             raise PermissionError("authorization does not cover port scanning")
         engine = NetworkScanner.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
-        out = asyncio.run(engine.collect(self._root()))
+        out = self._activity_call(
+            "network", lambda: asyncio.run(engine.collect(self._root())))
         display.success(f"network intelligence collected for {self._root()}")
         return out
 
@@ -183,9 +204,11 @@ class InteractiveWorkflow:
         scope = Scope.from_config(cfg)
         fpdb = FingerprintDB.from_config(cfg)
         from ..main import scan_root
-        results = asyncio.run(scan_root(
-            self._root(), cfg, scope, fpdb, audit, report, metrics,
-            cfg["settings"].get("resume", True), None, out_dir))
+        results = self._activity_call(
+            "takeover",
+            lambda: asyncio.run(scan_root(
+                self._root(), cfg, scope, fpdb, audit, report, metrics,
+                cfg["settings"].get("resume", True), None, out_dir)))
         display.success(f"takeover workflow: {len(results)} result(s)")
         return results
 
@@ -193,15 +216,18 @@ class InteractiveWorkflow:
         from ..platform.intelligence import IntelStore
         store = IntelStore.for_program(self.db, self.engagement.program_id,
                                        self.cfg_dict)
+        targets = self.db.list_targets(self.engagement.program_id)[:20]
         scores = []
-        for target in self.db.list_targets(self.engagement.program_id)[:20]:
-            scores.append(store.score(target["value"]))
+        with display.activity("intelligence", total=len(targets)) as act:
+            for target in targets:
+                scores.append(store.score(target["value"]))
+                act.bump(items=1, discoveries=len(scores))
         display.success(f"scored {len(scores)} asset(s)")
         return {"scores": scores}
 
     def dashboard(self) -> str:
         path = str(Path(self.engagement.report_dir) / "dashboard.html")
-        out = web.save(self.db, path)
+        out = self._activity_call("report", lambda: web.save(self.db, path))
         display.success(f"dashboard written to {out}")
         return out
 
@@ -237,7 +263,8 @@ class InteractiveWorkflow:
             }, indent=2), encoding="utf-8")
             out = str(path)
         else:
-            out = save_report(report, str(path), fmt)
+            out = self._activity_call(
+                "report", lambda: save_report(report, str(path), fmt))
         display.success(f"{fmt} report written to {out}")
         return out
 
@@ -247,8 +274,9 @@ class InteractiveWorkflow:
 
     def executive(self) -> str:
         report = Report(self.engagement.report_dir)
-        path = report.save_executive(
-            self.engagement.roots, [], 0.0)
+        path = self._activity_call(
+            "report",
+            lambda: report.save_executive(self.engagement.roots, [], 0.0))
         display.success(f"executive report written to {path}")
         return path
 
@@ -302,7 +330,14 @@ class InteractiveWorkflow:
                                    None)
 
         worker = Worker(self.db, runner)
-        processed = worker.run_until_empty(max_jobs=max_jobs)
+        processed = 0
+        with display.activity("worker", total=max_jobs) as act:
+            while processed < max_jobs:
+                if not worker.run_once():
+                    break
+                processed += 1
+                act.bump(items=1, errors=worker.failed)
+                act.note(f"processed {worker.processed}  failed {worker.failed}")
         display.success(f"worker processed {processed} job(s)")
         return processed
 
@@ -397,7 +432,7 @@ class InteractiveWorkflow:
 
         display.section(f"Run {run_id}: {', '.join(modules)}")
         results: list[dict] = []
-        with display.progress("workflow", len(modules)) as (_bar, advance):
+        with display.activity("generic", total=len(modules)) as act:
             for row in engine_run_modules(
                     self.db, self.engagement.program_id, self._root(),
                     modules, cfg, scope, audit, Metrics(), fpdb,
@@ -407,10 +442,16 @@ class InteractiveWorkflow:
                 mark = {"completed": "completed", "skipped": "skipped",
                         "failed": "failed", "blocked": "blocked"}.get(
                             row["status"], row["status"])
-                display.console.print(
-                    f"  [bold]{row['module']}[/bold]: {mark} "
-                    f"{row.get('error') or ''}")
-                advance(row["module"])
+                act.set_module(row["module"])
+                act.bump(items=1)
+                if isinstance(row.get("result"), dict):
+                    act.apply_result(row["result"])
+                if row["status"] in ("failed", "blocked"):
+                    act.bump(errors=1)
+                if not act.animated:
+                    display.console.print(
+                        f"  [bold]{row['module']}[/bold]: {mark} "
+                        f"{row.get('error') or ''}")
 
         failed = [r for r in results if r["status"] in ("failed", "blocked")]
         store.finish(run_id, "failed" if failed else "completed")

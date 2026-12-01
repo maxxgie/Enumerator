@@ -31,8 +31,8 @@ from .platform.plugins import load_custom_fingerprints, load_fingerprint_plugins
 from .platform.queue import ScanQueue, apply_speed
 from .reporting.report import Report
 from .cli.operations import (analytics, attack_paths, cloud, dashboard, evidence,
-                             findings, graphql, historical, kb, quality, reports,
-                             storage, tech, timeline)
+                             findings, graphql, historical, kb, parameters, quality,
+                             reports, storage, tech, timeline)
 from .discovery.resolver import Resolver
 from .core.scope import Scope, ProgramScope, ScopeError
 from .core.state import ScanState
@@ -3025,6 +3025,7 @@ cli.add_command(kb)
 cli.add_command(dashboard)
 cli.add_command(analytics)
 cli.add_command(quality)
+cli.add_command(parameters)
 cli.add_command(http)
 cli.add_command(network)
 cli.add_command(email)
@@ -3049,7 +3050,7 @@ if __name__ == "__main__":
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
-             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser"}
+             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

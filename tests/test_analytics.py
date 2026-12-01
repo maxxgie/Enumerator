@@ -29,7 +29,7 @@ def _seed(db, pid):
 
 
 def test_schema_version_is_29():
-    assert SCHEMA_VERSION == "30"
+    assert SCHEMA_VERSION == "31"
 
 
 def test_aggregate_stores_daily_rows():

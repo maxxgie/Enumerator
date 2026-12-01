@@ -1574,6 +1574,33 @@ class Parameter(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class ParameterIntel(Base):
+    __tablename__ = "parameter_intel"
+    __table_args__ = (
+        UniqueConstraint("program_id", "endpoint", "name", "location",
+                         name="uq_parameter_intel_program_endpoint_name_loc"),
+        Index("ix_parameter_intel_program", "program_id", "risk"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    web_url_id: Mapped[int | None] = mapped_column(
+        ForeignKey("web_urls.id"), nullable=True)
+    crawl_url_id: Mapped[int | None] = mapped_column(
+        ForeignKey("crawl_urls.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    location: Mapped[str] = mapped_column(String, default="query")
+    endpoint: Mapped[str] = mapped_column(String, default="")
+    method: Mapped[str] = mapped_column(String, default="GET")
+    datatype: Mapped[str] = mapped_column(String, default="unknown")
+    risk: Mapped[str] = mapped_column(String, default="low")
+    category: Mapped[str] = mapped_column(String, default="other")
+    source: Mapped[str] = mapped_column(String, default="crawler")
+    value_sample: Mapped[str] = mapped_column(String, default="")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class ReconSource(Base):
     __tablename__ = "recon_sources"
     __table_args__ = (Index("ix_reconsource_program", "program_id", "kind"),)
@@ -1968,7 +1995,7 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "30"
+SCHEMA_VERSION = "31"
 
 
 class Database:
@@ -4525,6 +4552,84 @@ class Database:
                      "name": r.name, "location": r.location,
                      "value_sample": r.value_sample, "source": r.source,
                      "created_at": r.created_at} for r in rows]
+
+    def record_parameter_intel(self, program_id: int, name: str,
+                               location: str = "query", endpoint: str = "",
+                               method: str = "GET", datatype: str = "unknown",
+                               risk: str = "low", category: str = "other",
+                               source: str = "crawler", value_sample: str = "",
+                               web_url_id: int | None = None,
+                               crawl_url_id: int | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(ParameterIntel).where(
+                ParameterIntel.program_id == program_id,
+                ParameterIntel.endpoint == endpoint,
+                ParameterIntel.name == name,
+                ParameterIntel.location == location)).scalar_one_or_none()
+            if row is None:
+                row = ParameterIntel(
+                    program_id=program_id, name=name, location=location,
+                    endpoint=endpoint, method=method, datatype=datatype,
+                    risk=risk, category=category, source=source,
+                    web_url_id=web_url_id, crawl_url_id=crawl_url_id)
+                s.add(row)
+            else:
+                row.method = method or row.method
+                row.datatype = datatype or row.datatype
+                row.risk = risk or row.risk
+                row.category = category or row.category
+                row.source = source or row.source
+                row.web_url_id = web_url_id
+                row.crawl_url_id = crawl_url_id
+            row.value_sample = (value_sample or "")[:200]
+            row.last_seen = _now()
+            s.commit()
+            return row.id
+
+    def list_parameter_intel(self, program_id: int, risk: str | None = None,
+                             location: str | None = None,
+                             category: str | None = None,
+                             limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ParameterIntel).where(
+                ParameterIntel.program_id == program_id)
+            if risk:
+                stmt = stmt.where(ParameterIntel.risk == risk)
+            if location:
+                stmt = stmt.where(ParameterIntel.location == location)
+            if category:
+                stmt = stmt.where(ParameterIntel.category == category)
+            rows = s.execute(stmt.order_by(ParameterIntel.id.desc())
+                             .limit(limit)).scalars().all()
+            return [self._parameter_intel_row(r) for r in rows]
+
+    @staticmethod
+    def _parameter_intel_row(r: "ParameterIntel") -> dict:
+        return {"id": r.id, "program_id": r.program_id, "name": r.name,
+                "location": r.location, "endpoint": r.endpoint,
+                "method": r.method, "datatype": r.datatype, "risk": r.risk,
+                "category": r.category, "source": r.source,
+                "value_sample": r.value_sample, "first_seen": r.first_seen,
+                "last_seen": r.last_seen, "web_url_id": r.web_url_id,
+                "crawl_url_id": r.crawl_url_id}
+
+    def parameter_intel_stats(self, program_id: int) -> dict:
+        with self.session() as s:
+            rows = s.execute(select(ParameterIntel).where(
+                ParameterIntel.program_id == program_id)).scalars().all()
+        by_risk: dict[str, int] = {}
+        by_category: dict[str, int] = {}
+        by_location: dict[str, int] = {}
+        endpoints: set[str] = set()
+        for r in rows:
+            by_risk[r.risk] = by_risk.get(r.risk, 0) + 1
+            by_category[r.category] = by_category.get(r.category, 0) + 1
+            by_location[r.location] = by_location.get(r.location, 0) + 1
+            if r.endpoint:
+                endpoints.add(r.endpoint)
+        return {"total": len(rows), "by_risk": by_risk,
+                "by_category": by_category, "by_location": by_location,
+                "endpoints": len(endpoints)}
 
     def crawler_stats(self, program_id: int) -> dict:
         tech_count = len(self.list_tech_hits(program_id, limit=10000))

@@ -286,6 +286,35 @@ class Report:
         paths["html"] = str(html_path)
         return paths
 
+    def save_parameter_report(self, db, program_id: int,
+                              out_dir: str | Path | None = None) -> dict:
+        """Write parameter intelligence (JSON + Markdown) and return paths."""
+        rows = db.list_parameter_intel(program_id, limit=100000)
+        stats = db.parameter_intel_stats(program_id)
+        out = Path(out_dir or self.dir)
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = self._stamp()
+        paths = {}
+        json_path = out / f"parameters_{stamp}.json"
+        json_path.write_text(
+            json.dumps({"stats": stats, "parameters": rows}, indent=2,
+                       default=str), encoding="utf-8")
+        paths["json"] = str(json_path)
+        lines = [f"# Parameter Intelligence {program_id}", "",
+                 f"- total: {stats['total']}",
+                 f"- by risk: {stats['by_risk']}",
+                 f"- by category: {stats['by_category']}", "",
+                 "| Risk | Category | Location | Method | Name | Endpoint |",
+                 "|------|----------|----------|--------|------|----------|"]
+        for r in rows:
+            lines.append(
+                f"| {r['risk']} | {r['category']} | {r['location']} | "
+                f"{r['method']} | {r['name']} | {r['endpoint']} |")
+        md_path = out / f"parameters_{stamp}.md"
+        md_path.write_text("\n".join(lines), encoding="utf-8")
+        paths["markdown"] = str(md_path)
+        return paths
+
     def save_executive(self, roots: list[str], results: list[dict],
                        elapsed: float) -> str:
         """Write an executive (non-technical) summary report and return its path."""

@@ -28,7 +28,7 @@ def _connector(ip: str, port: int, timeout: float) -> dict:
 
 
 def test_schema_version_is_14():
-    assert SCHEMA_VERSION == "30"
+    assert SCHEMA_VERSION == "31"
 
 
 def test_network_collect_records_assets_ports_and_relations():

@@ -80,6 +80,19 @@ def status(message: str):
 
 
 @contextmanager
+def activity(module: str, *, total: int | None = None,
+             enabled: bool | None = None):
+    """Context manager yielding an animated :class:`Activity` display.
+
+    Falls back to plain start/finish lines on CI / non-TTY terminals. All
+    statistics are supplied by the caller from the running process.
+    """
+    from .activity import Activity
+    with Activity(module, total=total, enabled=enabled) as act:
+        yield act
+
+
+@contextmanager
 def progress(title: str, total: int):
     """Context manager yielding a Rich progress with a single task.
 

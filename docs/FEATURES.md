@@ -1102,3 +1102,14 @@ Entities: `Domain`, `Subdomain`, `Scan`, `Finding`, `FindingComment`,
 - Intelligence records with source/confidence, DNS/cert/tech/relation/timeline tables, explainable scoring, graph and change report.
 - CLI: `program`, `intelligence`; API: `/api/programs`, `/api/intelligence/*`.
 - Schema v7; full suite **121 passed**.
+## Advanced Parameter Intelligence (Phase 1)
+- Aggregates parameters from crawler params, endpoint query/body, JS-extracted params, and crawl URLs into a dedicated `parameter_intel` table (schema v31).
+- Rule-based classification (`auth`, `authz`, `file_path`, `redirect`, `upload`, `sensitive` -> high; `user_id`, `object_id`, `debug`, `search` -> medium; else low) with datatype inference and category labels.
+- `ParameterIntelligenceEngine.for_program(db, pid, cfg)` with `collect()`, `generate_findings()` (EvidenceStore + dedup by class/subdomain), `run()`, `summary()`, `export()`.
+- CLI: `parameters collect|list|dangerous|stats|export`; API: `GET /api/parameters`, `GET /api/parameters/stats`, `POST /api/parameters/collect`.
+- Workflow module `parameters` (recon dependency); dashboard page `parameters`; `Report.save_parameter_report`.
+- Schema v31; full suite **381 passed**.
+## Animated Terminal Activity
+- Module-specific ASCII mascot animations (recon/crawler/dns/security/report/worker) with smooth frame animation and live stats: current module, elapsed, items, discoveries, findings, errors.
+- Auto start/stop across workflows, workers, crawler, intelligence collection, and reports; plain no-ANSI fallback for CI/non-TTY (`ENUMERATOR_ACTIVITY=0|1`).
+- `scanner/cli/activity.py`; `tests/test_activity.py` (7 tests).

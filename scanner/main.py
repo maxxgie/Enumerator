@@ -2769,6 +2769,41 @@ def interactive(ctx: click.Context, config: str, db: str) -> None:
         dashboard=None, serve=None)
 
 
+@click.command()
+@click.option("--config", default="scanner/config.yaml",
+              help="Config path (used when --engagement is omitted).")
+@click.option("--engagement", default=None,
+              help="Engagement slug; loads scanner/configs/<slug>.yaml.")
+def repl(config: str, engagement: str | None) -> None:
+    """Typed-command terminal console (REPL): type recon/takeover/crawl/... """
+    from .cli.repl import run_repl
+    cfg = f"scanner/configs/{engagement}.yaml" if engagement else config
+    run_repl(cfg)
+
+
+@click.command()
+@click.option("--config", default="scanner/config.yaml",
+              help="Config path (used when --engagement is omitted).")
+@click.option("--engagement", default=None,
+              help="Engagement slug; loads scanner/configs/<slug>.yaml.")
+def shell(config: str, engagement: str | None) -> None:
+    """Launch the unified console: every CLI command runs inside it."""
+    from .cli.repl import run_repl
+    cfg = f"scanner/configs/{engagement}.yaml" if engagement else config
+    run_repl(cfg)
+
+
+@click.command()
+@click.argument("section", nargs=-1)
+def reference(section: tuple[str, ...]) -> None:
+    """Show the built-in command reference (nothing is executed).
+
+    SECTION is a group path, e.g. 'db' or 'program scope'. Omit to list groups.
+    """
+    from .cli.reference import render
+    click.echo(render(section))
+
+
 @click.group()
 def tasks() -> None:
     """Distributed task queue and cron scheduler."""
@@ -3235,6 +3270,9 @@ cli.add_command(serve)
 cli.add_command(worker)
 cli.add_command(health)
 cli.add_command(interactive)
+cli.add_command(repl)
+cli.add_command(shell)
+cli.add_command(reference)
 cli.add_command(tasks)
 cli.add_command(intel)
 cli.add_command(validate)
@@ -3284,11 +3322,11 @@ if __name__ == "__main__":
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
-              "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue"}
+              "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:
         main()
     else:
-        from .cli.menu import run_console
-        run_console()
+        from .cli.guide import run_guide
+        run_guide()

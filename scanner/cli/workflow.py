@@ -37,9 +37,13 @@ class InteractiveWorkflow:
     def _root(self) -> str:
         return self.engagement.roots[0]
 
+    def _roots(self) -> list[str]:
+        return list(self.engagement.roots) or [self._root()]
+
     def _guard_scope(self) -> Scope:
         scope = Scope.from_config(self.cfg_dict)
-        scope.enforce(self._root())
+        for root in self._roots():
+            scope.enforce(root)
         return scope
 
     def _activity_call(self, module: str, fn, *, total: int | None = None):
@@ -63,11 +67,17 @@ class InteractiveWorkflow:
         self._guard_scope()
         engine = ReconEngine.for_program(self.db, self.engagement.program_id,
                                          self.cfg_dict)
-        out = self._activity_call(
-            "recon", lambda: asyncio.run(engine.run(self._root(), mode=mode)))
+        roots = self._roots()
+        per_root = self._activity_call(
+            "recon",
+            lambda: [asyncio.run(engine.run(r, mode=mode)) for r in roots])
+        assets = sum(o.get("assets", 0) for o in per_root)
+        results = sum(o.get("results", 0) for o in per_root)
+        out = {"assets": assets, "results": results, "roots": roots,
+               "per_root": per_root}
         display.success(
-            f"recon {mode}: {out.get('assets', 0)} asset(s), "
-            f"{out.get('results', 0)} result(s)")
+            f"recon {mode}: {assets} asset(s), {results} result(s) "
+            f"across {len(roots)} root(s)")
         return out
 
     def recon_sources(self) -> list[dict]:
@@ -208,12 +218,20 @@ class InteractiveWorkflow:
         scope = Scope.from_config(cfg)
         fpdb = FingerprintDB.from_config(cfg)
         from ..main import scan_root
-        results = self._activity_call(
-            "takeover",
-            lambda: asyncio.run(scan_root(
-                self._root(), cfg, scope, fpdb, audit, report, metrics,
-                cfg["settings"].get("resume", True), None, out_dir)))
-        display.success(f"takeover workflow: {len(results)} result(s)")
+        roots = self._roots()
+
+        def _run():
+            results: list[dict] = []
+            for r in roots:
+                results.extend(asyncio.run(scan_root(
+                    r, cfg, scope, fpdb, audit, report, metrics,
+                    cfg["settings"].get("resume", True), None, out_dir)))
+            return results
+
+        results = self._activity_call("takeover", _run)
+        display.success(
+            f"takeover workflow: {len(results)} result(s) across "
+            f"{len(roots)} root(s)")
         return results
 
     def score(self) -> dict:

@@ -1,5 +1,5 @@
 from __future__ import annotations
 
-from ..crawl.robots import RobotsRules
+from ..crawl import RobotsRules
 
 __all__ = ["RobotsRules"]

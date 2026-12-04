@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import hashlib
 
-from ..web_intel import LIB_RE, SECRET_PATTERNS
-from .extractor import extract_js_endpoints
-from .models import JSFacts
+from ..crawler.extractor import extract_js_endpoints
+from ..crawler.models import JSFacts
+from ..recon.web_intel import LIB_RE, SECRET_PATTERNS
 
 
 def analyze_js(url: str, body: str) -> JSFacts:

@@ -2,7 +2,7 @@ import os
 import tempfile
 
 from scanner.core.db import Database
-from scanner.platform.param_intel import (
+from scanner.platform.intel.param_intel import (
     ParameterIntelligenceEngine,
     classify,
     infer_datatype,
@@ -65,8 +65,8 @@ def test_run_generates_evidence_backed_findings():
 
 
 def test_parameter_api_and_dashboard():
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
     from scanner.reporting.dashboard import page as dash_page
 
     db, pid = _db()

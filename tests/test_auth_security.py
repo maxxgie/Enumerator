@@ -4,7 +4,7 @@ import tempfile
 import jwt
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.auth_security import AuthSecurityEngine
+from scanner.platform.vuln.auth_security import AuthSecurityEngine
 
 
 def _db():
@@ -119,8 +119,8 @@ def test_auth_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     auth = Auth(db)

@@ -6,9 +6,9 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from scanner.core.config import validate_config
-from scanner.platform.claim import ClaimStore, ClaimVerifier
-from scanner.platform.playbooks import for_service
-from scanner.platform.sso import OIDCConfig, OIDCProvider, SAMLConfig, SAMLProvider
+from scanner.platform.auth.claim import ClaimStore, ClaimVerifier
+from scanner.platform.auth.sso import OIDCConfig, OIDCProvider, SAMLConfig, SAMLProvider
+from scanner.platform.ops.playbooks import for_service
 
 
 def _b64u(b: bytes) -> str:
@@ -85,7 +85,7 @@ def test_claim_uses_playbook():
 
 
 def test_distributed_two_workers_cover_all():
-    from scanner.platform.distributed import Coordinator
+    from scanner.platform.infra.distributed import Coordinator
     hosts = [f"h{i}.example.com" for i in range(30)]
     c = Coordinator(shard_count=2)
     parts = c.plan(hosts)

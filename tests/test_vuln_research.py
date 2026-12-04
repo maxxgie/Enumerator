@@ -3,7 +3,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.vuln_research import (
+from scanner.platform.vuln.vuln_research import (
     PAYLOAD_LEVELS,
     SUPPORTED_CLASSES,
     VulnResearchEngine,
@@ -134,8 +134,8 @@ def test_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     auth = Auth(db)
@@ -218,4 +218,98 @@ def test_marker_not_in_evidence_when_random():
     # no trigger → no candidate, but scan still returns a structured result
     assert out["candidate_id"] is None
     assert out["status"] == "clear"
+    db.close()
+
+def test_nosql_and_ldap_payloads_and_candidate():
+    db, pid = _db()
+    engine = _engine(db, pid)
+    baseline = {"status": 200, "body": "welcome", "body_size": 7}
+    probes = {
+        "nosql_ne": {"status": 200, "body": "welcome kiloTest",
+                     "body_size": 18},
+        "nosql_op": {"status": 200, "body": "welcome", "body_size": 7},
+        "negative_control": {"status": 200, "body": "welcome",
+                             "body_size": 7},
+    }
+    out = engine.scan("nosql", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is not None
+    ldap_probes = {
+        "ldap_wildcard": {"status": 200, "body": "welcome kiloTest",
+                          "body_size": 18},
+        "ldap_scope": {"status": 200, "body": "welcome", "body_size": 7},
+        "negative_control": {"status": 200, "body": "welcome",
+                             "body_size": 7},
+    }
+    out2 = engine.scan("ldap", "https://example.com/q", param="q",
+                       baseline=baseline, probes=ldap_probes, marker="kiloTest")
+    assert out2["candidate_id"] is not None
+    db.close()
+
+
+def test_injection_audit_runs_all_classes():
+    db, pid = _db()
+    engine = _engine(db, pid)
+    baseline = {"status": 200, "body": "welcome", "body_size": 7}
+    out = engine.audit("https://example.com/q", param="q",
+                       classes=["sqli", "nosql"], baseline=baseline,
+                       probes={"negative_control": baseline})
+    assert out["classes"] == ["sqli", "nosql"]
+    assert len(out["results"]) == 2
+    db.close()
+
+
+def test_time_based_blind_sqli_candidate():
+    db, pid = _db()
+    engine = _engine(db, pid, payload_level="balanced", time_threshold=2,
+                     time_repeats=2, time_delay=3)
+    baseline = {"status": 200, "body": "welcome", "body_size": 7,
+                "elapsed_ms": 10}
+    probes = {
+        "sqli_time": {"status": 200, "body": "welcome", "body_size": 7,
+                      "elapsed_ms": 3000, "reproducible": True},
+        "negative_control": {"status": 200, "body": "welcome",
+                             "body_size": 7, "elapsed_ms": 10},
+    }
+    out = engine.scan("sqli", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is not None
+    assert out["status"] == "candidate"
+    db.close()
+
+
+def test_time_based_not_reproducible_downgrades():
+    db, pid = _db()
+    engine = _engine(db, pid, payload_level="balanced", time_threshold=2,
+                     time_repeats=2)
+    baseline = {"status": 200, "body": "welcome", "body_size": 7,
+                "elapsed_ms": 10}
+    probes = {
+        "sqli_time": {"status": 200, "body": "welcome", "body_size": 7,
+                      "elapsed_ms": 3000, "reproducible": False},
+        "negative_control": {"status": 200, "body": "welcome",
+                             "body_size": 7, "elapsed_ms": 10},
+    }
+    out = engine.scan("sqli", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is None
+    assert out["status"] == "clear"
+    db.close()
+
+
+def test_audit_discovered_uses_parameter_intel():
+    db, pid = _db()
+    db.record_parameter_intel(pid, "q", location="query",
+                              endpoint="https://example.com/search",
+                              method="GET", category="search")
+    engine = _engine(db, pid)
+    calls = []
+
+    def requester(method, url, body, headers):
+        calls.append(url)
+        return {"status": 200, "body": "ok", "body_size": 2, "elapsed_ms": 1}
+
+    out = engine.audit_discovered(classes=["sqli"], requester=requester)
+    assert out["discovered"] == 1
+    assert calls
     db.close()

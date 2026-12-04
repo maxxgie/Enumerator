@@ -6,7 +6,7 @@ import tempfile
 import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.api_testing import (
+from scanner.platform.vuln.api_testing import (
     ApiTestingEngine,
     detect_format,
     graphql_query_metrics,
@@ -244,8 +244,8 @@ def test_api_routes_expose_specs_endpoints_and_tests():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     endpoint_id = _endpoint(db, pid)

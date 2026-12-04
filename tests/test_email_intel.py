@@ -5,8 +5,8 @@ import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.domain_intel import DomainIntelEngine, RDAPClient
-from scanner.platform.email_intel import EmailIntelligenceEngine
+from scanner.platform.recon.domain_intel import DomainIntelEngine, RDAPClient
+from scanner.platform.recon.email_intel import EmailIntelligenceEngine
 
 
 def _db():
@@ -98,8 +98,8 @@ def test_email_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     db.record_email_infrastructure(pid, "example.com", mx=["mx.google.com"],

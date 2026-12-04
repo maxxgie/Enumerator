@@ -38,12 +38,12 @@ from .core.scope import ProgramScope, Scope, ScopeError
 from .core.state import ScanState
 from .discovery.discovery import discover
 from .discovery.resolver import Resolver
-from .platform import accuracy as accuracy_mod
-from .platform.authorization import AuthorizationError, enforce
-from .platform.claim import ClaimStore, ClaimVerifier
-from .platform.notify import Notifier
-from .platform.plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
-from .platform.queue import ScanQueue, apply_speed
+from .platform.auth.authorization import AuthorizationError, enforce
+from .platform.auth.claim import ClaimStore, ClaimVerifier
+from .platform.infra.queue import ScanQueue, apply_speed
+from .platform.ops.notify import Notifier
+from .platform.ops.plugins import load_custom_fingerprints, load_fingerprint_plugins, merge
+from .platform.vuln import accuracy as accuracy_mod
 from .reporting.report import Report
 from .risk import risk as risk_mod
 from .risk.assets import AssetInventory
@@ -223,7 +223,7 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
                 c = cver.new_claim(r["subdomain"], r.get("matched_service"))
                 r["claim"] = cver.instructions(c)
                 if settings.get("auto_register", False):
-                    from .platform.register import register as do_register
+                    from .platform.ops.register import register as do_register
                     res = do_register(c, r.get("matched_service"))
                     r["claim"]["registration"] = res.__dict__
                 console.print(f"[yellow]Claim ready for {r['subdomain']}: "
@@ -410,8 +410,8 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         metrics_server.server_close()
 
     if program_id:
-        from .platform.asset_intel import AssetIntelligenceEngine
-        from .platform.intelligence import IntelStore
+        from .platform.intel.intelligence import IntelStore
+        from .platform.recon.asset_intel import AssetIntelligenceEngine
 
         intel_db = Database(db)
         store = IntelStore.for_program(intel_db, program_id)
@@ -495,9 +495,9 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
         console.print(f"[dim]Dashboard: {web.save(database, dashboard)}[/dim]")
 
     if serve:
-        from .platform.api import create_app
-        from .platform.api import serve as serve_api
-        from .platform.auth import Auth
+        from .platform.api.api import create_app
+        from .platform.api.api import serve as serve_api
+        from .platform.auth.auth import Auth
         app = create_app(database, Auth(database), audit)
         console.print(f"[green]API on http://127.0.0.1:{serve} (docs at /docs)[/green]")
         serve_api(app, port=serve)
@@ -689,7 +689,7 @@ def report_run_due(db: str, out: str | None) -> None:
     """Run every due schedule (report tasks rendered from the database)."""
     import json as _json
 
-    from .platform.scheduler import run_due
+    from .platform.infra.scheduler import run_due
     database = Database(db)
     report_dir = out or "reports"
 
@@ -768,7 +768,7 @@ def schedule_rm(name: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def schedule_run(db: str) -> None:
     """Run all due schedules now."""
-    from .platform.scheduler import run_due
+    from .platform.infra.scheduler import run_due
     database = Database(db)
     results = run_due(database, lambda t, p: {"task": t})
     for r in results:
@@ -1165,7 +1165,7 @@ def email() -> None:
 def email_scan(program_id: int, target: str, use_queue: bool,
                config: str, db: str) -> None:
     """Collect mail routing, email authentication, and domain metadata."""
-    from .platform.email_intel import EmailIntelligenceEngine
+    from .platform.recon.email_intel import EmailIntelligenceEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = EmailIntelligenceEngine.for_program(database, program_id, cfg)
@@ -1244,7 +1244,7 @@ def web_intel() -> None:
 def web_intel_scan(program_id: int, target: str, use_queue: bool,
                    config: str, db: str) -> None:
     """Collect robots, sitemap, favicon, technology, and parameter facts."""
-    from .platform.web_content_intel import WebContentIntelligenceEngine
+    from .platform.recon.web_content_intel import WebContentIntelligenceEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = WebContentIntelligenceEngine.for_program(database, program_id, cfg)
@@ -1562,7 +1562,7 @@ def js() -> None:
 def js_collect(program_id: int, job_id: int, limit: int, config: str,
                db: str) -> None:
     """Collect in-scope JavaScript URLs from a crawl job and analyze them."""
-    from .platform.js_intel import JsAnalyzer
+    from .platform.intel.js_intel import JsAnalyzer
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = JsAnalyzer.for_program(database, program_id, cfg)
@@ -1580,7 +1580,7 @@ def js_collect(program_id: int, job_id: int, limit: int, config: str,
 def js_analyze(program_id: int, job_id: int | None, limit: int, config: str,
                db: str) -> None:
     """Re-analyze stored JavaScript files and persist extracted evidence."""
-    from .platform.js_intel import JsAnalyzer
+    from .platform.intel.js_intel import JsAnalyzer
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = JsAnalyzer.for_program(database, program_id, cfg)
@@ -1616,7 +1616,7 @@ def api() -> None:
 def api_import(spec: str, program_id: int, source: str | None, config: str,
                db: str) -> None:
     """Import an API specification and normalize its endpoints."""
-    from .platform.api_testing import ApiTestingEngine
+    from .platform.vuln.api_testing import ApiTestingEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = ApiTestingEngine.for_program(database, program_id, cfg)
@@ -1634,7 +1634,7 @@ def api_import(spec: str, program_id: int, source: str | None, config: str,
 def api_discover(program_id: int, job_id: int | None, limit: int, config: str,
                  db: str) -> None:
     """Discover API endpoints from crawl URLs and JavaScript evidence."""
-    from .platform.api_testing import ApiTestingEngine
+    from .platform.vuln.api_testing import ApiTestingEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = ApiTestingEngine.for_program(database, program_id, cfg)
@@ -1663,7 +1663,7 @@ def api_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
     if not authorize:
         raise click.ClickException(
             "API testing requires --authorize and matching program scope")
-    from .platform.api_testing import ApiTestingEngine
+    from .platform.vuln.api_testing import ApiTestingEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = ApiTestingEngine.for_program(database, program_id, cfg)
@@ -1704,7 +1704,7 @@ def access_profile(action: str, program_id: int, name: str, role: str,
                    storage_state: str | None, scopes: tuple[str, ...],
                    config: str, db: str) -> None:
     """Add or list encrypted authorized access profiles."""
-    from .platform.access_control import AccessTestingEngine
+    from .platform.vuln.access_control import AccessTestingEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = AccessTestingEngine.for_program(database, program_id, cfg)
@@ -1742,7 +1742,7 @@ def access_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
     if not authorize:
         raise click.ClickException(
             "access testing requires --authorize and matching program scope")
-    from .platform.access_control import AccessTestingEngine
+    from .platform.vuln.access_control import AccessTestingEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = AccessTestingEngine.for_program(database, program_id, cfg)
@@ -1759,7 +1759,7 @@ def access_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
 @click.option("--db", default="scanner.db")
 def access_map(program_id: int, config: str, db: str) -> None:
     """Rebuild the observed role/endpoint permission matrix."""
-    from .platform.access_control import AccessTestingEngine
+    from .platform.vuln.access_control import AccessTestingEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = AccessTestingEngine.for_program(database, program_id, cfg)
@@ -1781,7 +1781,7 @@ def auth() -> None:
 @click.option("--db", default="scanner.db")
 def auth_analyze(program_id: int, flow: str, config: str, db: str) -> None:
     """Capture and analyze a non-destructive authentication flow."""
-    from .platform.auth_security import AuthSecurityEngine
+    from .platform.vuln.auth_security import AuthSecurityEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = AuthSecurityEngine.for_program(database, program_id, cfg)
@@ -1806,7 +1806,7 @@ def auth_analyze(program_id: int, flow: str, config: str, db: str) -> None:
 def auth_jwt(program_id: int, token_file: str, secret: str | None, config: str,
              db: str) -> None:
     """Analyze JWT metadata and claims without storing the raw token."""
-    from .platform.auth_security import AuthSecurityEngine
+    from .platform.vuln.auth_security import AuthSecurityEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = AuthSecurityEngine.for_program(database, program_id, cfg)
@@ -1853,7 +1853,7 @@ def vuln_scan(program_id: int, vuln_class: str, location: str, param: str | None
               method: str, body: str | None, baseline_file: str | None,
               config: str, db: str) -> None:
     """Run evidence-driven, non-destructive vulnerability checks."""
-    from .platform.vuln_research import VulnResearchEngine
+    from .platform.vuln.vuln_research import VulnResearchEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = VulnResearchEngine.for_program(database, program_id, cfg)
@@ -1899,7 +1899,7 @@ def browser() -> None:
 def browser_session(action: str, program_id: int, profile_id: int | None,
                     storage_file: str | None, config: str, db: str) -> None:
     """Create a browser session with encrypted storage state."""
-    from .platform.browser_automation import BrowserAutomationEngine
+    from .platform.ops.browser_automation import BrowserAutomationEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = BrowserAutomationEngine.for_program(database, program_id, cfg)
@@ -1921,7 +1921,7 @@ def browser_session(action: str, program_id: int, profile_id: int | None,
 def browser_record(program_id: int, name: str, actions: str, config: str,
                    db: str) -> None:
     """Persist a recorded workflow from a JSON action list."""
-    from .platform.browser_automation import BrowserAutomationEngine
+    from .platform.ops.browser_automation import BrowserAutomationEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = BrowserAutomationEngine.for_program(database, program_id, cfg)
@@ -1940,7 +1940,7 @@ def browser_record(program_id: int, name: str, actions: str, config: str,
 def browser_run(program_id: int, workflow_id: int | None,
                 session_id: int | None, config: str, db: str) -> None:
     """Replay a recorded workflow and emit evidence events."""
-    from .platform.browser_automation import BrowserAutomationEngine
+    from .platform.ops.browser_automation import BrowserAutomationEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = BrowserAutomationEngine.for_program(database, program_id, cfg)
@@ -1979,7 +1979,7 @@ def http() -> None:
 def http_analyze(program_id: int, job_id: int, limit: int, config: str,
                  db: str) -> None:
     """Analyze crawl responses and persist HTTP observations."""
-    from .platform.http_intel import HttpAnalysisEngine
+    from .platform.recon.http_intel import HttpAnalysisEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = HttpAnalysisEngine.for_program(database, program_id, cfg)
@@ -1996,7 +1996,7 @@ def http_analyze(program_id: int, job_id: int, limit: int, config: str,
 def http_diff(program_id: int, baseline_id: int, job_id: int | None,
               db: str) -> None:
     """Create a current baseline and diff it against a stored baseline."""
-    from .platform.http_intel import HttpAnalysisEngine
+    from .platform.recon.http_intel import HttpAnalysisEngine
     database = Database(db)
     engine = HttpAnalysisEngine.for_program(database, program_id)
     out = engine.diff(baseline_id, job_id=job_id)
@@ -2019,7 +2019,7 @@ def recon() -> None:
 def recon_ports(program_id: int, target: str, use_queue: bool,
                 config: str, db: str) -> None:
     """Collect port, service, TLS, and network exposure facts."""
-    from .platform.network_intel import NetworkEngine
+    from .platform.recon.network_intel import NetworkEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = NetworkEngine.for_program(database, program_id, cfg)
@@ -2042,7 +2042,7 @@ def recon_ports(program_id: int, target: str, use_queue: bool,
 def recon_run(program_id: int, root: str, mode: str, config: str,
               db: str, queue: bool) -> None:
     """Run multi-source reconnaissance with provenance."""
-    from .platform.recon_intel import ReconEngine
+    from .platform.recon.recon_intel import ReconEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = ReconEngine.for_program(database, program_id, cfg)
@@ -2069,7 +2069,7 @@ def recon_sources(program_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def recon_import(program_id: int, path: str, db: str) -> None:
     """Import reconnaissance assets from JSON."""
-    from .platform.recon_intel import ReconEngine
+    from .platform.recon.recon_intel import ReconEngine
     database = Database(db)
     engine = ReconEngine.for_program(database, program_id)
     out = asyncio.run(engine.import_results(path))
@@ -2084,7 +2084,7 @@ def recon_import(program_id: int, path: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def recon_export(program_id: int, root: str, out_dir: str, db: str) -> None:
     """Export a recon job manifest, raw source JSON, and diff."""
-    from .platform.recon_intel import ReconEngine
+    from .platform.recon.recon_intel import ReconEngine
     database = Database(db)
     engine = ReconEngine.for_program(database, program_id)
     out = engine.export(root, out_dir)
@@ -2098,7 +2098,7 @@ def recon_export(program_id: int, root: str, out_dir: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def recon_import_nmap(program_id: int, path: str, db: str) -> None:
     """Import nmap-compatible XML or grepable output."""
-    from .platform.recon_intel import ReconEngine
+    from .platform.recon.recon_intel import ReconEngine
     database = Database(db)
     engine = ReconEngine.for_program(database, program_id)
     out = asyncio.run(engine.import_nmap(path))
@@ -2235,7 +2235,7 @@ def asset_history(program_id: int, value: str | None, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def asset_enrich(program_id: int, root: str, db: str) -> None:
     """Run passive enrichment for a program root."""
-    from .platform.asset_intel import AssetIntelligenceEngine
+    from .platform.recon.asset_intel import AssetIntelligenceEngine
     database = Database(db)
     engine = AssetIntelligenceEngine.for_program(database, program_id)
     result = asyncio.run(engine.enrich(root))
@@ -2251,7 +2251,7 @@ def asset_enrich(program_id: int, root: str, db: str) -> None:
 def asset_evidence(program_id: int, value: str, out_dir: str,
                    db: str) -> None:
     """Write asset snapshot, certificate PEM, DNS diff, and graph exports."""
-    from .platform.asset_intel import AssetIntelligenceEngine
+    from .platform.recon.asset_intel import AssetIntelligenceEngine
     database = Database(db)
     engine = AssetIntelligenceEngine.for_program(database, program_id)
     console.print(engine.evidence(value, out_dir))
@@ -2267,7 +2267,7 @@ def asset_evidence(program_id: int, value: str, out_dir: str,
 def asset_export(program_id: int, fmt: str, output: str | None,
                  db: str) -> None:
     """Export the asset graph as JSON or CSV."""
-    from .platform.asset_intel import AssetIntelligenceEngine
+    from .platform.recon.asset_intel import AssetIntelligenceEngine
     database = Database(db)
     engine = AssetIntelligenceEngine.for_program(database, program_id)
     data = engine.export_graph(fmt)
@@ -2294,7 +2294,7 @@ def intelligence_ingest(program_id: int, results_path: str, source: str,
                         db: str) -> None:
     import json
 
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     data = json.loads(Path(results_path).read_text(encoding="utf-8"))
     if isinstance(data, dict):
@@ -2320,7 +2320,7 @@ def intelligence_ingest(program_id: int, results_path: str, source: str,
 def intelligence_collect(program_id: int, target: str, no_http: bool,
                          use_queue: bool, external: bool,
                          sources: tuple[str, ...], config: str, db: str) -> None:
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     cfg = load_config(config).model_dump()
     store = IntelStore.for_program(database, program_id, cfg)
@@ -2350,7 +2350,7 @@ def intelligence_run(program_id: int, target: str, no_http: bool,
                      use_queue: bool, external: bool,
                      sources: tuple[str, ...], config: str, db: str) -> None:
     """Spec-compatible alias for ``intelligence collect``."""
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     cfg = load_config(config).model_dump()
     store = IntelStore.for_program(database, program_id, cfg)
@@ -2382,7 +2382,7 @@ def intelligence_show(program_id: int, asset: str | None, db: str) -> None:
 @click.option("--asset", required=True)
 @click.option("--db", default="scanner.db")
 def intelligence_score(program_id: int, asset: str, db: str) -> None:
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     out = IntelStore.for_program(database, program_id).score(asset)
     console.print(out)
@@ -2394,7 +2394,7 @@ def intelligence_score(program_id: int, asset: str, db: str) -> None:
 @click.option("--out", required=True)
 @click.option("--db", default="scanner.db")
 def intelligence_graph(program_id: int, out: str, db: str) -> None:
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     graph = IntelStore.for_program(database, program_id).graph()
     Path(out).write_text(json.dumps(graph, indent=2), encoding="utf-8")
@@ -2407,7 +2407,7 @@ def intelligence_graph(program_id: int, out: str, db: str) -> None:
 @click.option("--since", default=None)
 @click.option("--db", default="scanner.db")
 def intelligence_changes(program_id: int, since: str | None, db: str) -> None:
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     for c in IntelStore.for_program(database, program_id).changes(since):
         console.print(f"{c['created_at']} {c['asset_value']} {c['event']}")
@@ -2421,7 +2421,7 @@ def intelligence_changes(program_id: int, since: str | None, db: str) -> None:
               default="json")
 @click.option("--db", default="scanner.db")
 def intelligence_report(program_id: int, out: str, fmt: str, db: str) -> None:
-    from .platform.intelligence import IntelStore, save_report
+    from .platform.intel.intelligence import IntelStore, save_report
     database = Database(db)
     report = IntelStore.for_program(database, program_id).report()
     path = save_report(report, out, fmt)
@@ -2435,7 +2435,7 @@ def intelligence_report(program_id: int, out: str, fmt: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def intelligence_picture(program_id: int, asset: str | None, db: str) -> None:
     """Print the complete, source-attributed attack-surface picture (spec 22)."""
-    from .platform.attack_surface import AttackSurfaceEngine
+    from .platform.recon.attack_surface import AttackSurfaceEngine
     database = Database(db)
     picture = AttackSurfaceEngine.for_program(database, program_id).picture(
         program_id, asset)
@@ -2452,7 +2452,7 @@ def intelligence_dns(program_id: int, target: str, out: str | None, db: str) -> 
     """Collect DNS records with multi-resolver cache and history."""
     import json as _json
 
-    from .platform.dns_intel import DNSEngine
+    from .platform.recon.dns_intel import DNSEngine
     database = Database(db)
     engine = DNSEngine(database, program_id)
     result = asyncio.run(engine.collect(target))
@@ -2472,7 +2472,7 @@ def intelligence_whois(program_id: int, target: str, out: str | None,
     """Collect domain registration facts from RDAP."""
     import json as _json
 
-    from .platform.domain_intel import DomainIntelEngine
+    from .platform.recon.domain_intel import DomainIntelEngine
     database = Database(db)
     engine = DomainIntelEngine.for_program(database, program_id)
     result = asyncio.run(engine.collect(target))
@@ -2513,7 +2513,7 @@ def intelligence_applications(program_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def intelligence_cert(program_id: int, asset: str, discover: bool, db: str) -> None:
     """Show certificate expiry status or SAN-derived candidates."""
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     store = IntelStore.for_program(database, program_id)
     if discover:
@@ -2543,8 +2543,8 @@ def intelligence_infra(program_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def intelligence_crawl(program_id: int, seed: str, max_pages: int, db: str) -> None:
     """Crawl a program-scoped web surface and store URLs/JS/API facts."""
-    from .platform.intelligence import IntelStore
-    from .platform.web_intel import WebCrawler
+    from .platform.intel.intelligence import IntelStore
+    from .platform.recon.web_intel import WebCrawler
     database = Database(db)
     crawler = WebCrawler(database, program_id,
                          IntelStore.for_program(database, program_id).scope,
@@ -2563,7 +2563,7 @@ def intelligence_apis(program_id: int, openapi: str | None, db: str) -> None:
     """Discover API endpoints from crawled URLs/JS or import OpenAPI."""
     import json as _json
 
-    from .platform.web_intel import APIDiscovery
+    from .platform.recon.web_intel import APIDiscovery
     database = Database(db)
     api = APIDiscovery(database, program_id)
     out = api.discover()
@@ -2580,7 +2580,7 @@ def intelligence_apis(program_id: int, openapi: str | None, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def intelligence_neighbors(program_id: int, asset: str, db: str) -> None:
     """Show first-degree graph neighbors for an asset."""
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     graph = IntelStore.for_program(database, program_id).neighbors(asset)
     console.print(f"[cyan]nodes={len(graph['nodes'])} edges={len(graph['edges'])}[/cyan]")
@@ -2592,7 +2592,7 @@ def intelligence_neighbors(program_id: int, asset: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def intelligence_diff(program_id: int, db: str) -> None:
     """Show asset lifecycle changes."""
-    from .platform.intelligence import IntelStore
+    from .platform.intel.intelligence import IntelStore
     database = Database(db)
     out = IntelStore.for_program(database, program_id).diff_assets()
     console.print(f"[green]targets={out['targets']} changes={len(out['changes'])}[/green]")
@@ -2608,7 +2608,7 @@ def gui(db: str, config: str, host: str, port: int) -> None:
     """Serve the local operations GUI (FastAPI/uvicorn)."""
     from .gui import create_gui_app
     from .gui import serve as serve_gui
-    from .platform.auth import Auth
+    from .platform.auth.auth import Auth
     try:
         cfg = load_config(config)
     except ValueError as exc:
@@ -2683,9 +2683,9 @@ def cli() -> None:
 def serve(db: str | None, host: str | None, port: int | None,
           audit_log: str | None) -> None:
     """Serve the REST API (FastAPI/uvicorn)."""
-    from .platform.api import create_app
-    from .platform.api import serve as serve_api
-    from .platform.auth import Auth
+    from .platform.api.api import create_app
+    from .platform.api.api import serve as serve_api
+    from .platform.auth.auth import Auth
     db = db or os.environ.get("SCANNER_DB", "scanner.db")
     host = host or os.environ.get("SCANNER_HOST", "127.0.0.1")
     port = int(port or os.environ.get("SCANNER_PORT", "8088"))
@@ -2707,7 +2707,7 @@ def serve(db: str | None, host: str | None, port: int | None,
 def worker(db: str | None, config: str | None, worker_id: str | None,
            max_jobs: int) -> None:
     """Run a distributed worker that drains the queued scan jobs."""
-    from .platform.worker import Worker
+    from .platform.infra.worker import Worker
     db = db or os.environ.get("SCANNER_DB", "scanner.db")
     config = config or os.environ.get("SCANNER_CONFIG", "scanner/config.yaml")
     cfg = load_config(config)
@@ -2819,7 +2819,7 @@ def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -
     import json
 
     from .core.db import Database
-    from .platform.tasks import TaskQueue
+    from .platform.infra.tasks import TaskQueue
     database = Database(db)
     q = TaskQueue(database)
     tid = q.enqueue(name, json.loads(payload), queue, priority)
@@ -2834,7 +2834,7 @@ def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -
 @click.option("--max-idle", type=int, default=1, help="Exit after N idle polls.")
 def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
     from .core.db import Database
-    from .platform.tasks import TaskQueue, TaskWorker
+    from .platform.infra.tasks import TaskQueue, TaskWorker
     database = Database(db)
     q = TaskQueue(database)
     w = TaskWorker(q, name)
@@ -2849,7 +2849,7 @@ def tasks_stats(db: str) -> None:
     import json
 
     from .core.db import Database
-    from .platform.tasks import TaskQueue
+    from .platform.infra.tasks import TaskQueue
     database = Database(db)
     click.echo(json.dumps(TaskQueue(database).stats(), indent=2))
     database.close()
@@ -2862,7 +2862,7 @@ def tasks_stats(db: str) -> None:
 @click.option("--task", "task_name", required=True)
 def tasks_schedule_add(db: str, name: str, cron: str, task_name: str) -> None:
     from .core.db import Database
-    from .platform.tasks import Scheduler, TaskQueue
+    from .platform.infra.tasks import Scheduler, TaskQueue
     database = Database(db)
     sid = Scheduler(TaskQueue(database), database).add(name, cron, task_name)
     click.echo(f"schedule {sid} ({name}) -> {task_name} @ {cron}")
@@ -2959,7 +2959,7 @@ def claim_verify(host: str, token: str | None, config: str) -> None:
 @click.option("--token", default=None)
 @click.option("--config", default="scanner/config.yaml")
 def claim_register(host: str, token: str | None, config: str) -> None:
-    from .platform.register import register as do_register
+    from .platform.ops.register import register as do_register
     cfg = load_config(config)
     store = ClaimStore(Path(cfg.settings.report_dir) / "claims")
     claim = store.get(host)
@@ -3017,7 +3017,7 @@ def validate_report(report_path: str, config: str, repeats: int) -> None:
 def validate_candidate(program_id: int, candidate_id: int, config: str,
                        db: str) -> None:
     """Reproduce a vulnerability candidate and promote it when confirmed."""
-    from .platform.validation import ValidationEngine
+    from .platform.vuln.validation import ValidationEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = ValidationEngine.for_program(database, program_id, cfg)
@@ -3036,7 +3036,7 @@ def validate_candidate(program_id: int, candidate_id: int, config: str,
 @click.option("--db", default="scanner.db")
 def validate_run(program_id: int, status: str | None, db: str) -> None:
     """List validations and their replay runs for a program."""
-    from .platform.validation import ValidationEngine
+    from .platform.vuln.validation import ValidationEngine
     database = Database(db)
     engine = ValidationEngine.for_program(database, program_id)
     console.print(json.dumps(engine.validate_run(status=status),
@@ -3054,7 +3054,7 @@ def intel(db: str, host: str, source: str | None, refresh: bool) -> None:
     import json
 
     from .core.db import Database
-    from .platform.intel import Intel
+    from .platform.intel.intel import Intel
     database = Database(db)
     if refresh:
         database.clear_intel(host, source)

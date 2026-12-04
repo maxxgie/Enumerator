@@ -17,7 +17,7 @@ from pathlib import Path
 from jinja2 import Template
 
 from ..core.db import Database
-from ..platform.evidence import EvidenceStore, redact
+from ..platform.vuln import EvidenceStore, redact
 
 # Bugcrowd VRT category mapping (CWE id -> VRT category path).
 VRT_BY_CWE = {

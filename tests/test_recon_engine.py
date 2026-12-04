@@ -7,7 +7,7 @@ import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.recon_intel import ReconEngine
+from scanner.platform.recon.recon_intel import ReconEngine
 
 
 def _db():
@@ -121,7 +121,7 @@ def test_active_mode_with_mock_resolver_and_vhost(monkeypatch):
         async def resolves(self, host: str) -> bool:
             return host.startswith("a.")
 
-    monkeypatch.setattr("scanner.platform.recon_intel.Resolver", FakeResolver)
+    monkeypatch.setattr("scanner.platform.recon.recon_intel.Resolver", FakeResolver)
     engine = _engine(db, pid)
     out = asyncio.run(engine.run("example.com", "active"))
     assert out["mode"] == "active"
@@ -211,7 +211,7 @@ def test_disabled_wordlist_never_executes(monkeypatch):
             CountingResolver.calls += 1
             return False
 
-    monkeypatch.setattr("scanner.platform.recon_intel.Resolver", CountingResolver)
+    monkeypatch.setattr("scanner.platform.recon.recon_intel.Resolver", CountingResolver)
     engine = _engine(db, pid, recon_disabled_sources=["wordlist"])
     asyncio.run(engine.run("example.com", "active"))
     assert CountingResolver.calls == 0
@@ -258,9 +258,9 @@ def test_tls_sni_source(monkeypatch):
         def wrap_socket(self, sock, server_hostname):
             return DummySocket()
 
-    monkeypatch.setattr("scanner.platform.recon_intel.socket.create_connection",
+    monkeypatch.setattr("scanner.platform.recon.recon_intel.socket.create_connection",
                         lambda *a, **k: DummySocket())
-    monkeypatch.setattr("scanner.platform.recon_intel.ssl.create_default_context",
+    monkeypatch.setattr("scanner.platform.recon.recon_intel.ssl.create_default_context",
                         lambda *a, **k: DummyContext())
     found = asyncio.run(engine._tls_sni("example.com", {"a.example.com"}))
     assert found == {"a.example.com"}

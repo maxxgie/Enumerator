@@ -3,9 +3,9 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 from ...core.scope import ProgramScope, ScopeError
+from ..crawl import RobotsRules
 from ..crawl.canonical import canonicalize
 from ..crawl.priority import priority_for
-from ..crawl.robots import RobotsRules
 from .scheduler import PriorityScheduler
 
 

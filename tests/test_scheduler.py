@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 
 from scanner.core.db import Database
-from scanner.platform.scheduler import default_next_run, run_due
+from scanner.platform.infra.scheduler import default_next_run, run_due
 
 
 def _db() -> Database:

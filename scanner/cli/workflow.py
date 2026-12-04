@@ -63,7 +63,7 @@ class InteractiveWorkflow:
             return result
 
     def recon(self, mode: str = "passive") -> dict:
-        from ..platform.recon_intel import ReconEngine
+        from ..platform.recon import ReconEngine
         self._guard_scope()
         engine = ReconEngine.for_program(self.db, self.engagement.program_id,
                                          self.cfg_dict)
@@ -84,7 +84,7 @@ class InteractiveWorkflow:
         return self.db.list_recon_sources(self.engagement.program_id)
 
     def recon_source(self, kind: str) -> dict:
-        from ..platform.recon_intel import ReconEngine
+        from ..platform.recon import ReconEngine
         self._guard_scope()
         engine = ReconEngine.for_program(
             self.db, self.engagement.program_id,
@@ -142,7 +142,7 @@ class InteractiveWorkflow:
         return rows
 
     def api_discover(self) -> dict:
-        from ..platform.web_intel import APIDiscovery
+        from ..platform.recon import APIDiscovery
         out = APIDiscovery(self.db, self.engagement.program_id).discover()
         display.success(f"API discovery: {out.get('endpoints', 0)} endpoint(s)")
         return out
@@ -152,7 +152,7 @@ class InteractiveWorkflow:
                 "api": self.api_discover()}
 
     def asset_enrich(self) -> dict:
-        from ..platform.asset_intel import AssetIntelligenceEngine
+        from ..platform.recon import AssetIntelligenceEngine
         self._guard_scope()
         engine = AssetIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
@@ -164,7 +164,7 @@ class InteractiveWorkflow:
         return out
 
     def dns(self) -> dict:
-        from ..platform.dns_intel import DNSEngine
+        from ..platform.recon import DNSEngine
         self._guard_scope()
         engine = DNSEngine(self.db, self.engagement.program_id)
         out = self._activity_call(
@@ -173,7 +173,7 @@ class InteractiveWorkflow:
         return out
 
     def web(self) -> dict:
-        from ..platform.web_content_intel import WebContentIntelligenceEngine
+        from ..platform.recon import WebContentIntelligenceEngine
         self._guard_scope()
         engine = WebContentIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
@@ -183,7 +183,7 @@ class InteractiveWorkflow:
         return out
 
     def email(self) -> dict:
-        from ..platform.email_intel import EmailIntelligenceEngine
+        from ..platform.recon import EmailIntelligenceEngine
         self._guard_scope()
         engine = EmailIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.cfg_dict)
@@ -235,7 +235,7 @@ class InteractiveWorkflow:
         return results
 
     def score(self) -> dict:
-        from ..platform.intelligence import IntelStore
+        from ..platform.intel import IntelStore
         store = IntelStore.for_program(self.db, self.engagement.program_id,
                                        self.cfg_dict)
         targets = self.db.list_targets(self.engagement.program_id)[:20]
@@ -254,7 +254,7 @@ class InteractiveWorkflow:
         return out
 
     def report(self, fmt: str = "json") -> str:
-        from ..platform.intelligence import IntelStore, save_report
+        from ..platform.intel import IntelStore, save_report
         report = IntelStore.for_program(
             self.db, self.engagement.program_id, self.cfg_dict).report()
         suffix = {"json": "json", "md": "md", "html": "html",
@@ -336,7 +336,7 @@ class InteractiveWorkflow:
 
     def run_worker(self, max_jobs: int = 1) -> int:
         from ..main import scan_root
-        from ..platform.worker import Worker
+        from ..platform.infra import Worker
         from ..verify.fingerprints import FingerprintDB
 
         cfg = self.cfg_dict

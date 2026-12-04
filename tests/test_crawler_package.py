@@ -92,8 +92,8 @@ def test_crawler_api_and_cli():
 
     from scanner.core.db import User
     from scanner.main import cli
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     db.create_crawl_job(pid, "https://example.com/")

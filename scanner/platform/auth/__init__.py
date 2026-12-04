@@ -1,0 +1,7 @@
+# Grouped platform modules. Re-exports for compatibility.
+
+from .auth import *  # noqa: F403
+from .authorization import *  # noqa: F403
+from .claim import *  # noqa: F403
+from .secrets import *  # noqa: F403
+from .sso import *  # noqa: F403

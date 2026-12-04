@@ -6,7 +6,7 @@ import tempfile
 import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.js_intel import (
+from scanner.platform.intel.js_intel import (
     JsAnalyzer,
     extract_endpoints,
     extract_libraries,
@@ -184,8 +184,8 @@ def test_js_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     job_id, _ = _job_url(db, pid)

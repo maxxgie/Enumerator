@@ -205,7 +205,7 @@ def _reports(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
 
 
 def _kb(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
-    from ..platform.kb import KBStore
+    from ..platform.intel import KBStore
     return KBStore.for_program(db, program_id).list(program_id=program_id)
 
 

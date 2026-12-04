@@ -2,7 +2,7 @@ import os
 import tempfile
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.tech_engine import TechEngine
+from scanner.platform.intel.tech_engine import TechEngine
 
 
 def _db():
@@ -88,8 +88,8 @@ def test_api_tech():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     aid = db.record_network_asset(pid, "a.example.com", "host")

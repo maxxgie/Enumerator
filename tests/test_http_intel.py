@@ -5,7 +5,7 @@ import tempfile
 import httpx
 
 from scanner.core.db import SCHEMA_VERSION, CrawlUrl, Database
-from scanner.platform.http_intel import (
+from scanner.platform.recon.http_intel import (
     HttpAnalysisEngine,
     evaluate_rules,
     redact_headers,
@@ -183,8 +183,8 @@ def test_http_api_route():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     _job_id, url_id = _job_url(db, pid)

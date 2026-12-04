@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from scanner.core.config import load_config
 from scanner.core.db import Database
 from scanner.gui import create_gui_app, workspace
-from scanner.platform.auth import Auth
+from scanner.platform.auth.auth import Auth
 
 
 def _client(tmp_path):

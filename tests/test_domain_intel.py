@@ -4,7 +4,7 @@ import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.domain_intel import DomainIntelEngine, RDAPClient
+from scanner.platform.recon.domain_intel import DomainIntelEngine, RDAPClient
 
 
 def _db():

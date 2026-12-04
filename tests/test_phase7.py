@@ -16,27 +16,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scanner.core.db import Database
 from scanner.core.tenancy import TenantManager
-from scanner.platform.aituning import AITuner
-from scanner.platform.api import create_app
-from scanner.platform.auth import Auth
-from scanner.platform.cliutil import (
-    CLIError,
-    CLIHistory,
-    JSONOutput,
-    diagnostics,
-    theme,
-)
-from scanner.platform.ops import OpsCenter
-from scanner.platform.perf import TTLCache, benchmark, profile_memory, stress_test
-from scanner.platform.sbom import SBOM
-from scanner.platform.secrets import (
+from scanner.platform.ai.aituning import AITuner
+from scanner.platform.api.api import create_app
+from scanner.platform.auth.auth import Auth
+from scanner.platform.auth.secrets import (
     SecretManager,
     decrypt_file,
     derive_key,
     encrypt_file,
     generate_key,
 )
-from scanner.platform.workers import ScanCoordinator, ScanLock, WorkerRegistry
+from scanner.platform.infra.ops import OpsCenter
+from scanner.platform.infra.perf import TTLCache, benchmark, profile_memory, stress_test
+from scanner.platform.infra.workers import ScanCoordinator, ScanLock, WorkerRegistry
+from scanner.platform.misc.cliutil import (
+    CLIError,
+    CLIHistory,
+    JSONOutput,
+    diagnostics,
+    theme,
+)
+from scanner.platform.ops.sbom import SBOM
 from scanner.reporting.fpstats import FingerprintStats
 from scanner.reporting.report import Report
 from scanner.reporting.reporting import ReportPlatform
@@ -235,7 +235,7 @@ def test_asset_intelligence():
 
 def test_ai_tuning():
     d = tempfile.mkdtemp()
-    from scanner.platform.ai import AI
+    from scanner.platform.ai.ai import AI
     at = AITuner(AI(), d)
     at.configure(model="local")
     at.set_prompt("summarize", "Summarize {n} findings")

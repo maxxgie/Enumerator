@@ -2,7 +2,7 @@ import asyncio
 
 from scanner.core.config import validate_config
 from scanner.core.db import Database
-from scanner.platform.intelligence import IntelStore
+from scanner.platform.intel.intelligence import IntelStore
 from scanner.risk.risk import score
 from scanner.verify.fingerprints import FingerprintDB
 from scanner.verify.verifier import Verifier, provider_from_chain

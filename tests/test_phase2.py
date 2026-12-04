@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scanner.core.config import Fingerprint, load_config
 from scanner.core.metrics import Metrics
 from scanner.core.state import ScanState
-from scanner.platform.queue import ScanQueue, apply_speed
+from scanner.platform.infra.queue import ScanQueue, apply_speed
 from scanner.reporting.report import Report
 from scanner.verify.fingerprints import Fingerprint as FP
 from scanner.verify.fingerprints import FingerprintDB

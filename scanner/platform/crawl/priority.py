@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .canonical import has_query, is_admin, is_api, is_static
+from ..crawl.canonical import has_query, is_admin, is_api, is_static
 
 
 def priority_for(url: str, depth: int = 0, has_params: bool = False) -> int:

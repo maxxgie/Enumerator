@@ -16,15 +16,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scanner.core.config import ConfigVersionStore
 from scanner.core.db import SCHEMA_VERSION, Database, User
 from scanner.core.resources import AdaptiveConcurrency, ResourceMonitor
-from scanner.platform.auth import Auth
-from scanner.platform.sanitize import (
+from scanner.platform.auth.auth import Auth
+from scanner.platform.infra.worker import Worker
+from scanner.platform.vuln.sanitize import (
     redact_secrets,
     safe_host,
     sanitize_filename,
     sanitize_html,
     sanitize_text,
 )
-from scanner.platform.worker import Worker
 from scanner.risk.alerts import AlertEngine
 from scanner.risk.findings import FindingWorkflow
 

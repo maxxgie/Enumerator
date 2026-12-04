@@ -23,7 +23,7 @@ from scanner.core.config import (
     load_config,
 )
 from scanner.core.db import Database
-from scanner.platform.auth import (
+from scanner.platform.auth.auth import (
     Auth,
     generate_totp_secret,
     totp_now,
@@ -31,7 +31,7 @@ from scanner.platform.auth import (
     validate_password_policy,
     verify_totp,
 )
-from scanner.platform.queue import RetryableError, ScanQueue, retry_delay
+from scanner.platform.infra.queue import RetryableError, ScanQueue, retry_delay
 from scanner.reporting import web
 from scanner.reporting.report import Report
 from scanner.risk.assets import AssetInventory

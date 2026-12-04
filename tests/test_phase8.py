@@ -21,8 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from datetime import UTC
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.intel import CrtSh, Intel
-from scanner.platform.sso import (
+from scanner.platform.auth.sso import (
     SSO,
     OIDCConfig,
     OIDCProvider,
@@ -32,7 +31,7 @@ from scanner.platform.sso import (
     SSOError,
     WebAuthnManager,
 )
-from scanner.platform.tasks import (
+from scanner.platform.infra.tasks import (
     Scheduler,
     TaskQueue,
     TaskWorker,
@@ -40,13 +39,14 @@ from scanner.platform.tasks import (
     next_cron_run,
     parse_cron,
 )
-from scanner.platform.telemetry import (
+from scanner.platform.infra.telemetry import (
     JsonFormatter,
     OTelTracer,
     PrometheusRegistry,
     Telemetry,
     setup_logging,
 )
+from scanner.platform.intel.intel import CrtSh, Intel
 
 
 def _db(d):
@@ -259,8 +259,8 @@ def test_intel_crtsh_direct():
 def test_api_metrics_and_sso_routes():
     from fastapi.testclient import TestClient
 
-    from scanner.platform.api import create_app
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import create_app
+    from scanner.platform.auth.auth import Auth
     d = tempfile.mkdtemp()
     db = _db(d)
     auth = Auth(db)

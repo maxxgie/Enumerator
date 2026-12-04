@@ -6,8 +6,8 @@ import socket
 import struct
 from dataclasses import dataclass, field
 
-from .banner import BannerGrabber
-from .protocols import SERVICE_BY_PORT
+from ..network.banner import BannerGrabber
+from ..network.protocols import SERVICE_BY_PORT
 
 
 def _dns_query(name: str = "example.com") -> bytes:

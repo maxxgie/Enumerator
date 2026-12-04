@@ -15,9 +15,9 @@ from ...core.audit import AuditLog
 from ...core.crypto_store import load_key
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
-from ..web_intel import JS_ENDPOINT_RE, LIB_RE, SECRET_PATTERNS
-from .canonical import canonicalize, has_query, is_api
-from .priority import priority_for
+from ..crawl.canonical import canonicalize, has_query, is_api
+from ..crawl.priority import priority_for
+from ..recon.web_intel import JS_ENDPOINT_RE, LIB_RE, SECRET_PATTERNS
 from .robots import RobotsRules
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs, urlparse
 
-from ..web_intel import JS_ENDPOINT_RE
+from ..recon.web_intel import JS_ENDPOINT_RE
 
 PARAM_RE = re.compile(r"""["'`]([?&])([^"'`\s=]+)=([^"'`\s]*)["'`]""")
 
@@ -25,5 +25,5 @@ def extract_inline_params(text: str) -> list[dict]:
 
 
 def extract_forms(body: str) -> list[dict]:
-    from .parser import parse_html
+    from ..crawler.parser import parse_html
     return parse_html(body).forms

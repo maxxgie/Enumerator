@@ -22,10 +22,8 @@ from ..core.config import Config
 from ..core.db import Database
 from ..core.metrics import Metrics
 from ..core.scope import ProgramScope, Scope, ScopeError
-from ..platform.auth import Auth
-from ..platform.authorization import AuthorizationError, enforce
-from ..platform.queue import apply_speed
-from ..platform.tasks import TaskQueue, TaskWorker
+from ..platform.auth import Auth, AuthorizationError, enforce
+from ..platform.infra import TaskQueue, TaskWorker, apply_speed
 from ..reporting.report import Report
 from ..verify.fingerprints import FingerprintDB
 from . import (

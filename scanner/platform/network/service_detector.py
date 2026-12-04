@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .protocols import detect
+from ..network.protocols import detect
 
 
 class ServiceDetector:

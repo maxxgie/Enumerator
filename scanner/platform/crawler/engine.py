@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from ...core.db import Database
 from ...core.scope import ProgramScope
-from ..crawl.engine import CrawlEngine
-from .config import CrawlerConfig
+from ..crawl import CrawlEngine
+from ..crawler.config import CrawlerConfig
 
 
 class CrawlerEngine(CrawlEngine):

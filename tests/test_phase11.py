@@ -2,7 +2,7 @@
 import tempfile
 
 from scanner.core.config import validate_config
-from scanner.platform.authorization import Authorization, AuthorizationError, enforce
+from scanner.platform.auth.authorization import Authorization, AuthorizationError, enforce
 from scanner.verify.validate import ContentHistory, Validator, safe_poc
 
 
@@ -70,7 +70,7 @@ def test_config_authorization_parsed():
 def test_security_headers_present():
     from fastapi.testclient import TestClient
 
-    from scanner.platform.api import create_app
+    from scanner.platform.api.api import create_app
 
     class StubAuth:
         def authenticate_key(self, k):
@@ -111,7 +111,7 @@ def test_proof_engine_levels():
 
 
 def test_distributed_sharding_and_rebalance():
-    from scanner.platform.distributed import Coordinator, shard_hosts
+    from scanner.platform.infra.distributed import Coordinator, shard_hosts
     hosts = [f"h{i}.example.com" for i in range(10)]
     parts = shard_hosts(hosts, 3)
     assert sum(len(p) for p in parts) == 10
@@ -125,7 +125,7 @@ def test_distributed_sharding_and_rebalance():
 
 def test_rbac_roles_and_config_defaults():
     from scanner.core.config import Settings
-    from scanner.platform.auth import ROLES
+    from scanner.platform.auth.auth import ROLES
     assert "scan:run" in ROLES["operator"]
     assert "*" in ROLES["admin"]
     s = Settings()
@@ -135,7 +135,7 @@ def test_rbac_roles_and_config_defaults():
 
 
 def test_claim_verification_dns_and_http():
-    from scanner.platform.claim import ClaimStore, ClaimVerifier
+    from scanner.platform.auth.claim import ClaimStore, ClaimVerifier
     d = tempfile.mkdtemp()
     store = ClaimStore(d)
 

@@ -4,7 +4,7 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.asset_intel import AssetIntelligenceEngine, parse_certificate_pem
+from scanner.platform.recon.asset_intel import AssetIntelligenceEngine, parse_certificate_pem
 
 
 def _db():
@@ -175,8 +175,8 @@ def test_asset_api_id_routes_and_filters():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     db.upsert_target(pid, "api.admin.example.com", "api")

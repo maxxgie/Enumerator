@@ -163,7 +163,7 @@ class ReportPlatform:
 
     def encrypt(self, report_id: int, key: bytes) -> str:
         from ..core.db import ReportMeta
-        from ..platform.secrets import encrypt_file
+        from ..platform.auth import encrypt_file
         with self.db.session() as s:
             r = s.get(ReportMeta, report_id)
             if not r:

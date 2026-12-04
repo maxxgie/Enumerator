@@ -6,7 +6,7 @@ import tempfile
 import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.access_control import AccessTestingEngine
+from scanner.platform.vuln.access_control import AccessTestingEngine
 
 
 def _db():
@@ -156,8 +156,8 @@ def test_access_api_routes_expose_profiles_tests_and_map():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
@@ -186,4 +186,158 @@ def test_access_api_routes_expose_profiles_tests_and_map():
         "GET", f"/api/access/map?program_id={pid}",
         {"X-API-Key": key}, None)
     assert status == 200 and body["map"] == []
+    db.close()
+
+def test_ownership_violation_classifies_idor_candidate():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid, path="https://example.com/api/items/1")
+    engine = _engine(db, pid, lambda request: httpx.Response(
+        200, json={"owner": "a"}))
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    out = asyncio.run(engine.run_tests(
+        "idor", endpoint_ids=[endpoint_id], authorized=True))
+    test = out["tests"][0]
+    assert test["status"] == "candidate"
+    ownership = test["evidence"]["ownership"]
+    assert ownership["violation"] is True
+    assert ownership["rows"][1]["mismatch"] is True
+    assert "owned by" in test["evidence"]["reason"]
+    db.close()
+
+
+def test_promote_candidates_creates_findings_with_evidence():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid)
+    engine = _engine(db, pid, lambda request: httpx.Response(
+        200, json={"owner": "a" if "sid=a" in request.headers.get("cookie", "")
+                   else "b"}))
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    asyncio.run(engine.run_tests(
+        "horizontal", endpoint_ids=[endpoint_id], authorized=True))
+    result = engine.promote_candidates("horizontal")
+    assert result["count"] == 1
+    finding_id = result["promoted"][0]["finding_id"]
+    findings = db.list_findings(pid) if hasattr(db, "list_findings") else []
+    evidence = db.list_evidence_records(pid, kind="access-test")
+    assert evidence and evidence[0]["id"]
+    # idempotent: a second promote does not duplicate
+    assert engine.promote_candidates("horizontal")["count"] == 0
+    db.close()
+
+
+def test_json_body_idor_candidate_with_state_changing_optin():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(
+        db, pid, method="POST", path="https://example.com/api/items",
+        params=[{"name": "id", "location": "json", "required": True}])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        return httpx.Response(200, json={"id": body.get("id")})
+
+    engine = _engine(db, pid, handler, state_changing=True)
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    out = asyncio.run(engine.run_tests(
+        "idor", endpoint_ids=[endpoint_id], authorized=True))
+    test = out["tests"][0]
+    assert test["status"] == "candidate"
+    assert test["evidence"]["candidate_key"]
+    db.close()
+
+
+def test_header_idor_candidate():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(
+        db, pid, path="https://example.com/api/me",
+        params=[{"name": "X-User", "location": "header"}])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"user": request.headers.get("X-User")})
+
+    engine = _engine(db, pid, handler)
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    out = asyncio.run(engine.run_tests(
+        "idor", endpoint_ids=[endpoint_id], authorized=True))
+    assert out["tests"][0]["status"] == "candidate"
+    db.close()
+
+
+def test_graphql_variable_idor_candidate():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid, method="POST",
+                            path="https://example.com/graphql")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        vid = (body.get("variables") or {}).get("id")
+        return httpx.Response(200, json={"data": {"node": {"id": vid}}})
+
+    engine = _engine(db, pid, handler)
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    out = asyncio.run(engine.run_tests(
+        "bola", endpoint_ids=[endpoint_id], authorized=True))
+    assert out["tests"][0]["status"] == "candidate"
+    db.close()
+
+
+def test_multi_profile_matrix_uses_max_profiles():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid, path="https://example.com/api/items/1")
+
+    engine = _engine(db, pid, lambda r: httpx.Response(200, json={"id": 1}),
+                     max_profiles=3)
+    for name in ("a", "b", "c"):
+        engine.add_profile(name, "user", name, cookies={"sid": name})
+    out = asyncio.run(engine.run_tests(
+        "horizontal", endpoint_ids=[endpoint_id], authorized=True))
+    subs = out["tests"][0]["evidence"]["substitutions"]
+    assert len(subs) == 3
+    db.close()
+
+
+def test_normalization_ignores_volatile_fields():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid, path="https://example.com/api/items/1")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"id": 1,
+                                         "timestamp": "2026-01-01T00:00:00Z"})
+
+    engine = _engine(db, pid, handler)
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    out = asyncio.run(engine.run_tests(
+        "horizontal", endpoint_ids=[endpoint_id], authorized=True))
+    assert out["tests"][0]["status"] == "negative"
+    db.close()
+
+
+def test_nested_ownership_violation():
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid, path="https://example.com/api/items/1")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": {"items": [{"owner_id": "b"}]}})
+
+    engine = _engine(db, pid, handler)
+    engine.add_profile("a", "user", "a", cookies={"sid": "a"})
+    engine.add_profile("b", "user", "b", cookies={"sid": "b"})
+    out = asyncio.run(engine.run_tests(
+        "idor", endpoint_ids=[endpoint_id], authorized=True))
+    ev = out["tests"][0]["evidence"]
+    assert ev["ownership"]["violation"] is True
+    assert out["tests"][0]["status"] == "candidate"
     db.close()

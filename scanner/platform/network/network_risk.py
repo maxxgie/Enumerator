@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .protocols import SENSITIVE_SERVICES
+from ..network.protocols import SENSITIVE_SERVICES
 
 SEVERITY_BY_SCORE = [
     (80, "critical"), (60, "high"), (40, "medium"),

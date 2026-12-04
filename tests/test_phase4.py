@@ -10,11 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scanner.core.db import Database
 from scanner.core.orgs import Orgs
-from scanner.platform.ai import AI
-from scanner.platform.api import API, create_app
-from scanner.platform.auth import Auth, hash_password, verify_password
-from scanner.platform.integrations import Integrations
-from scanner.platform.worker import Worker
+from scanner.platform.ai.ai import AI
+from scanner.platform.api.api import API, create_app
+from scanner.platform.auth.auth import Auth, hash_password, verify_password
+from scanner.platform.infra.worker import Worker
+from scanner.platform.ops.integrations import Integrations
 from scanner.reporting import web
 
 

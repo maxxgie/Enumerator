@@ -3,7 +3,7 @@ import os
 import tempfile
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.browser_automation import BrowserAutomationEngine, BrowserDriver
+from scanner.platform.ops.browser_automation import BrowserAutomationEngine, BrowserDriver
 
 
 class FakeDriver(BrowserDriver):
@@ -154,8 +154,8 @@ def test_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     auth = Auth(db)

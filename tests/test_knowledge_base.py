@@ -3,7 +3,7 @@ import os
 import tempfile
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.kb import KBStore
+from scanner.platform.intel.kb import KBStore
 
 
 def _db():
@@ -93,8 +93,8 @@ def test_api_kb():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, _pid = _db()
     auth = Auth(db)

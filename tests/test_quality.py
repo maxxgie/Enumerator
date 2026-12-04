@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from scanner.core.config import load_config
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.quality import RetentionEngine, SecurityQualityAudit
+from scanner.platform.vuln.quality import RetentionEngine, SecurityQualityAudit
 
 
 def _db():
@@ -81,8 +81,8 @@ def test_api_quality_and_hold():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db = _db()
     pid = db.create_program("p")

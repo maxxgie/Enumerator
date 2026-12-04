@@ -3,7 +3,7 @@ import tempfile
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.network_intel import NetworkEngine
+from scanner.platform.recon.network_intel import NetworkEngine
 
 
 def _db():
@@ -62,8 +62,8 @@ def test_network_api_route():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
     db, _pid = _db()
     auth = Auth(db)
     auth.create_user("net", "net@example.com", "Str0ng!Passw0rd", role="viewer")

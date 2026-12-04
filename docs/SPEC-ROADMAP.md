@@ -1,0 +1,69 @@
+# Specification Roadmap & Progress Tracker
+
+Spec 22 is the completed foundation. Development continues from Spec 23.
+Each spec is implemented incrementally: analyze → implement → test → document → mark complete.
+**Do not implement the whole roadmap at once. One spec at a time; test/integrate before next.**
+
+## Audit summary (verified against code, not assumptions)
+
+**Preserve (do not rebuild):** Spec 22 platform; `VulnResearchEngine`, `AccessTestingEngine`,
+`ApiTestingEngine`, `AuthSecurityEngine`, `ValidationEngine`, `MisconfigChecks`; all DB tables/
+records; crawler/`js_intel`/`param_intel`/`api_testing` discovery; `EgressGuard`/`ScopeGuard`;
+findings/evidence/reporting; workers/queue/scheduler.
+
+**Verified lifecycle coverage today:**
+- Discovery: `api_testing.discover()` (crawl+JS) ✅; `vuln_research`/`auth_security` ❌ (manual);
+  `access_control` 🟡 (stored endpoints only).
+- Input mining: `param_intel` → `parameter_intel` table ✅ (aggregator, no network);
+  `js_intel` endpoints/params/secrets ✅; `access_control`/`vuln_research` 🟡.
+- Materialization: path/query ✅; **body/JSON/XML/header/cookie/GraphQL ❌** (both engines).
+- Context: `detect_context` ✅ (html/attr/js/url); JSON/GraphQL/header/cookie ❌.
+- Baseline/normalization: diff ✅ but **no dynamic-field masking** → FPs.
+- Validation: negative control ✅; candidate≠confirmed ✅; timing repeats ❌; OOB ❌.
+- Evidence ✅; Finding generation: access ✅, vuln via Spec 30 🟡; Dedup 🟡 (idempotent link).
+
+**Verified gaps → specs:** shared discovery/materialization/normalization = **Spec 37**;
+auth body/GraphQL/multi-profile = **Spec 23**; injection blind/OOB/normalization = **Spec 24**;
+business logic = **Spec 38**; cloud/storage = **Spec 39**; misconfig lifecycle = **Spec 40**.
+
+## Dependency order (implement in this order)
+1. **Spec 37** (keystone; blocks all) → 2. **Spec 23** → 3. **Spec 24** →
+4. **Spec 40** (misconfig, small) → 5. **Spec 39** (cloud/storage) → 6. **Spec 38** (business logic).
+(Existing 25–36 remain queued; 37–40 are the missing lifecycle/module specs. Numbering continues
+from 25 per instruction; 37+ chosen to avoid renumbering/overwriting existing 25–36.)
+
+## Progress
+
+- **Spec 23 — Authorization Testing and IDOR/BOLA Analysis** — IMPLEMENTED (v1)
+  - Core engine + Spec 37 integration: discovery fallback, body/JSON/XML/form/header/cookie/
+    GraphQL materialization, multi-profile, normalization, nested ownership, candidate_key dedupe,
+    destructive opt-in. `tests/test_access_control.py` (16). ruff clean.
+  - Status: **IMPLEMENTED (v1)**. Next: Spec 24.
+
+- **Spec 24 — Injection Testing Framework** — IMPLEMENTED (v1)
+  - Engine + nosql/ldap + Spec 37 integration: `audit_discovered`, `input_location`
+    (query/path/JSON/XML/form/header/cookie), time-based blind SQLi (calibrated + repeated),
+    OOB opt-in, normalization, candidate_key. `tests/test_vuln_research.py` (16). ruff clean.
+  - Status: **IMPLEMENTED (v1)**. Next: Spec 40.
+
+- **Spec 37 — Vulnerability Testing Lifecycle & Shared Discovery/Materialization Standard** — IMPLEMENTED (v1)
+  - `scanner/platform/vuln_lifecycle.py`: discovery, materialization, context, normalization,
+    validation standard, correlation. `tests/test_vuln_lifecycle.py` (6). ruff clean.
+  - Status: **IMPLEMENTED (v1)**. Consumed by 23/24 next.
+
+- **Spec 38 — Business Logic Testing (Human-Assisted)** — DRAFT (not started).
+- **Spec 39 — Cloud & Storage Exposure Testing** — DRAFT (not started).
+- **Spec 40 — Security Misconfiguration Lifecycle Integration** — DRAFT (not started).
+
+- **Spec 25 — Cross Site Scripting Detection** — pending
+- **Spec 26 — SSRF Detection and Validation** — pending
+- **Spec 27 — Advanced API Security Testing** — pending
+- **Spec 28 — Business Logic Testing Assistance** — pending (superseded by Spec 38; keep for history)
+- **Spec 29 — Attack Path Intelligence Enhancement** — pending
+- **Spec 30 — Vulnerability Validation Engine** — pending (referenced by 23/24/37)
+- **Spec 31 — Evidence Quality Enhancement** — pending
+- **Spec 32 — Professional Security Findings** — pending
+- **Spec 33 — False Positive Reduction** — pending
+- **Spec 34 — Security Testing Workflow Integration** — pending
+- **Spec 35 — Advanced Reporting Improvements** — pending
+- **Spec 36 — Testing and Validation Framework** — pending

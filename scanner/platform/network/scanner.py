@@ -16,14 +16,14 @@ from datetime import UTC, datetime
 
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
-from ..infrastructure import classify_ip
-from ..ratelimit import RateLimiter
-from ..security import EgressGuard
-from .banner import BannerGrabber
-from .network_risk import NetworkRiskEngine
-from .port_scanner import PortScanner
-from .protocols import SERVICE_BY_PORT
-from .service_detector import ServiceDetector
+from ..infra.infrastructure import classify_ip
+from ..infra.security import EgressGuard
+from ..network.banner import BannerGrabber
+from ..network.network_risk import NetworkRiskEngine
+from ..network.port_scanner import PortScanner
+from ..network.protocols import SERVICE_BY_PORT
+from ..network.service_detector import ServiceDetector
+from ..ops.ratelimit import RateLimiter
 
 
 def _now() -> str:
@@ -180,7 +180,7 @@ class NetworkScanner:
                 "ports": ports, "udp_ports": udp_ports}
 
     async def collect_queued(self, asset: str) -> dict:
-        from ..queue import AsyncWorker, DBQueue
+        from ..infra.queue import AsyncWorker, DBQueue
         asset = self._guard(asset)
         queue_name = f"network:{self.program_id}"
         queue = DBQueue(self.db, queue_name)

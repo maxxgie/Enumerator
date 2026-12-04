@@ -5,7 +5,7 @@ import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.web_content_intel import WebContentIntelligenceEngine
+from scanner.platform.recon.web_content_intel import WebContentIntelligenceEngine
 
 ROOT_HTML = """<!doctype html><html><head>
 <meta name="generator" content="WordPress 6.4">
@@ -151,8 +151,8 @@ def test_web_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     db.record_robots_entry(pid, "example.com", "/admin", "disallow",

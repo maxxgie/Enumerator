@@ -8,7 +8,7 @@ import click
 from rich.console import Console
 
 from ..core.db import Database
-from ..platform.intelligence import IntelStore
+from ..platform.intel import IntelStore
 from ..reporting.report import Report
 from ..reporting.reporting import ReportPlatform
 from ..risk.findings import FindingWorkflow, WorkflowError
@@ -490,7 +490,7 @@ def evidence_add(program_id: int, kind: str, file_path: str | None,
                  db: str) -> None:
     """Add a tamper-evident evidence artifact (hashed, chained, encrypted)."""
     from ..core.config import load_config
-    from ..platform.evidence import EvidenceStore
+    from ..platform.vuln import EvidenceStore
     database = _database(db)
     cfg = load_config(config).model_dump()
     store = EvidenceStore.for_program(database, program_id, cfg)
@@ -510,7 +510,7 @@ def evidence_add(program_id: int, kind: str, file_path: str | None,
 @click.option("--db", default="scanner.db")
 def evidence_show(evidence_id: int, db: str) -> None:
     """Show one evidence record with its links and chain entry."""
-    from ..platform.evidence import EvidenceStore
+    from ..platform.vuln import EvidenceStore
     database = _database(db)
     row = EvidenceStore.for_program(database, 0).show(evidence_id)
     console.print(json.dumps(row, indent=2, default=str))
@@ -522,7 +522,7 @@ def evidence_show(evidence_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def evidence_verify_chain(program_id: int, db: str) -> None:
     """Verify evidence hashes and the hash-chain linkage."""
-    from ..platform.evidence import EvidenceStore
+    from ..platform.vuln import EvidenceStore
     database = _database(db)
     out = EvidenceStore.for_program(database, program_id).verify()
     console.print(json.dumps(out, indent=2, default=str))
@@ -535,7 +535,7 @@ def evidence_verify_chain(program_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def evidence_export(program_id: int, out_dir: str, db: str) -> None:
     """Export an evidence bundle (manifest + files, redacted text copies)."""
-    from ..platform.evidence import EvidenceStore
+    from ..platform.vuln import EvidenceStore
     database = _database(db)
     out = EvidenceStore.for_program(database, program_id).export(out_dir)
     console.print(json.dumps(out, indent=2, default=str))
@@ -759,7 +759,7 @@ def tech_detect(program_id: int, asset_id: int | None, file_path: str | None,
                 config: str, db: str) -> None:
     """Detect technologies for a program's assets and persist them."""
     from ..core.config import load_config
-    from ..platform.tech_engine import TechEngine
+    from ..platform.intel import TechEngine
     database = _database(db)
     cfg = load_config(config).model_dump()
     engine = TechEngine.for_program(database, program_id, cfg)
@@ -831,7 +831,7 @@ def kb_add(kind: str, title: str, body: str, body_file: str | None,
            db: str) -> None:
     """Create a knowledge-base entry (encrypted at rest when configured)."""
     from ..core.config import load_config
-    from ..platform.kb import KBStore
+    from ..platform.intel import KBStore
     database = _database(db)
     cfg = load_config(config).model_dump()
     if body_file:
@@ -854,7 +854,7 @@ def kb_list(kind: str | None, tag: str | None, program_id: int | None,
             config: str, db: str) -> None:
     """List knowledge-base entries."""
     from ..core.config import load_config
-    from ..platform.kb import KBStore
+    from ..platform.intel import KBStore
     database = _database(db)
     cfg = load_config(config).model_dump()
     for row in KBStore.for_program(database, program_id or 0, cfg).list(
@@ -870,7 +870,7 @@ def kb_list(kind: str | None, tag: str | None, program_id: int | None,
 def kb_show(entry_id: int, config: str, db: str) -> None:
     """Show one entry with links and attachments (body decrypted)."""
     from ..core.config import load_config
-    from ..platform.kb import KBStore
+    from ..platform.intel import KBStore
     database = _database(db)
     cfg = load_config(config).model_dump()
     entry = KBStore.for_program(database, 0, cfg).get(entry_id)
@@ -891,7 +891,7 @@ def kb_search(query: str, kind: str | None, tag: str | None,
               program_id: int | None, config: str, db: str) -> None:
     """Full-text search over decrypted entries."""
     from ..core.config import load_config
-    from ..platform.kb import KBStore
+    from ..platform.intel import KBStore
     database = _database(db)
     cfg = load_config(config).model_dump()
     for row in KBStore.for_program(database, program_id or 0, cfg).search(
@@ -923,7 +923,7 @@ def kb_link(entry_id: int, finding_id: int | None, asset_id: int | None,
 def kb_export(program_id: int, out_dir: str, config: str, db: str) -> None:
     """Export the knowledge base to a JSON bundle."""
     from ..core.config import load_config
-    from ..platform.kb import KBStore
+    from ..platform.intel import KBStore
     database = _database(db)
     cfg = load_config(config).model_dump()
     out = KBStore.for_program(database, program_id, cfg).export(out_dir)
@@ -946,7 +946,7 @@ def automation() -> None:
 def automation_create(program_id: int, name: str, steps: str,
                       definition_file: str | None, db: str) -> None:
     """Create an automation workflow from a step list or JSON definition."""
-    from ..platform.automation import AutomationEngine
+    from ..platform.ops import AutomationEngine
     database = _database(db)
     if definition_file:
         definition = json.loads(Path(definition_file).read_text(
@@ -970,7 +970,7 @@ def automation_create(program_id: int, name: str, steps: str,
 def automation_run(workflow_id: int, config: str, resume: bool, db: str) -> None:
     """Execute a workflow's DAG unattended."""
     from ..core.config import load_config
-    from ..platform.automation import AutomationEngine
+    from ..platform.ops import AutomationEngine
     database = _database(db)
     wf = database.get_auto_workflow(workflow_id)
     if wf is None:
@@ -1398,7 +1398,7 @@ def quality() -> None:
 def quality_audit(program_id: int, config_path: str, db: str) -> None:
     """Run the controls-matrix self-audit and print pass/fail per control."""
     from ..core.config import load_config
-    from ..platform.quality import SecurityQualityAudit
+    from ..platform.vuln import SecurityQualityAudit
     database = _database(db)
     cfg = load_config(config_path)
     report = SecurityQualityAudit.for_program(
@@ -1416,7 +1416,7 @@ def quality_audit(program_id: int, config_path: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def quality_retention(days: int, legal_hold: bool, db: str) -> None:
     """Purge data older than N days, honoring legal holds unless --no-hold."""
-    from ..platform.quality import RetentionEngine
+    from ..platform.vuln import RetentionEngine
     database = _database(db)
     result = RetentionEngine(database).purge(days, legal_hold=legal_hold)
     console.print_json(json.dumps(result, default=str))
@@ -1466,7 +1466,7 @@ def parameters() -> None:
 def parameters_collect(program_id: int, config_path: str, db: str) -> None:
     """Collect and classify parameters from existing crawl/API/JS records."""
     from ..core.config import load_config
-    from ..platform.param_intel import ParameterIntelligenceEngine
+    from ..platform.intel import ParameterIntelligenceEngine
     database = _database(db)
     try:
         cfg = load_config(config_path).model_dump()

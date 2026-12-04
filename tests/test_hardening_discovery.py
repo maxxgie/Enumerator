@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from scanner.discovery.discovery import recursive_discovery
 from scanner.discovery.resolver import Resolver
-from scanner.platform.accuracy import AccuracyScorer
+from scanner.platform.vuln.accuracy import AccuracyScorer
 from scanner.verify.verifier import Verifier
 
 

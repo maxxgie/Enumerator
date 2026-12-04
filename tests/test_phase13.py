@@ -3,8 +3,8 @@ import tempfile
 
 from scanner.core.config import validate_config
 from scanner.core.crypto_store import decrypt_file, encrypt_file, is_encrypted, load_key
-from scanner.platform.claim import Claim
-from scanner.platform.register import register
+from scanner.platform.auth.claim import Claim
+from scanner.platform.ops.register import register
 
 
 def test_engagement_config_shape():

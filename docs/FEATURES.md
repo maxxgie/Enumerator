@@ -32,7 +32,8 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 > web content intelligence, HTTP security analysis with baselines/diffs,
 > JavaScript endpoint/secret/source-map analysis, vulnerability research
 > assistance (XSS/injection/SSRF/upload/traversal/redirect, evidence-driven
-> with negative controls), vulnerability validation (reproduction, replay,
+> with negative controls; modular injection framework covering SQL/NoSQL/command/
+> SSTI/LDAP/XXE via `vuln inject`), vulnerability validation (reproduction, replay,
 > confidence scoring, false-positive reduction, dedupe, finding promotion),
 > finding management (CVSS 3.1/4.0 + CWE severity, lifecycle transitions,
 > assignment, comments, evidence links, dedupe, audit timeline),
@@ -1134,3 +1135,20 @@ the `__main__` known-command set (previously registered but not dispatched).
 Tests: `tests/test_spec_wiring.py` (modules, deps, pages, CLI registration,
 offline-safe runners). `scanner/workflow/workflows.py`,
 `scanner/reporting/dashboard.py`, `scanner/cli/catalog.py`, `scanner/main.py`.
+
+
+## Spec 23 — Authorization Testing and IDOR/BOLA Analysis (complete)
+
+Real authorization testing built on the existing `AccessTestingEngine`:
+IDOR/BOLA/horizontal/vertical differential testing with object-ownership
+validation and candidate?finding promotion.
+
+- Ownership: `_owner_id` extracts the object owner from JSON responses;
+  `_ownership` flags when a requester accesses an object owned by another
+  identity.
+- Promotion: `AccessTestingEngine.promote_candidates(kind)` turns candidate
+  access tests into professional findings with an `access-test` evidence
+  record; `Database.mark_access_test_promoted` makes it idempotent.
+- CLI: `access promote --program <id> [--kind idor|bola|horizontal|vertical]`.
+- Tests: `tests/test_access_control.py` (ownership violation, promotion
+  idempotency). Spec: `docs/SPEC-23.md`. Roadmap: `docs/SPEC-ROADMAP.md`.

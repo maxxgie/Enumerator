@@ -2,7 +2,7 @@ import tempfile
 
 from scanner.core.db import Database
 from scanner.core.scope import ScopeError
-from scanner.platform.intelligence import IntelStore, normalize_asset
+from scanner.platform.intel.intelligence import IntelStore, normalize_asset
 
 
 def _setup():
@@ -63,7 +63,7 @@ def test_normalize():
 
 
 def test_tech_detection_and_report_formats():
-    from scanner.platform.intelligence import detect_technologies, save_report
+    from scanner.platform.intel.intelligence import detect_technologies, save_report
     hits = detect_technologies({"Server": "nginx", "X-Powered-By": "PHP/8.2"},
                                "<title>Hi</title>")
     names = {h["name"] for h in hits}
@@ -86,7 +86,7 @@ def test_tech_detection_and_report_formats():
 def test_applications_pdf_and_queued_collection():
     import asyncio
 
-    from scanner.platform.intelligence import render_report
+    from scanner.platform.intel.intelligence import render_report
     db, pid = _setup()
     db.record_intel(pid, "app.example.com", "application", "manual", 90,
                     {"name": "Customer Portal", "version": "2.1"})
@@ -110,7 +110,7 @@ def test_applications_pdf_and_queued_collection():
 def test_external_intelligence_opt_in(monkeypatch):
     db, pid = _setup()
     store = IntelStore.for_program(db, pid)
-    from scanner.platform.intel import Intel
+    from scanner.platform.intel.intel import Intel
 
     def fake_enumerate(self, host, sources=None):
         return {"crtsh": {"source": "crtsh", "available": True,

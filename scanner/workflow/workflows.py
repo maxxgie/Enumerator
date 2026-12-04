@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from ..core.db import Database
-from ..platform.intelligence import IntelStore
+from ..platform.intel import IntelStore
 from .engine import ModuleSpec, WorkflowContext
 
 
@@ -27,7 +27,7 @@ async def recon(ctx: WorkflowContext) -> dict:
     existing = _targets(db, pid)
     if existing and not ctx.force:
         return {"skipped": True, "targets": len(existing), "reason": "targets exist"}
-    from ..platform.recon_intel import ReconEngine
+    from ..platform.recon import ReconEngine
     if ctx.scope is None:
         raise ValueError("scope is required for reconnaissance")
     engine = ReconEngine(db=db, program_id=pid, scope=ctx.scope,
@@ -61,7 +61,7 @@ async def network(ctx: WorkflowContext) -> dict:
     if db.list_network_assets(pid) and not ctx.force:
         return {"skipped": True, "assets": len(db.list_network_assets(pid)),
                 "reason": "network assets exist"}
-    from ..platform.network_intel import NetworkEngine
+    from ..platform.recon import NetworkEngine
     engine = NetworkEngine.for_program(db, pid, ctx.cfg_dict)
     targets = _targets(db, pid)
     collected = 0
@@ -79,7 +79,7 @@ async def email(ctx: WorkflowContext) -> dict:
         return {"skipped": True,
                 "domains": len(db.list_email_infrastructure(pid)),
                 "reason": "email infrastructure exists"}
-    from ..platform.email_intel import EmailIntelligenceEngine
+    from ..platform.recon import EmailIntelligenceEngine
     engine = EmailIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
     candidates = {root.lower().rstrip(".")}
     for target in db.list_targets(pid):
@@ -99,7 +99,7 @@ async def web(ctx: WorkflowContext) -> dict:
     if db.list_robots_entries(pid) and not ctx.force:
         return {"skipped": True, "robots": len(db.list_robots_entries(pid)),
                 "reason": "web content facts exist"}
-    from ..platform.web_content_intel import WebContentIntelligenceEngine
+    from ..platform.recon import WebContentIntelligenceEngine
     engine = WebContentIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
     targets = _targets(db, pid)
     collected = 0
@@ -255,7 +255,7 @@ async def reporting(ctx: WorkflowContext) -> dict:
 
 async def parameters(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
-    from ..platform.param_intel import ParameterIntelligenceEngine
+    from ..platform.intel import ParameterIntelligenceEngine
     engine = ParameterIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
     stats = engine.run()
     return {"collected": stats.get("collected", 0),
@@ -280,7 +280,7 @@ async def security(ctx: WorkflowContext) -> dict:
 async def api_discover(ctx: WorkflowContext) -> dict:
     """Discover API endpoints from already-collected crawl/JS data (offline)."""
     db, pid = ctx.db, ctx.program_id
-    from ..platform.api_testing import ApiTestingEngine
+    from ..platform.vuln import ApiTestingEngine
     engine = ApiTestingEngine.for_program(db, pid, ctx.cfg_dict)
     out = engine.discover()
     if isinstance(out, dict):
@@ -290,7 +290,7 @@ async def api_discover(ctx: WorkflowContext) -> dict:
 
 async def access_map(ctx: WorkflowContext) -> dict:
     """Rebuild the observed role/endpoint permission matrix (offline)."""
-    from ..platform.access_control import AccessTestingEngine
+    from ..platform.vuln import AccessTestingEngine
     engine = AccessTestingEngine.for_program(ctx.db, ctx.program_id,
                                              ctx.cfg_dict)
     return engine.rebuild_permission_map()
@@ -302,7 +302,7 @@ async def http_analyze(ctx: WorkflowContext) -> dict:
     jobs = db.list_crawl_jobs(pid)
     if not jobs:
         return {"skipped": True, "reason": "no crawl jobs"}
-    from ..platform.http_intel import HttpAnalysisEngine
+    from ..platform.recon import HttpAnalysisEngine
     engine = HttpAnalysisEngine.for_program(db, pid, ctx.cfg_dict)
     return engine.run(int(jobs[0]["id"]))
 
@@ -313,7 +313,7 @@ async def js_analyze(ctx: WorkflowContext) -> dict:
     jobs = db.list_crawl_jobs(pid)
     if not jobs:
         return {"skipped": True, "reason": "no crawl jobs"}
-    from ..platform.js_intel import JsAnalyzer
+    from ..platform.intel import JsAnalyzer
     engine = JsAnalyzer.for_program(db, pid, ctx.cfg_dict)
     return engine.run(int(jobs[0]["id"]))
 
@@ -324,7 +324,7 @@ async def auth_analyze(ctx: WorkflowContext) -> dict:
     flows = db.list_auth_flows(pid)
     if not flows:
         return {"skipped": True, "reason": "no auth flows"}
-    from ..platform.auth_security import AuthSecurityEngine
+    from ..platform.vuln import AuthSecurityEngine
     engine = AuthSecurityEngine.for_program(db, pid, ctx.cfg_dict)
     analyzed = 0
     candidates = 0
@@ -337,7 +337,7 @@ async def auth_analyze(ctx: WorkflowContext) -> dict:
 
 async def validate(ctx: WorkflowContext) -> dict:
     """Aggregate validation state for stored candidates (offline)."""
-    from ..platform.validation import ValidationEngine
+    from ..platform.vuln import ValidationEngine
     engine = ValidationEngine.for_program(ctx.db, ctx.program_id, ctx.cfg_dict)
     out = engine.validate_run()
     return {"count": out.get("count", 0)}

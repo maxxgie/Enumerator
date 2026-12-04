@@ -6,12 +6,12 @@ import httpx
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ProgramScope
-from scanner.platform.dns_intel import DNSEngine
-from scanner.platform.infrastructure import classify_ip
-from scanner.platform.intelligence import IntelStore
-from scanner.platform.queue import AsyncWorker, DBQueue
-from scanner.platform.tech_intel import detect as detect_tech
-from scanner.platform.web_intel import APIDiscovery, WebCrawler
+from scanner.platform.infra.infrastructure import classify_ip
+from scanner.platform.infra.queue import AsyncWorker, DBQueue
+from scanner.platform.intel.intelligence import IntelStore
+from scanner.platform.intel.tech_intel import detect as detect_tech
+from scanner.platform.recon.dns_intel import DNSEngine
+from scanner.platform.recon.web_intel import APIDiscovery, WebCrawler
 
 
 def _db():

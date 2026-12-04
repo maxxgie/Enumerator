@@ -2,7 +2,7 @@ import os
 import tempfile
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.automation import AutomationEngine, validate_definition
+from scanner.platform.ops.automation import AutomationEngine, validate_definition
 
 
 def _db():
@@ -91,8 +91,8 @@ def test_api_automation():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     auth = Auth(db)

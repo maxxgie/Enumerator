@@ -2,7 +2,7 @@ import os
 import tempfile
 
 from scanner.core.db import SCHEMA_VERSION, Database
-from scanner.platform.attack_surface import AttackSurfaceEngine, dedupe, normalize
+from scanner.platform.recon.attack_surface import AttackSurfaceEngine, dedupe, normalize
 
 
 def _db():
@@ -62,8 +62,8 @@ def test_api_intelligence_records_and_picture():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     db.record_intel(pid, "a.example.com", "dns", source="ct", confidence=80,

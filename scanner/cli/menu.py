@@ -417,7 +417,7 @@ class ConsoleApp:
 
     def _export(self) -> None:
         assert self.wf is not None
-        from ..platform.asset_intel import AssetIntelligenceEngine
+        from ..platform.recon import AssetIntelligenceEngine
         engine = AssetIntelligenceEngine.for_program(
             self.db, self.engagement.program_id, self.wf.cfg_dict)
         path = str(Path(self.engagement.report_dir) / "assets.json")

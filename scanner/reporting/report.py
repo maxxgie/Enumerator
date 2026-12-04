@@ -252,7 +252,7 @@ class Report:
     def save_asset_report(self, db, program_id: int,
                           out_dir: str | Path | None = None) -> dict:
         """Write asset intelligence pages as JSON, Markdown, and HTML."""
-        from ..platform.asset_intel import AssetIntelligenceEngine
+        from ..platform.recon import AssetIntelligenceEngine
 
         engine = AssetIntelligenceEngine.for_program(db, program_id)
         snapshot = engine.snapshot()

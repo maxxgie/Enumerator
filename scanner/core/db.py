@@ -5351,6 +5351,23 @@ class Database:
                      "evidence": json.loads(r.evidence or "{}"),
                      "created_at": r.created_at} for r in rows]
 
+    def mark_access_test_promoted(self, test_id: int,
+                                  finding_id: int) -> None:
+        """Record that an access test was promoted into a finding.
+
+        Stores the finding reference inside the test's evidence JSON and
+        marks the row as promoted so repeat promotions are idempotent.
+        """
+        with self.session() as s:
+            row = s.get(AccessTest, test_id)
+            if row is None:
+                return
+            evidence = json.loads(row.evidence or "{}")
+            evidence["promoted_finding_id"] = finding_id
+            row.evidence = json.dumps(evidence, default=str)
+            row.status = "promoted"
+            s.commit()
+
     def upsert_permission_map(self, program_id: int, endpoint_id: int,
                               role: str, method: str, allowed: bool,
                               status: str = "unknown",

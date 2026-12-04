@@ -15,7 +15,7 @@ import dns.query
 import dns.resolver
 import dns.zone
 
-from ..platform.security import EgressGuard
+from ..platform.infra import EgressGuard
 
 PUBLIC_RESOLVERS = ["8.8.8.8", "1.1.1.1", "9.9.9.9"]
 

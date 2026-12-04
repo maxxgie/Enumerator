@@ -2,8 +2,9 @@ import asyncio
 import tempfile
 
 from scanner.core.db import Database
-from scanner.platform.accuracy import AccuracyScorer, Baseline, second_pass
-from scanner.platform.ratelimit import (
+from scanner.platform.infra.scale import Dedupe, ProgressETA, enable_sqlite_wal, shard
+from scanner.platform.infra.security import EgressGuard, HashChainAudit, ScopeGuard
+from scanner.platform.ops.ratelimit import (
     Backoff,
     CircuitBreaker,
     ProxyRotator,
@@ -11,8 +12,7 @@ from scanner.platform.ratelimit import (
     TokenBucket,
     UserAgentRotator,
 )
-from scanner.platform.scale import Dedupe, ProgressETA, enable_sqlite_wal, shard
-from scanner.platform.security import EgressGuard, HashChainAudit, ScopeGuard
+from scanner.platform.vuln.accuracy import AccuracyScorer, Baseline, second_pass
 
 
 def test_scale_dedupe_shard_eta():

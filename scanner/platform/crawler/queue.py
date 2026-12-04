@@ -3,8 +3,8 @@ from __future__ import annotations
 import asyncio
 
 from ...core.db import Database
-from ..tasks import TaskQueue, TaskWorker
-from .engine import CrawlerEngine
+from ..crawler.engine import CrawlerEngine
+from ..infra.tasks import TaskQueue, TaskWorker
 
 CRAWL_TASK = "crawler.run"
 

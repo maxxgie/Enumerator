@@ -5,8 +5,8 @@ import pytest
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.core.scope import ScopeError
-from scanner.platform.validation import ValidationEngine
-from scanner.platform.vuln_research import VulnResearchEngine
+from scanner.platform.vuln.validation import ValidationEngine
+from scanner.platform.vuln.vuln_research import VulnResearchEngine
 
 MARKER = "kiloTEST1234"
 BASELINE = {"status": 200, "headers": {},
@@ -140,8 +140,8 @@ def test_api_routes():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid = _db()
     auth = Auth(db)

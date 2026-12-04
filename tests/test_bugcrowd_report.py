@@ -81,7 +81,7 @@ def test_generate_json_includes_evidence():
     db, pid, sid = _db()
     fid = _finding(db, sid, pid)
     store_dir = tempfile.mkdtemp()
-    from scanner.platform.evidence import EvidenceStore
+    from scanner.platform.vuln.evidence import EvidenceStore
     EvidenceStore.for_program(
         db, pid, {"evidence": {"encrypt": False, "dir": store_dir}}).add(
         "request", data=b"GET / HTTP/1.1\r\n", finding_id=fid)
@@ -111,8 +111,8 @@ def test_api_reports():
     from sqlalchemy import select
 
     from scanner.core.db import User
-    from scanner.platform.api import API
-    from scanner.platform.auth import Auth
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
 
     db, pid, sid = _db()
     fid = _finding(db, sid, pid)

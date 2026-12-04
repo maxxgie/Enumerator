@@ -5,8 +5,8 @@ from cryptography.fernet import Fernet
 
 from scanner.core.db import Database, ProgramStatusError
 from scanner.core.scope import ProgramScope, ScopeError
-from scanner.platform.api import API
-from scanner.platform.auth import Auth
+from scanner.platform.api.api import API
+from scanner.platform.auth.auth import Auth
 
 
 def _db():
@@ -169,7 +169,7 @@ def test_program_id_propagates_to_scan_finding_evidence():
 def test_fastapi_program_rbac():
     from fastapi.testclient import TestClient
 
-    from scanner.platform.api import create_app
+    from scanner.platform.api.api import create_app
 
     db = _db()
     pid = db.create_program("p")

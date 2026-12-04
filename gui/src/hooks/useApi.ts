@@ -1,18 +1,22 @@
 import { useCallback } from 'react'
 
-const API_BASE = 'http://127.0.0.1:8090/api'
+const API_BASE = '/api'
 
 export function useApi() {
-  const fetchModuleData = useCallback(async (moduleId: string, subtabId: string) => {
+  const fetchModuleData = useCallback(async (moduleId: string, subtabId: string, programId?: number | null) => {
     try {
-      const response = await fetch(`${API_BASE}/modules/${moduleId}/subtabs/${subtabId}`)
+      const qs = programId != null ? `?program_id=${programId}` : ''
+      const response = await fetch(`${API_BASE}/modules/${moduleId}/subtabs/${subtabId}${qs}`)
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`)
       }
-      return await response.json()
+      const payload = await response.json()
+      const rows = Array.isArray(payload) ? payload : payload?.data
+      // Live response: trust the backend even when empty (honest empty state).
+      return { rows: Array.isArray(rows) ? rows : [], live: true }
     } catch (error) {
       console.warn(`API not available for ${moduleId}/${subtabId}, using mock data:`, error)
-      return generateMockData(moduleId, subtabId)
+      return { rows: generateMockData(moduleId, subtabId), live: false }
     }
   }, [])
 
@@ -26,12 +30,14 @@ export function useApi() {
     }
   }, [])
 
-  const runModuleAction = useCallback(async (moduleId: string, action: string) => {
+  const runModuleAction = useCallback(async (moduleId: string, action: string, programId?: number | null, extra?: Record<string, any>) => {
     try {
+      const body: Record<string, any> = { action, ...(extra || {}) }
+      if (programId != null) body.program_id = programId
       const response = await fetch(`${API_BASE}/modules/${moduleId}/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
+        body: JSON.stringify(body)
       })
       return await response.json()
     } catch (error) {
@@ -40,10 +46,47 @@ export function useApi() {
     }
   }, [])
 
-  return { fetchModuleData, fetchModuleConfig, runModuleAction }
+  // --- Target / scope management -------------------------------------------
+  const listPrograms = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/programs`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    const rows = payload?.result?.programs ?? payload?.programs ?? []
+    return Array.isArray(rows) ? rows : []
+  }, [])
+
+  const createProgram = useCallback(async (body: { name: string; platform?: string; url?: string; notes?: string }) => {
+    const response = await fetch(`${API_BASE}/gui/programs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const addScopeRule = useCallback(async (programId: number, rule: { kind?: string; target_type?: string; value: string; source?: string }) => {
+    const response = await fetch(`${API_BASE}/gui/programs/${programId}/scope`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rule)
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const removeScopeRule = useCallback(async (programId: number, ruleId: number) => {
+    const response = await fetch(`${API_BASE}/gui/programs/${programId}/scope/${ruleId}`, {
+      method: 'DELETE'
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule }
 }
 
-function generateMockData(moduleId: string, subtabId: string): any[] {
+export function generateMockData(moduleId: string, subtabId: string): any[] {
   const mockData: Record<string, any[]> = {
     'dashboard-findings': [
       { subdomain: 'api.example.com', severity: 'High', status: 'Open' },

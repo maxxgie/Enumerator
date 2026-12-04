@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useApi } from '../hooks/useApi'
 import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
@@ -226,9 +226,8 @@ const SECTIONS = [
   { id: 'about', label: 'About', icon: 'ℹ️' }
 ]
 
-function SettingsScreen() {
+function SettingsScreen({ subtabId }: { subtabId?: string }) {
   const navigate = useNavigate()
-  const { subtab = 'general' } = useParams<{ subtab?: string }>()
   const { fetchModuleConfig } = useApi()
   const [settings, setSettings] = useState<Record<string, any>>({})
   const [originalSettings, setOriginalSettings] = useState<Record<string, any>>({})
@@ -236,7 +235,7 @@ function SettingsScreen() {
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle')
-  const [activeSection, setActiveSection] = useState(subtab || 'general')
+  const [activeSection, setActiveSection] = useState(subtabId || 'general')
 
   // Load settings on mount
   useEffect(() => {
@@ -272,10 +271,10 @@ function SettingsScreen() {
 
   // Update active section when URL changes
   useEffect(() => {
-    if (subtab && subtab !== activeSection) {
-      setActiveSection(subtab)
+    if (subtabId && subtabId !== activeSection) {
+      setActiveSection(subtabId)
     }
-  }, [subtab])
+  }, [subtabId])
 
   const handleChange = useCallback((key: string, value: any) => {
     setSettings(prev => {
@@ -421,7 +420,7 @@ function SettingsScreen() {
               <button
                 key={section.id}
                 className={`settings-nav-item ${activeSection === section.id ? 'active' : ''}`}
-                onClick={() => navigate(`/settings/${section.id}`)}
+                onClick={() => navigate(`/system/settings/${section.id}`)}
               >
                 <span className="nav-icon">{section.icon}</span>
                 <span className="nav-label">{section.label}</span>

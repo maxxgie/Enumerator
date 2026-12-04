@@ -10,6 +10,7 @@ interface DataTableProps {
 
 export function DataTable({ columns, data, loading, onRowClick }: DataTableProps) {
   const [selectedRow, setSelectedRow] = React.useState<number | null>(null)
+  const rows = Array.isArray(data) ? data : []
 
   if (loading) {
     return (
@@ -21,7 +22,7 @@ export function DataTable({ columns, data, loading, onRowClick }: DataTableProps
     )
   }
 
-  if (data.length === 0) {
+  if (rows.length === 0) {
     return (
       <div className="table-wrap" style={{ minHeight: '100px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100px', color: 'var(--muted)' }}>
@@ -42,7 +43,7 @@ export function DataTable({ columns, data, loading, onRowClick }: DataTableProps
           </tr>
         </thead>
         <tbody>
-          {data.map((row, rowIndex) => (
+          {rows.map((row, rowIndex) => (
             <tr
               key={row.id || rowIndex}
               className={selectedRow === rowIndex ? 'selected' : ''}

@@ -2048,6 +2048,7 @@ class Database:
         additions = [
             ("programs", "scope_version", "INTEGER DEFAULT 1"),
             ("scans", "program_id", "INTEGER"),
+            ("findings", "program_id", "INTEGER"),
             ("findings", "asset_id", "INTEGER"),
             ("findings", "title", "TEXT DEFAULT ''"),
             ("findings", "class", "TEXT DEFAULT ''"),
@@ -2098,6 +2099,12 @@ class Database:
                     "UPDATE evidence_attachments SET program_id = ("
                     "SELECT program_id FROM findings "
                     "WHERE findings.id = evidence_attachments.finding_id) "
+                    "WHERE program_id IS NULL")
+            if "findings" in existing and "scans" in existing:
+                conn.exec_driver_sql(
+                    "UPDATE findings SET program_id = ("
+                    "SELECT program_id FROM scans "
+                    "WHERE scans.id = findings.scan_id) "
                     "WHERE program_id IS NULL")
 
     def session(self) -> Session:

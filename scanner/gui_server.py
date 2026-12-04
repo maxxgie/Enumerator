@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import signal
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import httpx
+import yaml
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -284,6 +288,109 @@ class WebSocketManager:
 ws_manager = WebSocketManager()
 
 
+def _load_gui_settings(config_path: str) -> dict:
+    """Read the free-form ``gui`` settings mapping persisted by the GUI."""
+    try:
+        data = yaml.safe_load(Path(config_path).read_text(encoding="utf-8")) or {}
+    except Exception:
+        return {}
+    gui = data.get("gui") if isinstance(data, dict) else None
+    return dict(gui) if isinstance(gui, dict) else {}
+
+
+def _save_gui_settings(config_path: str, settings: dict) -> None:
+    """Persist the free-form ``gui`` settings mapping back to config.yaml."""
+    path = Path(config_path)
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data["gui"] = settings
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def _ensure_system_key(auth: Auth) -> str:
+    """Ensure a dedicated admin user + API key exist for in-process GUI calls.
+
+    The platform API guards every endpoint with ``require_key`` (an ``X-API-Key``
+    header). The React GUI has no login flow, so we provision a local admin
+    identity and mint a fresh key for it on each startup.
+    """
+    username = "gui-system"
+    if auth.get_user(username) is None:
+        password = "GuiSystem9!" + secrets.token_urlsafe(16)
+        auth.create_user(username, "gui-system@localhost", password, "admin")
+    return auth.create_api_key(username, scopes=["*"])
+
+
+def _default_program_id(database: Database) -> int | None:
+    """Pick the first program to scope program-bound endpoints, if any exist."""
+    try:
+        programs = database.list_programs()
+    except Exception:
+        return None
+    if programs:
+        first = programs[0]
+        return first.get("id") if isinstance(first, dict) else None
+    return None
+
+
+def _default_root(database: Database, program_id: int | None) -> str | None:
+    """Derive a target root from the program's first allow-scope domain."""
+    if program_id is None:
+        return None
+    try:
+        rules = database.list_scope_rules(program_id)
+    except Exception:
+        rules = None
+    for rule in rules or []:
+        if isinstance(rule, dict) and rule.get("kind") == "allow" and rule.get("value"):
+            return rule["value"]
+    try:
+        program = database.get_program(program_id)
+        if isinstance(program, dict) and program.get("name"):
+            return program["name"]
+    except Exception:
+        pass
+    return None
+
+
+# Common envelope keys used by platform API responses, in priority order.
+_ROWS_KEYS = (
+    "data", "items", "results", "rows", "entries", "findings", "assets",
+    "targets", "programs", "jobs", "workers", "relations", "history",
+    "timeline", "urls", "endpoints", "params", "forms", "specs", "tests",
+    "profiles", "map", "records", "certs", "technologies", "services",
+    "ports", "exposures", "banners", "candidates", "modules", "runs",
+    "evidence", "reports", "schedules", "integrations", "logs", "events",
+    "scores", "changes", "subdomains", "applications", "notes", "members",
+    "flows", "observations", "files", "secrets", "libraries", "stacks",
+    "graph", "rules", "scope",
+)
+
+
+def _normalize_rows(payload: Any) -> tuple[list, int]:
+    """Coerce an arbitrary platform API response into (rows, total)."""
+    if isinstance(payload, list):
+        return payload, len(payload)
+    if isinstance(payload, dict):
+        for key in _ROWS_KEYS:
+            value = payload.get(key)
+            if isinstance(value, list):
+                total = value and len(value) or 0
+                if isinstance(payload.get("meta"), dict) and isinstance(
+                        payload["meta"].get("total"), int):
+                    total = payload["meta"]["total"]
+                return value, total
+        # A non-empty dict with no list envelope is a single metric/record row.
+        if payload:
+            return [payload], 1
+    return [], 0
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
@@ -305,6 +412,12 @@ def create_gui_app(
     auth = Auth(database)
     audit = AuditLog(cfg.settings.audit_log)
 
+    # Provision a system API key so the GUI can call the authenticated platform
+    # API in-process (the React frontend has no login flow of its own).
+    system_key = _ensure_system_key(auth)
+    default_program_id = _default_program_id(database)
+    persisted_settings = _load_gui_settings(config_path)
+
     # Create the base API app
     api_app = create_app(database, auth, audit)
 
@@ -321,115 +434,141 @@ def create_gui_app(
         offset: int = 0,
     ):
         """Get data for a specific module subtab, proxied to real backend."""
-        # Map (module_id, subtab_id) to actual API endpoints
+        pid = program_id if program_id is not None else default_program_id
+        # Map (module_id, subtab_id) to actual API endpoints. Keys match the
+        # frontend navigation (gui/src/data/navigation.ts) exactly.
         subtab_endpoints: dict[tuple[str, str], dict] = {
             # Dashboard
             ("dashboard", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("dashboard", "tasks"): {"path": "/queue/stats", "params": {}},
-            ("dashboard", "stats"): {"path": "/stats", "params": {}},
+            ("dashboard", "tasks"): {"path": "/queue/jobs", "params": {"limit": limit, "offset": offset}},
 
             # Target
             ("target", "programs"): {"path": "/programs", "params": {"limit": limit, "offset": offset}},
-            ("target", "targets"): {"path": "/targets", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("target", "scope"): {"path": f"/programs/{program_id}/scope" if program_id else "/scope", "params": {}},
-            ("target", "assets"): {"path": "/assets", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("target", "targets"): {"path": "/assets", "params": {"limit": limit, "offset": offset}},
+            ("target", "scope"): {"path": (f"/programs/{pid}/scope" if pid else "/scope"), "params": {}},
+
+            # Assets
+            ("assets", "all"): {"path": "/assets", "params": {"limit": limit, "offset": offset}},
 
             # Recon
-            ("recon", "passive"): {"path": "/recon/passive", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("recon", "active"): {"path": "/recon/active", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("recon", "dns"): {"path": "/intelligence/records", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("recon", "certs"): {"path": "/intelligence/certs", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("recon", "subdomains"): {"path": "/assets", "params": {"program_id": program_id, "type": "subdomain", "limit": limit, "offset": offset}},
-            ("recon", "tech"): {"path": "/web/technologies", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("recon", "passive"): {"path": "/recon/passive", "params": {"limit": limit, "offset": offset}},
+            ("recon", "active"): {"path": "/recon/active", "params": {"limit": limit, "offset": offset}},
+            ("recon", "dns"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
+            ("recon", "certs"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
+            ("recon", "subdomains"): {"path": "/assets", "params": {"type": "subdomain", "limit": limit, "offset": offset}},
+            ("recon", "tech"): {"path": "/web/technologies", "params": {"limit": limit, "offset": offset}},
 
             # Discovery
-            ("discovery", "subdomains"): {"path": "/assets", "params": {"program_id": program_id, "type": "subdomain", "limit": limit, "offset": offset}},
-            ("discovery", "recon"): {"path": "/intelligence/recon", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("discovery", "assets"): {"path": "/assets", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("discovery", "subdomains"): {"path": "/assets", "params": {"type": "subdomain", "limit": limit, "offset": offset}},
+            ("discovery", "recon"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
+            ("discovery", "assets"): {"path": "/assets", "params": {"limit": limit, "offset": offset}},
 
             # DNS
-            ("dns", "records"): {"path": "/intelligence/records", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("dns", "certs"): {"path": "/intelligence/certs", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("dns", "records"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
+            ("dns", "certs"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
 
             # Technologies
-            ("technologies", "stacks"): {"path": "/web/technologies", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("technologies", "stacks"): {"path": "/web/technologies", "params": {"limit": limit, "offset": offset}},
 
             # Email
-            ("email", "infra"): {"path": "/email/infrastructure", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("email", "findings"): {"path": "/email/findings", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("email", "meta"): {"path": "/email/meta", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("email", "whois"): {"path": "/email/whois", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("email", "infra"): {"path": "/email/infrastructure", "params": {"limit": limit, "offset": offset}},
+            ("email", "findings"): {"path": "/email/findings", "params": {"limit": limit, "offset": offset}},
+            ("email", "meta"): {"path": "/email/metadata", "params": {"limit": limit, "offset": offset}},
+            ("email", "whois"): {"path": "/email/whois-history", "params": {"limit": limit, "offset": offset}},
 
             # Historical
-            ("historical", "historical"): {"path": "/historical/urls", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("historical", "historical"): {"path": "/crawl/urls", "params": {"limit": limit, "offset": offset}},
 
             # Attack Surface
-            ("attack-surface", "domains"): {"path": "/assets", "params": {"program_id": program_id, "type": "domain", "limit": limit, "offset": offset}},
-            ("attack-surface", "endpoints"): {"path": "/web/endpoints", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("attack-surface", "params"): {"path": "/crawl/params", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("attack-surface", "forms"): {"path": "/crawl/forms", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("attack-surface", "domains"): {"path": "/assets", "params": {"type": "domain", "limit": limit, "offset": offset}},
+            ("attack-surface", "subdomains"): {"path": "/assets", "params": {"type": "subdomain", "limit": limit, "offset": offset}},
+            ("attack-surface", "applications"): {"path": "/intelligence/applications", "params": {"limit": limit, "offset": offset}},
+            ("attack-surface", "apis"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
+            ("attack-surface", "technologies"): {"path": "/web/technologies", "params": {"limit": limit, "offset": offset}},
+            ("attack-surface", "relationships"): {"path": "/assets/relations", "params": {"limit": limit, "offset": offset}},
+            ("attack-surface", "risk"): {"path": "/intelligence/scores", "params": {"limit": limit, "offset": offset}},
 
-            # Crawl
-            ("crawl", "jobs"): {"path": "/crawl/jobs", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("crawl", "urls"): {"path": "/crawl/urls", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("crawl", "graph"): {"path": "/crawl/graph", "params": {"program_id": program_id}},
-            ("crawl", "params"): {"path": "/crawl/params", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("crawl", "forms"): {"path": "/crawl/forms", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("crawl", "endpoints"): {"path": "/crawl/endpoints", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("crawl", "js"): {"path": "/crawl/js", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("crawl", "tech"): {"path": "/crawl/tech", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            # Attack Paths
+            ("attack-paths", "paths"): {"path": "/intelligence/graph", "params": {}},
 
-            # Scan
-            ("scan", "history"): {"path": "/scans", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("scan", "findings"): {"path": "/findings", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("scan", "evidence"): {"path": "/evidence", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("scan", "candidates"): {"path": "/vuln/candidates", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("scan", "validation"): {"path": "/validate", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            # Crawler
+            ("crawler", "urls"): {"path": "/crawl/urls", "params": {"limit": limit, "offset": offset}},
+            ("crawler", "endpoints"): {"path": "/crawl/endpoints", "params": {"limit": limit, "offset": offset}},
+            ("crawler", "params"): {"path": "/crawl/params", "params": {"limit": limit, "offset": offset}},
+            ("crawler", "js"): {"path": "/crawl/js", "params": {"limit": limit, "offset": offset}},
+            ("crawler", "forms"): {"path": "/crawl/forms", "params": {"limit": limit, "offset": offset}},
+            ("crawler", "jobs"): {"path": "/crawl/jobs", "params": {"limit": limit, "offset": offset}},
 
-            # Security
-            ("security", "modules"): {"path": "/security/modules", "params": {}},
-            ("security", "runs"): {"path": "/security/runs", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("security", "evidence"): {"path": "/security/evidence", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("security", "findings"): {"path": "/security/findings", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            # APIs
+            ("api", "specs"): {"path": "/api/specs", "params": {"limit": limit, "offset": offset}},
+            ("api", "rest"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
+            ("api", "graphql"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
+            ("api", "tests"): {"path": "/api/tests", "params": {"limit": limit, "offset": offset}},
+            ("api", "profiles"): {"path": "/access/profiles", "params": {"limit": limit, "offset": offset}},
+            ("api", "access"): {"path": "/access/tests", "params": {"limit": limit, "offset": offset}},
+            ("api", "map"): {"path": "/access/map", "params": {"limit": limit, "offset": offset}},
+
+            # GraphQL
+            ("graphql", "endpoints"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
+            ("graphql", "schemas"): {"path": "/api/specs", "params": {"limit": limit, "offset": offset}},
+
+            # Parameters
+            ("parameters", "params"): {"path": "/parameters", "params": {"limit": limit, "offset": offset}},
+
+            # JavaScript
+            ("javascript", "files"): {"path": "/js/files", "params": {"limit": limit, "offset": offset}},
+            ("javascript", "endpoints"): {"path": "/js/endpoints", "params": {"limit": limit, "offset": offset}},
+            ("javascript", "secrets"): {"path": "/js/secrets", "params": {"limit": limit, "offset": offset}},
+            ("javascript", "libraries"): {"path": "/js/files", "params": {"limit": limit, "offset": offset}},
+
+            # Network
+            ("network", "ports"): {"path": "/recon/ports", "params": {"limit": limit, "offset": offset}},
+            ("network", "services"): {"path": "/network/services", "params": {"limit": limit, "offset": offset}},
+            ("network", "exposures"): {"path": "/network/exposures", "params": {"limit": limit, "offset": offset}},
+            ("network", "assets"): {"path": "/network/banners", "params": {"limit": limit, "offset": offset}},
+
+            # Cloud
+            ("cloud", "cloud"): {"path": "/network/banners", "params": {"limit": limit, "offset": offset}},
+
+            # Storage
+            ("storage", "storage"): {"path": "/network/exposures", "params": {"limit": limit, "offset": offset}},
+
+            # Security checks (findings/evidence are per-run; use global lists)
+            ("security", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("security", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("auth", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("auth", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("authz", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("authz", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("misconfig", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("misconfig", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("disclosure", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("disclosure", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("headers", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("headers", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("tls", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("tls", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("csp", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("csp", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("cors", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("cors", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("takeover", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("takeover", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
 
             # Findings
-            ("findings", "all"): {"path": "/findings", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("findings", "critical"): {"path": "/findings", "params": {"program_id": program_id, "severity": "critical", "limit": limit, "offset": offset}},
-            ("findings", "high"): {"path": "/findings", "params": {"program_id": program_id, "severity": "high", "limit": limit, "offset": offset}},
-            ("findings", "medium"): {"path": "/findings", "params": {"program_id": program_id, "severity": "medium", "limit": limit, "offset": offset}},
-            ("findings", "low"): {"path": "/findings", "params": {"program_id": program_id, "severity": "low", "limit": limit, "offset": offset}},
+            ("findings", "all"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
+            ("evidence", "all"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
+            ("timeline", "events"): {"path": "/intelligence/changes", "params": {"limit": limit, "offset": offset}},
 
             # Reports
-            ("reports", "list"): {"path": "/reports", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
-            ("reports", "bugcrowd"): {"path": "/reports/bugcrowd", "params": {"program_id": program_id, "limit": limit, "offset": offset}},
+            ("reports", "list"): {"path": "/reports", "params": {"limit": limit, "offset": offset}},
 
-            # Settings
-            ("settings", "general"): {"path": "/settings", "params": {"section": "general"}},
-            ("settings", "scanning"): {"path": "/settings", "params": {"section": "scanning"}},
-            ("settings", "network"): {"path": "/settings", "params": {"section": "network"}},
-            ("settings", "auth"): {"path": "/settings", "params": {"section": "auth"}},
-            ("settings", "storage"): {"path": "/settings", "params": {"section": "storage"}},
-            ("settings", "integrations"): {"path": "/settings", "params": {"section": "integrations"}},
-            ("settings", "appearance"): {"path": "/settings", "params": {"section": "appearance"}},
-            ("settings", "advanced"): {"path": "/settings", "params": {"section": "advanced"}},
-            ("settings", "about"): {"path": "/settings", "params": {"section": "about"}},
-
-            # Queue
-            ("queue", "jobs"): {"path": "/queue/jobs", "params": {"limit": limit, "offset": offset}},
-            ("queue", "workers"): {"path": "/queue/workers", "params": {}},
-            ("queue", "stats"): {"path": "/queue/stats", "params": {}},
-
-            # Scheduler
-            ("scheduler", "schedules"): {"path": "/schedule", "params": {"limit": limit, "offset": offset}},
-            ("scheduler", "runs"): {"path": "/schedule/runs", "params": {"limit": limit, "offset": offset}},
-
-            # Audit
-            ("audit", "log"): {"path": "/audit", "params": {"limit": limit, "offset": offset}},
-            ("audit", "security"): {"path": "/audit/security", "params": {"limit": limit, "offset": offset}},
+            # Automation
+            ("workflows", "list"): {"path": "/schedule", "params": {"limit": limit, "offset": offset}},
+            ("workers", "pool"): {"path": "/queue/workers", "params": {}},
 
             # Integrations
             ("integrations", "list"): {"path": "/integrations", "params": {}},
-            ("integrations", "config"): {"path": "/integrations/config", "params": {}},
         }
 
         key = (module_id, subtab_id)
@@ -441,40 +580,147 @@ def create_gui_app(
                 "module_id": module_id,
                 "subtab_id": subtab_id,
                 "data": [],
-                "meta": {"total": 0, "limit": limit, "offset": offset}
+                "meta": {"total": 0, "limit": limit, "offset": offset},
             }
 
-        # Return the backend endpoint info so frontend knows where to fetch from
+        # Build the upstream query string from the mapped params, injecting the
+        # resolved program id where the endpoint expects one.
+        params: dict[str, Any] = {}
+        for k, v in endpoint_info["params"].items():
+            if k == "program_id":
+                v = pid
+            if v is not None:
+                params[k] = v
+        # Endpoints that require a program scope get the resolved id; harmless
+        # (ignored) for endpoints that don't declare it.
+        if pid is not None:
+            params.setdefault("program_id", pid)
+
+        # Call the platform API in-process (no network, no port coupling) with
+        # the provisioned system key, then normalize the envelope to rows.
+        transport = httpx.ASGITransport(app=api_app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport,
+                                     base_url="http://gui-internal") as client:
+            try:
+                resp = await client.get(
+                    endpoint_info["path"], params=params,
+                    headers={"X-API-Key": system_key},
+                )
+            except Exception:
+                resp = None
+
+        if resp is None or resp.status_code >= 400:
+            return {
+                "module_id": module_id,
+                "subtab_id": subtab_id,
+                "backend_endpoint": endpoint_info["path"],
+                "data": [],
+                "meta": {"total": 0, "limit": limit, "offset": offset,
+                         "error": getattr(resp, "status_code", "unreachable")},
+            }
+
+        try:
+            payload = resp.json()
+        except Exception:
+            payload = []
+
+        rows, total = _normalize_rows(payload)
         return {
             "module_id": module_id,
             "subtab_id": subtab_id,
             "backend_endpoint": endpoint_info["path"],
-            "backend_params": endpoint_info["params"],
-            "data": [],
-            "meta": {"total": 0, "limit": limit, "offset": offset}
+            "data": rows,
+            "meta": {"total": total, "limit": limit, "offset": offset,
+                     "returned": len(rows)},
         }
 
     # Settings config endpoint (GET/POST for settings module) - MUST come before parameterized /modules/{module_id}/config
     @api_app.get("/modules/settings/config")
     async def get_settings_config():
-        """Get settings configuration schema."""
+        """Get settings configuration schema with current persisted values."""
         fields = []
         for f in SETTINGS_FIELDS:
-            fields.append({"key": f.key, "label": f.label, "type": f.type, "section": f.section, "defaultValue": f.defaultValue, "options": f.options, "placeholder": f.placeholder, "help": f.help})
+            value = persisted_settings.get(f.key, f.defaultValue)
+            fields.append({"key": f.key, "label": f.label, "type": f.type, "section": f.section, "defaultValue": f.defaultValue, "value": value, "options": f.options, "placeholder": f.placeholder, "help": f.help})
         return {
             "module_id": "settings",
             "fields": fields,
             "sections": SECTIONS,
+            "settings": persisted_settings,
         }
 
     @api_app.post("/modules/settings/config")
     async def save_settings_config(request: Request):
-        """Save settings configuration."""
+        """Persist settings configuration to config.yaml (gui section)."""
         body = await request.json()
         settings_data = body.get("settings", {})
-        # Here we would persist to config.yaml
-        # For now, return success
+        if isinstance(settings_data, dict):
+            persisted_settings.update(settings_data)
+            try:
+                _save_gui_settings(config_path, persisted_settings)
+            except Exception:
+                return {"status": "error", "settings": settings_data}
         return {"status": "saved", "settings": settings_data}
+
+    # Module action endpoint (frontend calls /run)
+    module_action_endpoints: dict[str, tuple[str, str]] = {
+        "recon": ("POST", "/recon/run"),
+        "discovery": ("POST", "/recon/run"),
+        "scan": ("POST", "/scans"),
+        "security": ("POST", "/security/run"),
+        "crawl": ("POST", "/crawl/run"),
+        "api": ("POST", "/api/discover"),
+        "access": ("POST", "/access/test"),
+        "vuln": ("POST", "/vuln/scan"),
+        "browser": ("POST", "/browser/run"),
+        "reports": ("POST", "/reports"),
+        "assets": ("POST", "/assets/enrich"),
+        "js": ("POST", "/js/collect"),
+        "http": ("POST", "/http/analyze"),
+        "auth": ("POST", "/auth/analyze"),
+        "target": ("POST", "/targets"),
+        "takeover": ("POST", "/security/run"),
+    }
+
+    @api_app.post("/modules/{module_id}/run")
+    async def run_module_action(module_id: str, request: Request):
+        """Proxy a module run/action to the real platform endpoint."""
+        target = module_action_endpoints.get(module_id)
+        if not target:
+            return {"status": "unsupported", "module_id": module_id}
+        method, path = target
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        body.setdefault("program_id", default_program_id)
+        # Supply a target root from the program scope so runs can start.
+        if not body.get("root"):
+            root = _default_root(database, body.get("program_id"))
+            if root:
+                body["root"] = root
+        # Recon defaults to passive (OSINT-only, non-intrusive).
+        if module_id in ("recon", "discovery") and not body.get("mode"):
+            body["mode"] = "passive"
+        transport = httpx.ASGITransport(app=api_app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport,
+                                     base_url="http://gui-internal") as client:
+            try:
+                resp = await client.request(
+                    method, path, json=body,
+                    headers={"X-API-Key": system_key},
+                )
+            except Exception:
+                return {"status": "error", "module_id": module_id}
+        try:
+            payload = resp.json()
+        except Exception:
+            payload = {"raw": resp.text}
+        return {"status": "ok" if resp.status_code < 400 else "error",
+                "module_id": module_id, "http_status": resp.status_code,
+                "result": payload}
 
     # Module config endpoint
     @api_app.get("/modules/{module_id}/config")
@@ -485,6 +731,57 @@ def create_gui_app(
             "fields": [],
             "sections": [],
         }
+
+    # --- Target / scope management proxies (GUI has no key of its own) -------
+    # These wrap the authenticated platform endpoints, injecting the provisioned
+    # system key, so the React UI can create programs and add/remove scope rules
+    # that define what gets scanned.
+    async def _gui_proxy(method: str, path: str, body: dict | None = None):
+        transport = httpx.ASGITransport(app=api_app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport,
+                                     base_url="http://gui-internal") as client:
+            try:
+                resp = await client.request(
+                    method, path, json=body,
+                    headers={"X-API-Key": system_key},
+                )
+            except Exception:
+                return {"status": "error", "http_status": "unreachable"}
+        try:
+            payload = resp.json()
+        except Exception:
+            payload = {"raw": resp.text}
+        return {"status": "ok" if resp.status_code < 400 else "error",
+                "http_status": resp.status_code, "result": payload}
+
+    @api_app.get("/gui/programs")
+    async def gui_program_list():
+        return await _gui_proxy("GET", "/programs")
+
+    @api_app.post("/gui/programs")
+    async def gui_program_create(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        return await _gui_proxy("POST", "/programs", body)
+
+    @api_app.post("/gui/programs/{program_id}/scope")
+    async def gui_scope_add(program_id: int, request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        return await _gui_proxy("POST", f"/programs/{program_id}/scope", body)
+
+    @api_app.delete("/gui/programs/{program_id}/scope/{rule_id}")
+    async def gui_scope_remove(program_id: int, rule_id: int):
+        return await _gui_proxy("DELETE",
+                                f"/programs/{program_id}/scope/{rule_id}")
 
     # Module action endpoint (frontend calls /run)
 
@@ -540,6 +837,15 @@ def create_gui_app(
         lifespan=lifespan,
         docs_url="/api/docs",
         redoc_url="/api/redoc",
+    )
+
+    # Allow the SPA to call the API regardless of the host it was opened with
+    # (localhost vs 127.0.0.1) and answer CORS preflight OPTIONS requests.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     # Mount the API under /api
@@ -604,6 +910,24 @@ async def serve_gui(
     import uvicorn
 
     app = create_gui_app(db_path, config_path, dist_dir)
+
+    # On Windows the ProactorEventLoop logs a noisy (but harmless) traceback
+    # whenever a WebSocket client disconnects abruptly: the transport calls
+    # socket.shutdown() on an already-closed socket and raises
+    # ConnectionResetError [WinError 10054]. Swallow only that case.
+    loop = asyncio.get_running_loop()
+    _default_handler = loop.get_exception_handler()
+
+    def _quiet_reset_handler(loop_: asyncio.AbstractEventLoop, context: dict) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, ConnectionResetError):
+            return
+        if _default_handler is not None:
+            _default_handler(loop_, context)
+        else:
+            loop_.default_exception_handler(context)
+
+    loop.set_exception_handler(_quiet_reset_handler)
 
     config = uvicorn.Config(
         app,

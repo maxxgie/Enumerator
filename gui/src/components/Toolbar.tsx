@@ -3,13 +3,18 @@ import { getModule } from '../data/navigation'
 interface ToolbarProps {
   moduleId: string
   onAction: (action: string) => void
+  programs?: Array<{ id: number; name: string; status?: string }>
+  activeProgramId?: number | null
+  activeProgramName?: string | null
+  onSelectProgram?: (id: number, name: string) => void
+  onNewProject?: () => void
 }
 
 const COMMON_ACTIONS = [
   'Start', 'Stop', 'Pause', 'Resume', 'Refresh', 'Export', 'Clear', 'History'
 ]
 
-export function Toolbar({ moduleId, onAction }: ToolbarProps) {
+export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, activeProgramName, onSelectProgram, onNewProject }: ToolbarProps) {
   const module = getModule(moduleId)
   const primaryAction = module?.primary_action
 
@@ -35,7 +40,25 @@ export function Toolbar({ moduleId, onAction }: ToolbarProps) {
         )}
       </div>
       <span className="sep" />
-      <div className="chip"><b>Scope:</b> example.com</div>
+      <div className="chip">
+        <b>Project:</b>
+        <select
+          value={activeProgramId ?? ''}
+          title={activeProgramName || 'Select project'}
+          onChange={(e) => {
+            const id = Number(e.target.value)
+            const p = programs.find((x) => x.id === id)
+            if (p) onSelectProgram?.(p.id, p.name)
+          }}
+          style={{ marginLeft: '4px', maxWidth: '220px' }}
+        >
+          {programs.length === 0 && <option value="">No project</option>}
+          {programs.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+        <button className="ghost" style={{ marginLeft: '6px' }} onClick={onNewProject}>New Project</button>
+      </div>
       <div className="chip"><b>Auth:</b> None</div>
       <div className="chip"><b>Rate:</b> 10 req/s</div>
       <div className="spacer" />

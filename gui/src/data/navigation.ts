@@ -1,0 +1,1550 @@
+export interface Module {
+  id: string
+  route: string
+  label: string
+  nav: string
+  nav_label: string
+  description: string
+  primary_action: string | null
+  has_charts: boolean
+  has_graph: boolean
+  metrics: Array<{ label: string; value: number | string }>
+  subtabs: Subtab[]
+}
+
+export interface Subtab {
+  id: string
+  label: string
+  columns: Column[]
+}
+
+export interface Column {
+  key: string
+  label: string
+}
+
+export interface NavItem {
+  id: string
+  label: string
+  modules: Array<{ id: string; label: string }>
+}
+
+export const navigation: NavItem[] = [
+  {
+    id: 'overview',
+    label: 'Dashboard',
+    modules: [
+      { id: 'dashboard', label: 'Dashboard' }
+    ]
+  },
+  {
+    id: 'target',
+    label: 'Target',
+    modules: [
+      { id: 'target', label: 'Target' },
+      { id: 'assets', label: 'Assets' }
+    ]
+  },
+  {
+    id: 'recon',
+    label: 'Recon',
+    modules: [
+      { id: 'recon', label: 'Recon' },
+      { id: 'discovery', label: 'Discovery' },
+      { id: 'dns', label: 'DNS' },
+      { id: 'technologies', label: 'Technologies' },
+      { id: 'email', label: 'Email Intelligence' },
+      { id: 'historical', label: 'Historical Data' }
+    ]
+  },
+  {
+    id: 'surface',
+    label: 'Attack Surface',
+    modules: [
+      { id: 'attack-surface', label: 'Attack Surface' },
+      { id: 'attack-paths', label: 'Attack Paths' },
+      { id: 'crawler', label: 'Web Crawler' },
+      { id: 'api', label: 'APIs' },
+      { id: 'graphql', label: 'GraphQL' },
+      { id: 'parameters', label: 'Parameters' },
+      { id: 'javascript', label: 'JavaScript' },
+      { id: 'network', label: 'Network' },
+      { id: 'cloud', label: 'Cloud' },
+      { id: 'storage', label: 'Storage' }
+    ]
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    modules: [
+      { id: 'security', label: 'Security Checks' },
+      { id: 'auth', label: 'Authentication' },
+      { id: 'authz', label: 'Authorization' },
+      { id: 'misconfig', label: 'Misconfiguration' },
+      { id: 'disclosure', label: 'Information Disclosure' },
+      { id: 'headers', label: 'Headers' },
+      { id: 'tls', label: 'TLS' },
+      { id: 'csp', label: 'CSP' },
+      { id: 'cors', label: 'CORS' },
+      { id: 'takeover', label: 'Takeover' }
+    ]
+  },
+  {
+    id: 'findings',
+    label: 'Findings',
+    modules: [
+      { id: 'findings', label: 'Findings' },
+      { id: 'evidence', label: 'Evidence' },
+      { id: 'timeline', label: 'Timeline' },
+      { id: 'reports', label: 'Reports' }
+    ]
+  },
+  {
+    id: 'automation',
+    label: 'Automation',
+    modules: [
+      { id: 'workflows', label: 'Workflows' },
+      { id: 'workers', label: 'Workers' }
+    ]
+  },
+  {
+    id: 'system',
+    label: 'System',
+    modules: [
+      { id: 'integrations', label: 'Integrations' },
+      { id: 'settings', label: 'Settings' }
+    ]
+  }
+]
+
+export const modules: Module[] = [
+  {
+    id: 'dashboard',
+    route: 'dashboard.html',
+    label: 'Dashboard',
+    nav: 'overview',
+    nav_label: 'Dashboard',
+    description: 'Live program posture and queue state.',
+    primary_action: null,
+    has_charts: true,
+    has_graph: false,
+    metrics: [
+      { label: 'Assets', value: 1284 },
+      { label: 'Findings', value: 96 },
+      { label: 'Open', value: 61 },
+      { label: 'Queued', value: 7 },
+      { label: 'Workers', value: 4 }
+    ],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Latest Findings',
+        columns: [
+          { key: 'subdomain', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'status', label: 'Status' }
+        ]
+      },
+      {
+        id: 'tasks',
+        label: 'Queue',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Task' },
+          { key: 'status', label: 'Status' },
+          { key: 'queue', label: 'Queue' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'target',
+    route: 'target.html',
+    label: 'Target',
+    nav: 'target',
+    nav_label: 'Target',
+    description: 'Program, scope rules and target inventory.',
+    primary_action: 'Run Recon',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'programs',
+        label: 'Programs',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Program' },
+          { key: 'status', label: 'Status' }
+        ]
+      },
+      {
+        id: 'targets',
+        label: 'Targets',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'value', label: 'Target' },
+          { key: 'type', label: 'Type' },
+          { key: 'criticality', label: 'Criticality' }
+        ]
+      },
+      {
+        id: 'scope',
+        label: 'Scope Rules',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'kind', label: 'Type' },
+          { key: 'target_type', label: 'Target Type' },
+          { key: 'value', label: 'Value' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'assets',
+    route: 'assets.html',
+    label: 'Assets',
+    nav: 'target',
+    nav_label: 'Target',
+    description: 'Discovered assets and their properties.',
+    primary_action: 'Run Discovery',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'all',
+        label: 'All Assets',
+        columns: [
+          { key: 'value', label: 'Asset' },
+          { key: 'type', label: 'Type' },
+          { key: 'criticality', label: 'Criticality' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'recon',
+    route: 'recon.html',
+    label: 'Recon',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'Passive and active reconnaissance results.',
+    primary_action: 'Run Recon',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'passive',
+        label: 'Passive Discovery',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'kind', label: 'Kind' },
+          { key: 'query', label: 'Query' },
+          { key: 'status', label: 'Status' }
+        ]
+      },
+      {
+        id: 'active',
+        label: 'Active Discovery',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'source_id', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'dns',
+        label: 'DNS',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'source_id', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'certs',
+        label: 'Certificates',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'source_id', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'subdomains',
+        label: 'Subdomains',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'source_id', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'tech',
+        label: 'Technology Detection',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'technology', label: 'Technology' },
+          { key: 'version', label: 'Version' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'discovery',
+    route: 'discovery.html',
+    label: 'Discovery',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'Subdomain and asset discovery results.',
+    primary_action: 'Run Discovery',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'subdomains',
+        label: 'Subdomains',
+        columns: [
+          { key: 'host', label: 'Host' },
+          { key: 'service', label: 'Service' },
+          { key: 'status', label: 'Status' },
+          { key: 'last_seen', label: 'Last Seen' }
+        ]
+      },
+      {
+        id: 'recon',
+        label: 'Recon Assets',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'source_id', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'assets',
+        label: 'Discovered Assets',
+        columns: [
+          { key: 'value', label: 'Asset' },
+          { key: 'type', label: 'Type' },
+          { key: 'criticality', label: 'Criticality' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'dns',
+    route: 'dns.html',
+    label: 'DNS',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'DNS records and certificate intelligence.',
+    primary_action: 'Run DNS Collection',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'records',
+        label: 'Records',
+        columns: [
+          { key: 'record_type', label: 'Type' },
+          { key: 'name', label: 'Name' },
+          { key: 'value', label: 'Value' },
+          { key: 'ttl', label: 'TTL' }
+        ]
+      },
+      {
+        id: 'certs',
+        label: 'Certificates',
+        columns: [
+          { key: 'subject', label: 'Subject' },
+          { key: 'issuer', label: 'Issuer' },
+          { key: 'not_after', label: 'Not After' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'technologies',
+    route: 'technologies.html',
+    label: 'Technologies',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'Detected technology stacks.',
+    primary_action: 'Run Web',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'stacks',
+        label: 'Stacks',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'name', label: 'Technology' },
+          { key: 'category', label: 'Category' },
+          { key: 'version', label: 'Version' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'email',
+    route: 'email.html',
+    label: 'Email Intelligence',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'Mail routing, authentication and metadata.',
+    primary_action: 'Run Email',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'infra',
+        label: 'Mail Infrastructure',
+        columns: [
+          { key: 'domain', label: 'Domain' },
+          { key: 'provider', label: 'Provider' },
+          { key: 'mx', label: 'MX' },
+          { key: 'spf', label: 'SPF' },
+          { key: 'dmarc', label: 'DMARC' }
+        ]
+      },
+      {
+        id: 'findings',
+        label: 'Mail Findings',
+        columns: [
+          { key: 'domain', label: 'Domain' },
+          { key: 'check', label: 'Check' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'score', label: 'Score' }
+        ]
+      },
+      {
+        id: 'meta',
+        label: 'Domain Metadata',
+        columns: [
+          { key: 'domain', label: 'Domain' },
+          { key: 'registrar', label: 'Registrar' },
+          { key: 'country', label: 'Country' },
+          { key: 'asn', label: 'ASN' }
+        ]
+      },
+      {
+        id: 'whois',
+        label: 'WHOIS',
+        columns: [
+          { key: 'domain', label: 'Domain' },
+          { key: 'registrar', label: 'Registrar' },
+          { key: 'registrant_org', label: 'Registrant' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'historical',
+    route: 'historical.html',
+    label: 'Historical Data',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'First/last seen web URLs and changes.',
+    primary_action: 'Run Crawl',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'historical',
+        label: 'Historical URLs',
+        columns: [
+          { key: 'url', label: 'URL' },
+          { key: 'method', label: 'Method' },
+          { key: 'status', label: 'Status' },
+          { key: 'first_seen', label: 'First Seen' },
+          { key: 'last_seen', label: 'Last Seen' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'attack-surface',
+    route: 'attack-surface.html',
+    label: 'Attack Surface',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Domains, subdomains, applications, APIs and risk.',
+    primary_action: 'Run Correlation',
+    has_charts: false,
+    has_graph: true,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'domains',
+        label: 'Domains',
+        columns: [
+          { key: 'value', label: 'Domain' },
+          { key: 'type', label: 'Type' },
+          { key: 'criticality', label: 'Criticality' }
+        ]
+      },
+      {
+        id: 'subdomains',
+        label: 'Subdomains',
+        columns: [
+          { key: 'host', label: 'Host' },
+          { key: 'service', label: 'Service' },
+          { key: 'status', label: 'Status' }
+        ]
+      },
+      {
+        id: 'applications',
+        label: 'Applications',
+        columns: [
+          { key: 'name', label: 'Application' },
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'tech', label: 'Technology' }
+        ]
+      },
+      {
+        id: 'apis',
+        label: 'APIs',
+        columns: [
+          { key: 'method', label: 'Method' },
+          { key: 'path', label: 'Path' },
+          { key: 'auth', label: 'Auth' }
+        ]
+      },
+      {
+        id: 'technologies',
+        label: 'Technologies',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'name', label: 'Technology' },
+          { key: 'version', label: 'Version' }
+        ]
+      },
+      {
+        id: 'relationships',
+        label: 'Relationships',
+        columns: [
+          { key: 'source', label: 'Source' },
+          { key: 'relation', label: 'Relation' },
+          { key: 'target', label: 'Target' }
+        ]
+      },
+      {
+        id: 'risk',
+        label: 'Risk Ranking',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'subdomain', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'score', label: 'Score' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'attack-paths',
+    route: 'attack-paths.html',
+    label: 'Attack Paths',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Chained vulnerability paths and lateral movement.',
+    primary_action: 'Run Analysis',
+    has_charts: false,
+    has_graph: true,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'paths',
+        label: 'Attack Paths',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'source', label: 'Source' },
+          { key: 'target', label: 'Target' },
+          { key: 'severity', label: 'Severity' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'crawler',
+    route: 'crawler.html',
+    label: 'Web Crawler',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Crawl jobs, URLs, endpoints and forms.',
+    primary_action: 'Start Crawl',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'urls',
+        label: 'URLs',
+        columns: [
+          { key: 'url', label: 'URL' },
+          { key: 'method', label: 'Method' },
+          { key: 'status', label: 'Status' }
+        ]
+      },
+      {
+        id: 'endpoints',
+        label: 'Endpoints',
+        columns: [
+          { key: 'method', label: 'Method' },
+          { key: 'path', label: 'Path' },
+          { key: 'auth', label: 'Auth' }
+        ]
+      },
+      {
+        id: 'params',
+        label: 'Parameters',
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'location', label: 'Location' },
+          { key: 'value', label: 'Value' }
+        ]
+      },
+      {
+        id: 'js',
+        label: 'JavaScript',
+        columns: [
+          { key: 'url', label: 'URL' },
+          { key: 'size', label: 'Size' },
+          { key: 'sha256', label: 'SHA256' }
+        ]
+      },
+      {
+        id: 'forms',
+        label: 'Forms',
+        columns: [
+          { key: 'url', label: 'URL' },
+          { key: 'method', label: 'Method' },
+          { key: 'action', label: 'Action' }
+        ]
+      },
+      {
+        id: 'jobs',
+        label: 'Jobs',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'seed', label: 'Seed' },
+          { key: 'status', label: 'Status' },
+          { key: 'pages', label: 'Pages' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'api',
+    route: 'api.html',
+    label: 'APIs',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'API specs, REST/GraphQL endpoints, and test evidence.',
+    primary_action: 'Run Crawl',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'specs',
+        label: 'Specifications',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'format', label: 'Format' },
+          { key: 'source', label: 'Source' },
+          { key: 'content_hash', label: 'SHA256' }
+        ]
+      },
+      {
+        id: 'rest',
+        label: 'REST',
+        columns: [
+          { key: 'method', label: 'Method' },
+          { key: 'path', label: 'Path' },
+          { key: 'auth_type', label: 'Auth' },
+          { key: 'source', label: 'Source' }
+        ]
+      },
+      {
+        id: 'graphql',
+        label: 'GraphQL',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'endpoint_id', label: 'Endpoint' },
+          { key: 'schema_hash', label: 'Schema Hash' },
+          { key: 'types', label: 'Types' }
+        ]
+      },
+      {
+        id: 'tests',
+        label: 'API Tests',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'endpoint_id', label: 'Endpoint' },
+          { key: 'kind', label: 'Kind' },
+          { key: 'status', label: 'Status' },
+          { key: 'created_at', label: 'Timestamp' }
+        ]
+      },
+      {
+        id: 'profiles',
+        label: 'Access Profiles',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'role', label: 'Role' },
+          { key: 'user_ref', label: 'User' },
+          { key: 'scopes', label: 'Scopes' }
+        ]
+      },
+      {
+        id: 'access',
+        label: 'Access Tests',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'endpoint_id', label: 'Endpoint' },
+          { key: 'kind', label: 'Kind' },
+          { key: 'status', label: 'Status' },
+          { key: 'created_at', label: 'Timestamp' }
+        ]
+      },
+      {
+        id: 'map',
+        label: 'Permission Map',
+        columns: [
+          { key: 'endpoint_id', label: 'Endpoint' },
+          { key: 'role', label: 'Role' },
+          { key: 'method', label: 'Method' },
+          { key: 'allowed', label: 'Allowed' },
+          { key: 'status', label: 'Status' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'graphql',
+    route: 'graphql.html',
+    label: 'GraphQL',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'GraphQL endpoint candidates from stored APIs.',
+    primary_action: 'Run Crawl',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'endpoints',
+        label: 'GraphQL Endpoints',
+        columns: [
+          { key: 'method', label: 'Method' },
+          { key: 'path', label: 'Path' },
+          { key: 'auth_type', label: 'Auth' },
+          { key: 'source', label: 'Source' }
+        ]
+      },
+      {
+        id: 'schemas',
+        label: 'Schemas',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'endpoint_id', label: 'Endpoint' },
+          { key: 'schema_hash', label: 'Schema Hash' },
+          { key: 'types', label: 'Types' },
+          { key: 'queries', label: 'Queries' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'parameters',
+    route: 'parameters.html',
+    label: 'Parameters',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Parameters discovered in URLs and forms.',
+    primary_action: 'Run Crawl',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'params',
+        label: 'Parameters',
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'location', label: 'Location' },
+          { key: 'value', label: 'Value' },
+          { key: 'source', label: 'Source' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'javascript',
+    route: 'javascript.html',
+    label: 'JavaScript',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'JavaScript files and extracted secrets.',
+    primary_action: 'Run Crawl',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'files',
+        label: 'Files',
+        columns: [
+          { key: 'url', label: 'URL' },
+          { key: 'size', label: 'Size' },
+          { key: 'sha256', label: 'SHA256' },
+          { key: 'source_map_url', label: 'Source Map' }
+        ]
+      },
+      {
+        id: 'endpoints',
+        label: 'Endpoints',
+        columns: [
+          { key: 'method', label: 'Method' },
+          { key: 'url', label: 'URL' },
+          { key: 'line', label: 'Line' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'secrets',
+        label: 'Secret Candidates',
+        columns: [
+          { key: 'kind', label: 'Kind' },
+          { key: 'redacted_preview', label: 'Preview' },
+          { key: 'entropy', label: 'Entropy' },
+          { key: 'line', label: 'Line' }
+        ]
+      },
+      {
+        id: 'libraries',
+        label: 'Libraries',
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'version', label: 'Version' },
+          { key: 'source', label: 'Source' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'network',
+    route: 'network.html',
+    label: 'Network',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Ports, services and network exposures.',
+    primary_action: 'Run Network',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'ports',
+        label: 'Ports',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'ip', label: 'IP' },
+          { key: 'port', label: 'Port' },
+          { key: 'service', label: 'Service' },
+          { key: 'version', label: 'Version' }
+        ]
+      },
+      {
+        id: 'services',
+        label: 'Services',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'port', label: 'Port' },
+          { key: 'service', label: 'Service' },
+          { key: 'banner', label: 'Banner' }
+        ]
+      },
+      {
+        id: 'exposures',
+        label: 'Exposures',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'exposure_type', label: 'Type' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'score', label: 'Score' }
+        ]
+      },
+      {
+        id: 'assets',
+        label: 'Network Assets',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'ip', label: 'IP' },
+          { key: 'asn', label: 'ASN' },
+          { key: 'org', label: 'Organization' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'cloud',
+    route: 'cloud.html',
+    label: 'Cloud',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Cloud and CDN assets from network records.',
+    primary_action: 'Run Network',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'cloud',
+        label: 'Cloud Assets',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'cloud', label: 'Cloud' },
+          { key: 'asn', label: 'ASN' },
+          { key: 'org', label: 'Organization' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'storage',
+    route: 'storage.html',
+    label: 'Storage',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Storage-related exposures and assets.',
+    primary_action: 'Run Network',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'storage',
+        label: 'Storage Exposures',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'exposure_type', label: 'Type' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'score', label: 'Score' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'security',
+    route: 'security.html',
+    label: 'Security Checks',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Security check runs, evidence and findings.',
+    primary_action: 'Run All Checks',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'auth',
+    route: 'auth.html',
+    label: 'Authentication',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Authentication check results.',
+    primary_action: 'Run Auth Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'authz',
+    route: 'authz.html',
+    label: 'Authorization',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Authorization check results.',
+    primary_action: 'Run Authz Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'misconfig',
+    route: 'misconfig.html',
+    label: 'Misconfiguration',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Misconfiguration check results.',
+    primary_action: 'Run Misconfig Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'disclosure',
+    route: 'disclosure.html',
+    label: 'Information Disclosure',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Information disclosure check results.',
+    primary_action: 'Run Disclosure Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'headers',
+    route: 'headers.html',
+    label: 'Headers',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Security header analysis.',
+    primary_action: 'Run Header Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'tls',
+    route: 'tls.html',
+    label: 'TLS',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'TLS configuration and certificate analysis.',
+    primary_action: 'Run TLS Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'csp',
+    route: 'csp.html',
+    label: 'CSP',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Content Security Policy analysis.',
+    primary_action: 'Run CSP Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'cors',
+    route: 'cors.html',
+    label: 'CORS',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'CORS misconfiguration analysis.',
+    primary_action: 'Run CORS Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'takeover',
+    route: 'takeover.html',
+    label: 'Takeover',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Subdomain takeover vulnerability checks.',
+    primary_action: 'Run Takeover Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'findings',
+    route: 'findings.html',
+    label: 'Findings',
+    nav: 'findings',
+    nav_label: 'Findings',
+    description: 'All findings across checks with triage.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'all',
+        label: 'All Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'status', label: 'Status' },
+          { key: 'check', label: 'Check' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'evidence',
+    route: 'evidence.html',
+    label: 'Evidence',
+    nav: 'findings',
+    nav_label: 'Findings',
+    description: 'Evidence records for all findings.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'all',
+        label: 'All Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'finding_id', label: 'Finding' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'timeline',
+    route: 'timeline.html',
+    label: 'Timeline',
+    nav: 'findings',
+    nav_label: 'Findings',
+    description: 'Temporal view of findings and events.',
+    primary_action: null,
+    has_charts: true,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'events',
+        label: 'Events',
+        columns: [
+          { key: 'timestamp', label: 'Time' },
+          { key: 'type', label: 'Type' },
+          { key: 'description', label: 'Description' },
+          { key: 'asset', label: 'Asset' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'reports',
+    route: 'reports.html',
+    label: 'Reports',
+    nav: 'findings',
+    nav_label: 'Findings',
+    description: 'Report generation and management.',
+    primary_action: 'Generate Report',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'list',
+        label: 'Reports',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'type', label: 'Type' },
+          { key: 'created_at', label: 'Created' },
+          { key: 'status', label: 'Status' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'workflows',
+    route: 'workflows.html',
+    label: 'Workflows',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Automation workflow definitions.',
+    primary_action: 'Create Workflow',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'list',
+        label: 'Workflows',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'status', label: 'Status' },
+          { key: 'last_run', label: 'Last Run' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'workers',
+    route: 'workers.html',
+    label: 'Workers',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Worker pool management and status.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'pool',
+        label: 'Worker Pool',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'status', label: 'Status' },
+          { key: 'jobs', label: 'Jobs' },
+          { key: 'capacity', label: 'Capacity' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'integrations',
+    route: 'integrations.html',
+    label: 'Integrations',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Third-party integrations and webhooks.',
+    primary_action: 'Add Integration',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'list',
+        label: 'Integrations',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'type', label: 'Type' },
+          { key: 'status', label: 'Status' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'settings',
+    route: 'settings.html',
+    label: 'Settings',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Application settings and preferences.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'general',
+        label: 'General',
+        columns: []
+      },
+      {
+        id: 'scanning',
+        label: 'Scanning',
+        columns: []
+      },
+      {
+        id: 'network',
+        label: 'Network',
+        columns: []
+      },
+      {
+        id: 'auth',
+        label: 'Authentication',
+        columns: []
+      },
+      {
+        id: 'storage',
+        label: 'Storage',
+        columns: []
+      },
+      {
+        id: 'integrations',
+        label: 'Integrations',
+        columns: []
+      },
+      {
+        id: 'appearance',
+        label: 'Appearance',
+        columns: []
+      },
+      {
+        id: 'advanced',
+        label: 'Advanced',
+        columns: []
+      },
+      {
+        id: 'about',
+        label: 'About',
+        columns: []
+      }
+    ]
+  }
+]
+
+export function getModule(id: string): Module | undefined {
+  return modules.find(m => m.id === id)
+}
+
+export function getModulesForNav(navId: string): Module[] {
+  const nav = navigation.find(n => n.id === navId)
+  if (!nav) return []
+  return nav.modules.map(m => getModule(m.id)!).filter(Boolean)
+}

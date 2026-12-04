@@ -24,7 +24,7 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from ...core.db import Database, ProgramStatusError
+from ...core.db import AutoWorkflowRun, Database, Job, ProgramStatusError
 
 
 class WebhookBody(BaseModel):
@@ -1178,12 +1178,12 @@ def create_app(db: Database, auth, audit=None,
             return user
         return _dep
 
-    @app.get("/api/version")
+    @app.get("/version")
     def version():
         return {"name": "subdomain-takeover-scanner", "version": app.version,
                 "api_versions": ["v1"]}
 
-    @app.get("/api/health")
+    @app.get("/health")
     def health():
         hc = db.health_check()
         return {"status": "ok" if hc["healthy"] else "degraded", "database": hc}
@@ -1196,13 +1196,13 @@ def create_app(db: Database, auth, audit=None,
         return PlainTextResponse(telemetry.metrics_text(),
                                  media_type="text/plain; version=0.0.4")
 
-    @app.get("/api/sso/providers")
+    @app.get("/sso/providers")
     def sso_providers():
         if sso is None:
             return {"providers": []}
         return {"providers": db.list_sso_configs()}
 
-    @app.post("/api/login")
+    @app.post("/login")
     def login(body: LoginRequest):
         token = auth.login(body.username, body.password)
         if audit is not None:
@@ -1212,24 +1212,24 @@ def create_app(db: Database, auth, audit=None,
             raise HTTPException(status_code=401, detail="invalid credentials")
         return {"token": token, "token_type": "bearer"}
 
-    @app.get("/api/stats")
+    @app.get("/stats")
     def stats(user=Depends(require_key)):
         return db.stats()
 
-    @app.get("/api/severity")
+    @app.get("/severity")
     def severity(user=Depends(require_key)):
         return db.severity_distribution()
 
-    @app.get("/api/providers")
+    @app.get("/providers")
     def providers(user=Depends(require_key)):
         return db.provider_distribution()
 
-    @app.get("/api/domains")
+    @app.get("/domains")
     def domains(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
                 user=Depends(require_key)):
         return {"domains": db.list_domains(limit=limit, offset=offset)}
 
-    @app.get("/api/programs")
+    @app.get("/programs")
     def programs(status: str | None = Query(default=None), user=Depends(require_key)):
         if getattr(user, "role", "viewer") == "admin":
             rows = db.list_programs(status)
@@ -1239,14 +1239,14 @@ def create_app(db: Database, auth, audit=None,
                                              status)
         return {"programs": rows}
 
-    @app.post("/api/programs", status_code=201)
+    @app.post("/programs", status_code=201)
     def program_create(body: ProgramIn, user=Depends(require_perm("scan:run"))):
         pid = db.create_program(body.name, body.platform, body.url, body.notes,
                                 actor=getattr(user, "username", "api"),
                                 creator_user_id=user.id)
         return db.get_program(pid)
 
-    @app.get("/api/programs/{program_id}")
+    @app.get("/programs/{program_id}")
     def program_detail(program_id: int, user=Depends(require_key)):
         p = db.get_program(program_id)
         if not p:
@@ -1254,7 +1254,7 @@ def create_app(db: Database, auth, audit=None,
         p["scope"] = db.list_scope_rules(program_id)
         return p
 
-    @app.patch("/api/programs/{program_id}")
+    @app.patch("/programs/{program_id}")
     def program_update(program_id: int, body: ProgramUpdateIn,
                        user=Depends(require_perm("scan:run"))):
         p = db.update_program(program_id, **body.model_dump(exclude_none=True))
@@ -1262,7 +1262,7 @@ def create_app(db: Database, auth, audit=None,
             raise HTTPException(status_code=404, detail="program not found")
         return p
 
-    @app.get("/api/programs/{program_id}/export")
+    @app.get("/programs/{program_id}/export")
     def program_export(program_id: int, user=Depends(require_key)):
         data = db.export_program(program_id)
         if not data:
@@ -1271,7 +1271,7 @@ def create_app(db: Database, auth, audit=None,
                        getattr(user, "username", "api"), {})
         return db.export_program(program_id)
 
-    @app.post("/api/programs/{program_id}/scope", status_code=201)
+    @app.post("/programs/{program_id}/scope", status_code=201)
     def program_scope_add(program_id: int, body: ScopeRuleIn,
                           user=Depends(require_perm("scan:run"))):
         if not db.get_program(program_id):
@@ -1281,11 +1281,11 @@ def create_app(db: Database, auth, audit=None,
                                 actor=getattr(user, "username", "api"))
         return {"id": rid}
 
-    @app.get("/api/programs/{program_id}/scope")
+    @app.get("/programs/{program_id}/scope")
     def program_scope_list(program_id: int, user=Depends(require_key)):
         return {"rules": db.list_scope_rules(program_id)}
 
-    @app.delete("/api/programs/{program_id}/scope/{rule_id}")
+    @app.delete("/programs/{program_id}/scope/{rule_id}")
     def program_scope_remove(program_id: int, rule_id: int,
                              user=Depends(require_perm("scan:run"))):
         ok = db.remove_scope_rule(program_id, rule_id,
@@ -1294,22 +1294,22 @@ def create_app(db: Database, auth, audit=None,
             raise HTTPException(status_code=404, detail="scope rule not found")
         return {"removed": True}
 
-    @app.post("/api/programs/{program_id}/notes", status_code=201)
+    @app.post("/programs/{program_id}/notes", status_code=201)
     def program_note_add(program_id: int, body: NoteIn,
                          user=Depends(require_perm("scan:run"))):
         nid = db.add_note(program_id, body.body, body.tags, body.asset_id,
                           actor=getattr(user, "username", "api"))
         return {"id": nid}
 
-    @app.get("/api/programs/{program_id}/notes")
+    @app.get("/programs/{program_id}/notes")
     def program_notes(program_id: int, user=Depends(require_key)):
         return {"notes": db.list_notes(program_id)}
 
-    @app.get("/api/programs/{program_id}/history")
+    @app.get("/programs/{program_id}/history")
     def program_history(program_id: int, user=Depends(require_key)):
         return {"history": db.list_history(program_id)}
 
-    @app.post("/api/programs/{program_id}/members", status_code=201)
+    @app.post("/programs/{program_id}/members", status_code=201)
     def program_member_add(program_id: int, body: MemberIn,
                            user=Depends(require_key)):
         mid = db.add_program_member(program_id, body.user_id, body.role)
@@ -1318,14 +1318,14 @@ def create_app(db: Database, auth, audit=None,
                        {"user_id": body.user_id, "role": body.role})
         return {"id": mid}
 
-    @app.get("/api/intelligence/records")
+    @app.get("/intelligence/records")
     def intelligence_records(program_id: int = Query(...),
                              kind: str | None = Query(default=None),
                              asset: str | None = Query(default=None),
                              user=Depends(require_key)):
         return {"records": db.list_intel(program_id, kind, asset)}
 
-    @app.get("/api/intelligence/assets/{asset}")
+    @app.get("/intelligence/assets/{asset}")
     def intelligence_asset(asset: str, program_id: int = Query(...),
                            user=Depends(require_key)):
         return {
@@ -1335,93 +1335,93 @@ def create_app(db: Database, auth, audit=None,
             "tech": db.list_tech(asset),
         }
 
-    @app.get("/api/intelligence/graph")
+    @app.get("/intelligence/graph")
     def intelligence_graph(program_id: int = Query(...), user=Depends(require_key)):
         from ..intel.intelligence import IntelStore
         return IntelStore.for_program(db, program_id).graph()
 
-    @app.get("/api/intelligence/changes")
+    @app.get("/intelligence/changes")
     def intelligence_changes(program_id: int = Query(...),
                              since: str | None = Query(default=None),
                              user=Depends(require_key)):
         from ..intel.intelligence import IntelStore
         return {"changes": IntelStore.for_program(db, program_id).changes(since)}
 
-    @app.get("/api/intelligence/scores")
+    @app.get("/intelligence/scores")
     def intelligence_scores(program_id: int = Query(...), user=Depends(require_key)):
         return {"scores": db.list_scores(program_id)}
 
-    @app.get("/api/intelligence/report")
+    @app.get("/intelligence/report")
     def intelligence_report(program_id: int = Query(...), user=Depends(require_key)):
         from ..intel.intelligence import IntelStore
         return IntelStore.for_program(db, program_id).report()
 
-    @app.get("/api/intelligence/targets")
+    @app.get("/intelligence/targets")
     def intelligence_targets(program_id: int = Query(...),
                              type: str | None = Query(default=None),
                              user=Depends(require_key)):
         return {"targets": db.list_targets(program_id, type)}
 
-    @app.get("/api/intelligence/applications")
+    @app.get("/intelligence/applications")
     def intelligence_applications(program_id: int = Query(...),
                                   user=Depends(require_key)):
         return {"applications": db.list_applications(program_id)}
 
-    @app.get("/api/network/services")
+    @app.get("/network/services")
     def network_services(program_id: int = Query(...),
                          asset: str | None = Query(default=None),
                          user=Depends(require_key)):
         return {"services": db.list_network_services(program_id, asset)}
 
-    @app.get("/api/network/scans")
+    @app.get("/network/scans")
     def network_scans(program_id: int = Query(...),
                       asset: str | None = Query(default=None),
                       user=Depends(require_key)):
         return {"scans": db.list_port_scans(program_id, asset)}
 
-    @app.get("/api/network/exposures")
+    @app.get("/network/exposures")
     def network_exposures(program_id: int = Query(...),
                           asset: str | None = Query(default=None),
                           user=Depends(require_key)):
         return {"exposures": db.list_network_exposures(program_id, asset)}
 
-    @app.get("/api/network/banners")
+    @app.get("/network/banners")
     def network_banners(program_id: int = Query(...),
                         asset: str | None = Query(default=None),
                         user=Depends(require_key)):
         return {"banners": db.list_banner_evidence(program_id, asset)}
 
-    @app.get("/api/email/infrastructure")
+    @app.get("/email/infrastructure")
     def email_infrastructure(program_id: int = Query(...),
                              domain: str | None = Query(default=None),
                              user=Depends(require_key)):
         return {"infrastructure": db.list_email_infrastructure(program_id, domain)}
 
-    @app.get("/api/email/findings")
+    @app.get("/email/findings")
     def email_findings(program_id: int = Query(...),
                        domain: str | None = Query(default=None),
                        user=Depends(require_key)):
         return {"findings": db.list_mail_security_findings(program_id, domain)}
 
-    @app.get("/api/email/metadata")
+    @app.get("/email/metadata")
     def email_metadata(program_id: int = Query(...),
                        domain: str | None = Query(default=None),
                        user=Depends(require_key)):
         return {"metadata": db.list_domain_metadata(program_id, domain)}
 
-    @app.get("/api/email/whois-history")
+    @app.get("/email/whois-history")
     def email_whois_history(program_id: int = Query(...),
                             domain: str | None = Query(default=None),
                             user=Depends(require_key)):
         return {"history": db.list_whois_history(program_id, domain)}
 
-    @app.post("/api/email/scan")
+    @app.post("/email/scan")
     async def email_scan(body: dict, user=Depends(require_perm("scan:run"))):
         from ..recon import EmailIntelligenceEngine
         engine = EmailIntelligenceEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.collect(body["target"])}
 
-    @app.get("/api/web/parameters")
+    @app.get("/web/parameters")
     def web_parameters(program_id: int = Query(...),
                        asset: str | None = Query(default=None),
                        parameter_type: str | None = Query(default=None),
@@ -1429,25 +1429,25 @@ def create_app(db: Database, auth, audit=None,
         return {"parameters": db.list_web_parameters(
             program_id, asset, parameter_type)}
 
-    @app.get("/api/web/robots")
+    @app.get("/web/robots")
     def web_robots(program_id: int = Query(...),
                    asset: str | None = Query(default=None),
                    user=Depends(require_key)):
         return {"robots": db.list_robots_entries(program_id, asset)}
 
-    @app.get("/api/web/sitemap")
+    @app.get("/web/sitemap")
     def web_sitemap(program_id: int = Query(...),
                     asset: str | None = Query(default=None),
                     user=Depends(require_key)):
         return {"sitemap": db.list_sitemap_urls(program_id, asset)}
 
-    @app.get("/api/web/favicons")
+    @app.get("/web/favicons")
     def web_favicons(program_id: int = Query(...),
                      asset: str | None = Query(default=None),
                      user=Depends(require_key)):
         return {"favicons": db.list_favicon_fingerprints(program_id, asset)}
 
-    @app.get("/api/web/technologies")
+    @app.get("/web/technologies")
     def web_technologies(program_id: int = Query(...),
                          asset: str | None = Query(default=None),
                          category: str | None = Query(default=None),
@@ -1455,24 +1455,24 @@ def create_app(db: Database, auth, audit=None,
         return {"technologies": db.list_technology_stacks(
             program_id, asset, category)}
 
-    @app.post("/api/web/scan")
+    @app.post("/web/scan")
     async def web_scan(body: dict, user=Depends(require_perm("scan:run"))):
         from ..recon import WebContentIntelligenceEngine
         engine = WebContentIntelligenceEngine.for_program(
             db, int(body["program_id"]))
         return {"result": await engine.collect(body["target"])}
 
-    @app.get("/api/crawl/jobs")
+    @app.get("/crawl/jobs")
     def crawl_jobs(program_id: int = Query(...), user=Depends(require_key)):
         return {"jobs": db.list_crawl_jobs(program_id)}
 
-    @app.get("/api/crawl/urls")
+    @app.get("/crawl/urls")
     def crawl_urls(program_id: int = Query(...),
                    job_id: int | None = Query(default=None),
                    user=Depends(require_key)):
         return {"urls": db.list_crawl_urls(program_id, job_id)}
 
-    @app.get("/api/crawl/graph")
+    @app.get("/crawl/graph")
     def crawl_graph(program_id: int = Query(...),
                     job_id: int | None = Query(default=None),
                     user=Depends(require_key)):
@@ -1480,19 +1480,19 @@ def create_app(db: Database, auth, audit=None,
         engine = CrawlEngine.for_program(db, program_id)
         return engine.export_graph(job_id)
 
-    @app.get("/api/crawl/params")
+    @app.get("/crawl/params")
     def crawl_params(program_id: int = Query(...),
                      job_id: int | None = Query(default=None),
                      user=Depends(require_key)):
         return {"params": db.list_crawl_params(program_id, job_id)}
 
-    @app.get("/api/crawl/forms")
+    @app.get("/crawl/forms")
     def crawl_forms(program_id: int = Query(...),
                     job_id: int | None = Query(default=None),
                     user=Depends(require_key)):
         return {"forms": db.list_crawl_forms(program_id, job_id)}
 
-    @app.post("/api/crawl/run")
+    @app.post("/crawl/run")
     async def crawl_run(body: dict, user=Depends(require_perm("scan:run"))):
         from ..crawl import CrawlEngine
         engine = CrawlEngine.for_program(db, int(body["program_id"]))
@@ -1502,7 +1502,7 @@ def create_app(db: Database, auth, audit=None,
             respect_robots=body.get("respect_robots"),
             render_js=body.get("render_js"))}
 
-    @app.get("/api/http/observations")
+    @app.get("/http/observations")
     def http_observations(program_id: int = Query(...),
                           url_id: int | None = Query(default=None),
                           kind: str | None = Query(default=None),
@@ -1511,14 +1511,14 @@ def create_app(db: Database, auth, audit=None,
         return {"observations": db.list_http_observations(
             program_id, url_id=url_id, kind=kind, limit=limit)}
 
-    @app.post("/api/http/analyze")
+    @app.post("/http/analyze")
     async def http_analyze(body: dict, user=Depends(require_perm("scan:run"))):
         from ..recon import HttpAnalysisEngine
         engine = HttpAnalysisEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.analyze_job(
             int(body["job_id"]), limit=int(body.get("limit", 500)))}
 
-    @app.get("/api/js/files")
+    @app.get("/js/files")
     def js_files(program_id: int = Query(...),
                  js_file_id: int | None = Query(default=None),
                  user=Depends(require_key)):
@@ -1527,7 +1527,7 @@ def create_app(db: Database, auth, audit=None,
             return {"files": [row] if row else []}
         return {"files": db.list_js_files(program_id)}
 
-    @app.get("/api/js/secrets")
+    @app.get("/js/secrets")
     def js_secrets(program_id: int = Query(...),
                    js_file_id: int | None = Query(default=None),
                    kind: str | None = Query(default=None),
@@ -1535,21 +1535,21 @@ def create_app(db: Database, auth, audit=None,
         return {"secrets": db.list_js_secrets(
             program_id, js_file_id=js_file_id, kind=kind)}
 
-    @app.get("/api/js/endpoints")
+    @app.get("/js/endpoints")
     def js_endpoints(program_id: int = Query(...),
                      js_file_id: int | None = Query(default=None),
                      user=Depends(require_key)):
         return {"endpoints": db.list_js_endpoints(
             program_id, js_file_id=js_file_id)}
 
-    @app.post("/api/js/collect")
+    @app.post("/js/collect")
     async def js_collect(body: dict, user=Depends(require_perm("scan:run"))):
         from ..intel.intel import JsAnalyzer
         engine = JsAnalyzer.for_program(db, int(body["program_id"]))
         return {"result": await engine.collect_job(
             int(body["job_id"]), limit=int(body.get("limit", 500)))}
 
-    @app.post("/api/js/analyze")
+    @app.post("/js/analyze")
     async def js_analyze(body: dict, user=Depends(require_perm("scan:run"))):
         from ..intel.intel import JsAnalyzer
         engine = JsAnalyzer.for_program(db, int(body["program_id"]))
@@ -1558,11 +1558,11 @@ def create_app(db: Database, auth, audit=None,
             job_id=int(raw_job) if raw_job else None,
             limit=int(body.get("limit", 500)))}
 
-    @app.get("/api/api/specs")
+    @app.get("/api/specs")
     def api_specs(program_id: int = Query(...), user=Depends(require_key)):
         return {"specs": db.list_api_specs(program_id)}
 
-    @app.get("/api/api/endpoints")
+    @app.get("/api/endpoints")
     def api_endpoints(program_id: int = Query(...),
                       spec_id: int | None = Query(default=None),
                       user=Depends(require_key)):
@@ -1571,7 +1571,7 @@ def create_app(db: Database, auth, audit=None,
             rows = [row for row in rows if row.get("spec_id") == spec_id]
         return {"endpoints": rows}
 
-    @app.get("/api/api/tests")
+    @app.get("/api/tests")
     def api_tests(program_id: int = Query(...),
                   endpoint_id: int | None = Query(default=None),
                   kind: str | None = Query(default=None),
@@ -1579,14 +1579,14 @@ def create_app(db: Database, auth, audit=None,
         return {"tests": db.list_api_tests(
             program_id, endpoint_id=endpoint_id, kind=kind)}
 
-    @app.post("/api/api/specs")
+    @app.post("/api/specs")
     def api_spec_import(body: dict, user=Depends(require_perm("scan:run"))):
         from ..vuln import ApiTestingEngine
         engine = ApiTestingEngine.for_program(db, int(body["program_id"]))
         return {"result": engine.import_spec(body["spec"],
                                              source=body.get("source"))}
 
-    @app.post("/api/api/discover")
+    @app.post("/api/discover")
     def api_discover(body: dict, user=Depends(require_perm("scan:run"))):
         from ..vuln import ApiTestingEngine
         engine = ApiTestingEngine.for_program(db, int(body["program_id"]))
@@ -1595,7 +1595,7 @@ def create_app(db: Database, auth, audit=None,
             job_id=int(raw_job) if raw_job else None,
             limit=int(body.get("limit", 500)))}
 
-    @app.post("/api/api/test")
+    @app.post("/api/test")
     async def api_test(body: dict, user=Depends(require_perm("scan:run"))):
         from ..vuln import ApiTestingEngine
         engine = ApiTestingEngine.for_program(db, int(body["program_id"]))
@@ -1607,11 +1607,11 @@ def create_app(db: Database, auth, audit=None,
             authorized=bool(body.get("authorized", False)),
             identities=list(body.get("identities") or []))}
 
-    @app.get("/api/access/profiles")
+    @app.get("/access/profiles")
     def access_profiles(program_id: int = Query(...), user=Depends(require_key)):
         return {"profiles": db.list_auth_profiles(program_id)}
 
-    @app.get("/api/access/tests")
+    @app.get("/access/tests")
     def access_tests(program_id: int = Query(...),
                      endpoint_id: int | None = Query(default=None),
                      kind: str | None = Query(default=None),
@@ -1619,11 +1619,11 @@ def create_app(db: Database, auth, audit=None,
         return {"tests": db.list_access_tests(
             program_id, endpoint_id=endpoint_id, kind=kind)}
 
-    @app.get("/api/access/map")
+    @app.get("/access/map")
     def access_map(program_id: int = Query(...), user=Depends(require_key)):
         return {"map": db.list_permission_map(program_id)}
 
-    @app.post("/api/access/profiles")
+    @app.post("/access/profiles")
     def access_profile_add(body: dict,
                            user=Depends(require_perm("scan:run"))):
         from ..vuln import AccessTestingEngine
@@ -1634,7 +1634,7 @@ def create_app(db: Database, auth, audit=None,
             storage_state=body.get("storage_state"),
             scopes=list(body.get("scopes") or []))}
 
-    @app.post("/api/access/test")
+    @app.post("/access/test")
     async def access_test(body: dict, user=Depends(require_perm("scan:run"))):
         from ..vuln import AccessTestingEngine
         engine = AccessTestingEngine.for_program(db, int(body["program_id"]))
@@ -1646,20 +1646,20 @@ def create_app(db: Database, auth, audit=None,
             authorized=bool(body.get("authorized", False)),
             profile_names=list(body.get("profiles") or []))}
 
-    @app.post("/api/access/map")
+    @app.post("/access/map")
     def access_map_rebuild(body: dict,
                            user=Depends(require_perm("scan:run"))):
         from ..vuln import AccessTestingEngine
         engine = AccessTestingEngine.for_program(db, int(body["program_id"]))
         return {"result": engine.rebuild_permission_map()}
 
-    @app.get("/api/auth/flows")
+    @app.get("/auth/flows")
     def auth_flows(program_id: int = Query(...),
                    kind: str | None = Query(default=None),
                    user=Depends(require_key)):
         return {"flows": db.list_auth_flows(program_id, kind=kind)}
 
-    @app.post("/api/auth/analyze")
+    @app.post("/auth/analyze")
     def auth_analyze(body: dict, user=Depends(require_perm("scan:run"))):
         from ..vuln import AuthSecurityEngine
         engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
@@ -1673,14 +1673,14 @@ def create_app(db: Database, auth, audit=None,
             list(flow.get("steps") or []))
         return {"result": engine.analyze_flow(int(captured["id"]))}
 
-    @app.post("/api/auth/jwt")
+    @app.post("/auth/jwt")
     def auth_jwt(body: dict, user=Depends(require_perm("scan:run"))):
         from ..vuln import AuthSecurityEngine
         engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
         return {"result": engine.analyze_jwt(
             str(body["token"]), secret=body.get("secret"))}
 
-    @app.get("/api/vuln/candidates")
+    @app.get("/vuln/candidates")
     def vuln_candidates(program_id: int = Query(...),
                          vuln_class: str | None = Query(default=None,
                                                         alias="class"),
@@ -1689,7 +1689,7 @@ def create_app(db: Database, auth, audit=None,
         return {"candidates": db.list_vuln_candidates(
             program_id, vuln_class=vuln_class, status=status)}
 
-    @app.post("/api/vuln/scan")
+    @app.post("/vuln/scan")
     def vuln_scan(body: dict, user=Depends(require_perm("scan:run"))):
         from ...core.scope import ScopeError
         from ..vuln import VulnResearchEngine
@@ -1705,11 +1705,11 @@ def create_app(db: Database, auth, audit=None,
             from fastapi import HTTPException
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.get("/api/browser/runs")
+    @app.get("/browser/runs")
     def browser_runs(program_id: int = Query(...), user=Depends(require_key)):
         return {"runs": db.list_browser_runs(program_id)}
 
-    @app.get("/api/validate")
+    @app.get("/validate")
     def validate_list(program_id: int = Query(...),
                       status: str | None = Query(default=None),
                       user=Depends(require_key)):
@@ -1717,7 +1717,7 @@ def create_app(db: Database, auth, audit=None,
         engine = ValidationEngine.for_program(db, program_id)
         return engine.validate_run(status=status)
 
-    @app.post("/api/validate")
+    @app.post("/validate")
     def validate_candidate(body: dict, user=Depends(require_perm("scan:run"))):
         from ...core.scope import ScopeError
         from ..vuln import ValidationEngine
@@ -1729,7 +1729,7 @@ def create_app(db: Database, auth, audit=None,
             from fastapi import HTTPException
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.post("/api/browser/run")
+    @app.post("/browser/run")
     def browser_run(body: dict, user=Depends(require_perm("scan:run"))):
         from ...core.scope import ScopeError
         from ..ops import BrowserAutomationEngine
@@ -1744,42 +1744,42 @@ def create_app(db: Database, auth, audit=None,
             from fastapi import HTTPException
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.get("/api/crawler/jobs")
+    @app.get("/crawler/jobs")
     def crawler_jobs(program_id: int = Query(...), user=Depends(require_key)):
         return {"jobs": db.list_crawl_jobs(program_id)}
 
-    @app.get("/api/crawler/urls")
+    @app.get("/crawler/urls")
     def crawler_urls(program_id: int = Query(...),
                      job_id: int | None = Query(default=None),
                      user=Depends(require_key)):
         return {"urls": db.list_crawl_urls(program_id, job_id)}
 
-    @app.get("/api/crawler/params")
+    @app.get("/crawler/params")
     def crawler_params(program_id: int = Query(...),
                        job_id: int | None = Query(default=None),
                        user=Depends(require_key)):
         return {"params": db.list_parameters(program_id)}
 
-    @app.get("/api/crawler/endpoints")
+    @app.get("/crawler/endpoints")
     def crawler_endpoints(program_id: int = Query(...),
                           user=Depends(require_key)):
         return {"endpoints": db.list_endpoints(program_id)}
 
-    @app.get("/api/crawler/js")
+    @app.get("/crawler/js")
     def crawler_js(program_id: int = Query(...), user=Depends(require_key)):
         return {"javascript": db.list_js_files(program_id)}
 
-    @app.get("/api/crawler/technologies")
+    @app.get("/crawler/technologies")
     def crawler_technologies(program_id: int = Query(...),
                              user=Depends(require_key)):
         return {"technologies": db.list_tech_hits(program_id)}
 
-    @app.get("/api/crawler/stats")
+    @app.get("/crawler/stats")
     def crawler_stats(program_id: int = Query(...),
                       user=Depends(require_key)):
         return {"stats": db.crawler_stats(program_id)}
 
-    @app.get("/api/parameters")
+    @app.get("/parameters")
     def parameters(program_id: int = Query(...),
                    risk: str | None = Query(default=None),
                    location: str | None = Query(default=None),
@@ -1788,12 +1788,12 @@ def create_app(db: Database, auth, audit=None,
         return {"parameters": db.list_parameter_intel(
             program_id, risk=risk, location=location, category=category)}
 
-    @app.get("/api/parameters/stats")
+    @app.get("/parameters/stats")
     def parameters_stats(program_id: int = Query(...),
                          user=Depends(require_key)):
         return db.parameter_intel_stats(program_id)
 
-    @app.post("/api/parameters/collect")
+    @app.post("/parameters/collect")
     def parameters_collect(body: dict,
                            user=Depends(require_perm("scan:run"))):
         from ..intel.intel import ParameterIntelligenceEngine
@@ -1801,7 +1801,7 @@ def create_app(db: Database, auth, audit=None,
             db, int(body["program_id"]))
         return {"result": engine.run()}
 
-    @app.post("/api/crawler/run")
+    @app.post("/crawler/run")
     async def crawler_run(body: dict, user=Depends(require_perm("scan:run"))):
         from ..crawler import CrawlerEngine
         engine = CrawlerEngine.for_program(db, int(body["program_id"]))
@@ -1811,17 +1811,17 @@ def create_app(db: Database, auth, audit=None,
             respect_robots=body.get("respect_robots"),
             render_js=body.get("render_js"))}
 
-    @app.post("/api/crawler/resume")
+    @app.post("/crawler/resume")
     async def crawler_resume(body: dict, user=Depends(require_perm("scan:run"))):
         from ..crawler import CrawlerEngine
         engine = CrawlerEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.resume(int(body["job_id"]))}
 
-    @app.get("/api/recon/jobs")
+    @app.get("/recon/jobs")
     def recon_jobs(program_id: int = Query(...), user=Depends(require_key)):
         return {"sources": db.list_recon_sources(program_id)}
 
-    @app.get("/api/recon/results")
+    @app.get("/recon/results")
     def recon_results(program_id: int = Query(...),
                       source_id: int | None = Query(default=None),
                       user=Depends(require_key)):
@@ -1829,7 +1829,7 @@ def create_app(db: Database, auth, audit=None,
                 "ips": db.list_ip_assets(program_id),
                 "technologies": db.list_tech_hits(program_id)}
 
-    @app.get("/api/recon/export")
+    @app.get("/recon/export")
     def recon_export(program_id: int = Query(...),
                      root: str = Query(...),
                      out_dir: str = Query(...),
@@ -1838,7 +1838,7 @@ def create_app(db: Database, auth, audit=None,
         engine = ReconEngine.for_program(db, program_id)
         return engine.export(root, out_dir)
 
-    @app.post("/api/recon/run")
+    @app.post("/recon/run")
     async def recon_run(body: dict, user=Depends(require_perm("scan:run"))):
         from ..recon import ReconEngine
         engine = ReconEngine.for_program(db, int(body["program_id"]))
@@ -1846,14 +1846,14 @@ def create_app(db: Database, auth, audit=None,
             body["root"], body.get("mode", "passive"),
             use_queue=bool(body.get("queue", False)))}
 
-    @app.post("/api/recon/import-nmap")
+    @app.post("/recon/import-nmap")
     async def recon_import_nmap(body: dict,
                                 user=Depends(require_perm("scan:run"))):
         from ..recon import ReconEngine
         engine = ReconEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.import_nmap(body["path"])}
 
-    @app.get("/api/recon/ports")
+    @app.get("/recon/ports")
     def recon_ports(program_id: int = Query(...),
                     asset: str | None = Query(default=None),
                     user=Depends(require_key)):
@@ -1862,17 +1862,17 @@ def create_app(db: Database, auth, audit=None,
                 "fingerprints": db.list_service_fingerprints(program_id, asset),
                 "timeline": db.list_network_timeline(program_id, asset)}
 
-    @app.get("/api/intelligence/whois")
+    @app.get("/intelligence/whois")
     def intelligence_whois(program_id: int = Query(...),
                            domain: str | None = Query(default=None),
                            user=Depends(require_key)):
         return {"whois": db.list_whois(program_id, domain)}
 
-    @app.get("/api/intelligence/dns")
+    @app.get("/intelligence/dns")
     def intelligence_dns(asset: str = Query(...), user=Depends(require_key)):
         return {"dns": db.list_dns(asset)}
 
-    @app.get("/api/intelligence/cert")
+    @app.get("/intelligence/cert")
     def intelligence_cert(asset: str = Query(...), program_id: int = Query(...),
                           user=Depends(require_key)):
         from ..intel.intelligence import IntelStore
@@ -1880,34 +1880,34 @@ def create_app(db: Database, auth, audit=None,
         return {"status": store.cert_status(asset),
                 "candidates": store.discover_from_cert(asset)}
 
-    @app.get("/api/intelligence/infrastructure")
+    @app.get("/intelligence/infrastructure")
     def intelligence_infra(user=Depends(require_key)):
         return {"ips": db.list_ip()}
 
-    @app.get("/api/intelligence/web")
+    @app.get("/intelligence/web")
     def intelligence_web(program_id: int = Query(...), user=Depends(require_key)):
         return {"urls": db.list_web_urls(program_id)}
 
-    @app.get("/api/intelligence/javascript")
+    @app.get("/intelligence/javascript")
     def intelligence_js(program_id: int = Query(...), user=Depends(require_key)):
         return {"files": db.list_js_files(program_id)}
 
-    @app.get("/api/intelligence/apis")
+    @app.get("/intelligence/apis")
     def intelligence_apis(program_id: int = Query(...), user=Depends(require_key)):
         return {"endpoints": db.list_api_endpoints(program_id)}
 
-    @app.get("/api/intelligence/neighbors")
+    @app.get("/intelligence/neighbors")
     def intelligence_neighbors(asset: str = Query(...), program_id: int = Query(...),
                                user=Depends(require_key)):
         from ..intel.intelligence import IntelStore
         return IntelStore.for_program(db, program_id).neighbors(asset)
 
-    @app.get("/api/intelligence/diff")
+    @app.get("/intelligence/diff")
     def intelligence_diff(program_id: int = Query(...), user=Depends(require_key)):
         from ..intel.intelligence import IntelStore
         return IntelStore.for_program(db, program_id).diff_assets()
 
-    @app.get("/api/assets")
+    @app.get("/assets")
     def assets(program_id: int = Query(...),
                type_: str | None = Query(default=None, alias="type"),
                status: str | None = Query(default=None),
@@ -1919,34 +1919,34 @@ def create_app(db: Database, auth, audit=None,
             program_id, type_, limit, status=status, tag=tag,
             min_criticality=min_criticality)}
 
-    @app.get("/api/assets/relations")
+    @app.get("/assets/relations")
     def asset_relations(program_id: int = Query(...),
                         asset: str | None = Query(default=None),
                         user=Depends(require_key)):
         return {"relations": db.list_relations(program_id, asset_value=asset)}
 
-    @app.get("/api/assets/history")
+    @app.get("/assets/history")
     def asset_history(program_id: int = Query(...),
                       asset: str | None = Query(default=None),
                       user=Depends(require_key)):
         return {"history": db.list_asset_history(program_id, asset),
                 "timeline": db.list_timeline(program_id, asset)}
 
-    @app.get("/api/assets/export")
+    @app.get("/assets/export")
     def asset_export(program_id: int = Query(...),
                      user=Depends(require_key)):
         from ..recon import AssetIntelligenceEngine
         engine = AssetIntelligenceEngine.for_program(db, program_id)
         return {"graph": engine.snapshot()}
 
-    @app.post("/api/assets/enrich")
+    @app.post("/assets/enrich")
     async def asset_enrich(body: dict,
                            user=Depends(require_perm("scan:run"))):
         from ..recon import AssetIntelligenceEngine
         engine = AssetIntelligenceEngine.for_program(db, int(body["program_id"]))
         return {"result": await engine.enrich(body["root"])}
 
-    @app.get("/api/assets/{asset_id}")
+    @app.get("/assets/{asset_id}")
     def asset_detail(asset_id: int, program_id: int = Query(...),
                      user=Depends(require_key)):
         asset = db.get_target_by_id(program_id, asset_id)
@@ -1954,7 +1954,7 @@ def create_app(db: Database, auth, audit=None,
             raise HTTPException(status_code=404, detail="asset not found")
         return asset
 
-    @app.get("/api/assets/{asset_id}/relations")
+    @app.get("/assets/{asset_id}/relations")
     def asset_relations_by_id(asset_id: int, program_id: int = Query(...),
                               user=Depends(require_key)):
         asset = db.get_target_by_id(program_id, asset_id)
@@ -1963,7 +1963,7 @@ def create_app(db: Database, auth, audit=None,
         return {"relations": db.list_relations(
             program_id, asset_value=asset["value"])}
 
-    @app.get("/api/assets/{asset_id}/history")
+    @app.get("/assets/{asset_id}/history")
     def asset_history_by_id(asset_id: int, program_id: int = Query(...),
                             user=Depends(require_key)):
         asset = db.get_target_by_id(program_id, asset_id)
@@ -1973,7 +1973,7 @@ def create_app(db: Database, auth, audit=None,
             program_id, asset["value"]), "timeline": db.list_timeline(
             program_id, asset["value"])}
 
-    @app.get("/api/assets/{asset_id}/evidence")
+    @app.get("/assets/{asset_id}/evidence")
     def asset_evidence(asset_id: int, program_id: int = Query(...),
                        out_dir: str = Query(...),
                        user=Depends(require_key)):
@@ -1984,7 +1984,7 @@ def create_app(db: Database, auth, audit=None,
         engine = AssetIntelligenceEngine.for_program(db, program_id)
         return engine.evidence(asset["value"], out_dir)
 
-    @app.get("/api/findings")
+    @app.get("/findings")
     def findings(severity: str | None = Query(default=None),
                  status: str | None = Query(default=None),
                  service: str | None = Query(default=None),
@@ -1995,18 +1995,18 @@ def create_app(db: Database, auth, audit=None,
                                              status=status, service=service,
                                              program_id=program_id)}
 
-    @app.get("/api/findings/{finding_id}")
+    @app.get("/findings/{finding_id}")
     def finding_detail(finding_id: int, user=Depends(require_key)):
         f = db.get_finding(finding_id)
         if not f:
             raise HTTPException(status_code=404, detail="finding not found")
         return f
 
-    @app.get("/api/findings/{finding_id}/evidence")
+    @app.get("/findings/{finding_id}/evidence")
     def finding_evidence(finding_id: int, user=Depends(require_key)):
         return {"evidence": db.list_finding_evidence(finding_id)}
 
-    @app.post("/api/findings/{finding_id}/transition")
+    @app.post("/findings/{finding_id}/transition")
     def finding_transition(finding_id: int, body: dict,
                            user=Depends(require_perm("scan:run"))):
         from ...risk.findings import FindingWorkflow, WorkflowError
@@ -2018,7 +2018,7 @@ def create_app(db: Database, auth, audit=None,
         except (WorkflowError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.post("/api/findings/promote", status_code=201)
+    @app.post("/findings/promote", status_code=201)
     def finding_promote(body: dict, user=Depends(require_perm("scan:run"))):
         from ...risk.findings import FindingWorkflow
         candidate = db.get_vuln_candidate(int(body["program_id"]),
@@ -2029,7 +2029,7 @@ def create_app(db: Database, auth, audit=None,
             candidate, program_id=int(body["program_id"]),
             evidence_id=str(body.get("evidence_id") or ""))}
 
-    @app.get("/api/evidence")
+    @app.get("/evidence")
     def evidence_list(program_id: int = Query(...),
                       kind: str | None = Query(default=None),
                       tag: str | None = Query(default=None),
@@ -2038,7 +2038,7 @@ def create_app(db: Database, auth, audit=None,
         return {"evidence": EvidenceStore.for_program(db, program_id).list(
             kind=kind, tag=tag)}
 
-    @app.post("/api/evidence", status_code=201)
+    @app.post("/evidence", status_code=201)
     def evidence_add(body: dict, user=Depends(require_perm("scan:run"))):
         import base64
 
@@ -2055,12 +2055,142 @@ def create_app(db: Database, auth, audit=None,
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.get("/api/reports")
+    # ---- Queue endpoints ----
+    @app.get("/queue/stats")
+    def queue_stats(user=Depends(require_key)):
+        with db.session() as s:
+            from sqlalchemy import func, select
+            total = s.execute(select(func.count()).select_from(Job)).scalar() or 0
+            queued = s.execute(select(func.count()).select_from(Job).where(Job.status == "queued")).scalar() or 0
+            running = s.execute(select(func.count()).select_from(Job).where(Job.status == "running")).scalar() or 0
+            done = s.execute(select(func.count()).select_from(Job).where(Job.status == "done")).scalar() or 0
+            failed = s.execute(select(func.count()).select_from(Job).where(Job.status == "failed")).scalar() or 0
+        return {"total": total, "queued": queued, "running": running, "done": done, "failed": failed}
+
+    @app.get("/queue/jobs")
+    def queue_jobs(status: str | None = Query(default=None),
+                   limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                   user=Depends(require_key)):
+        return {"jobs": db.list_jobs(status=status, limit=limit)}
+
+    @app.get("/queue/workers")
+    def queue_workers(user=Depends(require_key)):
+        return {"workers": db.list_workers()}
+
+    # ---- Recon endpoints ----
+    @app.get("/recon/passive")
+    def recon_passive(program_id: int = Query(...),
+                      limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                      user=Depends(require_key)):
+        return {"results": db.list_recon_results(program_id, source_id=None, limit=limit, offset=offset)}
+
+    @app.get("/recon/active")
+    def recon_active(program_id: int = Query(...),
+                     limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                     user=Depends(require_key)):
+        return {"results": db.list_recon_results(program_id, source_id=None, limit=limit, offset=offset)}
+
+    # ---- Intelligence certificates ----
+    @app.get("/intelligence/certs")
+    def intelligence_certs(program_id: int = Query(...),
+                           asset: str | None = Query(default=None),
+                           limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                           user=Depends(require_key)):
+        if asset:
+            return {"certs": db.list_certs(asset, limit=limit)}
+        # List certs for all assets in program
+        return {"certs": []}
+
+    # ---- Intelligence recon ----
+    @app.get("/intelligence/recon")
+    def intelligence_recon(program_id: int = Query(...),
+                           limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                           user=Depends(require_key)):
+        return {"results": db.list_recon_results(program_id, source_id=None, limit=limit, offset=offset)}
+
+    # ---- Web endpoints ----
+    @app.get("/web/endpoints")
+    def web_endpoints(program_id: int = Query(...),
+                      limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                      user=Depends(require_key)):
+        return {"endpoints": db.list_endpoints(program_id, limit=limit, offset=offset)}
+
+    # ---- Crawl endpoints ----
+    @app.get("/crawl/endpoints")
+    def crawl_endpoints(program_id: int = Query(...),
+                        job_id: int | None = Query(default=None),
+                        limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                        user=Depends(require_key)):
+        return {"endpoints": db.list_endpoints(program_id, limit=limit, offset=offset)}
+
+    @app.get("/crawl/js")
+    def crawl_js(program_id: int = Query(...),
+                 limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                 user=Depends(require_key)):
+        return {"files": db.list_js_files(program_id, limit=limit, offset=offset)}
+
+    @app.get("/crawl/tech")
+    def crawl_tech(program_id: int = Query(...),
+                   limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                   user=Depends(require_key)):
+        return {"technologies": db.list_tech_hits(program_id, limit=limit, offset=offset)}
+
+    # ---- Schedule endpoints ----
+    @app.get("/schedule")
+    def schedule_list(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                      user=Depends(require_key)):
+        return {"schedules": db.list_schedules()}
+
+    @app.get("/schedule/runs")
+    def schedule_runs(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                      user=Depends(require_key)):
+        from sqlalchemy import select as _select
+        with db.session() as s:
+            rows = s.execute(_select(AutoWorkflowRun).order_by(AutoWorkflowRun.id.desc()).limit(limit).offset(offset)).scalars().all()
+            return {"runs": [{"id": r.id, "workflow_id": r.workflow_id, "status": r.status,
+                              "started_at": r.started_at, "finished_at": r.finished_at, "error": r.error} for r in rows]}
+
+    # ---- Audit security ----
+    @app.get("/audit/security")
+    def audit_security(limit: int = Query(100, ge=1, le=1000), user=Depends(require_perm("scan:read"))):
+        if audit is None:
+            return {"events": []}
+        events = audit.tail(limit)
+        # Filter for security-related events
+        security_events = [e for e in events if e.get("event", "").startswith(("security_", "scan_", "vuln_", "auth_"))]
+        return {"events": security_events}
+
+    # ---- Integrations ----
+    @app.get("/integrations")
+    def integrations_list(user=Depends(require_key)):
+        return {"integrations": []}
+
+    @app.get("/integrations/config")
+    def integrations_config(user=Depends(require_key)):
+        return {"config": {}}
+
+    # ---- Reports bugcrowd ----
+    @app.get("/reports/bugcrowd")
+    def reports_bugcrowd(program_id: int = Query(...),
+                         limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                         user=Depends(require_key)):
+        return {"reports": db.list_finding_reports(finding_id=None)}
+
+    # ---- Targets endpoint ----
+    @app.get("/targets")
+    def targets_list(program_id: int = Query(...),
+                     type: str | None = Query(default=None),
+                     status: str | None = Query(default=None),
+                     limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
+                     user=Depends(require_key)):
+        return {"targets": db.list_targets(program_id, type, status=status, limit=limit, offset=offset)}
+
+    @app.get("/reports")
     def reports_list(finding_id: int | None = Query(default=None),
                      user=Depends(require_key)):
         return {"reports": db.list_finding_reports(finding_id=finding_id)}
 
-    @app.post("/api/reports", status_code=201)
+    @app.post("/reports", status_code=201)
     def reports_generate(body: dict, user=Depends(require_perm("scan:run"))):
         from ..bugcrowd import BugcrowdReportBuilder
         finding = db.get_finding(int(body["finding_id"]))
@@ -2075,7 +2205,7 @@ def create_app(db: Database, auth, audit=None,
             raise HTTPException(status_code=400, detail=str(exc))
         return {"report": out}
 
-    @app.get("/api/tech")
+    @app.get("/tech")
     def tech_list(program_id: int | None = Query(default=None),
                   category: str | None = Query(default=None),
                   user=Depends(require_key)):
@@ -2085,7 +2215,7 @@ def create_app(db: Database, auth, audit=None,
                              if r["asset_id"] in asset_ids]}
         return {"tech": db.list_technologies(category=category)}
 
-    @app.get("/api/kb")
+    @app.get("/kb")
     def kb_list(program_id: int | None = Query(default=None),
                 kind: str | None = Query(default=None),
                 tag: str | None = Query(default=None),
@@ -2098,7 +2228,7 @@ def create_app(db: Database, auth, audit=None,
                                        program_id=program_id)}
         return {"kb": store.list(kind=kind, tag=tag, program_id=program_id)}
 
-    @app.post("/api/kb", status_code=201)
+    @app.post("/kb", status_code=201)
     def kb_add(body: dict, user=Depends(require_perm("scan:run"))):
         from ..intel.intel import KBStore
         entry = KBStore.for_program(db, int(body.get("program_id") or 0)).add(
@@ -2109,7 +2239,7 @@ def create_app(db: Database, auth, audit=None,
             evidence_id=body.get("evidence_id"))
         return {"kb": entry}
 
-    @app.get("/api/automation")
+    @app.get("/automation")
     def automation_list(program_id: int | None = Query(default=None),
                         workflow_id: int | None = Query(default=None),
                         user=Depends(require_key)):
@@ -2117,7 +2247,7 @@ def create_app(db: Database, auth, audit=None,
             return {"runs": db.list_auto_runs(workflow_id)}
         return {"workflows": db.list_auto_workflows(program_id)}
 
-    @app.post("/api/automation", status_code=201)
+    @app.post("/automation", status_code=201)
     def automation_run(body: dict, user=Depends(require_perm("scan:run"))):
         from ..ops import AutomationEngine
         engine = AutomationEngine.for_program(db, int(body["program_id"]))
@@ -2132,7 +2262,7 @@ def create_app(db: Database, auth, audit=None,
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.get("/api/dashboard")
+    @app.get("/dashboard")
     def dashboard_page(program_id: int = Query(default=1),
                        page: str = Query(default="overview"),
                        q: str | None = Query(default=None),
@@ -2149,7 +2279,7 @@ def create_app(db: Database, auth, audit=None,
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
 
-    @app.get("/api/analytics")
+    @app.get("/analytics")
     def analytics_get(program_id: int = Query(default=1),
                       start: str | None = Query(default=None),
                       end: str | None = Query(default=None),
@@ -2170,7 +2300,7 @@ def create_app(db: Database, auth, audit=None,
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-    @app.get("/api/quality")
+    @app.get("/quality")
     def quality_audit(program_id: int = Query(default=1),
                       user=Depends(require_key)):
         from ...core.config import load_config
@@ -2178,14 +2308,14 @@ def create_app(db: Database, auth, audit=None,
         cfg = load_config("scanner/config.yaml")
         return SecurityQualityAudit.for_program(db, program_id, cfg).run()
 
-    @app.post("/api/quality/hold", status_code=201)
+    @app.post("/quality/hold", status_code=201)
     def quality_hold(body: dict, user=Depends(require_perm("scan:run"))):
         hid = db.add_legal_hold(int(body["program_id"]),
                                 str(body.get("reason") or ""),
                                 body.get("asset_value"))
         return {"hold_id": hid}
 
-    @app.get("/api/scans")
+    @app.get("/scans")
     def scans(domain_id: int | None = Query(default=None),
               program_id: int | None = Query(default=None),
               limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
@@ -2194,7 +2324,7 @@ def create_app(db: Database, auth, audit=None,
                                        domain_id=domain_id,
                                        program_id=program_id)}
 
-    @app.post("/api/scans", status_code=202)
+    @app.post("/scans", status_code=202)
     def create_scan(body: ScanRequest, user=Depends(require_perm("scan:run"))):
         if body.program_id is not None:
             db.ensure_program_active(body.program_id)
@@ -2213,24 +2343,24 @@ def create_app(db: Database, auth, audit=None,
         from ...reporting.dashboard import render
         return render(db)
 
-    @app.post("/api/targets", status_code=201)
+    @app.post("/targets", status_code=201)
     def target_create(body: TargetIn, user=Depends(require_perm("scan:run"))):
         tid = db.upsert_target(body.program_id, body.value, body.type,
                                body.owner, body.criticality, body.metadata)
         return {"id": tid}
 
-    @app.post("/api/findings", status_code=201)
+    @app.post("/findings", status_code=201)
     def finding_create(body: FindingIn, user=Depends(require_perm("scan:run"))):
         fid = db.record_finding(body.scan_id, body.model_dump(),
                                 body.program_id)
         return {"id": fid}
 
-    @app.get("/api/workflows")
+    @app.get("/workflows")
     def workflows(program_id: int = Query(...), root: str = Query(...),
                   user=Depends(require_key)):
         return {"workflows": db.workflow_list(program_id, root)}
 
-    @app.post("/api/workflows/run")
+    @app.post("/workflows/run")
     async def workflow_run(body: WorkflowRunIn,
                            user=Depends(require_perm("scan:run"))):
         from ...core.config import load_config
@@ -2248,26 +2378,26 @@ def create_app(db: Database, auth, audit=None,
         return {"results": [{"module": r.module, "status": r.status,
                              "result": r.result, "error": r.error} for r in results]}
 
-    @app.get("/api/security/modules")
+    @app.get("/security/modules")
     def security_modules(user=Depends(require_key)):
         from ...security.engine import SecurityEngine
         return {"modules": SecurityEngine(db, 0, "").list_modules()}
 
-    @app.get("/api/security/runs")
+    @app.get("/security/runs")
     def security_runs(program_id: int = Query(...), root: str = Query(""),
                       check: str | None = Query(default=None),
                       user=Depends(require_key)):
         return {"runs": db.list_security_runs(program_id, root, check)}
 
-    @app.get("/api/security/evidence")
+    @app.get("/security/evidence")
     def security_evidence(run_id: int = Query(...), user=Depends(require_key)):
         return {"evidence": db.list_security_evidence(run_id)}
 
-    @app.get("/api/security/findings")
+    @app.get("/security/findings")
     def security_findings(run_id: int = Query(...), user=Depends(require_key)):
         return {"findings": db.list_security_findings(run_id)}
 
-    @app.post("/api/security/run")
+    @app.post("/security/run")
     async def security_run(body: SecurityRunIn,
                            user=Depends(require_perm("scan:run"))):
         from ...security.engine import SecurityEngine
@@ -2276,18 +2406,18 @@ def create_app(db: Database, auth, audit=None,
                                    body.assets or None, force=body.force)
         return {"results": results}
 
-    @app.get("/api/reports")
+    @app.get("/reports")
     def reports(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
                 user=Depends(require_key)):
         return {"reports": db.list_reports(limit=limit, offset=offset)}
 
-    @app.get("/api/audit")
+    @app.get("/audit")
     def audit_events(limit: int = Query(100, ge=1, le=1000), user=Depends(require_perm("scan:read"))):
         if audit is None:
             return {"events": []}
         return {"events": audit.tail(limit)}
 
-    @app.post("/api/webhook")
+    @app.post("/webhook")
     def webhook(body: WebhookBody, user=Depends(require_key)):
         return {"received": True, "data": body.model_dump()}
 
@@ -2304,7 +2434,7 @@ def create_app(db: Database, auth, audit=None,
         response.headers["X-Request-ID"] = rid
         return response
 
-    @app.get("/api/analytics")
+    @app.get("/analytics")
     def analytics(user=Depends(require_key)):
         return {"requests": trace["requests"],
                 "by_path": dict(trace["by_path"]),

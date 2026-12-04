@@ -3777,11 +3777,11 @@ class Database:
             s.commit()
             return r.id
 
-    def list_certs(self, asset_value: str, limit: int = 100) -> list[dict]:
+    def list_certs(self, asset_value: str, limit: int = 100, offset: int = 0) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(CertRecord).where(
                 CertRecord.asset_value == asset_value)
-                .order_by(CertRecord.id.desc()).limit(limit)).scalars().all()
+                .order_by(CertRecord.id.desc()).limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "asset_id": r.asset_id, "serial": r.serial,
                      "subject": r.subject,
                      "issuer": r.issuer, "sans": json.loads(r.sans or "[]"),
@@ -3944,7 +3944,7 @@ class Database:
             return t.id
 
     def list_targets(self, program_id: int, type_: str | None = None,
-                     limit: int = 500, status: str | None = None,
+                     limit: int = 500, offset: int = 0, status: str | None = None,
                      tag: str | None = None,
                      min_criticality: int | None = None) -> list[dict]:
         with self.session() as s:
@@ -3958,7 +3958,7 @@ class Database:
             if min_criticality is not None:
                 stmt = stmt.where(Target.criticality >= int(min_criticality))
             rows = s.execute(stmt.order_by(Target.criticality.desc())
-                             .limit(limit)).scalars().all()
+                             .limit(limit).offset(offset)).scalars().all()
             return [{"id": t.id, "value": t.value, "type": t.type,
                      "owner": t.owner, "criticality": t.criticality,
                      "status": t.status,
@@ -4245,11 +4245,11 @@ class Database:
                     "finished_at": row.finished_at,
                     "created_at": row.created_at}
 
-    def list_crawl_jobs(self, program_id: int, limit: int = 100) -> list[dict]:
+    def list_crawl_jobs(self, program_id: int, limit: int = 100, offset: int = 0) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(CrawlJob).where(
                 CrawlJob.program_id == program_id)
-                .order_by(CrawlJob.id.desc()).limit(limit)).scalars().all()
+                .order_by(CrawlJob.id.desc()).limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "program_id": r.program_id, "seed": r.seed,
                      "status": r.status,
                      "config": json.loads(r.config or "{}"),
@@ -4258,48 +4258,15 @@ class Database:
                      "finished_at": r.finished_at,
                      "created_at": r.created_at} for r in rows]
 
-    def record_crawl_url(self, job_id: int, url: str, method: str = "GET",
-                         status: int = 0, content_type: str = "",
-                         depth: int = 0, priority: int = 50,
-                         discovered_from: str = "seed",
-                         response_id: int | None = None,
-                         request_headers: dict | None = None,
-                         response_headers: dict | None = None,
-                         body_sha256: str = "", body_size: int = 0,
-                         dom_snapshot: str = "", error: str = "",
-                         fetched_at: str | None = None) -> int:
-        with self.session() as s:
-            row = s.execute(select(CrawlUrl).where(
-                CrawlUrl.job_id == job_id, CrawlUrl.url == url)).scalar_one_or_none()
-            if row is None:
-                row = CrawlUrl(job_id=job_id, url=url)
-                s.add(row)
-            row.method = method
-            row.status = status
-            row.content_type = content_type
-            row.depth = depth
-            row.priority = priority
-            row.discovered_from = discovered_from
-            row.response_id = response_id
-            row.request_headers = json.dumps(request_headers or {}, default=str)
-            row.response_headers = json.dumps(response_headers or {}, default=str)
-            row.body_sha256 = body_sha256
-            row.body_size = body_size
-            row.dom_snapshot = dom_snapshot
-            row.error = error
-            row.fetched_at = fetched_at or _now()
-            s.commit()
-            return row.id
-
     def list_crawl_urls(self, program_id: int, job_id: int | None = None,
-                        limit: int = 500) -> list[dict]:
+                        limit: int = 500, offset: int = 0) -> list[dict]:
         with self.session() as s:
             stmt = select(CrawlUrl).join(CrawlJob).where(
                 CrawlJob.program_id == program_id)
             if job_id is not None:
                 stmt = stmt.where(CrawlUrl.job_id == job_id)
             rows = s.execute(stmt.order_by(CrawlUrl.id.desc())
-                             .limit(limit)).scalars().all()
+                             .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "job_id": r.job_id, "url": r.url,
                      "method": r.method, "status": r.status,
                      "content_type": r.content_type, "depth": r.depth,
@@ -4406,27 +4373,27 @@ class Database:
             return form.id
 
     def list_crawl_params(self, program_id: int, job_id: int | None = None,
-                          limit: int = 1000) -> list[dict]:
+                          limit: int = 1000, offset: int = 0) -> list[dict]:
         with self.session() as s:
             stmt = select(CrawlParam).join(CrawlUrl).join(CrawlJob).where(
                 CrawlJob.program_id == program_id)
             if job_id is not None:
                 stmt = stmt.where(CrawlUrl.job_id == job_id)
             rows = s.execute(stmt.order_by(CrawlParam.id.desc())
-                             .limit(limit)).scalars().all()
+                             .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "url_id": r.url_id, "name": r.name,
                      "location": r.location, "value_sample": r.value_sample}
                     for r in rows]
 
     def list_crawl_forms(self, program_id: int, job_id: int | None = None,
-                         limit: int = 500) -> list[dict]:
+                         limit: int = 500, offset: int = 0) -> list[dict]:
         with self.session() as s:
             stmt = select(CrawlForm).join(CrawlUrl).join(CrawlJob).where(
                 CrawlJob.program_id == program_id)
             if job_id is not None:
                 stmt = stmt.where(CrawlUrl.job_id == job_id)
             rows = s.execute(stmt.order_by(CrawlForm.id.desc())
-                             .limit(limit)).scalars().all()
+                             .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "url_id": r.url_id, "action": r.action,
                      "method": r.method,
                      "fields": json.loads(r.fields or "[]")} for r in rows]
@@ -4553,11 +4520,11 @@ class Database:
             s.commit()
             return row.id
 
-    def list_endpoints(self, program_id: int, limit: int = 500) -> list[dict]:
+    def list_endpoints(self, program_id: int, limit: int = 500, offset: int = 0) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(Endpoint).where(
                 Endpoint.program_id == program_id)
-                .order_by(Endpoint.id.desc()).limit(limit)).scalars().all()
+                .order_by(Endpoint.id.desc()).limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "program_id": r.program_id,
                      "web_url_id": r.web_url_id, "method": r.method,
                      "path": r.path, "params": json.loads(r.params or "[]"),
@@ -4825,14 +4792,14 @@ class Database:
 
     def list_recon_results(self, program_id: int,
                            source_id: int | None = None,
-                           limit: int = 500) -> list[dict]:
+                           limit: int = 500, offset: int = 0) -> list[dict]:
         with self.session() as s:
             stmt = select(ReconResult).join(ReconSource).where(
                 ReconSource.program_id == program_id)
             if source_id is not None:
                 stmt = stmt.where(ReconResult.source_id == source_id)
             rows = s.execute(stmt.order_by(ReconResult.id.desc())
-                             .limit(limit)).scalars().all()
+                             .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "source_id": r.source_id,
                       "asset_id": r.asset_id, "asset_value": r.asset_value,
                       "confidence": r.confidence,
@@ -4885,7 +4852,7 @@ class Database:
             return row.id
 
     def list_tech_hits(self, program_id: int, asset_value: str | None = None,
-                       limit: int = 500) -> list[dict]:
+                       limit: int = 500, offset: int = 0) -> list[dict]:
         with self.session() as s:
             values = [t["value"] for t in self.list_targets(program_id)]
             stmt = select(TechHit)
@@ -4894,7 +4861,7 @@ class Database:
             elif values:
                 stmt = stmt.where(TechHit.asset_value.in_(values))
             rows = s.execute(stmt.order_by(TechHit.id.desc())
-                             .limit(limit)).scalars().all()
+                             .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "asset_id": r.asset_id,
                       "asset_value": r.asset_value,
                      "technology": r.name, "version": r.version,
@@ -4980,10 +4947,10 @@ class Database:
                 JsLibrary.js_file_id == js_file_id))
             s.commit()
 
-    def list_js_files(self, program_id: int, limit: int = 500) -> list[dict]:
+    def list_js_files(self, program_id: int, limit: int = 500, offset: int = 0) -> list[dict]:
         with self.session() as s:
             rows = s.execute(select(JsFile).where(JsFile.program_id == program_id)
-                             .order_by(JsFile.id.desc()).limit(limit)).scalars().all()
+                             .order_by(JsFile.id.desc()).limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "program_id": r.program_id, "url_id": r.url_id,
                      "url": r.url, "sha256": r.sha256,
                      "size": r.size, "source_map": r.source_map,

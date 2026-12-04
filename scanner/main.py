@@ -2604,21 +2604,21 @@ def intelligence_diff(program_id: int, db: str) -> None:
 @click.option("--config", default="scanner/config.yaml")
 @click.option("--host", default="127.0.0.1")
 @click.option("--port", default=8090, type=int)
-def gui(db: str, config: str, host: str, port: int) -> None:
-    """Serve the local operations GUI (FastAPI/uvicorn)."""
-    from .gui import create_gui_app
-    from .gui import serve as serve_gui
-    from .platform.auth.auth import Auth
-    try:
-        cfg = load_config(config)
-    except ValueError as exc:
-        console.print(f"[bold red]CONFIG ERROR:[/bold red]\n{exc}")
-        raise SystemExit(1)
-    database = Database(db)
-    app = create_gui_app(database, Auth(database), AuditLog(cfg.settings.audit_log),
-                         cfg, host=host, port=port)
-    console.print(f"[green]GUI on http://{host}:{port}/gui[/green]")
-    serve_gui(app, host=host, port=port)
+@click.option("--dist", default="gui/dist", help="GUI dist directory")
+def gui(db: str, config: str, host: str, port: int, dist: str) -> None:
+    """Serve the Takeover Scanner GUI (FastAPI + React)."""
+    from .gui_server import serve_gui
+    console.print(f"[green]GUI on http://{host}:{port}[/green]")
+    console.print(f"[dim]API docs at http://{host}:{port}/api/docs[/dim]")
+    console.print(f"[dim]WebSocket at ws://{host}:{port}/ws[/dim]")
+    import asyncio
+    asyncio.run(serve_gui(
+        host=host,
+        port=port,
+        db_path=db,
+        config_path=config,
+        dist_dir=dist,
+    ))
 
 
 @click.command()

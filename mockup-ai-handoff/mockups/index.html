@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Security Workstation — UI mockups</title><link rel="stylesheet" href="assets/app.css"></head>
+<body data-theme="light">
+<div class="frame">
+  <div class="titlebar">
+    <div class="glyph">TS</div>
+    <div class="name">Takeover Scanner — Security Workstation</div>
+    <div class="proj">UI mockups</div>
+    <div class="meta">37 module screens · desktop build · sample data</div>
+    <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+  </div>
+  <div class="menubar">
+    <button type="button">Project</button><button type="button">Target</button>
+    <button type="button">Recon</button><button type="button">Crawl</button>
+    <button type="button">Scan</button><button type="button">Reports</button>
+    <button type="button">Help</button>
+    <div class="grow"></div><div class="hint">installed application · 127.0.0.1:8090</div>
+  </div>
+  <div class="workspace">
+    <aside class="rail">
+      <div class="rail-h"><span>Screens</span><span class="n">37</span></div>
+      <div class="rail-b">
+        <div class="rail-label">Start here</div>
+        <a class="q" href="login.html">Login</a>
+        <a class="q" href="setup.html">First-run setup</a>
+        <a class="q" href="dashboard.html">Dashboard</a>
+      </div>
+      <div class="rail-b">
+        <div class="rail-label">Overlays</div>
+        <a class="q" href="x-search.html">Global search</a>
+        <a class="q" href="x-notifications.html">Notifications</a>
+        <a class="q" href="x-history.html">History</a>
+      </div>
+      <div class="rail-b" style="border-bottom:0;margin-top:auto">
+        <button id="theme-toggle" type="button" style="width:100%">Switch appearance</button>
+      </div>
+    </aside>
+    <section class="content">
+      <div class="gal-head">
+        <div>
+          <h1>Security Workstation — UI mockups</h1>
+          <div class="sub">Module screens, sub-tabs, configuration pages and dialogs for the
+            installed desktop client. Palette and chrome follow the architecture sheets.</div>
+        </div>
+        <div class="meta" style="text-align:right;font-size:10px;color:#B9B9B9">
+          build <b style="color:#fff">0.5.0</b><br>schema 32 · local only
+        </div>
+      </div>
+      <div class="screens">
+        <a href="login.html">Login</a>
+        <a href="setup.html">First-run setup</a>
+        <a href="x-search.html">Global search</a>
+        <a href="x-notifications.html">Notifications</a>
+        <a href="x-history.html">History</a>
+      </div>
+      <div class="gal-group"><span>Dashboard</span><span class="n">1 module · one main tab</span></div><div class="tiles"><a class="tile" href="dashboard.html">
+  <h3>Dashboard</h3>
+  <div class="d">Live program posture and queue state.</div>
+  <div class="s">Latest Findings, Queue</div>
+</a></div><div class="gal-group"><span>Target</span><span class="n">2 modules · one main tab</span></div><div class="tiles"><a class="tile" href="target.html">
+  <h3>Target</h3>
+  <div class="d">Program, scope rules and target inventory.</div>
+  <div class="s">Programs, Targets, Scope Rules</div>
+</a><a class="tile" href="assets.html">
+  <h3>Assets</h3>
+  <div class="d">Asset inventory and relationships.</div>
+  <div class="s">All Assets, Network Assets, Applications, Relationships</div>
+</a></div><div class="gal-group"><span>Recon</span><span class="n">6 modules · one main tab</span></div><div class="tiles"><a class="tile" href="recon.html">
+  <h3>Recon</h3>
+  <div class="d">Passive and active reconnaissance results.</div>
+  <div class="s">Passive Discovery, Active Discovery, DNS, Certificates, Subdomains, Technology Detection</div>
+</a><a class="tile" href="discovery.html">
+  <h3>Discovery</h3>
+  <div class="d">Subdomain and asset discovery results.</div>
+  <div class="s">Subdomains, Recon Assets, Discovered Assets</div>
+</a><a class="tile" href="dns.html">
+  <h3>DNS</h3>
+  <div class="d">DNS records and certificate intelligence.</div>
+  <div class="s">Records, Certificates</div>
+</a><a class="tile" href="technologies.html">
+  <h3>Technologies</h3>
+  <div class="d">Detected technology stacks.</div>
+  <div class="s">Stacks</div>
+</a><a class="tile" href="email.html">
+  <h3>Email Intelligence</h3>
+  <div class="d">Mail routing, authentication and metadata.</div>
+  <div class="s">Mail Infrastructure, Mail Findings, Domain Metadata, WHOIS</div>
+</a><a class="tile" href="historical.html">
+  <h3>Historical Data</h3>
+  <div class="d">First/last seen web URLs and changes.</div>
+  <div class="s">Historical URLs</div>
+</a></div><div class="gal-group"><span>Attack Surface</span><span class="n">10 modules · one main tab</span></div><div class="tiles"><a class="tile" href="attack-surface.html">
+  <h3>Attack Surface</h3>
+  <div class="d">Domains, subdomains, applications, APIs and risk.</div>
+  <div class="s">Domains, Subdomains, Applications, APIs, Technologies, Relationships, Risk Ranking</div>
+</a><a class="tile" href="attack-paths.html">
+  <h3>Attack Paths</h3>
+  <div class="d">Relationship graph from stored assets.</div>
+  <div class="s">Relationship Graph, Assets</div>
+</a><a class="tile" href="crawler.html">
+  <h3>Web Crawler</h3>
+  <div class="d">Crawl jobs, URLs, endpoints and forms.</div>
+  <div class="s">URLs, Endpoints, Parameters, JavaScript, Forms, Jobs</div>
+</a><a class="tile" href="api.html">
+  <h3>APIs</h3>
+  <div class="d">API specs, REST/GraphQL endpoints, and test evidence.</div>
+  <div class="s">Specifications, REST, GraphQL, API Tests, Access Profiles, Access Tests, Permission Map</div>
+</a><a class="tile" href="graphql.html">
+  <h3>GraphQL</h3>
+  <div class="d">GraphQL endpoint candidates from stored APIs.</div>
+  <div class="s">GraphQL Endpoints, Schemas</div>
+</a><a class="tile" href="parameters.html">
+  <h3>Parameters</h3>
+  <div class="d">Parameters discovered in URLs and forms.</div>
+  <div class="s">Parameters</div>
+</a><a class="tile" href="javascript.html">
+  <h3>JavaScript</h3>
+  <div class="d">JavaScript files and extracted secrets.</div>
+  <div class="s">Files, Endpoints, Secret Candidates, Libraries</div>
+</a><a class="tile" href="network.html">
+  <h3>Network</h3>
+  <div class="d">Ports, services and network exposures.</div>
+  <div class="s">Ports, Services, Exposures, Network Assets</div>
+</a><a class="tile" href="cloud.html">
+  <h3>Cloud</h3>
+  <div class="d">Cloud and CDN assets from network records.</div>
+  <div class="s">Cloud Assets</div>
+</a><a class="tile" href="storage.html">
+  <h3>Storage</h3>
+  <div class="d">Storage-related exposures and assets.</div>
+  <div class="s">Storage Exposures</div>
+</a></div><div class="gal-group"><span>Security</span><span class="n">10 modules · one main tab</span></div><div class="tiles"><a class="tile" href="security.html">
+  <h3>Security Checks</h3>
+  <div class="d">Security check runs, evidence and findings.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="auth.html">
+  <h3>Authentication</h3>
+  <div class="d">Authentication check results.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="authz.html">
+  <h3>Authorization</h3>
+  <div class="d">Authorization check results.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="misconfig.html">
+  <h3>Misconfiguration</h3>
+  <div class="d">Misconfiguration check results.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="disclosure.html">
+  <h3>Information Disclosure</h3>
+  <div class="d">Information disclosure check results.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="headers.html">
+  <h3>Headers</h3>
+  <div class="d">Security header check results.</div>
+  <div class="s">Findings, Evidence, HTTP</div>
+</a><a class="tile" href="tls.html">
+  <h3>TLS</h3>
+  <div class="d">TLS configuration check results.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="csp.html">
+  <h3>CSP</h3>
+  <div class="d">Content Security Policy check results.</div>
+  <div class="s">Findings, Evidence, HTTP</div>
+</a><a class="tile" href="cors.html">
+  <h3>CORS</h3>
+  <div class="d">Cross-origin resource sharing check results.</div>
+  <div class="s">Findings, Evidence</div>
+</a><a class="tile" href="takeover.html">
+  <h3>Takeover</h3>
+  <div class="d">Takeover candidates and confirmed findings.</div>
+  <div class="s">Candidates, Findings</div>
+</a></div><div class="gal-group"><span>Findings</span><span class="n">4 modules · one main tab</span></div><div class="tiles"><a class="tile" href="findings.html">
+  <h3>Findings</h3>
+  <div class="d">Vulnerability and workflow findings.</div>
+  <div class="s">Findings</div>
+</a><a class="tile" href="evidence.html">
+  <h3>Evidence</h3>
+  <div class="d">Central evidence repository.</div>
+  <div class="s">Evidence</div>
+</a><a class="tile" href="timeline.html">
+  <h3>Timeline</h3>
+  <div class="d">Asset and scan timeline.</div>
+  <div class="s">Timeline</div>
+</a><a class="tile" href="reports.html">
+  <h3>Reports</h3>
+  <div class="d">Generated reports and export formats.</div>
+  <div class="s">Reports</div>
+</a></div><div class="gal-group"><span>Automation</span><span class="n">2 modules · one main tab</span></div><div class="tiles"><a class="tile" href="workflows.html">
+  <h3>Workflows</h3>
+  <div class="d">DAG pipelines, runs, schedules and logs.</div>
+  <div class="s">Pipelines, Runs, Schedules, Logs</div>
+</a><a class="tile" href="workers.html">
+  <h3>Workers</h3>
+  <div class="d">Worker nodes and queue tasks.</div>
+  <div class="s">Workers, Tasks</div>
+</a></div><div class="gal-group"><span>System</span><span class="n">2 modules · one main tab</span></div><div class="tiles"><a class="tile" href="integrations.html">
+  <h3>Integrations</h3>
+  <div class="d">Notification channels, webhooks and provider status.</div>
+  <div class="s">Connectors, Webhooks, Notification Tests</div>
+</a><a class="tile" href="settings.html">
+  <h3>Settings</h3>
+  <div class="d">Runtime configuration and RBAC.</div>
+  <div class="s">Configuration, Roles, Users</div>
+</a></div>
+      <div class="panel" style="margin-top:12px"><div class="panel-b" style="color:var(--muted);font-size:11px">
+        Every module screen carries the same desktop shell: title bar, menu bar, action toolbar,
+        a main tab per functional area, the modules of that area as a second tab row,
+        target/scope rail, configuration and live status panes, sub-tabbed results,
+        detail inspector, evidence, history, an event log dock and a status bar.
+      </div></div>
+    </section>
+  </div>
+  <div class="statusbar">
+    <span><i class="dot"></i> ready</span><span>screens <b>37</b></span>
+    <span>sub-tabs <b>105</b></span><span>rows <b>1,718</b></span>
+    <span class="grow"></span><span>mockup build</span>
+  </div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+<script src="assets/mock.js"></script>
+</body></html>

@@ -2,7 +2,7 @@
 
 - **Specification number:** 40
 - **Feature name:** Security Misconfiguration Lifecycle Integration
-- **Status:** DRAFT
+- **Status:** IMPLEMENTED
 - **Dependencies:** Spec 37 (discovery/normalization/validation). Reuses existing
   `scanner/security/modules.py::MisconfigChecks` (+ Auth/Authz/Disclosure/Headers/TLS/CSP/CORS)
   and DB evidence/finding APIs.
@@ -61,4 +61,8 @@
   tests pass; ruff clean.
 
 ## Implementation status
-- Not started.
+- **IMPLEMENTED** in `scanner/security/modules.py::MisconfigLifecycle` (lines ~157-450).
+- New module `misconfig-lifecycle` registered in `SecurityEngine` with special handling.
+- CLI command available: `python -m scanner.main scan security misconfig-lifecycle`
+- Tests in `tests/test_misconfig_lifecycle.py` (12 tests, all passing).
+- Ruff clean.

@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search — api.acme-corp.com — Takeover Scanner Security Workstation</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-theme="light" data-page="x-search">
+<div class="frame">
+
+<div class="titlebar">
+  <div class="glyph">TS</div>
+  <div class="name">Takeover Scanner — Security Workstation</div>
+  <div class="proj">Dashboard › x-search · Acme Corp — Bug Bounty</div>
+  <div class="meta">v0.5.0 · local · scanner.db · d.okafor (admin)</div>
+  <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+</div>
+
+<div class="menubar">
+  <button type='button'>Project</button><button type='button'>Target</button><button type='button'>Recon</button><button type='button'>Crawl</button><button type='button'>Scan</button><button type='button'>Analyze</button><button type='button'>Reports</button><button type='button'>Window</button><button type='button'>Help</button>
+  <div class="grow"></div>
+  <div class="hint">Ctrl+K search · Ctrl+S save · F5 refresh</div>
+</div>
+
+<div class="toolbar">
+  <button type='button' title='Refresh'>↻ Refresh</button><button type='button' title='Export results'>⤓ Export</button><button type='button' title='Clear filters'>⌫ Clear</button><button type='button' onclick="location.href='x-history.html'">🕘 History</button>
+  <span class="spacer"></span>
+  <span class="chip">scope <b>enforce</b></span>
+  <span class="chip">auth <b>required</b></span>
+  <span class="chip">rate <b>20/s</b> global · <b>5/s</b> host</span>
+  <span class="sep"></span>
+  <form action="x-search.html" style="display:flex;gap:4px;margin:0">
+    <input name="q" placeholder="Search assets, findings, IPs…" style="width:220px" aria-label="Global search">
+    <button type="submit">Search</button>
+  </form>
+  <button type="button" onclick="location.href='x-notifications.html'">Notifications</button>
+  <button type="button" onclick="location.href='settings.html'">Settings</button>
+  <button type="button" onclick="location.href='login.html'">Logout</button>
+</div>
+<div class="tabs"><a href="dashboard.html" class="active" title="Dashboard — 1 module">Dashboard</a><a href="target.html" class="" title="Target — 2 modules">Target<span class="n">2</span></a><a href="recon.html" class="" title="Recon — 6 modules">Recon<span class="n">6</span></a><a href="attack-surface.html" class="" title="Attack Surface — 10 modules">Attack Surface<span class="n">10</span></a><a href="security.html" class="" title="Security — 10 modules">Security<span class="n">10</span></a><a href="findings.html" class="" title="Findings — 4 modules">Findings<span class="n">4</span></a><a href="workflows.html" class="" title="Automation — 2 modules">Automation<span class="n">2</span></a><a href="integrations.html" class="" title="System — 2 modules">System<span class="n">2</span></a></div>
+<div class="tabs modtabs"><a href="dashboard.html" class="">Dashboard</a></div>
+  <div class="workspace">
+
+<aside class="rail">
+  <div class="rail-h"><span>Target</span><span class="n">1,284 assets</span></div>
+  <div class="rail-b">
+    <div class="rail-label">Engagement</div>
+    <select style="width:100%">
+      <option>Acme Corp — Bug Bounty</option>
+      <option>Globex — Pentest Q4</option>
+      <option>Initech — Internal</option>
+    </select>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Scope tree</div>
+    <div class="tree">
+      <div class="lvl0">acme-corp.com</div>
+      <div class="lvl1">api.acme-corp.com</div>
+      <div class="lvl2">203.0.113.24 · 443</div>
+      <div class="lvl1 on">admin.acme-corp.com</div>
+      <div class="lvl2">203.0.113.31 · 8443</div>
+      <div class="lvl1">cdn.acme-corp.com</div>
+      <div class="lvl2">Cloudflare · AS13335</div>
+      <div class="lvl1">legacy.acme-corp.com</div>
+      <div class="lvl2">deny rule</div>
+      <div class="lvl1">mail.acme-corp.com</div>
+      <div class="lvl2">Google Workspace</div>
+      <div class="lvl1">+ 1,279 more…</div>
+    </div>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Quick links</div>
+    <a class="q" href="target.html">Current Target<b></b></a><a class="q" href="target.html">Scope<b></b></a><a class="q" href="workers.html">Active Jobs<b>7</b></a><a class="q" href="findings.html">Findings<b>96</b></a><a class="q" href="reports.html">Reports<b>12</b></a><a class="q" href="settings.html">Settings<b></b></a>
+  </div>
+  <div class="rail-b" style="border-bottom:0;margin-top:auto">
+    <button id="theme-toggle" type="button" style="width:100%">Switch appearance</button>
+    <a class="q" href="index.html" style="margin-top:5px">All screens ›</a>
+  </div>
+</aside>
+    <section class="content" id="view">
+
+<div class="pagehead">
+  <div>
+    <h1>Dashboard</h1>
+    <div class="desc">Live program posture and queue state.</div>
+  </div>
+  <div class="meta">
+    tab <b>Dashboard</b><br>
+    program <b>Acme Corp — Bug Bounty</b> · scope <b>1,284</b>
+  </div>
+</div>
+<div class="splitwide"><div class="panel "><div class="panel-h"><span>Configuration</span><span class="tag">Dashboard tab</span></div><div class="panel-b">
+  <div class="form-grid">
+    <label class="field"><span>Target</span><input value="acme-corp.com"></label>
+    <label class="field"><span>Scope</span><input value="*.acme-corp.com"></label>
+    <label class="field"><span>Program</span>
+      <select><option>Acme Corp — Bug Bounty</option><option>Globex — Pentest Q4</option></select></label>
+    <label class="field"><span>Depth</span><input type="number" value="3"></label>
+    <label class="field"><span>Timeout (s)</span><input type="number" value="10"></label>
+    <label class="field"><span>Concurrency</span><input type="number" value="10"></label>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <span class="pill">scope: enforce</span>
+    <span class="pill">authorization: required</span>
+    <span class="pill">verify ssl: on</span>
+  </div></div></div><div class="panel "><div class="panel-h"><span>Live status</span><span class="tag">2 s ago</span></div><div class="panel-b">
+  <div class="kv">
+    <div>State</div><div><span class="badge running">running</span></div>
+    <div>Progress</div><div>72%<div class="progress"><i style="width:72%"></i></div></div>
+    <div>Jobs running</div><div>3</div>
+    <div>Queue position</div><div>2</div>
+    <div>Task</div><div><code>#dashboard-10427</code></div>
+    <div>Errors</div><div>—</div>
+    <div>Completion</div><div>2026-12-03 19:04</div>
+  </div></div></div></div>
+<div class="metrics"><div class="metric"><span>Assets</span><b>1284</b></div><div class="metric"><span>Findings</span><b>96</b></div><div class="metric"><span>Open</span><b>61</b></div><div class="metric"><span>Queued</span><b>7</b></div><div class="metric"><span>Workers</span><b>4</b></div></div>
+<div class="charts"><div class="panel "><div class="panel-h"><span>Findings by severity</span><span class="tag">open 61</span></div><div class="panel-b">
+  <div class="chart"><svg viewBox="0 0 120 120">
+    <circle r="40" cx="60" cy="60" fill="none" stroke="#B34400" stroke-width="16" stroke-dasharray="24 227"/>
+    <circle r="40" cx="60" cy="60" fill="none" stroke="#FF6633" stroke-width="16" stroke-dasharray="52 199" stroke-dashoffset="-24"/>
+    <circle r="40" cx="60" cy="60" fill="none" stroke="#E0A100" stroke-width="16" stroke-dasharray="82 169" stroke-dashoffset="-76"/>
+    <circle r="40" cx="60" cy="60" fill="none" stroke="#2E7D32" stroke-width="16" stroke-dasharray="93 161" stroke-dashoffset="-158"/>
+    <text x="60" y="64" text-anchor="middle" fill="currentColor" font-size="13">96</text>
+  </svg></div>
+  <div class="legend"><span><i style="background:#B34400"></i>Critical 6</span>
+    <span><i style="background:#FF6633"></i>High 18</span>
+    <span><i style="background:#E0A100"></i>Medium 34</span>
+    <span><i style="background:#2E7D32"></i>Low 38</span></div></div></div><div class="panel "><div class="panel-h"><span>Scan throughput (24h)</span><span class="tag">peak 418/h</span></div><div class="panel-b">
+  <div class="chart"><svg viewBox="0 0 600 150" preserveAspectRatio="none">
+    <g stroke="#DDDDDD" stroke-width="1">
+      <line x1="0" y1="30" x2="600" y2="30"/><line x1="0" y1="75" x2="600" y2="75"/>
+      <line x1="0" y1="120" x2="600" y2="120"/>
+    </g>
+    <polyline fill="none" stroke="#FF6633" stroke-width="2"
+      points="6,124 60,110 114,116 168,86 222,80 276,58 330,72 384,46 438,52 492,32 546,42 594,24"/>
+  </svg></div>
+  <div class="legend"><span><i style="background:#FF6633"></i>Tasks completed / hour</span></div></div></div><div class="panel "><div class="panel-h"><span>Assets by type</span><span class="tag">5 types</span></div><div class="panel-b">
+  <div class="chart"><svg viewBox="0 0 600 150" preserveAspectRatio="none">
+    <rect x="12" y="52" width="70" height="90" fill="#FF6633"/>
+    <rect x="104" y="82" width="70" height="60" fill="#FF6633"/>
+    <rect x="196" y="102" width="70" height="40" fill="#FF8557"/>
+    <rect x="288" y="114" width="70" height="28" fill="#FF8557"/>
+    <rect x="380" y="120" width="70" height="22" fill="#D9D9D9"/>
+  </svg></div>
+  <div class="legend"><span>Domains 684 · Subdomains 512 · Apps 46 · APIs 28 · IPs 14</span></div></div></div></div>
+
+<div data-subtabs="1"><div class="subtabs"><button data-subtab="findings" class="active" type="button">Latest Findings</button><button data-subtab="tasks" class="" type="button">Queue</button></div><div class="subtab-body" data-body="findings">
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-dashboard-findings"
+           placeholder="Filter Latest Findings…" aria-label="Filter Latest Findings">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-dashboard-findings" data-rows="1">
+      <thead><tr><th>Asset</th><th>Severity</th><th>Status</th></tr></thead>
+      <tbody><tr><td>cdn.acme-corp.com</td><td><span class="badge info">info</span></td><td><span class="badge in_review">in_review</span></td></tr><tr><td>mail.acme-corp.com</td><td><span class="badge low">low</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>api.acme-corp.com</td><td><span class="badge medium">medium</span></td><td><span class="badge resolved">resolved</span></td></tr><tr><td>internal.acme-corp.com</td><td><span class="badge medium">medium</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>cdn.acme-corp.com</td><td><span class="badge critical">critical</span></td><td><span class="badge in_review">in_review</span></td></tr><tr><td>db.acme-corp.com</td><td><span class="badge high">high</span></td><td><span class="badge triaged">triaged</span></td></tr><tr><td>portal.acme-corp.com</td><td><span class="badge medium">medium</span></td><td><span class="badge resolved">resolved</span></td></tr><tr><td>vpn.acme-corp.com</td><td><span class="badge medium">medium</span></td><td><span class="badge resolved">resolved</span></td></tr><tr><td>api.acme-corp.com</td><td><span class="badge low">low</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>legacy.acme-corp.com</td><td><span class="badge high">high</span></td><td><span class="badge open">open</span></td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>10 of 10 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="tasks" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-dashboard-tasks"
+           placeholder="Filter Queue…" aria-label="Filter Queue">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-dashboard-tasks" data-rows="1">
+      <thead><tr><th>ID</th><th>Task</th><th>Status</th><th>Queue</th></tr></thead>
+      <tbody><tr><td>903</td><td>crawl.site</td><td><span class="badge queued">queued</span></td><td>default</td></tr><tr><td>371</td><td>crawl.site</td><td><span class="badge done">done</span></td><td>network</td></tr><tr><td>737</td><td>report.build</td><td><span class="badge failed">failed</span></td><td>default</td></tr><tr><td>486</td><td>crawl.site</td><td><span class="badge failed">failed</span></td><td>crawler</td></tr><tr><td>107</td><td>security.headers</td><td><span class="badge queued">queued</span></td><td>default</td></tr><tr><td>943</td><td>takeover.check</td><td><span class="badge failed">failed</span></td><td>network</td></tr><tr><td>444</td><td>recon.passive</td><td><span class="badge failed">failed</span></td><td>crawler</td></tr><tr><td>112</td><td>recon.passive</td><td><span class="badge done">done</span></td><td>default</td></tr><tr><td>158</td><td>report.build</td><td><span class="badge failed">failed</span></td><td>network</td></tr><tr><td>465</td><td>security.headers</td><td><span class="badge done">done</span></td><td>default</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>10 of 10 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div></div>
+<div style="height:8px"></div>
+<div class="split2"><div class="panel "><div class="panel-h"><span>Details</span><span class="tag">row inspector</span></div><div class="panel-b"><div id="detail-body"><div class="empty" style="color:var(--muted)">Select a row to inspect the record, its evidence and timeline.</div></div></div></div><div class="panel "><div class="panel-h"><span>Evidence</span><span class="tag">4 records</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Kind</th><th>Asset</th><th>Detail</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td><span class="badge certificate">certificate</span></td><td>portal.acme-corp.com</td><td>TLS 1.0 still enabled on legacy endpoint</td><td>api</td><td>2026-11-04 09:12</td></tr><tr><td><span class="badge http">http</span></td><td>reports.acme-corp.com</td><td>Sensitive token in client-side JavaScript bundle</td><td>security</td><td>2026-11-09 13:41</td></tr><tr><td><span class="badge http">http</span></td><td>mail.acme-corp.com</td><td>Verbose stack trace discloses framework version</td><td>js</td><td>2026-11-14 08:03</td></tr><tr><td><span class="badge finding">finding</span></td><td>db.acme-corp.com</td><td>IDOR on /api/v1/orders/{id}</td><td>http</td><td>2026-11-18 17:26</td></tr></tbody></table></div></div></div></div>
+<div style="height:8px"></div>
+<div class="panel "><div class="panel-h"><span>History</span><span class="tag">6 events</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Asset</th><th>Event</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td>reports.acme-corp.com</td><td>report.generated</td><td>dnsx</td><td>2026-11-04 09:12</td></tr><tr><td>auth.acme-corp.com</td><td>finding.created</td><td>crtsh</td><td>2026-11-09 13:41</td></tr><tr><td>cdn.acme-corp.com</td><td>subdomain.resolved</td><td>amass</td><td>2026-11-14 08:03</td></tr><tr><td>api.acme-corp.com</td><td>scan.started</td><td>manual</td><td>2026-11-18 17:26</td></tr><tr><td>mail.acme-corp.com</td><td>asset.discovered</td><td>subfinder</td><td>2026-11-21 11:55</td></tr><tr><td>demo.acme-corp.com</td><td>finding.created</td><td>crtsh</td><td>2026-11-27 15:09</td></tr></tbody></table></div></div></div>
+
+    </section>
+  </div>
+
+<div class="logdock">
+  <div class="logtabs">
+    <span class="on">Event log</span><span>Tasks</span><span>HTTP history</span>
+    <span>Errors</span><span>Audit</span>
+    <span class="right">scanner.db · x-search</span>
+  </div>
+  <pre class="log"><span class="ts">2026-11-21 11:55</span>  <span class="">OK     </span>recon.active       <span class="mod">x-search</span>
+<span class="ts">2026-11-27 15:09</span>  <span class="">OK     </span>recon.active       <span class="mod">x-search</span>
+<span class="ts">2026-12-01 07:44</span>  <span class="">OK     </span>recon.active       <span class="mod">x-search</span>
+<span class="ts">2026-12-02 16:31</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">x-search</span>
+<span class="ts">2026-12-03 10:18</span>  <span class="">RUNNING</span>crawl.site         <span class="mod">x-search</span>
+<span class="ts">2026-12-03 19:02</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">x-search</span>
+<span class="ts">2026-11-04 09:12</span>  <span class="mod">subdomain.resolved</span> dev.acme-corp.com (amass)
+<span class="ts">2026-11-09 13:41</span>  <span class="mod">subdomain.resolved</span> static.acme-corp.com (amass)
+<span class="ts">2026-11-14 08:03</span>  <span class="mod">subdomain.resolved</span> mail.acme-corp.com (amass)</pre>
+</div>
+
+<div class="statusbar">
+  <span><i class="dot busy"></i> running</span>
+  <span>queue <b>7</b></span>
+  <span>workers <b>4</b></span>
+  <span>scope <b>1,284</b></span>
+  <span>findings <b>96</b> · open <b>61</b></span>
+  <span class="grow">module: Overview › Search — api.acme-corp.com</span>
+  <span>schema <b>32</b></span>
+  <span>2026-12-04 09:41</span>
+</div>
+</div>
+<div class="backdrop"><div class="dialog"><div class="dialog-h"><span>Search — api.acme-corp.com</span><span class="x" onclick="location.href='dashboard.html'">✕</span></div><div class="dialog-b">
+<div class="panel" style="margin-bottom:8px"><div class="panel-h"><span>Targets</span><span class="tag">2</span></div>
+  <div class="panel-b"><div class="table-wrap"><table><thead><tr>
+    <th>Asset</th><th>Type</th><th>In scope</th></tr></thead><tbody>
+    <tr><td><code>api.acme-corp.com</code></td><td><span class="badge">subdomain</span></td><td><span class="badge yes">yes</span></td></tr>
+    <tr><td><code>api.acme-corp.com/v1</code></td><td><span class="badge">api</span></td><td><span class="badge yes">yes</span></td></tr>
+  </tbody></table></div></div></div>
+<div class="panel" style="margin-bottom:8px"><div class="panel-h"><span>Findings</span><span class="tag">2</span></div>
+  <div class="panel-b"><div class="table-wrap"><table><thead><tr>
+    <th>Asset</th><th>Severity</th><th>Status</th></tr></thead><tbody>
+    <tr><td>api.acme-corp.com</td><td><span class="badge critical">critical</span></td><td><span class="badge">open</span></td></tr>
+    <tr><td>api.acme-corp.com</td><td><span class="badge high">high</span></td><td><span class="badge">triaged</span></td></tr>
+  </tbody></table></div></div></div>
+<div class="panel"><div class="panel-h"><span>Ports</span><span class="tag">2</span></div>
+  <div class="panel-b"><div class="table-wrap"><table><thead><tr>
+    <th>Port</th><th>Service</th><th>Asset</th></tr></thead><tbody>
+    <tr><td>443</td><td>https</td><td>api.acme-corp.com</td></tr>
+    <tr><td>8443</td><td>https-alt</td><td>api.acme-corp.com</td></tr>
+  </tbody></table></div></div></div></div></div></div><div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+<script src="assets/mock.js"></script>
+</body>
+</html>

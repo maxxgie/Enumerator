@@ -3197,7 +3197,7 @@ def _security_command(name: str):
     return _cmd
 
 
-for _name in ("auth", "authz", "misconfig", "disclosure", "headers", "tls",
+for _name in ("auth", "authz", "misconfig", "misconfig-lifecycle", "disclosure", "headers", "tls",
               "csp", "cors", "all"):
     security_cli.add_command(_security_command(_name), name=_name)
 

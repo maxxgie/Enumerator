@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security Checks — Takeover Scanner Security Workstation</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-theme="light" data-page="security">
+<div class="frame">
+
+<div class="titlebar">
+  <div class="glyph">TS</div>
+  <div class="name">Takeover Scanner — Security Workstation</div>
+  <div class="proj">Security › Security Checks · Acme Corp — Bug Bounty</div>
+  <div class="meta">v0.5.0 · local · scanner.db · d.okafor (admin)</div>
+  <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+</div>
+
+<div class="menubar">
+  <button type='button'>Project</button><button type='button'>Target</button><button type='button'>Recon</button><button type='button'>Crawl</button><button type='button'>Scan</button><button type='button'>Analyze</button><button type='button'>Reports</button><button type='button'>Window</button><button type='button'>Help</button>
+  <div class="grow"></div>
+  <div class="hint">Ctrl+K search · Ctrl+S save · F5 refresh</div>
+</div>
+
+<div class="toolbar">
+  <button class='primary' type='button' title='Start'>▶ Start</button><button type='button' title='Stop'>■ Stop</button><button type='button' title='Pause'>❚❚ Pause</button><button type='button' title='Resume'>▶▶ Resume</button><span class='sep'></span><button type='button' title='Refresh'>↻ Refresh</button><button type='button' title='Export results'>⤓ Export</button><button type='button' title='Clear filters'>⌫ Clear</button><button type='button' onclick="location.href='x-history.html'">🕘 History</button><span class='sep'></span><button class='primary' type='button'>Run All Checks</button>
+  <span class="spacer"></span>
+  <span class="chip">scope <b>enforce</b></span>
+  <span class="chip">auth <b>required</b></span>
+  <span class="chip">rate <b>20/s</b> global · <b>5/s</b> host</span>
+  <span class="sep"></span>
+  <form action="x-search.html" style="display:flex;gap:4px;margin:0">
+    <input name="q" placeholder="Search assets, findings, IPs…" style="width:220px" aria-label="Global search">
+    <button type="submit">Search</button>
+  </form>
+  <button type="button" onclick="location.href='x-notifications.html'">Notifications</button>
+  <button type="button" onclick="location.href='settings.html'">Settings</button>
+  <button type="button" onclick="location.href='login.html'">Logout</button>
+</div>
+<div class="tabs"><a href="dashboard.html" class="" title="Dashboard — 1 module">Dashboard</a><a href="target.html" class="" title="Target — 2 modules">Target<span class="n">2</span></a><a href="recon.html" class="" title="Recon — 6 modules">Recon<span class="n">6</span></a><a href="attack-surface.html" class="" title="Attack Surface — 10 modules">Attack Surface<span class="n">10</span></a><a href="security.html" class="active" title="Security — 10 modules">Security<span class="n">10</span></a><a href="findings.html" class="" title="Findings — 4 modules">Findings<span class="n">4</span></a><a href="workflows.html" class="" title="Automation — 2 modules">Automation<span class="n">2</span></a><a href="integrations.html" class="" title="System — 2 modules">System<span class="n">2</span></a></div>
+<div class="tabs modtabs"><a href="security.html" class="active">Security Checks</a><a href="auth.html" class="">Authentication</a><a href="authz.html" class="">Authorization</a><a href="misconfig.html" class="">Misconfiguration</a><a href="disclosure.html" class="">Information Disclosure</a><a href="headers.html" class="">Headers</a><a href="tls.html" class="">TLS</a><a href="csp.html" class="">CSP</a><a href="cors.html" class="">CORS</a><a href="takeover.html" class="">Takeover</a></div>
+  <div class="workspace">
+
+<aside class="rail">
+  <div class="rail-h"><span>Target</span><span class="n">1,284 assets</span></div>
+  <div class="rail-b">
+    <div class="rail-label">Engagement</div>
+    <select style="width:100%">
+      <option>Acme Corp — Bug Bounty</option>
+      <option>Globex — Pentest Q4</option>
+      <option>Initech — Internal</option>
+    </select>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Scope tree</div>
+    <div class="tree">
+      <div class="lvl0">acme-corp.com</div>
+      <div class="lvl1">api.acme-corp.com</div>
+      <div class="lvl2">203.0.113.24 · 443</div>
+      <div class="lvl1 on">admin.acme-corp.com</div>
+      <div class="lvl2">203.0.113.31 · 8443</div>
+      <div class="lvl1">cdn.acme-corp.com</div>
+      <div class="lvl2">Cloudflare · AS13335</div>
+      <div class="lvl1">legacy.acme-corp.com</div>
+      <div class="lvl2">deny rule</div>
+      <div class="lvl1">mail.acme-corp.com</div>
+      <div class="lvl2">Google Workspace</div>
+      <div class="lvl1">+ 1,279 more…</div>
+    </div>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Quick links</div>
+    <a class="q" href="target.html">Current Target<b></b></a><a class="q" href="target.html">Scope<b></b></a><a class="q" href="workers.html">Active Jobs<b>7</b></a><a class="q" href="findings.html">Findings<b>96</b></a><a class="q" href="reports.html">Reports<b>12</b></a><a class="q" href="settings.html">Settings<b></b></a>
+  </div>
+  <div class="rail-b" style="border-bottom:0;margin-top:auto">
+    <button id="theme-toggle" type="button" style="width:100%">Switch appearance</button>
+    <a class="q" href="index.html" style="margin-top:5px">All screens ›</a>
+  </div>
+</aside>
+    <section class="content" id="view">
+
+<div class="pagehead">
+  <div>
+    <h1>Security Checks</h1>
+    <div class="desc">Security check runs, evidence and findings.</div>
+  </div>
+  <div class="meta">
+    tab <b>Security</b><br>
+    program <b>Acme Corp — Bug Bounty</b> · scope <b>1,284</b>
+  </div>
+</div>
+<div class="splitwide"><div class="panel "><div class="panel-h"><span>Configuration</span><span class="tag">Security tab</span></div><div class="panel-b">
+  <div class="form-grid">
+    <label class="field"><span>Target</span><input value="acme-corp.com"></label>
+    <label class="field"><span>Scope</span><input value="*.acme-corp.com"></label>
+    <label class="field"><span>Program</span>
+      <select><option>Acme Corp — Bug Bounty</option><option>Globex — Pentest Q4</option></select></label>
+    <label class="field"><span>Depth</span><input type="number" value="3"></label>
+    <label class="field"><span>Timeout (s)</span><input type="number" value="10"></label>
+    <label class="field"><span>Concurrency</span><input type="number" value="10"></label>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <span class="pill">scope: enforce</span>
+    <span class="pill">authorization: required</span>
+    <span class="pill">verify ssl: on</span>
+  </div></div></div><div class="panel "><div class="panel-h"><span>Live status</span><span class="tag">2 s ago</span></div><div class="panel-b">
+  <div class="kv">
+    <div>State</div><div><span class="badge running">running</span></div>
+    <div>Progress</div><div>90%<div class="progress"><i style="width:90%"></i></div></div>
+    <div>Jobs running</div><div>3</div>
+    <div>Queue position</div><div>2</div>
+    <div>Task</div><div><code>#security-10427</code></div>
+    <div>Errors</div><div>—</div>
+    <div>Completion</div><div>2026-12-03 19:04</div>
+  </div></div></div></div>
+<div class="metrics"><div class="metric"><span>Findings</span><b>505</b></div><div class="metric"><span>Evidence</span><b>729</b></div></div>
+
+
+<div data-subtabs="1"><div class="subtabs"><button data-subtab="findings" class="active" type="button">Findings</button><button data-subtab="evidence" class="" type="button">Evidence</button></div><div class="subtab-body" data-body="findings">
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-security-findings"
+           placeholder="Filter Findings…" aria-label="Filter Findings">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-security-findings" data-rows="1">
+      <thead><tr><th>ID</th><th>Title</th><th>Asset</th><th>Severity</th><th>Confidence</th></tr></thead>
+      <tbody><tr><td>425</td><td>GraphQL introspection enabled in production</td><td>api.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>medium</td></tr><tr><td>864</td><td>Exposed .git directory on marketing host</td><td>static.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>medium</td></tr><tr><td>805</td><td>Dangling CNAME points to deprovisioned Heroku app</td><td>internal.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>low</td></tr><tr><td>400</td><td>TLS 1.0 still enabled on legacy endpoint</td><td>internal.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>medium</td></tr><tr><td>537</td><td>TLS 1.0 still enabled on legacy endpoint</td><td>portal.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>high</td></tr><tr><td>752</td><td>GraphQL introspection enabled in production</td><td>static.acme-corp.com</td><td><span class="badge critical">critical</span></td><td>medium</td></tr><tr><td>677</td><td>Subdomain takeover via unclaimed S3 bucket</td><td>legacy.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>medium</td></tr><tr><td>603</td><td>Sensitive token in client-side JavaScript bundle</td><td>app.acme-corp.com</td><td><span class="badge info">info</span></td><td>high</td></tr><tr><td>214</td><td>Sensitive token in client-side JavaScript bundle</td><td>test.acme-corp.com</td><td><span class="badge high">high</span></td><td>low</td></tr><tr><td>689</td><td>CORS reflects arbitrary Origin with credentials</td><td>cdn.acme-corp.com</td><td><span class="badge info">info</span></td><td>high</td></tr><tr><td>959</td><td>DMARC policy set to none</td><td>beta.acme-corp.com</td><td><span class="badge low">low</span></td><td>high</td></tr><tr><td>779</td><td>Sensitive token in client-side JavaScript bundle</td><td>cdn.acme-corp.com</td><td><span class="badge medium">medium</span></td><td>low</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>12 of 12 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="evidence" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-security-evidence"
+           placeholder="Filter Evidence…" aria-label="Filter Evidence">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-security-evidence" data-rows="1">
+      <thead><tr><th>ID</th><th>Check</th><th>Asset</th><th>Description</th><th>Created</th></tr></thead>
+      <tbody><tr><td>550</td><td>disclosure</td><td>demo.acme-corp.com</td><td>Sensitive token in client-side JavaScript bundle</td><td>2026-12-03 10:18</td></tr><tr><td>271</td><td>tls</td><td>internal.acme-corp.com</td><td>Unauthenticated API exposes customer records</td><td>2026-12-02 16:31</td></tr><tr><td>441</td><td>tls</td><td>dev.acme-corp.com</td><td>CORS reflects arbitrary Origin with credentials</td><td>2026-12-01 07:44</td></tr><tr><td>161</td><td>headers</td><td>docs.acme-corp.com</td><td>Default credentials on staging admin panel</td><td>2026-11-27 15:09</td></tr><tr><td>484</td><td>tls</td><td>vpn.acme-corp.com</td><td>Default credentials on staging admin panel</td><td>2026-11-27 15:09</td></tr><tr><td>336</td><td>csp</td><td>portal.acme-corp.com</td><td>CORS reflects arbitrary Origin with credentials</td><td>2026-11-27 15:09</td></tr><tr><td>434</td><td>headers</td><td>internal.acme-corp.com</td><td>DMARC policy set to none</td><td>2026-12-03 10:18</td></tr><tr><td>929</td><td>tls</td><td>mail.acme-corp.com</td><td>Dangling CNAME points to deprovisioned Heroku app</td><td>2026-12-03 19:02</td></tr><tr><td>516</td><td>csp</td><td>demo.acme-corp.com</td><td>DMARC policy set to none</td><td>2026-11-18 17:26</td></tr><tr><td>612</td><td>headers</td><td>docs.acme-corp.com</td><td>Missing Content-Security-Policy on authenticated app</td><td>2026-12-03 19:02</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>10 of 10 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div></div>
+<div style="height:8px"></div>
+<div class="split2"><div class="panel "><div class="panel-h"><span>Details</span><span class="tag">row inspector</span></div><div class="panel-b"><div id="detail-body"><div class="empty" style="color:var(--muted)">Select a row to inspect the record, its evidence and timeline.</div></div></div></div><div class="panel "><div class="panel-h"><span>Evidence</span><span class="tag">4 records</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Kind</th><th>Asset</th><th>Detail</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td><span class="badge finding">finding</span></td><td>demo.acme-corp.com</td><td>Default credentials on staging admin panel</td><td>js</td><td>2026-11-04 09:12</td></tr><tr><td><span class="badge http">http</span></td><td>internal.acme-corp.com</td><td>Verbose stack trace discloses framework version</td><td>security</td><td>2026-11-09 13:41</td></tr><tr><td><span class="badge certificate">certificate</span></td><td>dev.acme-corp.com</td><td>Sensitive token in client-side JavaScript bundle</td><td>security</td><td>2026-11-14 08:03</td></tr><tr><td><span class="badge certificate">certificate</span></td><td>docs.acme-corp.com</td><td>SPF record missing for root domain</td><td>http</td><td>2026-11-18 17:26</td></tr></tbody></table></div></div></div></div>
+<div style="height:8px"></div>
+<div class="panel "><div class="panel-h"><span>History</span><span class="tag">6 events</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Asset</th><th>Event</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td>status.acme-corp.com</td><td>subdomain.resolved</td><td>amass</td><td>2026-11-04 09:12</td></tr><tr><td>staging.acme-corp.com</td><td>report.generated</td><td>dnsx</td><td>2026-11-09 13:41</td></tr><tr><td>reports.acme-corp.com</td><td>report.generated</td><td>dnsx</td><td>2026-11-14 08:03</td></tr><tr><td>test.acme-corp.com</td><td>check.completed</td><td>httpx</td><td>2026-11-18 17:26</td></tr><tr><td>demo.acme-corp.com</td><td>report.generated</td><td>dnsx</td><td>2026-11-21 11:55</td></tr><tr><td>docs.acme-corp.com</td><td>report.generated</td><td>dnsx</td><td>2026-11-27 15:09</td></tr></tbody></table></div></div></div>
+
+    </section>
+  </div>
+
+<div class="logdock">
+  <div class="logtabs">
+    <span class="on">Event log</span><span>Tasks</span><span>HTTP history</span>
+    <span>Errors</span><span>Audit</span>
+    <span class="right">scanner.db · security</span>
+  </div>
+  <pre class="log"><span class="ts">2026-11-21 11:55</span>  <span class="">OK     </span>recon.active       <span class="mod">security</span>
+<span class="ts">2026-11-27 15:09</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">security</span>
+<span class="ts">2026-12-01 07:44</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">security</span>
+<span class="ts">2026-12-02 16:31</span>  <span class="">QUEUED </span>security.headers   <span class="mod">security</span>
+<span class="ts">2026-12-03 10:18</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">security</span>
+<span class="ts">2026-12-03 19:02</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">security</span>
+<span class="ts">2026-11-04 09:12</span>  <span class="mod">subdomain.resolved</span> legacy.acme-corp.com (amass)
+<span class="ts">2026-11-09 13:41</span>  <span class="mod">report.generated</span> status.acme-corp.com (dnsx)
+<span class="ts">2026-11-14 08:03</span>  <span class="mod">report.generated</span> test.acme-corp.com (dnsx)</pre>
+</div>
+
+<div class="statusbar">
+  <span><i class="dot busy"></i> running</span>
+  <span>queue <b>7</b></span>
+  <span>workers <b>4</b></span>
+  <span>scope <b>1,284</b></span>
+  <span>findings <b>96</b> · open <b>61</b></span>
+  <span class="grow">module: Security › Security Checks</span>
+  <span>schema <b>32</b></span>
+  <span>2026-12-04 09:41</span>
+</div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+<script src="assets/mock.js"></script>
+</body>
+</html>

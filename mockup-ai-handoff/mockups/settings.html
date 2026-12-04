@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — Takeover Scanner Security Workstation</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-theme="light" data-page="settings">
+<div class="frame">
+
+<div class="titlebar">
+  <div class="glyph">TS</div>
+  <div class="name">Takeover Scanner — Security Workstation</div>
+  <div class="proj">System › Settings · Acme Corp — Bug Bounty</div>
+  <div class="meta">v0.5.0 · local · scanner.db · d.okafor (admin)</div>
+  <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+</div>
+
+<div class="menubar">
+  <button type='button'>Project</button><button type='button'>Target</button><button type='button'>Recon</button><button type='button'>Crawl</button><button type='button'>Scan</button><button type='button'>Analyze</button><button type='button'>Reports</button><button type='button'>Window</button><button type='button'>Help</button>
+  <div class="grow"></div>
+  <div class="hint">Ctrl+K search · Ctrl+S save · F5 refresh</div>
+</div>
+
+<div class="toolbar">
+  <button type='button' title='Refresh'>↻ Refresh</button><button type='button' title='Export results'>⤓ Export</button><button type='button' title='Clear filters'>⌫ Clear</button><button type='button' onclick="location.href='x-history.html'">🕘 History</button>
+  <span class="spacer"></span>
+  <span class="chip">scope <b>enforce</b></span>
+  <span class="chip">auth <b>required</b></span>
+  <span class="chip">rate <b>20/s</b> global · <b>5/s</b> host</span>
+  <span class="sep"></span>
+  <form action="x-search.html" style="display:flex;gap:4px;margin:0">
+    <input name="q" placeholder="Search assets, findings, IPs…" style="width:220px" aria-label="Global search">
+    <button type="submit">Search</button>
+  </form>
+  <button type="button" onclick="location.href='x-notifications.html'">Notifications</button>
+  <button type="button" onclick="location.href='settings.html'">Settings</button>
+  <button type="button" onclick="location.href='login.html'">Logout</button>
+</div>
+<div class="tabs"><a href="dashboard.html" class="" title="Dashboard — 1 module">Dashboard</a><a href="target.html" class="" title="Target — 2 modules">Target<span class="n">2</span></a><a href="recon.html" class="" title="Recon — 6 modules">Recon<span class="n">6</span></a><a href="attack-surface.html" class="" title="Attack Surface — 10 modules">Attack Surface<span class="n">10</span></a><a href="security.html" class="" title="Security — 10 modules">Security<span class="n">10</span></a><a href="findings.html" class="" title="Findings — 4 modules">Findings<span class="n">4</span></a><a href="workflows.html" class="" title="Automation — 2 modules">Automation<span class="n">2</span></a><a href="integrations.html" class="active" title="System — 2 modules">System<span class="n">2</span></a></div>
+<div class="tabs modtabs"><a href="integrations.html" class="">Integrations</a><a href="settings.html" class="active">Settings</a></div>
+  <div class="workspace">
+
+<aside class="rail">
+  <div class="rail-h"><span>Target</span><span class="n">1,284 assets</span></div>
+  <div class="rail-b">
+    <div class="rail-label">Engagement</div>
+    <select style="width:100%">
+      <option>Acme Corp — Bug Bounty</option>
+      <option>Globex — Pentest Q4</option>
+      <option>Initech — Internal</option>
+    </select>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Scope tree</div>
+    <div class="tree">
+      <div class="lvl0">acme-corp.com</div>
+      <div class="lvl1">api.acme-corp.com</div>
+      <div class="lvl2">203.0.113.24 · 443</div>
+      <div class="lvl1 on">admin.acme-corp.com</div>
+      <div class="lvl2">203.0.113.31 · 8443</div>
+      <div class="lvl1">cdn.acme-corp.com</div>
+      <div class="lvl2">Cloudflare · AS13335</div>
+      <div class="lvl1">legacy.acme-corp.com</div>
+      <div class="lvl2">deny rule</div>
+      <div class="lvl1">mail.acme-corp.com</div>
+      <div class="lvl2">Google Workspace</div>
+      <div class="lvl1">+ 1,279 more…</div>
+    </div>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Quick links</div>
+    <a class="q" href="target.html">Current Target<b></b></a><a class="q" href="target.html">Scope<b></b></a><a class="q" href="workers.html">Active Jobs<b>7</b></a><a class="q" href="findings.html">Findings<b>96</b></a><a class="q" href="reports.html">Reports<b>12</b></a><a class="q" href="settings.html">Settings<b></b></a>
+  </div>
+  <div class="rail-b" style="border-bottom:0;margin-top:auto">
+    <button id="theme-toggle" type="button" style="width:100%">Switch appearance</button>
+    <a class="q" href="index.html" style="margin-top:5px">All screens ›</a>
+  </div>
+</aside>
+    <section class="content" id="view">
+
+<div class="pagehead">
+  <div>
+    <h1>Settings</h1>
+    <div class="desc">Runtime configuration and RBAC.</div>
+  </div>
+  <div class="meta">
+    tab <b>System</b><br>
+    program <b>Acme Corp — Bug Bounty</b> · scope <b>1,284</b>
+  </div>
+</div>
+<div class="split2"><div class="panel "><div class="panel-h"><span>Active configuration</span><span class="tag">runtime</span></div><div class="panel-b">
+  <div class="kv">
+    <div>Config file</div><div><code>scanner/config.yaml</code></div>
+    <div>Database</div><div><code>scanner.db</code></div>
+    <div>Schema version</div><div>32</div>
+    <div>Profile</div><div><span class="badge">normal</span></div>
+    <div>Applied by</div><div>d.okafor · 2026-12-03 18:52</div>
+  </div></div></div><div class="panel "><div class="panel-h"><span>Validation</span><span class="tag">validated</span></div><div class="panel-b">
+  <div class="kv">
+    <div>Config status</div><div><span class="badge ok">valid</span></div>
+    <div>Scope rules</div><div>12 (9 allow · 3 deny)</div>
+    <div>Authorization</div><div><span class="badge ok">required</span></div>
+    <div>API key</div><div><span class="badge ok">enforced</span></div>
+    <div>Pending changes</div><div><span class="badge medium">3</span></div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="primary" type="button">Save changes</button>
+    <button type="button">Revert</button>
+    <button type="button">Export YAML</button>
+  </div></div></div></div>
+<div data-subtabs="1">
+  <div class="subtabs">
+    <button data-subtab="config" class="active" type="button">Configuration</button>
+    <button data-subtab="roles" type="button">Roles</button>
+    <button data-subtab="users" type="button">Users</button>
+  </div>
+  <div class="subtab-body" data-body="config">
+    <div class="subtab-inner"><div class="section-title">General &amp; Runtime</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="field"><span>Speed profile <code>speed</code></span><select><option>fast</option><option selected>normal</option><option>deep</option></select></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Resume interrupted scans</span><code style="margin-left:auto">resume</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Passive only</span><code style="margin-left:auto">passive_only</code></label><label class="field"><span>Checkpoint every (tasks) <code>checkpoint_every</code></span><input type="number" value="25"></label><label class="field"><span>Progress step (%) <code>progress_step</code></span><input type="number" value="1"></label><label class="field"><span>User-Agent <code>user_agent</code></span><input type="text" value="subdomain-takeover-scanner/0.2"></label></div></div></div><div class="section-title">HTTP &amp; Network</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="field"><span>Global concurrency <code>concurrency</code></span><input type="number" value="50"></label><label class="field"><span>Per-request delay (s) <code>per_request_delay</code></span><input type="number" value="0.0"></label><label class="field"><span>HTTP timeout (s) <code>http_timeout</code></span><input type="number" value="10"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Verify TLS certificates</span><code style="margin-left:auto">verify_ssl</code></label><label class="field"><span>Upstream proxy <code>proxy</code></span><input type="text" value="—"></label><label class="field"><span>Rate limit global (req/s) <code>rate_limit_global</code></span><input type="number" value="20"></label><label class="field"><span>Rate limit per host (req/s) <code>rate_limit_per_host</code></span><input type="number" value="5"></label><label class="field"><span>Circuit breaker threshold <code>circuit_threshold</code></span><input type="number" value="5"></label><label class="field"><span>Circuit cooldown (s) <code>circuit_cooldown</code></span><input type="number" value="30"></label><label class="field"><span>Max retries per host <code>max_retries_per_host</code></span><input type="number" value="3"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Egress guard</span><code style="margin-left:auto">egress_guard</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Allow private address space</span><code style="margin-left:auto">allow_private</code></label></div></div></div><div class="section-title">DNS &amp; Recon</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="field"><span>DNS timeout (s) <code>dns_timeout</code></span><input type="number" value="5"></label><label class="field"><span>DNS retries <code>dns_retries</code></span><input type="number" value="2"></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Deep DNS enumeration</span><code style="margin-left:auto">enable_dns_deep</code></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Promote certificate SANs</span><code style="margin-left:auto">enable_san_promotion</code></label><label class="field"><span>Recon mode <code>recon_mode</code></span><select><option selected>passive</option><option>active</option></select></label><label class="field"><span>Recon rate (req/s) <code>recon_rate</code></span><input type="number" value="10"></label><label class="field"><span>Top ports per host <code>recon_top_ports</code></span><input type="number" value="20"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Enrich results</span><code style="margin-left:auto">recon_enrich</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Port scan during recon</span><code style="margin-left:auto">recon_port_scan</code></label></div></div></div><div class="section-title">Crawler &amp; Web</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Crawler enabled</span><code style="margin-left:auto">crawl_enabled</code></label><label class="field"><span>Max pages per host <code>crawl_max_pages</code></span><input type="number" value="100"></label><label class="field"><span>Max crawl depth <code>crawl_max_depth</code></span><input type="number" value="3"></label><label class="field"><span>Max hosts <code>crawl_max_hosts</code></span><input type="number" value="10"></label><label class="field"><span>Crawl concurrency <code>crawl_concurrency</code></span><input type="number" value="10"></label><label class="field"><span>Crawl timeout (s) <code>crawl_timeout</code></span><input type="number" value="15"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Respect robots.txt</span><code style="margin-left:auto">crawl_respect_robots</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Render JavaScript</span><code style="margin-left:auto">crawl_render_js</code></label><label class="field"><span>Max pending URLs <code>crawl_max_pending</code></span><input type="number" value="1000"></label><label class="field"><span>Max JS file size (bytes) <code>js_max_file_bytes</code></span><input type="number" value="2097152"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Follow source maps</span><code style="margin-left:auto">js_follow_source_maps</code></label></div></div></div><div class="section-title">Ports &amp; Services</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Network module enabled</span><code style="margin-left:auto">network_enabled</code></label><label class="field"><span>Network timeout (s) <code>network_timeout</code></span><input type="number" value="3"></label><label class="field"><span>Max hosts <code>network_max_hosts</code></span><input type="number" value="5"></label><label class="field"><span>Max ports per host <code>network_max_ports</code></span><input type="number" value="50"></label><label class="field"><span>Port list <code>network_ports</code></span><input type="text" value="21,22,25,53,80,110,143,443,445,993,1433,3306,3389,5432,6379,8080,8443"></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">UDP scanning</span><code style="margin-left:auto">udp_enabled</code></label><label class="field"><span>UDP ports <code>network_udp_ports</code></span><input type="text" value="53,123,161"></label></div></div></div><div class="section-title">Email &amp; Web Intelligence</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Email module enabled</span><code style="margin-left:auto">email_enabled</code></label><label class="field"><span>Email timeout (s) <code>email_timeout</code></span><input type="number" value="5"></label><label class="field"><span>DKIM selectors <code>email_dkim_selectors</code></span><input type="text" value="google,selector1,selector2,facebook,default"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Web intelligence enabled</span><code style="margin-left:auto">web_intel_enabled</code></label><label class="field"><span>Web intel timeout (s) <code>web_intel_timeout</code></span><input type="number" value="10"></label><label class="field"><span>Max sitemap URLs <code>web_intel_max_sitemap_urls</code></span><input type="number" value="500"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Fetch favicons</span><code style="margin-left:auto">web_intel_fetch_favicon</code></label></div></div></div><div class="section-title">Security Checks</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">TLS checks</span><code style="margin-left:auto">enable_tls</code></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Risk scoring</span><code style="margin-left:auto">enable_risk</code></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Asset correlation</span><code style="margin-left:auto">enable_assets</code></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Finding validation</span><code style="margin-left:auto">enable_validation</code></label><label class="field"><span>Validation repeats <code>validation_repeats</code></span><input type="number" value="2"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Accuracy second pass</span><code style="margin-left:auto">enable_accuracy</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Always second pass</span><code style="margin-left:auto">accuracy_second_pass</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Capture screenshots</span><code style="margin-left:auto">enable_screenshots</code></label><label class="field"><span>Verification paths <code>verify_paths</code></span><input type="text" value="/"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">HTTP fallback verification</span><code style="margin-left:auto">verify_http_fallback</code></label><label class="field"><span>Max body bytes <code>verify_max_body</code></span><input type="number" value="65536"></label></div></div></div><div class="section-title">Authorization &amp; Scope</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Require authorization flag</span><code style="margin-left:auto">require_authorization</code></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Require API key</span><code style="margin-left:auto">require_api_key</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Auto-claim tasks</span><code style="margin-left:auto">auto_claim</code></label><label class="field"><span>Host limit <code>host_limit</code></span><input type="text" value="—"></label><label class="field"><span>Shard count <code>shard_count</code></span><input type="number" value="1"></label><label class="field"><span>Shard index <code>shard_index</code></span><input type="number" value="0"></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Auto-register scoped targets</span><code style="margin-left:auto">auto_register</code></label></div></div></div><div class="section-title">Evidence &amp; Retention</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Bulk persistence</span><code style="margin-left:auto">enable_bulk_persist</code></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">SQLite WAL mode</span><code style="margin-left:auto">enable_wal</code></label><label class="field"><span>Retention (days) <code>retention_days</code></span><input type="number" value="90"></label><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Per-scan directories</span><code style="margin-left:auto">per_scan_dirs</code></label><label class="field"><span>Report directory <code>report_dir</code></span><input type="text" value="reports"></label><label class="field"><span>Audit log path <code>audit_log</code></span><input type="text" value="reports/audit.jsonl"></label></div></div></div><div class="section-title">Notifications</div><div class="panel"><div class="panel-b"><div class="form-grid"><label class="check"><input type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:12px">Notifications enabled</span><code style="margin-left:auto">enable_notify</code></label><label class="check"><input type="checkbox"><span style="text-transform:none;letter-spacing:0;font-size:12px">Continuous monitoring</span><code style="margin-left:auto">enable_monitor</code></label><label class="field"><span>Notification channels <code>notify</code></span><input type="text" value="slack, email"></label></div></div></div></div>
+  </div>
+  <div class="subtab-body" data-body="roles" hidden>
+    <div class="subtab-inner">
+      <div class="table-wrap"><table><thead><tr>
+        <th>Role</th><th>Permissions</th><th>Users</th><th>Updated</th><th></th>
+      </tr></thead><tbody><tr><td><span class='badge'>admin</span></td><td><code>read, write, admin, audit</code></td><td>3</td><td>2026-11-04 09:12</td><td><button type='button'>Edit</button></td></tr><tr><td><span class='badge'>analyst</span></td><td><code>read, write</code></td><td>4</td><td>2026-11-09 13:41</td><td><button type='button'>Edit</button></td></tr><tr><td><span class='badge'>viewer</span></td><td><code>read</code></td><td>5</td><td>2026-11-14 08:03</td><td><button type='button'>Edit</button></td></tr><tr><td><span class='badge'>auditor</span></td><td><code>read, audit</code></td><td>6</td><td>2026-11-18 17:26</td><td><button type='button'>Edit</button></td></tr></tbody></table></div>
+      <div class="row" style="margin-top:7px"><button class="primary" type="button">New role</button></div>
+    </div>
+  </div>
+  <div class="subtab-body" data-body="users" hidden>
+    <div class="subtab-inner">
+      <div class="table-wrap"><table><thead><tr>
+        <th>Username</th><th>Role</th><th>Active</th><th>Last login</th><th>Actions</th>
+      </tr></thead><tbody><tr><td>d.okafor</td><td><span class='badge'>admin</span></td><td><span class='badge yes'>yes</span></td><td>2026-11-14 08:03</td><td><button type='button'>Reset</button> <button type='button'>Disable</button></td></tr><tr><td>s.reyes</td><td><span class='badge'>analyst</span></td><td><span class='badge yes'>yes</span></td><td>2026-11-18 17:26</td><td><button type='button'>Reset</button> <button type='button'>Disable</button></td></tr><tr><td>m.lindqvist</td><td><span class='badge'>analyst</span></td><td><span class='badge yes'>yes</span></td><td>2026-11-21 11:55</td><td><button type='button'>Reset</button> <button type='button'>Disable</button></td></tr><tr><td>a.novak</td><td><span class='badge'>auditor</span></td><td><span class='badge no'>no</span></td><td>2026-11-27 15:09</td><td><button type='button'>Reset</button> <button type='button'>Disable</button></td></tr></tbody></table></div>
+      <div class="row" style="margin-top:7px"><button class="primary" type="button">Invite user</button></div>
+    </div>
+  </div>
+</div>
+    </section>
+  </div>
+
+<div class="logdock">
+  <div class="logtabs">
+    <span class="on">Event log</span><span>Tasks</span><span>HTTP history</span>
+    <span>Errors</span><span>Audit</span>
+    <span class="right">scanner.db · settings</span>
+  </div>
+  <pre class="log"><span class="ts">2026-11-21 11:55</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">settings</span>
+<span class="ts">2026-11-27 15:09</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">settings</span>
+<span class="ts">2026-12-01 07:44</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">settings</span>
+<span class="ts">2026-12-02 16:31</span>  <span class="">OK     </span>recon.passive      <span class="mod">settings</span>
+<span class="ts">2026-12-03 10:18</span>  <span class="">OK     </span>report.build       <span class="mod">settings</span>
+<span class="ts">2026-12-03 19:02</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">settings</span>
+<span class="ts">2026-11-04 09:12</span>  <span class="mod">report.generated</span> internal.acme-corp.com (dnsx)
+<span class="ts">2026-11-09 13:41</span>  <span class="mod">report.generated</span> static.acme-corp.com (dnsx)
+<span class="ts">2026-11-14 08:03</span>  <span class="mod">report.generated</span> internal.acme-corp.com (dnsx)</pre>
+</div>
+
+<div class="statusbar">
+  <span><i class="dot"></i> done</span>
+  <span>queue <b>7</b></span>
+  <span>workers <b>4</b></span>
+  <span>scope <b>1,284</b></span>
+  <span>findings <b>96</b> · open <b>61</b></span>
+  <span class="grow">module: System › Settings</span>
+  <span>schema <b>32</b></span>
+  <span>2026-12-04 09:41</span>
+</div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+<script src="assets/mock.js"></script>
+</body>
+</html>

@@ -126,7 +126,10 @@ class SecurityEngine:
         ctx = SecurityContext(self.db, self.program_id, self.root, asset,
                               run_id, scan_id, transport)
         try:
-            if transport is not None:
+            # Special handling for misconfig-lifecycle which uses Spec 37 lifecycle
+            if module.name == "misconfig-lifecycle":
+                out = await self._run_misconfig_lifecycle(ctx, asset, transport)
+            elif transport is not None:
                 import httpx
                 async with httpx.AsyncClient(timeout=ctx.timeout,
                                              follow_redirects=True,
@@ -182,6 +185,26 @@ class SecurityEngine:
                                         {"error": str(exc)}, str(exc))
             return {"check": module.name, "asset": asset, "status": "failed",
                     "error": str(exc)}
+
+    async def _run_misconfig_lifecycle(self, ctx: SecurityContext, asset: str,
+                                       transport) -> ModuleOutput:
+        """Run the Spec 40 misconfig lifecycle integration."""
+        import httpx
+
+        from .modules import MisconfigLifecycle
+
+        base_url = f"https://{asset}"
+        if transport is not None:
+            async with httpx.AsyncClient(timeout=ctx.timeout,
+                                         follow_redirects=True,
+                                         transport=transport) as client:
+                runner = MisconfigLifecycle(self.db, self.program_id, asset, client, base_url)
+                return await runner.run()
+        else:
+            async with httpx.AsyncClient(timeout=ctx.timeout,
+                                         follow_redirects=True) as client:
+                runner = MisconfigLifecycle(self.db, self.program_id, asset, client, base_url)
+                return await runner.run()
 
 
 def run_security_checks(db: Database, program_id: int, root: str,

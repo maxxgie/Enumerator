@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First-run setup — Takeover Scanner</title><link rel="stylesheet" href="assets/app.css"></head>
+<body data-theme="light">
+<div class="loginwrap">
+  <div class="frame" style="width:540px;height:auto;min-height:0;margin:0">
+    <div class="titlebar">
+      <div class="glyph">TS</div>
+      <div class="name">Takeover Scanner — first run</div>
+      <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+    </div>
+    <div class="panel" style="margin:0;border:0">
+      <div class="panel-h"><span>Create administrator account</span><span class="tag">step 1 of 1</span></div>
+      <div class="panel-b" style="padding:16px">
+        <h1 style="font-size:14px;margin:0 0 3px">Local administrator</h1>
+        <p style="margin:0 0 12px;color:var(--muted)">First run only. The account is stored in scanner.db and protected by the existing auth layer.</p>
+        <form onsubmit="event.preventDefault();location.href='dashboard.html'">
+          <div class="form-grid" style="grid-template-columns:1fr 1fr">
+            <label class="field"><span>Username</span><input value="d.okafor"></label>
+            <label class="field"><span>Database</span><input value="scanner.db"></label>
+            <label class="field"><span>Password</span><input type="password" value="••••••••••"></label>
+            <label class="field"><span>Config file</span><input value="scanner/config.yaml"></label>
+          </div>
+          <label class="check"><input type="checkbox" checked> Require authorization before any active scan</label>
+          <label class="check"><input type="checkbox" checked> Enable audit logging</label>
+          <label class="check"><input type="checkbox" checked> Bind GUI to 127.0.0.1 only</label>
+          <button class="primary" type="submit" style="width:100%;margin-top:12px;padding:6px">
+            Create account &amp; open workstation</button>
+        </form>
+      </div>
+    </div>
+    <div class="statusbar">
+      <span><i class="dot"></i> setup</span><span>schema 32</span><span class="grow"></span>
+      <span>127.0.0.1:8090</span>
+    </div>
+  </div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+</body></html>

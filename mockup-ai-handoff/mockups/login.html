@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in — Takeover Scanner</title><link rel="stylesheet" href="assets/app.css"></head>
+<body data-theme="light">
+<div class="loginwrap">
+  <div class="frame" style="width:430px;height:auto;min-height:0;margin:0">
+    <div class="titlebar">
+      <div class="glyph">TS</div>
+      <div class="name">Takeover Scanner</div>
+      <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+    </div>
+    <div class="panel" style="margin:0;border:0">
+      <div class="panel-h"><span>Sign in</span><span class="tag">local console</span></div>
+      <div class="panel-b" style="padding:16px">
+        <div class="brandline"><span class="badge">Security Workstation</span>
+          <span class="pill">127.0.0.1:8090</span></div>
+        <h1>Sign in to the workstation</h1>
+        <p>Credentials are verified against the platform RBAC store. Sessions use a signed HttpOnly cookie and every action is audited.</p>
+        <form onsubmit="event.preventDefault();location.href='dashboard.html'">
+          <label>Username</label><input value="d.okafor" autocomplete="username">
+          <label>Password</label><input type="password" value="••••••••••" autocomplete="current-password">
+          <label class="check" style="margin-top:10px"><input type="checkbox" checked> Remember this device</label>
+          <button class="primary" type="submit">Sign in</button>
+        </form>
+        <div class="foot"><span>Session: signed cookie</span><span>Audit logging on</span></div>
+      </div>
+    </div>
+    <div class="statusbar">
+      <span><i class="dot"></i> ready</span><span>scanner.db</span><span class="grow"></span>
+      <span>v0.5.0</span>
+    </div>
+  </div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+</body></html>

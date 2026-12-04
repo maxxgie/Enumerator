@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflows — Takeover Scanner Security Workstation</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-theme="light" data-page="workflows">
+<div class="frame">
+
+<div class="titlebar">
+  <div class="glyph">TS</div>
+  <div class="name">Takeover Scanner — Security Workstation</div>
+  <div class="proj">Automation › Workflows · Acme Corp — Bug Bounty</div>
+  <div class="meta">v0.5.0 · local · scanner.db · d.okafor (admin)</div>
+  <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+</div>
+
+<div class="menubar">
+  <button type='button'>Project</button><button type='button'>Target</button><button type='button'>Recon</button><button type='button'>Crawl</button><button type='button'>Scan</button><button type='button'>Analyze</button><button type='button'>Reports</button><button type='button'>Window</button><button type='button'>Help</button>
+  <div class="grow"></div>
+  <div class="hint">Ctrl+K search · Ctrl+S save · F5 refresh</div>
+</div>
+
+<div class="toolbar">
+  <button class='primary' type='button' title='Start'>▶ Start</button><button type='button' title='Stop'>■ Stop</button><button type='button' title='Pause'>❚❚ Pause</button><button type='button' title='Resume'>▶▶ Resume</button><span class='sep'></span><button type='button' title='Refresh'>↻ Refresh</button><button type='button' title='Export results'>⤓ Export</button><button type='button' title='Clear filters'>⌫ Clear</button><button type='button' onclick="location.href='x-history.html'">🕘 History</button><span class='sep'></span><button class='primary' type='button'>Run Pipeline</button>
+  <span class="spacer"></span>
+  <span class="chip">scope <b>enforce</b></span>
+  <span class="chip">auth <b>required</b></span>
+  <span class="chip">rate <b>20/s</b> global · <b>5/s</b> host</span>
+  <span class="sep"></span>
+  <form action="x-search.html" style="display:flex;gap:4px;margin:0">
+    <input name="q" placeholder="Search assets, findings, IPs…" style="width:220px" aria-label="Global search">
+    <button type="submit">Search</button>
+  </form>
+  <button type="button" onclick="location.href='x-notifications.html'">Notifications</button>
+  <button type="button" onclick="location.href='settings.html'">Settings</button>
+  <button type="button" onclick="location.href='login.html'">Logout</button>
+</div>
+<div class="tabs"><a href="dashboard.html" class="" title="Dashboard — 1 module">Dashboard</a><a href="target.html" class="" title="Target — 2 modules">Target<span class="n">2</span></a><a href="recon.html" class="" title="Recon — 6 modules">Recon<span class="n">6</span></a><a href="attack-surface.html" class="" title="Attack Surface — 10 modules">Attack Surface<span class="n">10</span></a><a href="security.html" class="" title="Security — 10 modules">Security<span class="n">10</span></a><a href="findings.html" class="" title="Findings — 4 modules">Findings<span class="n">4</span></a><a href="workflows.html" class="active" title="Automation — 2 modules">Automation<span class="n">2</span></a><a href="integrations.html" class="" title="System — 2 modules">System<span class="n">2</span></a></div>
+<div class="tabs modtabs"><a href="workflows.html" class="active">Workflows</a><a href="workers.html" class="">Workers</a></div>
+  <div class="workspace">
+
+<aside class="rail">
+  <div class="rail-h"><span>Target</span><span class="n">1,284 assets</span></div>
+  <div class="rail-b">
+    <div class="rail-label">Engagement</div>
+    <select style="width:100%">
+      <option>Acme Corp — Bug Bounty</option>
+      <option>Globex — Pentest Q4</option>
+      <option>Initech — Internal</option>
+    </select>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Scope tree</div>
+    <div class="tree">
+      <div class="lvl0">acme-corp.com</div>
+      <div class="lvl1">api.acme-corp.com</div>
+      <div class="lvl2">203.0.113.24 · 443</div>
+      <div class="lvl1 on">admin.acme-corp.com</div>
+      <div class="lvl2">203.0.113.31 · 8443</div>
+      <div class="lvl1">cdn.acme-corp.com</div>
+      <div class="lvl2">Cloudflare · AS13335</div>
+      <div class="lvl1">legacy.acme-corp.com</div>
+      <div class="lvl2">deny rule</div>
+      <div class="lvl1">mail.acme-corp.com</div>
+      <div class="lvl2">Google Workspace</div>
+      <div class="lvl1">+ 1,279 more…</div>
+    </div>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Quick links</div>
+    <a class="q" href="target.html">Current Target<b></b></a><a class="q" href="target.html">Scope<b></b></a><a class="q" href="workers.html">Active Jobs<b>7</b></a><a class="q" href="findings.html">Findings<b>96</b></a><a class="q" href="reports.html">Reports<b>12</b></a><a class="q" href="settings.html">Settings<b></b></a>
+  </div>
+  <div class="rail-b" style="border-bottom:0;margin-top:auto">
+    <button id="theme-toggle" type="button" style="width:100%">Switch appearance</button>
+    <a class="q" href="index.html" style="margin-top:5px">All screens ›</a>
+  </div>
+</aside>
+    <section class="content" id="view">
+
+<div class="pagehead">
+  <div>
+    <h1>Workflows</h1>
+    <div class="desc">DAG pipelines, runs, schedules and logs.</div>
+  </div>
+  <div class="meta">
+    tab <b>Automation</b><br>
+    program <b>Acme Corp — Bug Bounty</b> · scope <b>1,284</b>
+  </div>
+</div>
+<div class="splitwide"><div class="panel "><div class="panel-h"><span>Configuration</span><span class="tag">Automation tab</span></div><div class="panel-b">
+  <div class="form-grid">
+    <label class="field"><span>Target</span><input value="acme-corp.com"></label>
+    <label class="field"><span>Scope</span><input value="*.acme-corp.com"></label>
+    <label class="field"><span>Program</span>
+      <select><option>Acme Corp — Bug Bounty</option><option>Globex — Pentest Q4</option></select></label>
+    <label class="field"><span>Depth</span><input type="number" value="3"></label>
+    <label class="field"><span>Timeout (s)</span><input type="number" value="10"></label>
+    <label class="field"><span>Concurrency</span><input type="number" value="10"></label>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <span class="pill">scope: enforce</span>
+    <span class="pill">authorization: required</span>
+    <span class="pill">verify ssl: on</span>
+  </div></div></div><div class="panel "><div class="panel-h"><span>Live status</span><span class="tag">2 s ago</span></div><div class="panel-b">
+  <div class="kv">
+    <div>State</div><div><span class="badge running">running</span></div>
+    <div>Progress</div><div>73%<div class="progress"><i style="width:73%"></i></div></div>
+    <div>Jobs running</div><div>3</div>
+    <div>Queue position</div><div>2</div>
+    <div>Task</div><div><code>#workflows-10427</code></div>
+    <div>Errors</div><div>—</div>
+    <div>Completion</div><div>2026-12-03 19:04</div>
+  </div></div></div></div>
+<div class="metrics"><div class="metric"><span>Pipelines</span><b>344</b></div><div class="metric"><span>Runs</span><b>431</b></div><div class="metric"><span>Schedules</span><b>858</b></div><div class="metric"><span>Logs</span><b>702</b></div></div>
+
+
+<div data-subtabs="1"><div class="subtabs"><button data-subtab="pipelines" class="active" type="button">Pipelines</button><button data-subtab="runs" class="" type="button">Runs</button><button data-subtab="schedules" class="" type="button">Schedules</button><button data-subtab="logs" class="" type="button">Logs</button></div><div class="subtab-body" data-body="pipelines">
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-workflows-pipelines"
+           placeholder="Filter Pipelines…" aria-label="Filter Pipelines">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-workflows-pipelines" data-rows="1">
+      <thead><tr><th>ID</th><th>Pipeline</th><th>Status</th><th>Updated</th></tr></thead>
+      <tbody><tr><td>398</td><td>React</td><td><span class="badge done">done</span></td><td>2026-11-14 08:03</td></tr><tr><td>846</td><td>Vue.js</td><td><span class="badge done">done</span></td><td>2026-11-04 09:12</td></tr><tr><td>881</td><td>jQuery</td><td><span class="badge running">running</span></td><td>2026-11-09 13:41</td></tr><tr><td>447</td><td>nginx</td><td><span class="badge failed">failed</span></td><td>2026-12-01 07:44</td></tr><tr><td>133</td><td>Cloudflare</td><td><span class="badge done">done</span></td><td>2026-11-18 17:26</td></tr><tr><td>437</td><td>Vue.js</td><td><span class="badge failed">failed</span></td><td>2026-11-21 11:55</td></tr><tr><td>575</td><td>Cloudflare</td><td><span class="badge paused">paused</span></td><td>2026-12-03 19:02</td></tr><tr><td>812</td><td>WordPress</td><td><span class="badge running">running</span></td><td>2026-11-09 13:41</td></tr><tr><td>507</td><td>OpenSSH</td><td><span class="badge done">done</span></td><td>2026-11-18 17:26</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>9 of 9 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="runs" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-workflows-runs"
+           placeholder="Filter Runs…" aria-label="Filter Runs">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-workflows-runs" data-rows="1">
+      <thead><tr><th>ID</th><th>Pipeline</th><th>Status</th><th>Started</th></tr></thead>
+      <tbody><tr><td>751</td><td>React</td><td><span class="badge done">done</span></td><td>2026-11-27 15:09</td></tr><tr><td>445</td><td>Apache httpd</td><td><span class="badge failed">failed</span></td><td>2026-11-14 08:03</td></tr><tr><td>892</td><td>Next.js</td><td><span class="badge done">done</span></td><td>2026-12-03 19:02</td></tr><tr><td>298</td><td>nginx</td><td><span class="badge running">running</span></td><td>2026-11-09 13:41</td></tr><tr><td>453</td><td>Express</td><td><span class="badge running">running</span></td><td>2026-11-18 17:26</td></tr><tr><td>269</td><td>Next.js</td><td><span class="badge done">done</span></td><td>2026-11-14 08:03</td></tr><tr><td>232</td><td>React</td><td><span class="badge paused">paused</span></td><td>2026-11-18 17:26</td></tr><tr><td>407</td><td>Express</td><td><span class="badge paused">paused</span></td><td>2026-11-14 08:03</td></tr><tr><td>586</td><td>React</td><td><span class="badge done">done</span></td><td>2026-11-14 08:03</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>9 of 9 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="schedules" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-workflows-schedules"
+           placeholder="Filter Schedules…" aria-label="Filter Schedules">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-workflows-schedules" data-rows="1">
+      <thead><tr><th>ID</th><th>Pipeline</th><th>Cron</th><th>Status</th></tr></thead>
+      <tbody><tr><td>701</td><td>React</td><td>network</td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>765</td><td>Cloudflare</td><td>default</td><td><span class="badge resolved">resolved</span></td></tr><tr><td>626</td><td>Vue.js</td><td>security</td><td><span class="badge open">open</span></td></tr><tr><td>563</td><td>Laravel</td><td>crawler</td><td><span class="badge resolved">resolved</span></td></tr><tr><td>717</td><td>jQuery</td><td>crawler</td><td><span class="badge resolved">resolved</span></td></tr><tr><td>676</td><td>WordPress</td><td>default</td><td><span class="badge open">open</span></td></tr><tr><td>616</td><td>Django</td><td>network</td><td><span class="badge resolved">resolved</span></td></tr><tr><td>191</td><td>WordPress</td><td>security</td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>780</td><td>Django</td><td>security</td><td><span class="badge confirmed">confirmed</span></td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>9 of 9 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="logs" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-workflows-logs"
+           placeholder="Filter Logs…" aria-label="Filter Logs">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-workflows-logs" data-rows="1">
+      <thead><tr><th>ID</th><th>Event</th><th>Step</th><th>Timestamp</th></tr></thead>
+      <tbody><tr><td>808</td><td>finding.created</td><td>crtsh</td><td>2026-11-04 09:12</td></tr><tr><td>433</td><td>asset.discovered</td><td>subfinder</td><td>2026-12-02 16:31</td></tr><tr><td>881</td><td>check.completed</td><td>amass</td><td>2026-12-02 16:31</td></tr><tr><td>607</td><td>check.completed</td><td>dnsx</td><td>2026-11-09 13:41</td></tr><tr><td>512</td><td>report.generated</td><td>subfinder</td><td>2026-12-02 16:31</td></tr><tr><td>372</td><td>report.generated</td><td>subfinder</td><td>2026-12-01 07:44</td></tr><tr><td>152</td><td>report.generated</td><td>manual</td><td>2026-11-09 13:41</td></tr><tr><td>477</td><td>scan.started</td><td>crtsh</td><td>2026-11-04 09:12</td></tr><tr><td>519</td><td>check.completed</td><td>manual</td><td>2026-11-27 15:09</td></tr><tr><td>301</td><td>report.generated</td><td>amass</td><td>2026-11-14 08:03</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>10 of 10 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div></div>
+<div style="height:8px"></div>
+<div class="split2"><div class="panel "><div class="panel-h"><span>Details</span><span class="tag">row inspector</span></div><div class="panel-b"><div id="detail-body"><div class="empty" style="color:var(--muted)">Select a row to inspect the record, its evidence and timeline.</div></div></div></div><div class="panel "><div class="panel-h"><span>Evidence</span><span class="tag">4 records</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Kind</th><th>Asset</th><th>Detail</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td><span class="badge http">http</span></td><td>docs.acme-corp.com</td><td>CORS reflects arbitrary Origin with credentials</td><td>http</td><td>2026-11-04 09:12</td></tr><tr><td><span class="badge security">security</span></td><td>docs.acme-corp.com</td><td>Exposed .git directory on marketing host</td><td>js</td><td>2026-11-09 13:41</td></tr><tr><td><span class="badge finding">finding</span></td><td>static.acme-corp.com</td><td>SPF record missing for root domain</td><td>js</td><td>2026-11-14 08:03</td></tr><tr><td><span class="badge security">security</span></td><td>internal.acme-corp.com</td><td>Open S3 bucket allows anonymous listing</td><td>js</td><td>2026-11-18 17:26</td></tr></tbody></table></div></div></div></div>
+<div style="height:8px"></div>
+<div class="panel "><div class="panel-h"><span>History</span><span class="tag">6 events</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Asset</th><th>Event</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td>mail.acme-corp.com</td><td>scan.started</td><td>manual</td><td>2026-11-04 09:12</td></tr><tr><td>app.acme-corp.com</td><td>check.completed</td><td>httpx</td><td>2026-11-09 13:41</td></tr><tr><td>auth.acme-corp.com</td><td>subdomain.resolved</td><td>amass</td><td>2026-11-14 08:03</td></tr><tr><td>admin.acme-corp.com</td><td>scan.started</td><td>manual</td><td>2026-11-18 17:26</td></tr><tr><td>legacy.acme-corp.com</td><td>finding.created</td><td>crtsh</td><td>2026-11-21 11:55</td></tr><tr><td>admin.acme-corp.com</td><td>scan.started</td><td>manual</td><td>2026-11-27 15:09</td></tr></tbody></table></div></div></div>
+
+    </section>
+  </div>
+
+<div class="logdock">
+  <div class="logtabs">
+    <span class="on">Event log</span><span>Tasks</span><span>HTTP history</span>
+    <span>Errors</span><span>Audit</span>
+    <span class="right">scanner.db · workflows</span>
+  </div>
+  <pre class="log"><span class="ts">2026-11-21 11:55</span>  <span class="">OK     </span>report.build       <span class="mod">workflows</span>
+<span class="ts">2026-11-27 15:09</span>  <span class="">QUEUED </span>security.headers   <span class="mod">workflows</span>
+<span class="ts">2026-12-01 07:44</span>  <span class="">OK     </span>recon.active       <span class="mod">workflows</span>
+<span class="ts">2026-12-02 16:31</span>  <span class="">OK     </span>report.build       <span class="mod">workflows</span>
+<span class="ts">2026-12-03 10:18</span>  <span class="">RUNNING</span>crawl.site         <span class="mod">workflows</span>
+<span class="ts">2026-12-03 19:02</span>  <span class="">OK     </span>report.build       <span class="mod">workflows</span>
+<span class="ts">2026-11-04 09:12</span>  <span class="mod">scan.started</span> mail.acme-corp.com (manual)
+<span class="ts">2026-11-09 13:41</span>  <span class="mod">check.completed</span> db.acme-corp.com (httpx)
+<span class="ts">2026-11-14 08:03</span>  <span class="mod">subdomain.resolved</span> legacy.acme-corp.com (amass)</pre>
+</div>
+
+<div class="statusbar">
+  <span><i class="dot busy"></i> running</span>
+  <span>queue <b>7</b></span>
+  <span>workers <b>4</b></span>
+  <span>scope <b>1,284</b></span>
+  <span>findings <b>96</b> · open <b>61</b></span>
+  <span class="grow">module: Automation › Workflows</span>
+  <span>schema <b>32</b></span>
+  <span>2026-12-04 09:41</span>
+</div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+<script src="assets/mock.js"></script>
+</body>
+</html>

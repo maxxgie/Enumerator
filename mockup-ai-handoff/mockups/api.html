@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APIs — Takeover Scanner Security Workstation</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-theme="light" data-page="api">
+<div class="frame">
+
+<div class="titlebar">
+  <div class="glyph">TS</div>
+  <div class="name">Takeover Scanner — Security Workstation</div>
+  <div class="proj">Attack Surface › APIs · Acme Corp — Bug Bounty</div>
+  <div class="meta">v0.5.0 · local · scanner.db · d.okafor (admin)</div>
+  <div class="wbtns"><span>—</span><span>▢</span><span class="close">✕</span></div>
+</div>
+
+<div class="menubar">
+  <button type='button'>Project</button><button type='button'>Target</button><button type='button'>Recon</button><button type='button'>Crawl</button><button type='button'>Scan</button><button type='button'>Analyze</button><button type='button'>Reports</button><button type='button'>Window</button><button type='button'>Help</button>
+  <div class="grow"></div>
+  <div class="hint">Ctrl+K search · Ctrl+S save · F5 refresh</div>
+</div>
+
+<div class="toolbar">
+  <button class='primary' type='button' title='Start'>▶ Start</button><button type='button' title='Stop'>■ Stop</button><button type='button' title='Pause'>❚❚ Pause</button><button type='button' title='Resume'>▶▶ Resume</button><span class='sep'></span><button type='button' title='Refresh'>↻ Refresh</button><button type='button' title='Export results'>⤓ Export</button><button type='button' title='Clear filters'>⌫ Clear</button><button type='button' onclick="location.href='x-history.html'">🕘 History</button><span class='sep'></span><button class='primary' type='button'>Run Crawl</button>
+  <span class="spacer"></span>
+  <span class="chip">scope <b>enforce</b></span>
+  <span class="chip">auth <b>required</b></span>
+  <span class="chip">rate <b>20/s</b> global · <b>5/s</b> host</span>
+  <span class="sep"></span>
+  <form action="x-search.html" style="display:flex;gap:4px;margin:0">
+    <input name="q" placeholder="Search assets, findings, IPs…" style="width:220px" aria-label="Global search">
+    <button type="submit">Search</button>
+  </form>
+  <button type="button" onclick="location.href='x-notifications.html'">Notifications</button>
+  <button type="button" onclick="location.href='settings.html'">Settings</button>
+  <button type="button" onclick="location.href='login.html'">Logout</button>
+</div>
+<div class="tabs"><a href="dashboard.html" class="" title="Dashboard — 1 module">Dashboard</a><a href="target.html" class="" title="Target — 2 modules">Target<span class="n">2</span></a><a href="recon.html" class="" title="Recon — 6 modules">Recon<span class="n">6</span></a><a href="attack-surface.html" class="active" title="Attack Surface — 10 modules">Attack Surface<span class="n">10</span></a><a href="security.html" class="" title="Security — 10 modules">Security<span class="n">10</span></a><a href="findings.html" class="" title="Findings — 4 modules">Findings<span class="n">4</span></a><a href="workflows.html" class="" title="Automation — 2 modules">Automation<span class="n">2</span></a><a href="integrations.html" class="" title="System — 2 modules">System<span class="n">2</span></a></div>
+<div class="tabs modtabs"><a href="attack-surface.html" class="">Attack Surface</a><a href="attack-paths.html" class="">Attack Paths</a><a href="crawler.html" class="">Web Crawler</a><a href="api.html" class="active">APIs</a><a href="graphql.html" class="">GraphQL</a><a href="parameters.html" class="">Parameters</a><a href="javascript.html" class="">JavaScript</a><a href="network.html" class="">Network</a><a href="cloud.html" class="">Cloud</a><a href="storage.html" class="">Storage</a></div>
+  <div class="workspace">
+
+<aside class="rail">
+  <div class="rail-h"><span>Target</span><span class="n">1,284 assets</span></div>
+  <div class="rail-b">
+    <div class="rail-label">Engagement</div>
+    <select style="width:100%">
+      <option>Acme Corp — Bug Bounty</option>
+      <option>Globex — Pentest Q4</option>
+      <option>Initech — Internal</option>
+    </select>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Scope tree</div>
+    <div class="tree">
+      <div class="lvl0">acme-corp.com</div>
+      <div class="lvl1">api.acme-corp.com</div>
+      <div class="lvl2">203.0.113.24 · 443</div>
+      <div class="lvl1 on">admin.acme-corp.com</div>
+      <div class="lvl2">203.0.113.31 · 8443</div>
+      <div class="lvl1">cdn.acme-corp.com</div>
+      <div class="lvl2">Cloudflare · AS13335</div>
+      <div class="lvl1">legacy.acme-corp.com</div>
+      <div class="lvl2">deny rule</div>
+      <div class="lvl1">mail.acme-corp.com</div>
+      <div class="lvl2">Google Workspace</div>
+      <div class="lvl1">+ 1,279 more…</div>
+    </div>
+  </div>
+  <div class="rail-b">
+    <div class="rail-label">Quick links</div>
+    <a class="q" href="target.html">Current Target<b></b></a><a class="q" href="target.html">Scope<b></b></a><a class="q" href="workers.html">Active Jobs<b>7</b></a><a class="q" href="findings.html">Findings<b>96</b></a><a class="q" href="reports.html">Reports<b>12</b></a><a class="q" href="settings.html">Settings<b></b></a>
+  </div>
+  <div class="rail-b" style="border-bottom:0;margin-top:auto">
+    <button id="theme-toggle" type="button" style="width:100%">Switch appearance</button>
+    <a class="q" href="index.html" style="margin-top:5px">All screens ›</a>
+  </div>
+</aside>
+    <section class="content" id="view">
+
+<div class="pagehead">
+  <div>
+    <h1>APIs</h1>
+    <div class="desc">API specs, REST/GraphQL endpoints, and test evidence.</div>
+  </div>
+  <div class="meta">
+    tab <b>Attack Surface</b><br>
+    program <b>Acme Corp — Bug Bounty</b> · scope <b>1,284</b>
+  </div>
+</div>
+<div class="splitwide"><div class="panel "><div class="panel-h"><span>Configuration</span><span class="tag">Attack Surface tab</span></div><div class="panel-b">
+  <div class="form-grid">
+    <label class="field"><span>Target</span><input value="acme-corp.com"></label>
+    <label class="field"><span>Scope</span><input value="*.acme-corp.com"></label>
+    <label class="field"><span>Program</span>
+      <select><option>Acme Corp — Bug Bounty</option><option>Globex — Pentest Q4</option></select></label>
+    <label class="field"><span>Depth</span><input type="number" value="3"></label>
+    <label class="field"><span>Timeout (s)</span><input type="number" value="10"></label>
+    <label class="field"><span>Concurrency</span><input type="number" value="10"></label>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <span class="pill">scope: enforce</span>
+    <span class="pill">authorization: required</span>
+    <span class="pill">verify ssl: on</span>
+  </div></div></div><div class="panel "><div class="panel-h"><span>Live status</span><span class="tag">2 s ago</span></div><div class="panel-b">
+  <div class="kv">
+    <div>State</div><div><span class="badge done">done</span></div>
+    <div>Progress</div><div>84%<div class="progress"><i style="width:84%"></i></div></div>
+    <div>Jobs running</div><div>3</div>
+    <div>Queue position</div><div>2</div>
+    <div>Task</div><div><code>#api-10427</code></div>
+    <div>Errors</div><div>—</div>
+    <div>Completion</div><div>2026-12-03 19:04</div>
+  </div></div></div></div>
+<div class="metrics"><div class="metric"><span>Specifications</span><b>417</b></div><div class="metric"><span>REST</span><b>445</b></div><div class="metric"><span>GraphQL</span><b>807</b></div><div class="metric"><span>API Tests</span><b>165</b></div><div class="metric"><span>Access Profiles</span><b>865</b></div></div>
+
+
+<div data-subtabs="1"><div class="subtabs"><button data-subtab="specs" class="active" type="button">Specifications</button><button data-subtab="rest" class="" type="button">REST</button><button data-subtab="graphql" class="" type="button">GraphQL</button><button data-subtab="tests" class="" type="button">API Tests</button><button data-subtab="profiles" class="" type="button">Access Profiles</button><button data-subtab="access" class="" type="button">Access Tests</button><button data-subtab="map" class="" type="button">Permission Map</button></div><div class="subtab-body" data-body="specs">
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-specs"
+           placeholder="Filter Specifications…" aria-label="Filter Specifications">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-specs" data-rows="1">
+      <thead><tr><th>ID</th><th>Format</th><th>Source</th><th>SHA256</th></tr></thead>
+      <tbody><tr><td>638</td><td>md</td><td>crtsh</td><td><code>023dc16c26c283c3d93f5b67719e605e</code></td></tr><tr><td>760</td><td>html</td><td>manual</td><td><code>0e032110c8a59ac2b885dd8cf3d3f253</code></td></tr><tr><td>973</td><td>json</td><td>manual</td><td><code>fa49a934045918d6a357d8697570736c</code></td></tr><tr><td>149</td><td>csv</td><td>amass</td><td><code>82ae6505dfd5d9da6e6b6a956906000a</code></td></tr><tr><td>657</td><td>csv</td><td>crtsh</td><td><code>b4e1e41a0b12e7604f74ac6ff0ef93a6</code></td></tr><tr><td>849</td><td>json</td><td>amass</td><td><code>b0cc9bc76faa1506c3896d4b9678994e</code></td></tr><tr><td>676</td><td>html</td><td>crtsh</td><td><code>d725c2bdd2f26566396eb16d15dfa4ce</code></td></tr><tr><td>284</td><td>json</td><td>subfinder</td><td><code>58c2cbd5b3c66365dd1ce4c2d849fc5e</code></td></tr><tr><td>707</td><td>pdf</td><td>subfinder</td><td><code>c126fa5b62a72798e0b7e8245bc1d1fa</code></td></tr><tr><td>448</td><td>json</td><td>subfinder</td><td><code>ff00a470f4450f36bbee28fe6793bc5a</code></td></tr><tr><td>539</td><td>pdf</td><td>crtsh</td><td><code>2c4bc920a22f357ca7975f441f32ebc1</code></td></tr><tr><td>927</td><td>pdf</td><td>httpx</td><td><code>e378060af76ec0bb780dad66906a6da0</code></td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>12 of 12 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="rest" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-rest"
+           placeholder="Filter REST…" aria-label="Filter REST">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-rest" data-rows="1">
+      <thead><tr><th>Method</th><th>Path</th><th>Auth</th><th>Source</th></tr></thead>
+      <tbody><tr><td>PATCH</td><td><code>/graphql</code></td><td>cookie</td><td>dnsx</td></tr><tr><td>DELETE</td><td><code>/api/v1/orders/{id}</code></td><td>cookie</td><td>amass</td></tr><tr><td>POST</td><td><code>/api/v1/users</code></td><td>api_key</td><td>crtsh</td></tr><tr><td>POST</td><td><code>/api/v2/search</code></td><td>cookie</td><td>subfinder</td></tr><tr><td>POST</td><td><code>/api/v1/orders/{id}</code></td><td>bearer</td><td>subfinder</td></tr><tr><td>PUT</td><td><code>/api/v1/billing/invoices</code></td><td>bearer</td><td>manual</td></tr><tr><td>PATCH</td><td><code>/api/v1/billing/invoices</code></td><td>api_key</td><td>amass</td></tr><tr><td>GET</td><td><code>/api/v1/users</code></td><td>bearer</td><td>crtsh</td></tr><tr><td>DELETE</td><td><code>/admin/users</code></td><td>api_key</td><td>manual</td></tr><tr><td>GET</td><td><code>/auth/token</code></td><td>none</td><td>crtsh</td></tr><tr><td>POST</td><td><code>/api/v1/billing/invoices</code></td><td>bearer</td><td>httpx</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>11 of 11 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="graphql" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-graphql"
+           placeholder="Filter GraphQL…" aria-label="Filter GraphQL">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-graphql" data-rows="1">
+      <thead><tr><th>ID</th><th>Endpoint</th><th>Schema Hash</th><th>Types</th></tr></thead>
+      <tbody><tr><td>250</td><td>265</td><td><code>aea0c04c9cdfeae477b8c5722e43629a</code></td><td>44</td></tr><tr><td>204</td><td>812</td><td><code>8f9b40b41f99f1b7b2fc31eb446f160a</code></td><td>20</td></tr><tr><td>824</td><td>741</td><td><code>ed22b173556158227583efe825fd2e52</code></td><td>33</td></tr><tr><td>948</td><td>696</td><td><code>b0d2a93e9df18c0c9607ad38ce53d189</code></td><td>34</td></tr><tr><td>331</td><td>285</td><td><code>7d0eedf37c09389ad50f7d9c2d2f050d</code></td><td>16</td></tr><tr><td>110</td><td>236</td><td><code>c92d7429225e52daa6d1df04b5a7e753</code></td><td>47</td></tr><tr><td>116</td><td>741</td><td><code>4908fdd7e469c7e09a4c28a695bf90f9</code></td><td>51</td></tr><tr><td>679</td><td>651</td><td><code>b58e32bdb77ecac77de481f5624f90c5</code></td><td>25</td></tr><tr><td>940</td><td>426</td><td><code>081b706fdf1719fd4d22a8f9e0ece785</code></td><td>33</td></tr><tr><td>680</td><td>651</td><td><code>892e826a2188d773effef51649945238</code></td><td>39</td></tr><tr><td>702</td><td>412</td><td><code>ec031de4fe8dd4e278b1f19048d6d739</code></td><td>24</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>11 of 11 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="tests" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-tests"
+           placeholder="Filter API Tests…" aria-label="Filter API Tests">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-tests" data-rows="1">
+      <thead><tr><th>ID</th><th>Endpoint</th><th>Kind</th><th>Status</th><th>Timestamp</th></tr></thead>
+      <tbody><tr><td>605</td><td>463</td><td><span class="badge functional">functional</span></td><td><span class="badge resolved">resolved</span></td><td>2026-12-01 07:44</td></tr><tr><td>491</td><td>286</td><td><span class="badge injection">injection</span></td><td><span class="badge confirmed">confirmed</span></td><td>2026-12-02 16:31</td></tr><tr><td>164</td><td>617</td><td><span class="badge injection">injection</span></td><td><span class="badge open">open</span></td><td>2026-11-21 11:55</td></tr><tr><td>606</td><td>465</td><td><span class="badge authz">authz</span></td><td><span class="badge confirmed">confirmed</span></td><td>2026-11-14 08:03</td></tr><tr><td>978</td><td>778</td><td><span class="badge functional">functional</span></td><td><span class="badge resolved">resolved</span></td><td>2026-12-01 07:44</td></tr><tr><td>840</td><td>861</td><td><span class="badge functional">functional</span></td><td><span class="badge open">open</span></td><td>2026-11-04 09:12</td></tr><tr><td>742</td><td>482</td><td><span class="badge auth">auth</span></td><td><span class="badge in_review">in_review</span></td><td>2026-11-04 09:12</td></tr><tr><td>823</td><td>687</td><td><span class="badge auth">auth</span></td><td><span class="badge triaged">triaged</span></td><td>2026-11-09 13:41</td></tr><tr><td>357</td><td>803</td><td><span class="badge auth">auth</span></td><td><span class="badge in_review">in_review</span></td><td>2026-11-18 17:26</td></tr><tr><td>241</td><td>687</td><td><span class="badge auth">auth</span></td><td><span class="badge confirmed">confirmed</span></td><td>2026-11-09 13:41</td></tr><tr><td>756</td><td>344</td><td><span class="badge authz">authz</span></td><td><span class="badge triaged">triaged</span></td><td>2026-12-03 10:18</td></tr><tr><td>238</td><td>552</td><td><span class="badge auth">auth</span></td><td><span class="badge open">open</span></td><td>2026-11-04 09:12</td></tr><tr><td>208</td><td>258</td><td><span class="badge auth">auth</span></td><td><span class="badge resolved">resolved</span></td><td>2026-11-27 15:09</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>13 of 13 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="profiles" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-profiles"
+           placeholder="Filter Access Profiles…" aria-label="Filter Access Profiles">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-profiles" data-rows="1">
+      <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>User</th><th>Scopes</th></tr></thead>
+      <tbody><tr><td>151</td><td>Vue.js</td><td>viewer</td><td>d.okafor</td><td>assets:write</td></tr><tr><td>944</td><td>Apache httpd</td><td>analyst</td><td>d.okafor</td><td>assets:write</td></tr><tr><td>635</td><td>OpenSSH</td><td>admin</td><td>d.okafor</td><td>orders:read assets:read</td></tr><tr><td>502</td><td>Laravel</td><td>viewer</td><td>m.lindqvist</td><td>*</td></tr><tr><td>703</td><td>OpenSSH</td><td>admin</td><td>a.novak</td><td>orders:read assets:read</td></tr><tr><td>126</td><td>Laravel</td><td>admin</td><td>m.lindqvist</td><td>assets:write</td></tr><tr><td>436</td><td>Laravel</td><td>viewer</td><td>s.reyes</td><td>assets:write</td></tr><tr><td>212</td><td>nginx</td><td>admin</td><td>a.novak</td><td>*</td></tr><tr><td>221</td><td>nginx</td><td>viewer</td><td>s.reyes</td><td>assets:write</td></tr><tr><td>615</td><td>Laravel</td><td>viewer</td><td>s.reyes</td><td>orders:read assets:read</td></tr><tr><td>353</td><td>Cloudflare</td><td>analyst</td><td>s.reyes</td><td>assets:write</td></tr><tr><td>544</td><td>Apache httpd</td><td>analyst</td><td>d.okafor</td><td>assets:write</td></tr><tr><td>353</td><td>nginx</td><td>viewer</td><td>a.novak</td><td>orders:read assets:read</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>13 of 13 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="access" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-access"
+           placeholder="Filter Access Tests…" aria-label="Filter Access Tests">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-access" data-rows="1">
+      <thead><tr><th>ID</th><th>Endpoint</th><th>Kind</th><th>Status</th><th>Timestamp</th></tr></thead>
+      <tbody><tr><td>492</td><td>951</td><td><span class="badge auth">auth</span></td><td><span class="badge confirmed">confirmed</span></td><td>2026-12-02 16:31</td></tr><tr><td>335</td><td>572</td><td><span class="badge authz">authz</span></td><td><span class="badge open">open</span></td><td>2026-11-21 11:55</td></tr><tr><td>597</td><td>200</td><td><span class="badge auth">auth</span></td><td><span class="badge in_review">in_review</span></td><td>2026-11-04 09:12</td></tr><tr><td>845</td><td>630</td><td><span class="badge functional">functional</span></td><td><span class="badge false_positive">false_positive</span></td><td>2026-11-21 11:55</td></tr><tr><td>582</td><td>450</td><td><span class="badge injection">injection</span></td><td><span class="badge open">open</span></td><td>2026-11-21 11:55</td></tr><tr><td>157</td><td>956</td><td><span class="badge authz">authz</span></td><td><span class="badge false_positive">false_positive</span></td><td>2026-11-18 17:26</td></tr><tr><td>704</td><td>374</td><td><span class="badge functional">functional</span></td><td><span class="badge resolved">resolved</span></td><td>2026-11-21 11:55</td></tr><tr><td>650</td><td>321</td><td><span class="badge functional">functional</span></td><td><span class="badge open">open</span></td><td>2026-12-03 19:02</td></tr><tr><td>115</td><td>444</td><td><span class="badge authz">authz</span></td><td><span class="badge false_positive">false_positive</span></td><td>2026-12-02 16:31</td></tr><tr><td>871</td><td>753</td><td><span class="badge injection">injection</span></td><td><span class="badge in_review">in_review</span></td><td>2026-12-01 07:44</td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>10 of 10 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div><div class="subtab-body" data-body="map" hidden>
+<div class="subtab-inner">
+  <div class="toolbar-line">
+    <input data-filter="tbl-api-map"
+           placeholder="Filter Permission Map…" aria-label="Filter Permission Map">
+    <button type="button">Clear filters</button>
+    <button type="button">Columns</button>
+    <button type="button">Export CSV</button>
+    <button type="button">Copy</button>
+  </div>
+  <div class="table-wrap">
+    <table id="tbl-api-map" data-rows="1">
+      <thead><tr><th>Endpoint</th><th>Role</th><th>Method</th><th>Allowed</th><th>Status</th></tr></thead>
+      <tbody><tr><td>318</td><td>analyst</td><td>POST</td><td><span class="badge no">no</span></td><td><span class="badge in_review">in_review</span></td></tr><tr><td>900</td><td>admin</td><td>PUT</td><td><span class="badge no">no</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>926</td><td>analyst</td><td>PUT</td><td><span class="badge no">no</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>538</td><td>analyst</td><td>GET</td><td><span class="badge no">no</span></td><td><span class="badge in_review">in_review</span></td></tr><tr><td>256</td><td>analyst</td><td>GET</td><td><span class="badge no">no</span></td><td><span class="badge open">open</span></td></tr><tr><td>367</td><td>analyst</td><td>POST</td><td><span class="badge no">no</span></td><td><span class="badge triaged">triaged</span></td></tr><tr><td>314</td><td>analyst</td><td>POST</td><td><span class="badge no">no</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>383</td><td>admin</td><td>PUT</td><td><span class="badge no">no</span></td><td><span class="badge triaged">triaged</span></td></tr><tr><td>577</td><td>analyst</td><td>DELETE</td><td><span class="badge no">no</span></td><td><span class="badge confirmed">confirmed</span></td></tr><tr><td>789</td><td>admin</td><td>POST</td><td><span class="badge no">no</span></td><td><span class="badge resolved">resolved</span></td></tr><tr><td>675</td><td>admin</td><td>POST</td><td><span class="badge yes">yes</span></td><td><span class="badge confirmed">confirmed</span></td></tr></tbody>
+    </table>
+  </div>
+  <div class="rowfoot">
+    <span data-count>11 of 11 rows</span>
+    <span class="pager"><button type="button">◀</button>
+      <span>page 1/1</span>
+      <button type="button">▶</button></span>
+  </div>
+</div></div></div>
+<div style="height:8px"></div>
+<div class="split2"><div class="panel "><div class="panel-h"><span>Details</span><span class="tag">row inspector</span></div><div class="panel-b"><div id="detail-body"><div class="empty" style="color:var(--muted)">Select a row to inspect the record, its evidence and timeline.</div></div></div></div><div class="panel "><div class="panel-h"><span>Evidence</span><span class="tag">4 records</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Kind</th><th>Asset</th><th>Detail</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td><span class="badge finding">finding</span></td><td>staging.acme-corp.com</td><td>Unauthenticated API exposes customer records</td><td>security</td><td>2026-11-04 09:12</td></tr><tr><td><span class="badge finding">finding</span></td><td>vpn.acme-corp.com</td><td>Exposed .git directory on marketing host</td><td>security</td><td>2026-11-09 13:41</td></tr><tr><td><span class="badge certificate">certificate</span></td><td>test.acme-corp.com</td><td>GraphQL introspection enabled in production</td><td>http</td><td>2026-11-14 08:03</td></tr><tr><td><span class="badge http">http</span></td><td>cdn.acme-corp.com</td><td>Verbose stack trace discloses framework version</td><td>api</td><td>2026-11-18 17:26</td></tr></tbody></table></div></div></div></div>
+<div style="height:8px"></div>
+<div class="panel "><div class="panel-h"><span>History</span><span class="tag">6 events</span></div><div class="panel-b">
+  <div class="table-wrap"><table><thead><tr>
+    <th>Asset</th><th>Event</th><th>Source</th><th>Created</th>
+  </tr></thead><tbody><tr><td>db.acme-corp.com</td><td>report.generated</td><td>dnsx</td><td>2026-11-04 09:12</td></tr><tr><td>mail.acme-corp.com</td><td>finding.created</td><td>crtsh</td><td>2026-11-09 13:41</td></tr><tr><td>beta.acme-corp.com</td><td>subdomain.resolved</td><td>amass</td><td>2026-11-14 08:03</td></tr><tr><td>legacy.acme-corp.com</td><td>finding.created</td><td>crtsh</td><td>2026-11-18 17:26</td></tr><tr><td>vpn.acme-corp.com</td><td>scan.started</td><td>manual</td><td>2026-11-21 11:55</td></tr><tr><td>static.acme-corp.com</td><td>check.completed</td><td>httpx</td><td>2026-11-27 15:09</td></tr></tbody></table></div></div></div>
+
+    </section>
+  </div>
+
+<div class="logdock">
+  <div class="logtabs">
+    <span class="on">Event log</span><span>Tasks</span><span>HTTP history</span>
+    <span>Errors</span><span>Audit</span>
+    <span class="right">scanner.db · api</span>
+  </div>
+  <pre class="log"><span class="ts">2026-11-21 11:55</span>  <span class="err">FAILED </span>takeover.check     <span class="mod">api</span>
+<span class="ts">2026-11-27 15:09</span>  <span class="">RUNNING</span>crawl.site         <span class="mod">api</span>
+<span class="ts">2026-12-01 07:44</span>  <span class="">OK     </span>recon.active       <span class="mod">api</span>
+<span class="ts">2026-12-02 16:31</span>  <span class="">RUNNING</span>crawl.site         <span class="mod">api</span>
+<span class="ts">2026-12-03 10:18</span>  <span class="">OK     </span>report.build       <span class="mod">api</span>
+<span class="ts">2026-12-03 19:02</span>  <span class="">QUEUED </span>security.headers   <span class="mod">api</span>
+<span class="ts">2026-11-04 09:12</span>  <span class="mod">report.generated</span> static.acme-corp.com (dnsx)
+<span class="ts">2026-11-09 13:41</span>  <span class="mod">finding.created</span> beta.acme-corp.com (crtsh)
+<span class="ts">2026-11-14 08:03</span>  <span class="mod">subdomain.resolved</span> static.acme-corp.com (amass)</pre>
+</div>
+
+<div class="statusbar">
+  <span><i class="dot"></i> done</span>
+  <span>queue <b>7</b></span>
+  <span>workers <b>4</b></span>
+  <span>scope <b>1,284</b></span>
+  <span>findings <b>96</b> · open <b>61</b></span>
+  <span class="grow">module: Attack Surface › APIs</span>
+  <span>schema <b>32</b></span>
+  <span>2026-12-04 09:41</span>
+</div>
+</div>
+<div class="mock-chip">DESKTOP MOCKUP · SAMPLE DATA</div>
+<script src="assets/mock.js"></script>
+</body>
+</html>

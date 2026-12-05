@@ -83,7 +83,188 @@ export function useApi() {
     return await response.json()
   }, [])
 
-  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule }
+  const exportProgram = useCallback(async (programId: number) => {
+    const response = await fetch(`${API_BASE}/gui/programs/${programId}/export`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const getProgramHistory = useCallback(async (programId: number) => {
+    const response = await fetch(`${API_BASE}/gui/programs/${programId}/history`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    const rows = payload?.result?.history ?? payload?.history ?? []
+    return Array.isArray(rows) ? rows : []
+  }, [])
+
+  // --- Queue control (toolbar Stop/Pause/Resume) --------------------------
+  const getQueue = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/queue`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const queueControl = useCallback(async (action: 'pause' | 'resume' | 'cancel') => {
+    const response = await fetch(`${API_BASE}/gui/queue/${action}`, { method: 'POST' })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  // --- Integrations -------------------------------------------------------
+  const listIntegrations = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/integrations`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    return Array.isArray(payload?.integrations) ? payload.integrations : []
+  }, [])
+
+  const saveIntegration = useCallback(async (body: { name: string; type?: string; [k: string]: any }) => {
+    const response = await fetch(`${API_BASE}/gui/integrations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  // --- Schedule / workflows ----------------------------------------------
+  const listSchedule = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/schedule`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    const rows = payload?.result?.schedules ?? payload?.schedules ?? []
+    return Array.isArray(rows) ? rows : []
+  }, [])
+
+  const createSchedule = useCallback(async (body: { name: string; cron?: string; task_name?: string; payload?: Record<string, any> }) => {
+    const response = await fetch(`${API_BASE}/gui/schedule`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const runSchedule = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/schedule/run`, { method: 'POST' })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const getJob = useCallback(async (jobId: number) => {
+    const response = await fetch(`${API_BASE}/gui/jobs/${jobId}`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  // --- Real configuration (existing Settings/Config system) --------------
+  const getConfig = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/config`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const saveConfig = useCallback(async (settings: Record<string, any>) => {
+    const response = await fetch(`${API_BASE}/gui/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings)
+    })
+    return await response.json()
+  }, [])
+
+  // --- Reports (existing report builders) --------------------------------
+  const listReports = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/reports`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const generateReport = useCallback(async (body: { program_id?: number | null; kind: string }) => {
+    const response = await fetch(`${API_BASE}/gui/reports/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return await response.json()
+  }, [])
+
+  const getActivity = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/activity`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const listApiKeys = useCallback(async () => {
+    const response = await fetch(`${API_BASE}/gui/apikeys`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const generateApiKey = useCallback(async (body: { username: string; scopes?: string[] | null; expires_at?: string | null }) => {
+    const response = await fetch(`${API_BASE}/gui/apikeys/generate`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    })
+    return await response.json()
+  }, [])
+
+  const revokeApiKey = useCallback(async (key_prefix: string) => {
+    const response = await fetch(`${API_BASE}/gui/apikeys/revoke`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key_prefix })
+    })
+    return await response.json()
+  }, [])
+
+  const getClaims = useCallback(async () => {
+    const r = await fetch(`${API_BASE}/gui/claims`); return await r.json()
+  }, [])
+  const initClaim = useCallback(async (body: { host: string; service?: string | null }) => {
+    const r = await fetch(`${API_BASE}/gui/claims/init`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
+  }, [])
+  const verifyClaim = useCallback(async (body: { host: string; token?: string | null }) => {
+    const r = await fetch(`${API_BASE}/gui/claims/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
+  }, [])
+  const getValidate = useCallback(async (programId?: number | null) => {
+    const q = programId ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/validate${q}`); return await r.json()
+  }, [])
+  const runValidate = useCallback(async (body: { program_id?: number | null; candidate_id: number }) => {
+    const r = await fetch(`${API_BASE}/gui/validate/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
+  }, [])
+  const getKb = useCallback(async (params?: { program_id?: number | null; kind?: string; tag?: string; q?: string }) => {
+    const q = new URLSearchParams()
+    if (params?.program_id) q.set('program_id', String(params.program_id))
+    if (params?.kind) q.set('kind', params.kind)
+    if (params?.tag) q.set('tag', params.tag)
+    if (params?.q) q.set('q', params.q)
+    const s = q.toString()
+    const r = await fetch(`${API_BASE}/gui/kb${s ? '?' + s : ''}`); return await r.json()
+  }, [])
+  const addKb = useCallback(async (body: { program_id?: number | null; kind?: string; title?: string; body?: string; tags?: string[] }) => {
+    const r = await fetch(`${API_BASE}/gui/kb`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
+  }, [])
+  const getAnalytics = useCallback(async (programId?: number | null, metric?: string) => {
+    const q = new URLSearchParams()
+    if (programId) q.set('program_id', String(programId))
+    if (metric) q.set('metric', metric)
+    const s = q.toString()
+    const r = await fetch(`${API_BASE}/gui/analytics${s ? '?' + s : ''}`); return await r.json()
+  }, [])
+  const getQuality = useCallback(async (programId?: number | null) => {
+    const q = programId ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/quality${q}`); return await r.json()
+  }, [])
+  const getFingerprints = useCallback(async (programId?: number | null, asset?: string) => {
+    const q = new URLSearchParams()
+    if (programId) q.set('program_id', String(programId))
+    if (asset) q.set('asset', asset)
+    const s = q.toString()
+    const r = await fetch(`${API_BASE}/gui/fingerprints${s ? '?' + s : ''}`); return await r.json()
+  }, [])
+
+  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints }
 }
 
 export function generateMockData(moduleId: string, subtabId: string): any[] {

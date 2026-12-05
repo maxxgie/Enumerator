@@ -1,27 +1,11 @@
+import { useAppStore } from '../store/appStore'
+
 interface RailProps {
   activeModule: string
   onQuickLink: (link: string) => void
+  programName?: string | null
+  scopeCount?: number
 }
-
-const SCOPE_TREE = [
-  { name: 'example.com', type: 'domain', children: [
-    { name: 'api.example.com', type: 'host', children: [
-      { name: 'api.example.com:443', type: 'endpoint' },
-      { name: 'api.example.com:80', type: 'endpoint' }
-    ]},
-    { name: 'app.example.com', type: 'host', children: [
-      { name: 'app.example.com:443', type: 'endpoint' }
-    ]},
-    { name: 'cdn.example.com', type: 'host', children: [
-      { name: 'cdn.example.com:443', type: 'endpoint' }
-    ]}
-  ]},
-  { name: 'test.example.com', type: 'domain', children: [
-    { name: 'staging.example.com', type: 'host', children: [
-      { name: 'staging.example.com:443', type: 'endpoint' }
-    ]}
-  ]}
-]
 
 const QUICK_LINKS = [
   { id: 'target:target', label: 'Target', icon: '🎯' },
@@ -32,17 +16,20 @@ const QUICK_LINKS = [
   { id: 'system:settings', label: 'Settings', icon: '⚙️' }
 ]
 
-export function Rail({ activeModule, onQuickLink }: RailProps) {
+export function Rail({ onQuickLink, programName, scopeCount = 0 }: RailProps) {
+  const theme = useAppStore((s) => s.theme)
+  const setTheme = useAppStore((s) => s.setTheme)
 
   return (
     <aside className="rail" role="navigation" aria-label="Scope and quick links">
       <div className="rail-h">
-        <span>Program <span className="n">example.com</span></span>
+        <span>Program <span className="n">{programName || 'No project'}</span></span>
       </div>
       <div className="rail-b">
         <div className="rail-label">Scope</div>
         <div className="tree">
-          {renderScopeTree(SCOPE_TREE, 0, activeModule)}
+          <div className="lvl0">{programName || 'No project selected'}</div>
+          <div className="lvl1">{scopeCount} scope {scopeCount === 1 ? 'rule' : 'rules'}</div>
         </div>
       </div>
       <div className="rail-b">
@@ -61,23 +48,19 @@ export function Rail({ activeModule, onQuickLink }: RailProps) {
       </div>
       <div className="rail-b" style={{ marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--line)' }}>
         <label className="check">
-          <input type="checkbox" checked={document.body.dataset.theme === 'dark'} onChange={(e) => document.body.dataset.theme = e.target.checked ? 'dark' : 'light'} />
+          <input type="checkbox" checked={theme === 'dark'} onChange={(e) => setTheme(e.target.checked ? 'dark' : 'light')} />
           Dark mode
         </label>
-        <a className="q" href="#" style={{ marginTop: '6px', display: 'block' }}>
+        <a
+          className="q"
+          href="#"
+          style={{ marginTop: '6px', display: 'block' }}
+          onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent('open-search')) }}
+        >
           <span>Screen Index</span>
           <b>F1</b>
         </a>
       </div>
     </aside>
   )
-}
-
-function renderScopeTree(nodes: any[], level: number, activeModule: string) {
-  return nodes.map((node) => (
-    <div key={node.name} className={`lvl${level} ${activeModule === node.name ? 'on' : ''}`}>
-      {node.name}
-      {node.children && renderScopeTree(node.children, level + 1, activeModule)}
-    </div>
-  ))
 }

@@ -16,6 +16,20 @@ settings:
   speed: normal
   proxy: null
   checkpoint_every: 25
+  max_retries_per_host: 3
+  enable_tls: true
+  enable_risk: true
+  enable_assets: true
+  enable_monitor: false
+  enable_notify: false
+  recursive: false
+  enable_screenshots: false
+  enable_dns_deep: false
+  enable_san_promotion: true
+  verify_paths:
+  - /
+  verify_http_fallback: true
+  verify_max_body: 65536
   enable_accuracy: true
   accuracy_second_pass: false
   enable_bulk_persist: true
@@ -24,8 +38,40 @@ settings:
   rate_limit_per_host: 5.0
   circuit_threshold: 5
   circuit_cooldown: 30.0
+  proxies: []
   egress_guard: true
   allow_private: false
+  network_enabled: true
+  network_timeout: 3.0
+  network_max_hosts: 5
+  network_max_ports: 50
+  network_ports:
+  - 21
+  - 22
+  - 23
+  - 25
+  - 53
+  - 80
+  - 110
+  - 143
+  - 443
+  - 445
+  - 993
+  - 995
+  - 1433
+  - 1521
+  - 3306
+  - 3389
+  - 5432
+  - 5900
+  - 6379
+  - 8080
+  - 8443
+  udp_enabled: false
+  network_udp_ports:
+  - 53
+  - 123
+  - 161
   email_enabled: true
   email_timeout: 5.0
   email_dkim_selectors:
@@ -67,14 +113,10 @@ settings:
   require_api_key: true
   per_scan_dirs: true
   auto_claim: false
-  max_retries_per_host: 3
-  enable_tls: true
-  enable_risk: true
-  enable_assets: true
-  enable_monitor: false
-  enable_notify: false
-  recursive: false
-  enable_screenshots: false
+  progress_step: 1.0
+  host_limit: null
+  retention_days: null
+  auto_register: false
   notify:
     slack_webhook: null
     discord_webhook: null

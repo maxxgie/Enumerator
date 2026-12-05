@@ -1,0 +1,64 @@
+import { useState, useEffect, useCallback } from 'react'
+import { useApi } from '../hooks/useApi'
+import { useNotifyStore } from '../store/notifyStore'
+import { useAppStore } from '../store/appStore'
+import { PageHeader } from './PageHeader'
+import { Panel } from './Panel'
+import { DataTable } from './DataTable'
+
+function flatten(obj: any, prefix = ''): Array<{ key: string; label: string; value: any }> {
+  const out: Array<{ key: string; label: string; value: any }> = []
+  if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+    for (const [k, v] of Object.entries(obj)) {
+      const key = prefix ? `${prefix}.${k}` : k
+      if (v && typeof v === 'object' && !Array.isArray(v)) out.push(...flatten(v, key))
+      else out.push({ key, label: key, value: Array.isArray(v) ? v.length : v })
+    }
+  }
+  return out
+}
+
+export function AnalyticsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
+  const { getAnalytics } = useApi()
+  const { notify } = useNotifyStore()
+  const activeProgramId = useAppStore((s) => s.activeProgramId)
+  const [rows, setRows] = useState<Array<{ key: string; label: string; value: any }>>([])
+  const [metric, setMetric] = useState('')
+  const [trend, setTrend] = useState<any>(null)
+  const [loading, setLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const r = await getAnalytics(activeProgramId ?? undefined)
+      if (r?.status === 'ok') setRows(flatten(r.analytics))
+      else setRows([])
+    } catch { setRows([]) } finally { setLoading(false) }
+  }, [getAnalytics, activeProgramId])
+
+  useEffect(() => { load() }, [load, refreshKey])
+
+  const runTrend = async () => {
+    if (!metric.trim()) return
+    try {
+      const r = await getAnalytics(undefined, metric.trim())
+      if (r?.status === 'ok') { setTrend(r.analytics); notify('info', 'Analytics', `Trend: ${metric}`) }
+      else notify('error', 'Analytics', r?.error || 'Failed')
+    } catch (e: any) { notify('error', 'Analytics', e?.message || 'Failed') }
+  }
+
+  return (
+    <div>
+      <PageHeader title="Analytics" description="Program metrics and trend analysis." meta={<div>Metrics: {rows.length}</div>} />
+      <Panel title="Trend">
+        <div className="rowfoot" style={{ gap: 10 }}>
+          <input value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric name (e.g. findings)" style={{ flex: 1 }} />
+          <button className="primary" onClick={runTrend}>Get Trend</button>
+        </div>
+        {trend && <pre className="jsont">{JSON.stringify(trend, null, 2)}</pre>}
+      </Panel>
+      <div className="section-title">Summary</div>
+      <DataTable columns={[{ key: 'label', label: 'Metric' }, { key: 'value', label: 'Value' }]} data={rows} loading={loading} />
+    </div>
+  )
+}

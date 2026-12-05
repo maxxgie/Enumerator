@@ -6587,6 +6587,18 @@ class Database:
                      "result": j.result, "created_at": j.created_at,
                      "updated_at": j.updated_at} for j in rows]
 
+    def cancel_queued_jobs(self) -> int:
+        """Mark every queued job as failed/cancelled. Returns count affected."""
+        with self.session() as s:
+            rows = s.execute(select(Job).where(
+                Job.status == "queued")).scalars().all()
+            for j in rows:
+                j.status = "failed"
+                j.result = json.dumps({"cancelled": True})
+                j.updated_at = _now()
+            s.commit()
+            return len(rows)
+
     def get_job(self, job_id: int) -> dict | None:
         with self.session() as s:
             j = s.get(Job, job_id)
@@ -6724,6 +6736,19 @@ class Database:
             if row:
                 row.revoked = True
                 s.commit()
+
+    def list_api_keys(self) -> list[dict]:
+        import json as _json
+
+        from .db import ApiKeyMeta
+        with self.session() as s:
+            rows = s.execute(select(ApiKeyMeta)).scalars().all()
+            return [{"key_prefix": r.key_prefix,
+                     "scopes": _json.loads(r.scopes or "[]"),
+                     "expires_at": r.expires_at,
+                     "rotated_from": r.rotated_from,
+                     "revoked": r.revoked,
+                     "created_at": r.created_at} for r in rows]
 
     # ---- Phase 7: evidence attachments ----
     def add_evidence(self, finding_id: int, filename: str, path: str,

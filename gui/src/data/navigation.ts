@@ -34,7 +34,8 @@ export const navigation: NavItem[] = [
     id: 'overview',
     label: 'Dashboard',
     modules: [
-      { id: 'dashboard', label: 'Dashboard' }
+      { id: 'dashboard', label: 'Dashboard' },
+      { id: 'analytics', label: 'Analytics' }
     ]
   },
   {
@@ -53,6 +54,7 @@ export const navigation: NavItem[] = [
       { id: 'discovery', label: 'Discovery' },
       { id: 'dns', label: 'DNS' },
       { id: 'technologies', label: 'Technologies' },
+      { id: 'fingerprints', label: 'Fingerprints' },
       { id: 'email', label: 'Email Intelligence' },
       { id: 'historical', label: 'Historical Data' }
     ]
@@ -78,6 +80,9 @@ export const navigation: NavItem[] = [
     label: 'Security',
     modules: [
       { id: 'security', label: 'Security Checks' },
+      { id: 'validate', label: 'Validation' },
+      { id: 'quality', label: 'Quality' },
+      { id: 'claims', label: 'Claims' },
       { id: 'auth', label: 'Authentication' },
       { id: 'authz', label: 'Authorization' },
       { id: 'misconfig', label: 'Misconfiguration' },
@@ -96,7 +101,8 @@ export const navigation: NavItem[] = [
       { id: 'findings', label: 'Findings' },
       { id: 'evidence', label: 'Evidence' },
       { id: 'timeline', label: 'Timeline' },
-      { id: 'reports', label: 'Reports' }
+      { id: 'reports', label: 'Reports' },
+      { id: 'kb', label: 'Knowledge Base' }
     ]
   },
   {
@@ -104,6 +110,7 @@ export const navigation: NavItem[] = [
     label: 'Automation',
     modules: [
       { id: 'workflows', label: 'Workflows' },
+      { id: 'tasks', label: 'Tasks' },
       { id: 'workers', label: 'Workers' }
     ]
   },
@@ -112,6 +119,7 @@ export const navigation: NavItem[] = [
     label: 'System',
     modules: [
       { id: 'integrations', label: 'Integrations' },
+      { id: 'apikeys', label: 'API Keys' },
       { id: 'settings', label: 'Settings' }
     ]
   }
@@ -1430,6 +1438,19 @@ export const modules: Module[] = [
     ]
   },
   {
+    id: 'tasks',
+    route: 'tasks.html',
+    label: 'Tasks',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Queue jobs, worker pool and pause/resume/cancel controls.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
     id: 'workers',
     route: 'workers.html',
     label: 'Workers',
@@ -1477,6 +1498,97 @@ export const modules: Module[] = [
         ]
       }
     ]
+  },
+  {
+    id: 'apikeys',
+    route: 'apikeys.html',
+    label: 'API Keys',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Issue, scope, and revoke API keys.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'analytics',
+    route: 'analytics.html',
+    label: 'Analytics',
+    nav: 'overview',
+    nav_label: 'Dashboard',
+    description: 'Program metrics, trends and exports.',
+    primary_action: null,
+    has_charts: true,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'fingerprints',
+    route: 'fingerprints.html',
+    label: 'Fingerprints',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'Service and favicon fingerprint matches.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'validate',
+    route: 'validate.html',
+    label: 'Validation',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Validate candidate findings with the validation engine.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'quality',
+    route: 'quality.html',
+    label: 'Quality',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Security quality audit of program findings.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'claims',
+    route: 'claims.html',
+    label: 'Claims',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Prove control of dangling resources via canary verification.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'kb',
+    route: 'kb.html',
+    label: 'Knowledge Base',
+    nav: 'findings',
+    nav_label: 'Findings',
+    description: 'Search and add knowledge-base entries.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
   },
   {
     id: 'settings',

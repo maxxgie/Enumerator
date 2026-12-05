@@ -64,6 +64,7 @@ export function DataTable({ columns, data, loading, onRowClick }: DataTableProps
 
 function renderCell(value: any, key: string) {
   if (value === null || value === undefined) return <span style={{ color: 'var(--muted)' }}>(empty)</span>
+  if (React.isValidElement(value)) return value
   if (typeof value === 'object') return <code>{JSON.stringify(value)}</code>
   if (key.includes('sha256') || key.includes('hash') || key.includes('id')) {
     return <code>{String(value)}</code>

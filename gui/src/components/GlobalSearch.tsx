@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 interface SearchResult {
   type: string
@@ -63,6 +64,7 @@ const SEARCH_INDEX: SearchResult[] = [
 ]
 
 export function GlobalSearch() {
+  const navigate = useNavigate()
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
@@ -70,20 +72,27 @@ export function GlobalSearch() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    const open = () => {
+      setIsOpen(true)
+      setQuery('')
+      setSelectedIndex(0)
+      setTimeout(() => inputRef.current?.focus(), 0)
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
-        setIsOpen(true)
-        setQuery('')
-        setSelectedIndex(0)
-        setTimeout(() => inputRef.current?.focus(), 0)
+        open()
       }
       if (e.key === 'Escape') {
         setIsOpen(false)
       }
     }
     document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('open-search', open)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('open-search', open)
+    }
   }, [])
 
   useEffect(() => {
@@ -108,7 +117,7 @@ export function GlobalSearch() {
       setSelectedIndex(i => Math.max(i - 1, 0))
     } else if (e.key === 'Enter' && results[selectedIndex]) {
       e.preventDefault()
-      window.location.href = results[selectedIndex].route
+      navigate(results[selectedIndex].route)
       setIsOpen(false)
     } else if (e.key === 'Escape') {
       setIsOpen(false)
@@ -157,7 +166,7 @@ export function GlobalSearch() {
             {results.map((result, i) => (
               <button
                 key={result.route}
-                onClick={() => { window.location.href = result.route; setIsOpen(false) }}
+                onClick={() => { navigate(result.route); setIsOpen(false) }}
                 style={{
                   width: '100%',
                   textAlign: 'left',

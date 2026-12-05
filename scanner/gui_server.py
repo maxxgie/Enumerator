@@ -1,8 +1,9 @@
-"""GUI server — serves the Takeover Scanner frontend and extends the REST API with WebSocket."""
+"""GUI server â€” serves the Takeover Scanner frontend and extends the REST API with WebSocket."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import secrets
 import signal
@@ -22,6 +23,13 @@ from .core.config import load_config
 from .core.db import Database
 from .platform.api.api import create_app
 from .platform.auth.auth import Auth
+from .platform.recon.recon_intel import ReconEngine
+
+
+# Shared queue control state for the in-process GUI worker. The React toolbar's
+# Pause/Resume/Cancel buttons flip these flags; the background worker loop below
+# honours them when consuming queued scan jobs.
+_queue_state: dict[str, Any] = {"paused": False, "cancelled": False}
 
 
 # Settings constants
@@ -236,14 +244,14 @@ SETTINGS_FIELDS: list[SettingsField] = [
 ]
 
 SECTIONS = [
-    {'id': 'general', 'label': 'General', 'icon': '⚙️'},
-    {'id': 'scanning', 'label': 'Scanning', 'icon': '🔍'},
-    {'id': 'network', 'label': 'Network', 'icon': '🌐'},
-    {'id': 'auth', 'label': 'Authentication', 'icon': '🔐'},
-    {'id': 'storage', 'label': 'Storage', 'icon': '💾'},
-    {'id': 'integrations', 'label': 'Integrations', 'icon': '🔗'},
-    {'id': 'appearance', 'label': 'Appearance', 'icon': '🎨'},
-    {'id': 'advanced', 'label': 'Advanced', 'icon': '⚡'},
+    {'id': 'general', 'label': 'General', 'icon': 'âš™ï¸'},
+    {'id': 'scanning', 'label': 'Scanning', 'icon': 'ðŸ”'},
+    {'id': 'network', 'label': 'Network', 'icon': 'ðŸŒ'},
+    {'id': 'auth', 'label': 'Authentication', 'icon': 'ðŸ”'},
+    {'id': 'storage', 'label': 'Storage', 'icon': 'ðŸ’¾'},
+    {'id': 'integrations', 'label': 'Integrations', 'icon': 'ðŸ”—'},
+    {'id': 'appearance', 'label': 'Appearance', 'icon': 'ðŸŽ¨'},
+    {'id': 'advanced', 'label': 'Advanced', 'icon': 'âš¡'},
     {'id': 'about', 'label': 'About', 'icon': 'i'}
 ]
 
@@ -394,9 +402,56 @@ def _normalize_rows(payload: Any) -> tuple[list, int]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
-    # Startup
+    # Start the in-process scan worker that consumes the DB job queue so that
+    # POST /scans (and any enqueued recon job) actually executes. Without this
+    # consumer, queued jobs would sit idle forever in the GUI process.
+    worker_task = asyncio.create_task(
+        _gui_job_worker(app.state.database, app.state.default_program_id))
+    app.state.job_worker = worker_task
     yield
     # Shutdown
+    worker_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await worker_task
+
+
+async def _gui_job_worker(database: Database, default_program_id: int | None,
+                          poll_interval: float = 1.0) -> None:
+    """Consume queued scan jobs, honouring pause/cancel, until cancelled.
+
+    Each job runs the passive ReconEngine for its root. Runs are executed in a
+    worker thread because the engine is async and the DB layer is synchronous.
+    """
+    worker_id = "gui-worker"
+    while True:
+        if _queue_state.get("paused"):
+            await asyncio.sleep(0.5)
+            continue
+        if _queue_state.get("cancelled"):
+            # Cancel is a one-shot: clear it after handling queued jobs.
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(database.cancel_queued_jobs)
+            _queue_state["cancelled"] = False
+        try:
+            job = await asyncio.to_thread(database.claim_job, worker_id)
+        except Exception:
+            job = None
+        if not job:
+            await asyncio.sleep(poll_interval)
+            continue
+        root = (job or {}).get("root")
+        try:
+            engine = ReconEngine.for_program(
+                database, default_program_id or 1)
+            result = await engine.run(root, mode="passive")
+            summary = {"total": len(result.get("subdomains", []) or []),
+                       "result": result}
+            await asyncio.to_thread(database.finish_job, job["id"], "done",
+                                    summary)
+        except Exception as exc:  # noqa: BLE001 - report any engine failure
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(database.finish_job, job["id"],
+                                        "failed", {"error": str(exc)})
 
 
 def create_gui_app(
@@ -664,22 +719,46 @@ def create_gui_app(
 
     # Module action endpoint (frontend calls /run)
     module_action_endpoints: dict[str, tuple[str, str]] = {
+        # Recon / discovery
         "recon": ("POST", "/recon/run"),
         "discovery": ("POST", "/recon/run"),
+        "dns": ("POST", "/recon/run"),
+        "technologies": ("POST", "/crawl/run"),
+        "email": ("POST", "/recon/run"),
+        "historical": ("POST", "/crawl/run"),
+        # Attack surface
         "scan": ("POST", "/scans"),
-        "security": ("POST", "/security/run"),
+        "assets": ("POST", "/assets/enrich"),
+        "attack-surface": ("POST", "/assets/enrich"),
+        "attack-paths": ("POST", "/vuln/scan"),
         "crawl": ("POST", "/crawl/run"),
+        "crawler": ("POST", "/crawl/run"),
         "api": ("POST", "/api/discover"),
+        "graphql": ("POST", "/api/discover"),
+        "parameters": ("POST", "/crawl/run"),
+        "javascript": ("POST", "/js/collect"),
+        "js": ("POST", "/js/collect"),
+        "network": ("POST", "/recon/run"),
+        "cloud": ("POST", "/recon/run"),
+        "storage": ("POST", "/recon/run"),
+        # Security checks (all run the security engine)
+        "security": ("POST", "/security/run"),
+        "auth": ("POST", "/auth/analyze"),
+        "authz": ("POST", "/security/run"),
+        "misconfig": ("POST", "/security/run"),
+        "disclosure": ("POST", "/security/run"),
+        "headers": ("POST", "/security/run"),
+        "tls": ("POST", "/security/run"),
+        "csp": ("POST", "/security/run"),
+        "cors": ("POST", "/security/run"),
+        "takeover": ("POST", "/security/run"),
         "access": ("POST", "/access/test"),
         "vuln": ("POST", "/vuln/scan"),
         "browser": ("POST", "/browser/run"),
-        "reports": ("POST", "/reports"),
-        "assets": ("POST", "/assets/enrich"),
-        "js": ("POST", "/js/collect"),
         "http": ("POST", "/http/analyze"),
-        "auth": ("POST", "/auth/analyze"),
+        # Reporting / automation
+        "reports": ("POST", "/reports"),
         "target": ("POST", "/targets"),
-        "takeover": ("POST", "/security/run"),
     }
 
     @api_app.post("/modules/{module_id}/run")
@@ -702,8 +781,25 @@ def create_gui_app(
             if root:
                 body["root"] = root
         # Recon defaults to passive (OSINT-only, non-intrusive).
-        if module_id in ("recon", "discovery") and not body.get("mode"):
+        if module_id in ("recon", "discovery", "dns", "email", "network", "cloud", "storage") and not body.get("mode"):
             body["mode"] = "passive"
+        # Long-running modules run in the background worker (non-blocking UI).
+        long_running = {
+            "scan", "recon", "discovery", "dns", "email", "network", "cloud",
+            "storage", "crawl", "crawler", "parameters", "technologies",
+            "historical", "security", "auth", "authz", "misconfig",
+            "disclosure", "headers", "tls", "csp", "cors", "takeover", "api",
+            "graphql", "javascript", "js", "access", "vuln", "browser", "http",
+            "attack-surface", "attack-paths",
+        }
+        if module_id in long_running:
+            root = body.get("root") or _default_root(database, body.get("program_id"))
+            if not root:
+                return {"status": "error", "module_id": module_id,
+                        "error": "no target root in program scope"}
+            job_id = database.enqueue_job(root)
+            return {"status": "ok", "module_id": module_id, "background": True,
+                    "job_id": job_id, "root": root}
         transport = httpx.ASGITransport(app=api_app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport,
                                      base_url="http://gui-internal") as client:
@@ -721,6 +817,367 @@ def create_gui_app(
         return {"status": "ok" if resp.status_code < 400 else "error",
                 "module_id": module_id, "http_status": resp.status_code,
                 "result": payload}
+
+    # --- Real configuration (uses the existing Settings/Config system) -----
+    @api_app.get("/gui/config")
+    async def gui_config_get():
+        from .core.config import load_config
+        try:
+            cfg = load_config(config_path)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "config": cfg.model_dump()}
+
+    @api_app.post("/gui/config")
+    async def gui_config_post(request: Request):
+        from .core.config import validate_config, _deep_merge
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            return {"status": "error", "error": "body must be an object"}
+        path = Path(config_path)
+        try:
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except Exception:
+            raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
+        merged = _deep_merge(raw, {"settings": body})
+        try:
+            cfg = validate_config(merged)
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
+        merged["settings"] = cfg.settings.model_dump()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(merged, sort_keys=False), encoding="utf-8")
+        return {"status": "ok", "settings": cfg.settings.model_dump()}
+
+    # --- Live activity (audit + jobs + schedules) for the log dock --------
+    @api_app.get("/gui/activity")
+    async def gui_activity():
+        from .core.config import load_config
+        try:
+            audit_log = load_config(config_path).settings.audit_log
+        except Exception:
+            audit_log = "reports/audit.jsonl"
+        try:
+            events = AuditLog(audit_log).tail(100)
+        except Exception:
+            events = []
+        try:
+            jobs = database.list_jobs(limit=100)
+        except Exception:
+            jobs = []
+        try:
+            schedules = database.list_schedules()
+        except Exception:
+            schedules = []
+        return {"status": "ok", "events": events, "jobs": jobs,
+                "schedules": schedules}
+
+    # --- Reports (existing Report builders + DB report tables) -------------
+    @api_app.get("/gui/reports")
+    async def gui_reports_list():
+        try:
+            return {
+                "status": "ok",
+                "reports": database.list_reports(limit=200),
+                "report_meta": database.list_report_meta(limit=200),
+                "finding_reports": database.list_finding_reports(limit=200),
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+
+    # --- Fingerprints (existing db fingerprint tables) --------------------
+    @api_app.get("/gui/fingerprints")
+    async def gui_fingerprints(program_id: int | None = None, asset: str | None = None):
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "ok", "services": [], "favicons": []}
+        try:
+            services = await asyncio.to_thread(database.list_service_fingerprints, pid, asset)
+        except Exception:
+            services = []
+        try:
+            favicons = await asyncio.to_thread(database.list_favicon_fingerprints, pid, asset)
+        except Exception:
+            favicons = []
+        return {"status": "ok", "services": services, "favicons": favicons}
+
+    # --- Claims (takeover proof, existing ClaimStore/ClaimVerifier) -------
+    def _claim_store():
+        from .core.config import load_config
+        from .platform.auth.claim import ClaimStore
+        try:
+            report_dir = load_config(config_path).settings.report_dir
+        except Exception:
+            report_dir = "reports"
+        return ClaimStore(Path(report_dir) / "claims")
+
+    @api_app.get("/gui/claims")
+    async def gui_claims_list():
+        try:
+            claims = await asyncio.to_thread(lambda: [c.__dict__ for c in _claim_store().all()])
+        except Exception:
+            claims = []
+        return {"status": "ok", "claims": claims}
+
+    @api_app.post("/gui/claims/init")
+    async def gui_claims_init(request: Request):
+        from .platform.auth.claim import ClaimVerifier
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        host = (body.get("host") or "").strip()
+        if not host:
+            return {"status": "error", "error": "host required"}
+        service = body.get("service") or None
+        def _init():
+            store = _claim_store()
+            verifier = ClaimVerifier(store)
+            claim = verifier.new_claim(host, service)
+            store.save(claim)
+            return {"claim": claim.__dict__, "instructions": verifier.instructions(claim)}
+        try:
+            return {"status": "ok", **await asyncio.to_thread(_init)}
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/gui/claims/verify")
+    async def gui_claims_verify(request: Request):
+        from .platform.auth.claim import ClaimVerifier
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        host = (body.get("host") or "").strip()
+        if not host:
+            return {"status": "error", "error": "host required"}
+        token = body.get("token") or None
+        async def _verify():
+            store = _claim_store()
+            verifier = ClaimVerifier(store)
+            claim = await verifier.verify(host, token)
+            store.save(claim)
+            return claim.__dict__
+        try:
+            return {"status": "ok", "claim": await _verify()}
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+
+    # --- Validate (existing ValidationEngine) -----------------------------
+    @api_app.get("/gui/validate")
+    async def gui_validate_list(program_id: int | None = None, status: str | None = None):
+        from .platform.vuln import ValidationEngine
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "ok", "candidates": []}
+        try:
+            engine = ValidationEngine.for_program(database, pid)
+            result = await asyncio.to_thread(engine.validate_run, None, status)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc), "candidates": []}
+        return {"status": "ok", "candidates": result}
+
+    @api_app.post("/gui/validate/run")
+    async def gui_validate_run(request: Request):
+        from .platform.vuln import ValidationEngine
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        pid = body.get("program_id") or default_program_id
+        cid = body.get("candidate_id")
+        if pid is None or cid is None:
+            return {"status": "error", "error": "program_id and candidate_id required"}
+        try:
+            engine = ValidationEngine.for_program(database, int(pid))
+            result = await asyncio.to_thread(engine.validate_candidate, int(cid))
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "result": result}
+
+    # --- Knowledge base (existing KBStore) --------------------------------
+    @api_app.get("/gui/kb")
+    async def gui_kb_list(program_id: int | None = None, kind: str | None = None,
+                          tag: str | None = None, q: str | None = None):
+        from .platform.intel.kb import KBStore
+        pid = program_id
+        try:
+            store = KBStore.for_program(database, pid or 0)
+            if q:
+                entries = await asyncio.to_thread(store.search, q, kind, tag, pid)
+            else:
+                entries = await asyncio.to_thread(store.list, kind, tag, pid)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc), "kb": []}
+        return {"status": "ok", "kb": entries}
+
+    @api_app.post("/gui/kb")
+    async def gui_kb_add(request: Request):
+        from .platform.intel.kb import KBStore
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        try:
+            store = KBStore.for_program(database, int(body.get("program_id") or 0))
+            entry = await asyncio.to_thread(
+                store.add, str(body.get("kind") or "note"),
+                str(body.get("title") or ""), str(body.get("body") or ""),
+                tags=body.get("tags") or [], program_id=body.get("program_id"),
+                finding_id=body.get("finding_id"), asset_id=body.get("asset_id"),
+                evidence_id=body.get("evidence_id"))
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "kb": entry}
+
+    # --- Analytics (existing AnalyticsEngine) -----------------------------
+    @api_app.get("/gui/analytics")
+    async def gui_analytics(program_id: int | None = None, metric: str | None = None,
+                            start: str | None = None, end: str | None = None):
+        from .reporting.analytics import AnalyticsEngine
+        pid = program_id or default_program_id or 1
+        try:
+            engine = AnalyticsEngine.for_program(database, pid)
+            if metric:
+                result = await asyncio.to_thread(engine.trend, pid, metric, start, end)
+            else:
+                result = await asyncio.to_thread(engine.summary, pid, start, end)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "analytics": result}
+
+    # --- Quality (existing SecurityQualityAudit) --------------------------
+    @api_app.get("/gui/quality")
+    async def gui_quality(program_id: int | None = None):
+        from .core.config import load_config
+        from .platform.vuln import SecurityQualityAudit
+        pid = program_id or default_program_id or 1
+        try:
+            cfg = load_config(config_path)
+            audit = SecurityQualityAudit.for_program(database, pid, cfg)
+            result = await asyncio.to_thread(audit.run)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "quality": result}
+
+    # --- API keys (existing Auth + ApiKeyMeta) ----------------------------
+    @api_app.get("/gui/apikeys")
+    async def gui_apikeys_list():
+        try:
+            keys = await asyncio.to_thread(database.list_api_keys)
+        except Exception:
+            keys = []
+        return {"status": "ok", "keys": keys}
+
+    @api_app.post("/gui/apikeys/generate")
+    async def gui_apikeys_generate(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        username = (body.get("username") or "").strip()
+        if not username:
+            return {"status": "error", "error": "username required"}
+        scopes = body.get("scopes") or None
+        if isinstance(scopes, str):
+            scopes = [s.strip() for s in scopes.split(",") if s.strip()]
+        expires_at = body.get("expires_at") or None
+        try:
+            key = await asyncio.to_thread(auth.create_api_key, username, scopes, expires_at)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "key": key, "key_prefix": key[:12],
+                "username": username, "scopes": scopes or ["*"]}
+
+    @api_app.post("/gui/apikeys/revoke")
+    async def gui_apikeys_revoke(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        prefix = (body.get("key_prefix") or "").strip()
+        if not prefix:
+            return {"status": "error", "error": "key_prefix required"}
+        try:
+            await asyncio.to_thread(database.revoke_api_key, prefix)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "key_prefix": prefix}
+
+    @api_app.post("/gui/reports/generate")
+    async def gui_reports_generate(request: Request):
+        from .core.config import load_config
+        from .reporting.report import Report
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        program_id = body.get("program_id") or default_program_id
+        if program_id is None:
+            return {"status": "error", "error": "no program selected"}
+        kind = (body.get("kind") or "asset").lower()
+        try:
+            report_dir = load_config(config_path).settings.report_dir
+        except Exception:
+            report_dir = "reports"
+        builder = Report(report_dir)
+        generators = {
+            "asset": builder.save_asset_report,
+            "parameter": builder.save_parameter_report,
+            "http": builder.save_http_report,
+            "js": builder.save_js_report,
+        }
+        fn = generators.get(kind)
+        if fn is None:
+            return {"status": "error", "error": f"unknown report kind: {kind}"}
+        try:
+            paths = await asyncio.to_thread(fn, database, program_id)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        # Record generated files so they appear in the reports list.
+        try:
+            for p in (paths or {}).values():
+                if p:
+                    database.add_report_meta(str(p), Path(str(p)).suffix.lstrip(".") or "bin")
+        except Exception:
+            pass
+        return {"status": "ok", "kind": kind, "program_id": program_id, "paths": paths}
+
+    # Background job status (polled by the GUI for progress/logs).
+    @api_app.get("/gui/jobs/{job_id}")
+    async def gui_job_status(job_id: int):
+        job = database.get_job(job_id)
+        if not job:
+            return {"status": "error", "error": "job not found"}
+        return {"status": "ok", "job": job}
+
+    # Program export / history proxies (used by the toolbar Export & History).
+    @api_app.get("/gui/programs/{program_id}/export")
+    async def gui_program_export(program_id: int):
+        return await _gui_proxy("GET", f"/programs/{program_id}/export")
+
+    @api_app.get("/gui/programs/{program_id}/history")
+    async def gui_program_history(program_id: int):
+        return await _gui_proxy("GET", f"/programs/{program_id}/history")
 
     # Module config endpoint
     @api_app.get("/modules/{module_id}/config")
@@ -782,6 +1239,111 @@ def create_gui_app(
     async def gui_scope_remove(program_id: int, rule_id: int):
         return await _gui_proxy("DELETE",
                                 f"/programs/{program_id}/scope/{rule_id}")
+
+    # --- Queue control (toolbar Stop/Pause/Resume + dashboard tasks) ---------
+    @api_app.get("/gui/queue")
+    async def gui_queue():
+        stats = await _gui_proxy("GET", "/queue/stats")
+        jobs = await _gui_proxy("GET", "/queue/jobs")
+        workers = await _gui_proxy("GET", "/queue/workers")
+        return {
+            "status": "ok",
+            "paused": _queue_state.get("paused", False),
+            "stats": stats.get("result", {}),
+            "jobs": jobs.get("result", {}).get("jobs", []),
+            "workers": workers.get("result", {}).get("workers", []),
+        }
+
+    @api_app.post("/gui/queue/pause")
+    async def gui_queue_pause():
+        _queue_state["paused"] = True
+        return {"status": "ok", "paused": True}
+
+    @api_app.post("/gui/queue/resume")
+    async def gui_queue_resume():
+        _queue_state["paused"] = False
+        return {"status": "ok", "paused": False}
+
+    @api_app.post("/gui/queue/cancel")
+    async def gui_queue_cancel():
+        _queue_state["cancelled"] = True
+        return {"status": "ok", "cancelled": True}
+
+    # --- Integrations (Slack/Jira/GitHub/webhook) ---------------------------
+    # Persisted in the GUI settings mapping (config.yaml gui.integrations_config)
+    # and consumed by scanner.platform.ops.integrations.Integrations.
+    @api_app.get("/gui/integrations")
+    async def gui_integrations_list():
+        cfg = persisted_settings.get("integrations_config", {}) or {}
+        return {"status": "ok", "integrations": cfg.get("items", []),
+                "config": cfg}
+
+    @api_app.post("/gui/integrations")
+    async def gui_integrations_save(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        existing = persisted_settings.get("integrations_config", {}) or {}
+        items = existing.get("items", [])
+        # Merge by name (upsert).
+        name = body.get("name")
+        if name:
+            items = [i for i in items if i.get("name") != name]
+            items.append(body)
+        persisted_settings["integrations_config"] = {**existing,
+                                                     "items": items}
+        with contextlib.suppress(Exception):
+            _save_gui_settings(config_path, persisted_settings)
+        return {"status": "saved", "integrations": items}
+
+    # --- Schedule / workflows (create + run now) ---------------------------
+    @api_app.get("/gui/schedule")
+    async def gui_schedule_list():
+        return await _gui_proxy("GET", "/schedule")
+
+    @api_app.post("/gui/schedule")
+    async def gui_schedule_create(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        name = body.get("name")
+        if not name:
+            return {"status": "error", "error": "name required"}
+        try:
+            sid = database.add_schedule(
+                name,
+                body.get("cron", ""),
+                body.get("task_name", "recon"),
+                body.get("payload") or {},
+                body.get("next_run"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "id": sid, "name": name}
+
+    @api_app.post("/gui/schedule/run")
+    async def gui_schedule_run():
+        from .platform.infra.scheduler import run_due
+        try:
+            results = await asyncio.to_thread(run_due, database,
+                                              _schedule_runner)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "runs": results}
+
+    def _schedule_runner(task_name: str, payload: dict):
+        """Synchronous runner used by the scheduler for due schedules."""
+        import asyncio as _a
+        pid = payload.get("program_id") or default_program_id or 1
+        root = payload.get("root") or _default_root(database, pid)
+        engine = ReconEngine.for_program(database, pid)
+        return _a.run(engine.run(root, mode=payload.get("mode", "passive")))
 
     # Module action endpoint (frontend calls /run)
 
@@ -847,6 +1409,10 @@ def create_gui_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Expose state for the module-level lifespan worker.
+    app.state.database = database
+    app.state.default_program_id = default_program_id
 
     # Mount the API under /api
     app.mount("/api", api_app)

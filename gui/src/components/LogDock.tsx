@@ -1,5 +1,6 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { useLogWebSocket } from '../hooks/useWebSocket'
+import { useApi } from '../hooks/useApi'
 
 const LOG_TABS = [
   { id: 'events', label: 'Event log' },
@@ -9,59 +10,83 @@ const LOG_TABS = [
   { id: 'audit', label: 'Audit' }
 ]
 
-const SAMPLE_LOGS = [
-  '[12:34:56] [recon] Passive discovery started for example.com',
-  '[12:34:58] [dns] Resolved api.example.com → 192.0.2.1',
-  '[12:35:01] [crawl] Crawl job #42 started with seed https://app.example.com',
-  '[12:35:12] [scan] Security check "tls" queued for api.example.com:443',
-  '[12:35:15] [scan] Security check "csp" completed for app.example.com',
-  '[12:35:22] [warn] Rate limit approached for crt.sh (45/50 req/min)',
-  '[12:35:30] [error] DNS resolution failed for stale.example.com: NXDOMAIN',
-  '[12:35:45] [audit] User admin ran "Run All Checks" on program example.com'
-]
+interface LogLine {
+  ts: string
+  src: string
+  msg: string
+  level?: string
+  status?: string
+}
 
-function formatLogLine(line: string) {
-  const ts = line.slice(0, 9)
-  const rest = line.slice(10)
-  if (line.includes('[warn]')) {
-    return <div key={line}><span className="ts">{ts}</span> <span className="warn">{rest}</span></div>
-  }
-  if (line.includes('[error]')) {
-    return <div key={line}><span className="ts">{ts}</span> <span className="err">{rest}</span></div>
-  }
-  return <div key={line}><span className="ts">{ts}</span> {rest}</div>
+function tsOf(value?: string): string {
+  if (!value) return new Date().toLocaleTimeString()
+  const d = new Date(value)
+  if (isNaN(d.getTime())) return value.slice(11, 19) || value
+  return d.toLocaleTimeString()
 }
 
 export function LogDock() {
   const [activeTab, setActiveTab] = useState('events')
   const { connected, logs, clearLogs } = useLogWebSocket()
+  const { getActivity } = useApi()
+  const [events, setEvents] = useState<any[]>([])
+  const [jobs, setJobs] = useState<any[]>([])
+  const [schedules, setSchedules] = useState<any[]>([])
 
-  const allLogs = useMemo(() => {
-    const wsLogs = logs.length > 0 ? logs : SAMPLE_LOGS
-    return wsLogs
-  }, [logs])
+  useEffect(() => {
+    const handler = () => clearLogs()
+    window.addEventListener('clear-logs', handler)
+    return () => window.removeEventListener('clear-logs', handler)
+  }, [clearLogs])
 
-  // Filter logs by tab (simple filtering based on keywords)
-  const filteredLogs = useMemo(() => {
-    if (activeTab === 'events') return allLogs
-    if (activeTab === 'tasks') return allLogs.filter(l => /task|job|crawl|queue/i.test(l))
-    if (activeTab === 'http') return allLogs.filter(l => /http|request|response|status/i.test(l))
-    if (activeTab === 'errors') return allLogs.filter(l => /\[error\]|\[err\]|failed|error/i.test(l))
-    if (activeTab === 'audit') return allLogs.filter(l => /\[audit\]|user|admin|ran/i.test(l))
-    return allLogs
-  }, [allLogs, activeTab])
+  const load = useCallback(async () => {
+    try {
+      const r = await getActivity()
+      if (r?.status === 'ok') {
+        setEvents(Array.isArray(r.events) ? r.events : [])
+        setJobs(Array.isArray(r.jobs) ? r.jobs : [])
+        setSchedules(Array.isArray(r.schedules) ? r.schedules : [])
+      }
+    } catch { /* keep previous */ }
+  }, [getActivity])
+
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 5000)
+    return () => clearInterval(t)
+  }, [load])
+
+  const lines = useMemo<LogLine[]>(() => {
+    const out: LogLine[] = []
+    for (const e of events) {
+      out.push({ ts: tsOf(e.ts), src: 'audit', msg: `${e.event || 'event'}${e.actor ? ' by ' + e.actor : ''}${e.root ? ' ' + e.root : ''}${e.job_id != null ? ' job#' + e.job_id : ''}` })
+    }
+    for (const j of jobs) {
+      out.push({ ts: tsOf(j.updated_at || j.created_at), src: 'job', msg: `#${j.id} ${j.root || ''} — ${j.status}${j.worker ? ' (' + j.worker + ')' : ''}`, level: j.status === 'failed' ? 'error' : undefined, status: j.status })
+    }
+    for (const s of schedules) {
+      out.push({ ts: tsOf(s.next_run), src: 'sched', msg: `${s.name} [${s.cron}] ${s.enabled ? 'enabled' : 'disabled'}${s.next_run ? ' next ' + s.next_run : ''}` })
+    }
+    for (const l of logs) {
+      out.push({ ts: new Date().toLocaleTimeString(), src: 'ws', msg: l })
+    }
+    return out
+  }, [events, jobs, schedules, logs])
+
+  const filtered = useMemo(() => {
+    if (activeTab === 'tasks') return lines.filter((l) => l.src === 'job' || l.src === 'sched')
+    if (activeTab === 'audit') return lines.filter((l) => l.src === 'audit')
+    if (activeTab === 'errors') return lines.filter((l) => l.level === 'error' || /error|fail/i.test(l.msg))
+    if (activeTab === 'http') return lines.filter((l) => /http|request|status/i.test(l.msg))
+    return lines
+  }, [lines, activeTab])
 
   return (
     <div className="logdock" role="region" aria-label="Event log dock">
       <div className="logtabs" role="tablist">
         {LOG_TABS.map((tab) => (
-          <span
-            key={tab.id}
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            className={activeTab === tab.id ? 'on' : ''}
-            onClick={() => setActiveTab(tab.id)}
-          >
+          <span key={tab.id} role="tab" aria-selected={activeTab === tab.id}
+            className={activeTab === tab.id ? 'on' : ''} onClick={() => setActiveTab(tab.id)}>
             {tab.label}
           </span>
         ))}
@@ -74,7 +99,15 @@ export function LogDock() {
         <button className="btn-icon" onClick={clearLogs} title="Clear logs">🗑️</button>
       </div>
       <pre className="log" role="log" aria-live="polite">
-        {filteredLogs.map((line) => formatLogLine(line))}
+        {filtered.length === 0
+          ? <div className="ts">No activity yet.</div>
+          : filtered.map((l, i) => (
+            <div key={i}>
+              <span className="ts">{l.ts}</span> <span className={l.level === 'error' ? 'err' : undefined}>[{l.src}]</span> {l.msg}
+              {l.status === 'running' && <span className="progressbar" title="running"><span /></span>}
+              {l.status === 'queued' && <span className="tag">queued</span>}
+            </div>
+          ))}
       </pre>
     </div>
   )

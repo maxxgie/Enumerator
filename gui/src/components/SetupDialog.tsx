@@ -38,7 +38,6 @@ export function SetupDialog({ onComplete }: SetupDialogProps) {
       <div className="dialog" style={{ maxWidth: '640px' }}>
         <div className="dialog-h">
           <span>{current.title}</span>
-          <span className="x" onClick={() => {}}>×</span>
         </div>
         <div className="dialog-b" style={{ padding: '24px' }}>
           <div style={{ marginBottom: '24px' }}>

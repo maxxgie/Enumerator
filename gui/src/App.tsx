@@ -9,25 +9,39 @@ import { LogDock } from './components/LogDock'
 import { StatusBar } from './components/StatusBar'
 import { ModuleScreen } from './components/ModuleScreen'
 import SettingsScreen from './components/SettingsScreen'
+import { ReportsScreen } from './components/ReportsScreen'
+import { TasksScreen } from './components/TasksScreen'
+import { ApiKeysScreen } from './components/ApiKeysScreen'
+import { AnalyticsScreen } from './components/AnalyticsScreen'
+import { FingerprintsScreen } from './components/FingerprintsScreen'
+import { ValidateScreen } from './components/ValidateScreen'
+import { QualityScreen } from './components/QualityScreen'
+import { ClaimsScreen } from './components/ClaimsScreen'
+import { KbScreen } from './components/KbScreen'
 import { LoginDialog } from './components/LoginDialog'
 import { SetupDialog } from './components/SetupDialog'
 import { ProjectDialog } from './components/ProjectDialog'
 import { GlobalSearch } from './components/GlobalSearch'
-import { Notifications } from './components/Notifications'
+import { Notifications, Toasts } from './components/Notifications'
+import { HistoryDialog } from './components/HistoryDialog'
 import { useAppStore } from './store/appStore'
+import { useNotifyStore } from './store/notifyStore'
 import { useApi } from './hooks/useApi'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 
 function App() {
   const { user, theme, setTheme, initialize, activeProgramId, activeProgramName, setActiveProgram } = useAppStore()
-  const { listPrograms } = useApi()
+  const { listPrograms, runModuleAction, queueControl, exportProgram } = useApi()
+  const { notify } = useNotifyStore()
   const location = useLocation()
   const navigate = useNavigate()
   const [setupComplete, setSetupComplete] = useState(() => localStorage.getItem('setupComplete') === 'true')
   const [programs, setPrograms] = useState<any[]>([])
   const [showProjectDialog, setShowProjectDialog] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     initialize()
@@ -109,15 +123,36 @@ function App() {
         <Rail
           activeModule={moduleId}
           onQuickLink={handleQuickLink}
+          programName={activeProgramName}
+          scopeCount={scopeCount}
         />
         <main className="content" role="main">
           {moduleId === 'settings' ? (
             <SettingsScreen subtabId={subtabId} />
+          ) : moduleId === 'reports' ? (
+            <ReportsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'tasks' ? (
+            <TasksScreen refreshKey={refreshKey} />
+          ) : moduleId === 'apikeys' ? (
+            <ApiKeysScreen refreshKey={refreshKey} />
+          ) : moduleId === 'analytics' ? (
+            <AnalyticsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'fingerprints' ? (
+            <FingerprintsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'validate' ? (
+            <ValidateScreen refreshKey={refreshKey} />
+          ) : moduleId === 'quality' ? (
+            <QualityScreen refreshKey={refreshKey} />
+          ) : moduleId === 'claims' ? (
+            <ClaimsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'kb' ? (
+            <KbScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}
               subtabId={subtabId}
               mainTabId={mainTabId}
+              refreshKey={refreshKey}
             />
           )}
         </main>
@@ -134,6 +169,8 @@ function App() {
       />
       <GlobalSearch />
       <Notifications />
+      <Toasts />
+      {showHistory && <HistoryDialog onClose={() => setShowHistory(false)} />}
       {showProjectDialog && (
         <ProjectDialog
           onCreated={handleProjectCreated}
@@ -174,7 +211,7 @@ function App() {
     }
   }
 
-  function handleToolbarAction(action: string) {
+  async function handleToolbarAction(action: string) {
     if (action === 'logout') {
       useAppStore.getState().setUser(null)
       return
@@ -183,7 +220,76 @@ function App() {
       navigate('/system/settings')
       return
     }
-    console.log('Toolbar action:', action)
+    if (action === 'search') {
+      window.dispatchEvent(new CustomEvent('open-search'))
+      return
+    }
+    if (action === 'notifications') {
+      window.dispatchEvent(new CustomEvent('open-notifications'))
+      return
+    }
+    if (action === 'Refresh') {
+      setRefreshKey((k) => k + 1)
+      notify('info', 'Refresh', 'Reloaded module data')
+      return
+    }
+    if (action === 'Clear') {
+      window.dispatchEvent(new CustomEvent('clear-logs'))
+      notify('info', 'Clear', 'Cleared the event log')
+      return
+    }
+    if (action === 'History') {
+      setShowHistory(true)
+      return
+    }
+    if (action === 'Export') {
+      if (activeProgramId == null) { notify('warning', 'Export', 'No project selected'); return }
+      try {
+        const data = await exportProgram(activeProgramId)
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `program-${activeProgramId}-export.json`
+        a.click()
+        URL.revokeObjectURL(url)
+        notify('success', 'Export', `Exported ${activeProgramName || 'project'}`)
+      } catch (e: any) {
+        notify('error', 'Export', e?.message || 'Export failed')
+      }
+      return
+    }
+    if (action === 'Pause') {
+      try { await queueControl('pause'); notify('info', 'Pause', 'Queue paused') }
+      catch (e: any) { notify('error', 'Pause', e?.message || 'Failed') }
+      return
+    }
+    if (action === 'Resume') {
+      try { await queueControl('resume'); notify('info', 'Resume', 'Queue resumed') }
+      catch (e: any) { notify('error', 'Resume', e?.message || 'Failed') }
+      return
+    }
+    if (action === 'Stop') {
+      try { await queueControl('cancel'); notify('warning', 'Stop', 'Cancelled queued jobs') }
+      catch (e: any) { notify('error', 'Stop', e?.message || 'Failed') }
+      setRefreshKey((k) => k + 1)
+      return
+    }
+    if (action === 'Start' || (module?.primary_action && action === module.primary_action)) {
+      const act = module?.primary_action
+      if (!act) { notify('warning', 'Start', 'No runnable action for this module'); return }
+      try {
+        const res = await runModuleAction(moduleId, act, activeProgramId)
+        if (res?.status === 'ok') notify('success', act, `${module?.label || moduleId}: ${act} completed`)
+        else if (res?.status === 'unsupported') notify('warning', act, 'No backend action configured')
+        else notify('error', act, `Failed (HTTP ${res?.http_status ?? 'error'})`)
+        setRefreshKey((k) => k + 1)
+      } catch (e: any) {
+        notify('error', act, e?.message || 'Action failed')
+      }
+      return
+    }
+    notify('info', action, `No handler for "${action}"`)
   }
 }
 

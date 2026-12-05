@@ -68,6 +68,7 @@ export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, ac
           placeholder="Global search (Ctrl+K)..."
           style={{ width: '280px', padding: '3px 8px', fontSize: '11px' }}
           aria-label="Global search"
+          onKeyDown={(e) => { if (e.key === 'Enter') onAction('search') }}
         />
         <button className="ghost" onClick={() => onAction('search')}>Search</button>
       </div>

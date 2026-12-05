@@ -272,11 +272,30 @@ export function useApi() {
     const q = programId ? `?program_id=${programId}` : ''
     const r = await fetch(`${API_BASE}/gui/detect/candidates${q}`); return await r.json()
   }, [])
-  const runDetection = useCallback(async (body: { engine: string; program_id?: number | null; kind?: string; authorized?: boolean; limit?: number; classes?: string[]; location?: string; param?: string; token?: string; discover?: boolean; profile_names?: string[]; identities?: string[] }) => {
+  const runDetection = useCallback(async (body: { engine: string; program_id?: number | null; kind?: string; authorized?: boolean; limit?: number; classes?: string[]; location?: string; param?: string; token?: string; discover?: boolean; profile_names?: string[]; identities?: string[]; scenario?: any }) => {
     const r = await fetch(`${API_BASE}/gui/detect/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
   }, [])
+  const getEvidence = useCallback(async (programId?: number | null, kind?: string) => {
+    const p = new URLSearchParams(); if (programId) p.set('program_id', String(programId)); if (kind) p.set('kind', kind)
+    const r = await fetch(`${API_BASE}/gui/evidence?${p}`); return await r.json()
+  }, [])
+  const getEvidenceItem = useCallback(async (id: number, programId?: number | null) => {
+    const q = programId ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/evidence/${id}${q}`); return await r.json()
+  }, [])
+  const getAttackPath = useCallback(async (programId?: number | null, limit = 200) => {
+    const q = programId ? `?program_id=${programId}&limit=${limit}` : `?limit=${limit}`
+    const r = await fetch(`${API_BASE}/gui/attackpath${q}`); return await r.json()
+  }, [])
+  const getAccuracy = useCallback(async (programId?: number | null) => {
+    const q = programId ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/accuracy${q}`); return await r.json()
+  }, [])
+  const runWorkflow = useCallback(async (programId?: number | null) => {
+    const r = await fetch(`${API_BASE}/gui/workflow/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ program_id: programId }) }); return await r.json()
+  }, [])
 
-  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection }
+  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow }
 }
 
 export function generateMockData(moduleId: string, subtabId: string): any[] {

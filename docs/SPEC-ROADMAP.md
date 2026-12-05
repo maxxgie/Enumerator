@@ -65,6 +65,21 @@ from 25 per instruction; 37+ chosen to avoid renumbering/overwriting existing 25
     `tests/test_cloud_business_logic.py` (2). ruff clean.
   - Status: **IMPLEMENTED (v1)**. Wired to Detection page (`cloud` engine).
 
+- **Spec 30 — Vulnerability Validation Engine** — IMPLEMENTED (v1, spec 12)
+  - `scanner/platform/vuln/validation.py`: `ValidationEngine` — reproduction,
+    request replay, response comparison, confidence scoring, false-positive
+    reduction, duplicate detection, promotion to confirmed findings.
+  - Wired: `GET /gui/validate`, `POST /gui/validate/run` (per-candidate), and
+    the Validation page. Referenced by 23/24/37.
+  - Status: **IMPLEMENTED (v1)**.
+
+- **Spec 26 — SSRF Detection and Validation** — IMPLEMENTED (v1)
+  - `scanner/platform/vuln/ssrf.py`: `SSRFEngine` — URL-param discovery,
+    canary substitution, scope/egress + metadata-host guards, out-of-band
+    callback confirmation with benign negative control.
+    `tests/test_ssrf.py` (4). ruff clean.
+  - Status: **IMPLEMENTED (v1)**. Wired to Detection page (`ssrf` engine).
+
 - **Spec 40 — Security Misconfiguration Lifecycle Integration** — IMPLEMENTED (commit `0f57d4c`).
 
 ## GUI integration (desktop app)
@@ -83,15 +98,33 @@ scanning engines are wired to the UI:
 - Real config (Settings schema), reports, live activity log dock with job
   progress, and program-scoped data throughout.
 
-- **Spec 25 — Cross Site Scripting Detection** — pending
-- **Spec 26 — SSRF Detection and Validation** — pending
-- **Spec 27 — Advanced API Security Testing** — pending
-- **Spec 28 — Business Logic Testing Assistance** — pending (superseded by Spec 38; keep for history)
-- **Spec 29 — Attack Path Intelligence Enhancement** — pending
-- **Spec 30 — Vulnerability Validation Engine** — pending (referenced by 23/24/37)
-- **Spec 31 — Evidence Quality Enhancement** — pending
-- **Spec 32 — Professional Security Findings** — pending
-- **Spec 33 — False Positive Reduction** — pending
-- **Spec 34 — Security Testing Workflow Integration** — pending
-- **Spec 35 — Advanced Reporting Improvements** — pending
-- **Spec 36 — Testing and Validation Framework** — pending
+- **Spec 25 — Cross Site Scripting Detection** — IMPLEMENTED (v1)
+  - `vuln_research.py` (XSS reflection/context) + `validation.py` (reproduction,
+    scoring). Wired to Detection page (`vuln` engine, `xss` class).
+- **Spec 27 — Advanced API Security Testing** — IMPLEMENTED (v1)
+  - `api_testing.py`: `ApiTestingEngine` discover/run_tests. Wired to Detection
+    page (`api` engine).
+- **Spec 28 — Business Logic Testing Assistance** — superseded by Spec 38 (history).
+- **Spec 29 — Attack Path Intelligence Enhancement** — IMPLEMENTED (v1)
+  - `scanner/platform/intel/attack_path.py`: `AttackPathEngine` correlates
+    findings/candidates into a ranked path graph. `tests/test_attack_path_workflow.py`.
+    Wired: `GET /gui/attackpath` + Attack Paths page.
+- **Spec 30 — Vulnerability Validation Engine** — IMPLEMENTED (v1, spec 12)
+  - `validation.py`; wired to Validation page and `POST /gui/validate/run`.
+- **Spec 31 — Evidence Quality Enhancement** — IMPLEMENTED (v1)
+  - `evidence.py`: `EvidenceStore` (add/list/show/verify/export). Wired:
+    `GET /gui/evidence`, `GET /gui/evidence/{id}` + Evidence page.
+- **Spec 32 — Professional Security Findings** — IMPLEMENTED (v1)
+  - `quality.py`: `SecurityQualityAudit`. Wired: `GET /gui/quality` + Quality page.
+- **Spec 33 — False Positive Reduction** — IMPLEMENTED (v1)
+  - `accuracy.py` (`AccuracyScorer`) + `quality.py` controls. Wired:
+    `GET /gui/accuracy` + Quality page controls panel.
+- **Spec 34 — Security Testing Workflow Integration** — IMPLEMENTED (v1)
+  - `scanner/platform/vuln/workflow.py`: `WorkflowEngine` (recon→detect→validate→
+    report) as a background job. Wired: `POST /gui/workflow/run` + Detection page
+    "Run Full Workflow".
+- **Spec 35 — Advanced Reporting Improvements** — IMPLEMENTED (v1)
+  - `reporting/report.py`, `reporting.py`, `web.py`. Wired: Reports page +
+    `/gui/reports`, `/gui/reports/generate`.
+- **Spec 36 — Testing and Validation Framework** — IMPLEMENTED (v1)
+  - `tests/` (unit + MockTransport) covering engines and GUI proxies.

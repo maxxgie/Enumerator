@@ -81,6 +81,7 @@ export const navigation: NavItem[] = [
     modules: [
       { id: 'security', label: 'Security Checks' },
       { id: 'detection', label: 'Detection' },
+      { id: 'attackpath', label: 'Attack Paths' },
       { id: 'validate', label: 'Validation' },
       { id: 'quality', label: 'Quality' },
       { id: 'claims', label: 'Claims' },
@@ -121,6 +122,7 @@ export const navigation: NavItem[] = [
     modules: [
       { id: 'integrations', label: 'Integrations' },
       { id: 'apikeys', label: 'API Keys' },
+      { id: 'evidence', label: 'Evidence' },
       { id: 'settings', label: 'Settings' }
     ]
   }
@@ -1546,6 +1548,32 @@ export const modules: Module[] = [
     nav: 'security',
     nav_label: 'Security',
     description: 'Run injection, access-control, API and auth detection engines.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'attackpath',
+    route: 'attackpath.html',
+    label: 'Attack Paths',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Correlated exploitation chains across findings and candidates.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: true,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'evidence',
+    route: 'evidence.html',
+    label: 'Evidence',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Stored evidence integrity and provenance.',
     primary_action: null,
     has_charts: false,
     has_graph: false,

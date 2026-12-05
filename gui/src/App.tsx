@@ -20,6 +20,8 @@ import { ClaimsScreen } from './components/ClaimsScreen'
 import { KbScreen } from './components/KbScreen'
 import { DetectionScreen } from './components/DetectionScreen'
 import { WorkersScreen } from './components/WorkersScreen'
+import { AttackPathScreen } from './components/AttackPathScreen'
+import { EvidenceScreen } from './components/EvidenceScreen'
 import { LoginDialog } from './components/LoginDialog'
 import { SetupDialog } from './components/SetupDialog'
 import { ProjectDialog } from './components/ProjectDialog'
@@ -153,6 +155,10 @@ function App() {
             <DetectionScreen refreshKey={refreshKey} />
           ) : moduleId === 'workers' ? (
             <WorkersScreen refreshKey={refreshKey} />
+          ) : moduleId === 'attackpath' ? (
+            <AttackPathScreen refreshKey={refreshKey} />
+          ) : moduleId === 'evidence' ? (
+            <EvidenceScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}

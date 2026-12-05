@@ -12,11 +12,12 @@ const ENGINES = [
   { id: 'api', label: 'API Security' },
   { id: 'auth', label: 'Auth / JWT' },
   { id: 'cloud', label: 'Cloud & Storage Exposure' },
+  { id: 'ssrf', label: 'SSRF (canary callback)' },
   { id: 'logic', label: 'Business Logic (scenario templates)' }
 ]
 
 export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { runDetection, getFindings, getVulnCandidates } = useApi()
+  const { runDetection, getFindings, getVulnCandidates, runWorkflow } = useApi()
   const { notify } = useNotifyStore()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const [engine, setEngine] = useState('vuln')
@@ -60,6 +61,15 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
     } catch (e: any) { notify('error', 'Detection', e?.message || 'Failed') } finally { setBusy(false) }
   }
 
+  const runFlow = async () => {
+    setBusy(true)
+    try {
+      const r = await runWorkflow(activeProgramId ?? undefined)
+      if (r?.status === 'ok') notify('info', 'Workflow', `Workflow queued (job #${r.job_id})`)
+      else notify('error', 'Workflow', r?.error || 'Failed')
+    } catch (e: any) { notify('error', 'Workflow', e?.message || 'Failed') } finally { setBusy(false) }
+  }
+
   return (
     <div>
       <PageHeader title="Detection" description="Run detection engines and review findings."
@@ -96,6 +106,7 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         </div>
         <div className="rowfoot" style={{ marginTop: 10, gap: 10 }}>
           <button className="primary" onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run Scan'}</button>
+          <button className="ghost" onClick={runFlow} disabled={busy}>Run Full Workflow</button>
           <label className="chk"><input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} /> Authorized</label>
         </div>
         {result && <pre className="jsont">{JSON.stringify(result, null, 2)}</pre>}
@@ -105,7 +116,7 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       <DataTable columns={[{ key: 'title', label: 'Title' }, { key: 'severity', label: 'Severity' }, { key: 'status', label: 'Status' }, { key: 'service', label: 'Service' }]} data={findings} loading={loading} />
 
       <div className="section-title">Vulnerability Candidates</div>
-      <DataTable columns={[{ key: 'id', label: 'ID' }, { key: 'vuln_class', label: 'Class' }, { key: 'status', label: 'Status' }, { key: 'location', label: 'Location' }]} data={candidates} loading={loading} />
+      <DataTable columns={[{ key: 'id', label: 'ID' }, { key: 'class', label: 'Class' }, { key: 'status', label: 'Status' }, { key: 'location', label: 'Location' }]} data={candidates} loading={loading} />
     </div>
   )
 }

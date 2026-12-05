@@ -25,7 +25,6 @@ from .platform.api.api import create_app
 from .platform.auth.auth import Auth
 from .platform.recon.recon_intel import ReconEngine
 
-
 # Shared queue control state for the in-process GUI worker. The React toolbar's
 # Pause/Resume/Cancel buttons flip these flags; the background worker loop below
 # honours them when consuming queued scan jobs.
@@ -388,7 +387,7 @@ def _normalize_rows(payload: Any) -> tuple[list, int]:
         for key in _ROWS_KEYS:
             value = payload.get(key)
             if isinstance(value, list):
-                total = value and len(value) or 0
+                total = (value and len(value)) or 0
                 if isinstance(payload.get("meta"), dict) and isinstance(
                         payload["meta"].get("total"), int):
                     total = payload["meta"]["total"]
@@ -441,6 +440,16 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             continue
         root = (job or {}).get("root")
         try:
+            if isinstance(root, str) and root.startswith("workflow:"):
+                from .platform.vuln import WorkflowEngine
+                wf_pid = int(root.split(":", 1)[1])
+                engine = WorkflowEngine.for_program(database, wf_pid)
+                result = await engine.run()
+                summary = {"total": len(result.get("stages", {}) or {}),
+                           "result": result}
+                await asyncio.to_thread(database.finish_job, job["id"], "done",
+                                        summary)
+                continue
             engine = ReconEngine.for_program(
                 database, default_program_id or 1)
             result = await engine.run(root, mode="passive")
@@ -448,7 +457,7 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                        "result": result}
             await asyncio.to_thread(database.finish_job, job["id"], "done",
                                     summary)
-        except Exception as exc:  # noqa: BLE001 - report any engine failure
+        except Exception as exc:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(database.finish_job, job["id"],
                                         "failed", {"error": str(exc)})
@@ -824,13 +833,13 @@ def create_gui_app(
         from .core.config import load_config
         try:
             cfg = load_config(config_path)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "config": cfg.model_dump()}
 
     @api_app.post("/gui/config")
     async def gui_config_post(request: Request):
-        from .core.config import validate_config, _deep_merge
+        from .core.config import _deep_merge, validate_config
         try:
             body = await request.json()
         except Exception:
@@ -887,7 +896,7 @@ def create_gui_app(
                 "report_meta": database.list_report_meta(limit=200),
                 "finding_reports": database.list_finding_reports(limit=200),
             }
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
 
     # --- Fingerprints (existing db fingerprint tables) --------------------
@@ -935,9 +944,16 @@ def create_gui_app(
     @api_app.post("/gui/detect/run")
     async def gui_detect_run(request: Request):
         import inspect as _inspect
-        from .platform.vuln import (AccessTestingEngine, ApiTestingEngine,
-                                    AuthSecurityEngine, BusinessLogicEngine,
-                                    CloudStorageEngine, VulnResearchEngine)
+
+        from .platform.vuln import (
+            AccessTestingEngine,
+            ApiTestingEngine,
+            AuthSecurityEngine,
+            BusinessLogicEngine,
+            CloudStorageEngine,
+            SSRFEngine,
+            VulnResearchEngine,
+        )
 
         async def _call(fn, *a, **kw):
             if _inspect.iscoroutinefunction(fn):
@@ -993,11 +1009,81 @@ def create_gui_app(
                     result = {"templates": templates}
                 else:
                     result = await _call(engine.run, scenario, authorized)
+            elif engine_name == "ssrf":
+                engine = SSRFEngine.for_program(database, int(pid))
+                location = body.get("location")
+                if location:
+                    result = await _call(engine.validate,
+                        {"name": body.get("param") or "url",
+                         "location": str(location), "method": "GET"})
+                else:
+                    result = {"targets": await _call(engine.discover, limit)}
             else:
                 return {"status": "error", "error": f"unknown engine: {engine_name}"}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "engine": engine_name, "result": result}
+
+    # --- Evidence quality (existing EvidenceStore) ------------------------
+    @api_app.get("/gui/evidence")
+    async def gui_evidence(program_id: int | None = None,
+                           kind: str | None = None):
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "ok", "evidence": []}
+        from .platform.vuln import EvidenceStore
+        store = EvidenceStore.for_program(database, int(pid))
+        rows = await asyncio.to_thread(store.list, kind, None, 200)
+        return {"status": "ok", "evidence": rows}
+
+    @api_app.get("/gui/evidence/{evidence_id}")
+    async def gui_evidence_show(evidence_id: int,
+                                program_id: int | None = None):
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "error", "error": "program_id required"}
+        from .platform.vuln import EvidenceStore
+        store = EvidenceStore.for_program(database, int(pid))
+        row = await asyncio.to_thread(store.show, int(evidence_id))
+        return {"status": "ok", "evidence": row}
+
+    # --- Attack path intelligence (existing findings/candidates) ----------
+    @api_app.get("/gui/attackpath")
+    async def gui_attackpath(program_id: int | None = None,
+                             limit: int = 200):
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "ok", "nodes": [], "edges": [], "paths": []}
+        from .platform.intel import AttackPathEngine
+        engine = AttackPathEngine.for_program(database, int(pid))
+        result = await asyncio.to_thread(engine.build, limit)
+        return {"status": "ok", **result}
+
+    # --- Accuracy / false-positive reduction ------------------------------
+    @api_app.get("/gui/accuracy")
+    async def gui_accuracy(program_id: int | None = None):
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "ok", "controls": []}
+        from .platform.vuln import SecurityQualityAudit
+        audit = SecurityQualityAudit.for_program(database, int(pid))
+        result = await asyncio.to_thread(audit.run)
+        return {"status": "ok", **result}
+
+    # --- Workflow integration (recon->detect->validate->report) -----------
+    @api_app.post("/gui/workflow/run")
+    async def gui_workflow_run(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        pid = body.get("program_id") or default_program_id
+        if pid is None:
+            return {"status": "error", "error": "program_id required"}
+        root = database.enqueue_job(f"workflow:{int(pid)}")
+        return {"status": "ok", "background": True, "job_id": root}
 
     # --- Claims (takeover proof, existing ClaimStore/ClaimVerifier) -------
     def _claim_store():
@@ -1038,7 +1124,7 @@ def create_gui_app(
             return {"claim": claim.__dict__, "instructions": verifier.instructions(claim)}
         try:
             return {"status": "ok", **await asyncio.to_thread(_init)}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
 
     @api_app.post("/gui/claims/verify")
@@ -1062,7 +1148,7 @@ def create_gui_app(
             return claim.__dict__
         try:
             return {"status": "ok", "claim": await _verify()}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
 
     # --- Validate (existing ValidationEngine) -----------------------------
@@ -1075,7 +1161,7 @@ def create_gui_app(
         try:
             engine = ValidationEngine.for_program(database, pid)
             result = await asyncio.to_thread(engine.validate_run, None, status)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc), "candidates": []}
         return {"status": "ok", "candidates": result}
 
@@ -1095,7 +1181,7 @@ def create_gui_app(
         try:
             engine = ValidationEngine.for_program(database, int(pid))
             result = await asyncio.to_thread(engine.validate_candidate, int(cid))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "result": result}
 
@@ -1111,7 +1197,7 @@ def create_gui_app(
                 entries = await asyncio.to_thread(store.search, q, kind, tag, pid)
             else:
                 entries = await asyncio.to_thread(store.list, kind, tag, pid)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc), "kb": []}
         return {"status": "ok", "kb": entries}
 
@@ -1132,7 +1218,7 @@ def create_gui_app(
                 tags=body.get("tags") or [], program_id=body.get("program_id"),
                 finding_id=body.get("finding_id"), asset_id=body.get("asset_id"),
                 evidence_id=body.get("evidence_id"))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "kb": entry}
 
@@ -1148,7 +1234,7 @@ def create_gui_app(
                 result = await asyncio.to_thread(engine.trend, pid, metric, start, end)
             else:
                 result = await asyncio.to_thread(engine.summary, pid, start, end)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "analytics": result}
 
@@ -1162,7 +1248,7 @@ def create_gui_app(
             cfg = load_config(config_path)
             audit = SecurityQualityAudit.for_program(database, pid, cfg)
             result = await asyncio.to_thread(audit.run)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "quality": result}
 
@@ -1192,7 +1278,7 @@ def create_gui_app(
         expires_at = body.get("expires_at") or None
         try:
             key = await asyncio.to_thread(auth.create_api_key, username, scopes, expires_at)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "key": key, "key_prefix": key[:12],
                 "username": username, "scopes": scopes or ["*"]}
@@ -1210,7 +1296,7 @@ def create_gui_app(
             return {"status": "error", "error": "key_prefix required"}
         try:
             await asyncio.to_thread(database.revoke_api_key, prefix)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "key_prefix": prefix}
 
@@ -1244,7 +1330,7 @@ def create_gui_app(
             return {"status": "error", "error": f"unknown report kind: {kind}"}
         try:
             paths = await asyncio.to_thread(fn, database, program_id)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         # Record generated files so they appear in the reports list.
         try:
@@ -1416,7 +1502,7 @@ def create_gui_app(
                 body.get("payload") or {},
                 body.get("next_run"),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "id": sid, "name": name}
 
@@ -1426,7 +1512,7 @@ def create_gui_app(
         try:
             results = await asyncio.to_thread(run_due, database,
                                               _schedule_runner)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "runs": results}
 

@@ -906,6 +906,99 @@ def create_gui_app(
             favicons = []
         return {"status": "ok", "services": services, "favicons": favicons}
 
+    # --- Detection / scanning engines (existing vuln engines) -------------
+    @api_app.get("/gui/detect/findings")
+    async def gui_detect_findings(program_id: int | None = None,
+                                  severity: str | None = None,
+                                  status: str | None = None):
+        pid = program_id or default_program_id
+        try:
+            rows = await asyncio.to_thread(
+                database.list_findings, 200, 0, severity, status, None, pid)
+        except Exception:
+            rows = []
+        return {"status": "ok", "findings": rows}
+
+    @api_app.get("/gui/detect/candidates")
+    async def gui_detect_candidates(program_id: int | None = None,
+                                    vuln_class: str | None = None):
+        pid = program_id or default_program_id
+        if pid is None:
+            return {"status": "ok", "candidates": []}
+        try:
+            rows = await asyncio.to_thread(
+                database.list_vuln_candidates, pid, vuln_class, None, 200)
+        except Exception:
+            rows = []
+        return {"status": "ok", "candidates": rows}
+
+    @api_app.post("/gui/detect/run")
+    async def gui_detect_run(request: Request):
+        import inspect as _inspect
+        from .platform.vuln import (AccessTestingEngine, ApiTestingEngine,
+                                    AuthSecurityEngine, BusinessLogicEngine,
+                                    CloudStorageEngine, VulnResearchEngine)
+
+        async def _call(fn, *a, **kw):
+            if _inspect.iscoroutinefunction(fn):
+                return await fn(*a, **kw)
+            return await asyncio.to_thread(fn, *a, **kw)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        engine_name = (body.get("engine") or "").lower()
+        pid = body.get("program_id") or default_program_id
+        if not engine_name or pid is None:
+            return {"status": "error", "error": "engine and program_id required"}
+        limit = int(body.get("limit") or 100)
+        authorized = bool(body.get("authorized"))
+        try:
+            if engine_name == "vuln":
+                engine = VulnResearchEngine.for_program(database, int(pid))
+                classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe"))
+                if body.get("location"):
+                    result = await _call(engine.audit, str(body["location"]), param=body.get("param"), classes=classes)
+                else:
+                    result = await _call(engine.audit_discovered, classes=classes, limit=limit)
+            elif engine_name == "access":
+                engine = AccessTestingEngine.for_program(database, int(pid))
+                result = await _call(engine.run_tests,
+                    str(body.get("kind") or "idor"), body.get("endpoint_ids"),
+                    limit, authorized, body.get("profile_names"))
+            elif engine_name == "api":
+                engine = ApiTestingEngine.for_program(database, int(pid))
+                if body.get("discover"):
+                    result = await _call(engine.discover, None, limit)
+                else:
+                    result = await _call(engine.run_tests,
+                        str(body.get("kind") or "authz"), body.get("endpoint_ids"),
+                        limit, authorized, body.get("identities"))
+            elif engine_name == "auth":
+                engine = AuthSecurityEngine.for_program(database, int(pid))
+                token = body.get("token")
+                if not token:
+                    return {"status": "error", "error": "token required for auth"}
+                result = await _call(engine.analyze_jwt, str(token), body.get("secret"))
+            elif engine_name == "cloud":
+                engine = CloudStorageEngine.for_program(database, int(pid))
+                result = await _call(engine.run, limit, True)
+            elif engine_name == "logic":
+                engine = BusinessLogicEngine.for_program(database, int(pid))
+                scenario = body.get("scenario")
+                if not scenario:
+                    templates = await _call(engine.discover_templates, limit)
+                    result = {"templates": templates}
+                else:
+                    result = await _call(engine.run, scenario, authorized)
+            else:
+                return {"status": "error", "error": f"unknown engine: {engine_name}"}
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "engine": engine_name, "result": result}
+
     # --- Claims (takeover proof, existing ClaimStore/ClaimVerifier) -------
     def _claim_store():
         from .core.config import load_config

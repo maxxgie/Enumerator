@@ -38,6 +38,9 @@ MASK = "\u2026masked\u2026"
 _BODY_LOCATIONS = {"body", "json", "xml", "form", "urlencoded"}
 _HEADER_LOCATIONS = {"header", "cookie"}
 
+# Cloud/instance metadata endpoints that must never be reached by any engine.
+META_HOSTS = ("169.254.169.254", "metadata.google.internal", "100.100.100.200")
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()

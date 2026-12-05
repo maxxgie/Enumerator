@@ -18,6 +18,8 @@ import { ValidateScreen } from './components/ValidateScreen'
 import { QualityScreen } from './components/QualityScreen'
 import { ClaimsScreen } from './components/ClaimsScreen'
 import { KbScreen } from './components/KbScreen'
+import { DetectionScreen } from './components/DetectionScreen'
+import { WorkersScreen } from './components/WorkersScreen'
 import { LoginDialog } from './components/LoginDialog'
 import { SetupDialog } from './components/SetupDialog'
 import { ProjectDialog } from './components/ProjectDialog'
@@ -147,6 +149,10 @@ function App() {
             <ClaimsScreen refreshKey={refreshKey} />
           ) : moduleId === 'kb' ? (
             <KbScreen refreshKey={refreshKey} />
+          ) : moduleId === 'detection' ? (
+            <DetectionScreen refreshKey={refreshKey} />
+          ) : moduleId === 'workers' ? (
+            <WorkersScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}

@@ -264,7 +264,19 @@ export function useApi() {
     const r = await fetch(`${API_BASE}/gui/fingerprints${s ? '?' + s : ''}`); return await r.json()
   }, [])
 
-  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints }
+  const getFindings = useCallback(async (programId?: number | null) => {
+    const q = programId ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/detect/findings${q}`); return await r.json()
+  }, [])
+  const getVulnCandidates = useCallback(async (programId?: number | null) => {
+    const q = programId ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/detect/candidates${q}`); return await r.json()
+  }, [])
+  const runDetection = useCallback(async (body: { engine: string; program_id?: number | null; kind?: string; authorized?: boolean; limit?: number; classes?: string[]; location?: string; param?: string; token?: string; discover?: boolean; profile_names?: string[]; identities?: string[] }) => {
+    const r = await fetch(`${API_BASE}/gui/detect/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
+  }, [])
+
+  return { fetchModuleData, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection }
 }
 
 export function generateMockData(moduleId: string, subtabId: string): any[] {

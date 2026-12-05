@@ -51,9 +51,37 @@ from 25 per instruction; 37+ chosen to avoid renumbering/overwriting existing 25
     validation standard, correlation. `tests/test_vuln_lifecycle.py` (6). ruff clean.
   - Status: **IMPLEMENTED (v1)**. Consumed by 23/24 next.
 
-- **Spec 38 — Business Logic Testing (Human-Assisted)** — DRAFT (not started).
-- **Spec 39 — Cloud & Storage Exposure Testing** — DRAFT (not started).
-- **Spec 40 — Security Misconfiguration Lifecycle Integration** — DRAFT (not started).
+- **Spec 38 — Business Logic Testing (Human-Assisted)** — IMPLEMENTED (v1)
+  - `scanner/platform/vuln/business_logic.py`: `BusinessLogicEngine` — template
+    discovery from discovered parameters, baseline-vs-tampered replay with
+    assertion evaluation, negative control + differential, state-changing opt-in.
+    `tests/test_cloud_business_logic.py` (3). ruff clean.
+  - Status: **IMPLEMENTED (v1)**. Wired to Detection page (`logic` engine).
+
+- **Spec 39 — Cloud & Storage Exposure Testing** — IMPLEMENTED (v1)
+  - `scanner/platform/vuln/cloud_storage.py`: `CloudStorageEngine` — passive
+    discovery from JS endpoints/secrets/intel, egress+scope guard, public-listing
+    detection with negative control + differential, metadata-host block.
+    `tests/test_cloud_business_logic.py` (2). ruff clean.
+  - Status: **IMPLEMENTED (v1)**. Wired to Detection page (`cloud` engine).
+
+- **Spec 40 — Security Misconfiguration Lifecycle Integration** — IMPLEMENTED (commit `0f57d4c`).
+
+## GUI integration (desktop app)
+
+The React/Vite GUI now calls existing backend services directly (same-origin
+REST + background jobs); the CLI remains the backend reference. Detection and
+scanning engines are wired to the UI:
+
+- **Detection page** (`/security/detection`) runs `VulnResearchEngine`
+  (injection), `AccessTestingEngine` (IDOR/BOLA), `ApiTestingEngine`,
+  `AuthSecurityEngine` (JWT), `CloudStorageEngine` (cloud/storage), and
+  `BusinessLogicEngine` (logic templates), and shows live Findings +
+  Vulnerability Candidates.
+- Dedicated pages: Tasks, Workers, API Keys, Analytics, Fingerprints,
+  Validation, Quality, Claims, Knowledge Base, Reports, History.
+- Real config (Settings schema), reports, live activity log dock with job
+  progress, and program-scoped data throughout.
 
 - **Spec 25 — Cross Site Scripting Detection** — pending
 - **Spec 26 — SSRF Detection and Validation** — pending

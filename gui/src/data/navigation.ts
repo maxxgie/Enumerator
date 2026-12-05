@@ -80,6 +80,7 @@ export const navigation: NavItem[] = [
     label: 'Security',
     modules: [
       { id: 'security', label: 'Security Checks' },
+      { id: 'detection', label: 'Detection' },
       { id: 'validate', label: 'Validation' },
       { id: 'quality', label: 'Quality' },
       { id: 'claims', label: 'Claims' },
@@ -1532,6 +1533,19 @@ export const modules: Module[] = [
     nav: 'recon',
     nav_label: 'Recon',
     description: 'Service and favicon fingerprint matches.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'detection',
+    route: 'detection.html',
+    label: 'Detection',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Run injection, access-control, API and auth detection engines.',
     primary_action: null,
     has_charts: false,
     has_graph: false,

@@ -118,7 +118,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       if (res?.status === 'ok' && res.background && res.job_id != null) {
         notify('info', module.primary_action, `${module.label}: ${module.primary_action} queued (job #${res.job_id})`)
         const final = await pollJob(res.job_id)
-        if (final === 'completed') {
+        if (final === 'completed' || final === 'done') {
           notify('success', module.primary_action, `${module.label}: ${module.primary_action} completed for ${activeProgramName || 'project'}`)
         } else if (final === 'failed') {
           notify('error', module.primary_action, `${module.label}: ${module.primary_action} failed`)
@@ -142,7 +142,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
 
   // Poll a background job until it reaches a terminal state.
   const pollJob = async (jobId: number): Promise<string> => {
-    const terminal = ['completed', 'failed', 'cancelled']
+    const terminal = ['done', 'completed', 'failed', 'cancelled']
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 2000))
       try {

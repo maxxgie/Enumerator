@@ -35,6 +35,7 @@ export const navigation: NavItem[] = [
     label: 'Dashboard',
     modules: [
       { id: 'dashboard', label: 'Dashboard' },
+      { id: 'pipeline', label: 'Pipeline' },
       { id: 'analytics', label: 'Analytics' }
     ]
   },
@@ -113,6 +114,7 @@ export const navigation: NavItem[] = [
     modules: [
       { id: 'workflows', label: 'Workflows' },
       { id: 'tasks', label: 'Tasks' },
+      { id: 'schedule', label: 'Schedule' },
       { id: 'workers', label: 'Workers' }
     ]
   },
@@ -1479,6 +1481,32 @@ export const modules: Module[] = [
     ]
   },
   {
+    id: 'schedule',
+    route: 'schedule.html',
+    label: 'Schedule',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Scheduled (cron) task definitions. Create schedules and run due jobs now.',
+    primary_action: 'New Schedule',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'list',
+        label: 'Schedules',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: 'Name' },
+          { key: 'cron', label: 'Cron' },
+          { key: 'task_name', label: 'Task' },
+          { key: 'next_run', label: 'Next Run' },
+          { key: 'enabled', label: 'Enabled' }
+        ]
+      }
+    ]
+  },
+  {
     id: 'integrations',
     route: 'integrations.html',
     label: 'Integrations',
@@ -1575,6 +1603,19 @@ export const modules: Module[] = [
     nav_label: 'System',
     description: 'Stored evidence integrity and provenance.',
     primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'pipeline',
+    route: 'pipeline.html',
+    label: 'Pipeline',
+    nav: 'overview',
+    nav_label: 'Dashboard',
+    description: 'End-to-end bug-finding workflow, executed sequentially on the task queue.',
+    primary_action: 'Run Full Pipeline',
     has_charts: false,
     has_graph: false,
     metrics: [],

@@ -31,6 +31,10 @@ def _module(module_id: str, label: str, group: str, description: str,
 
 MODULES: list[dict] = [
     _module("dashboard", "Dashboard", "Overview", "Live program posture and queue state."),
+    _module("pipeline", "Pipeline", "Overview",
+            "End-to-end bug-finding workflow: discover, map, detect, correlate, score, report.",
+            {"kind": "pipeline", "stages": ["recon", "intelligence", "security"],
+             "label": "Run Full Pipeline"}),
     _module("target", "Target", "Engagement", "Program, scope rules and target inventory.",
             {"kind": "workflow", "modules": ["recon"], "label": "Run Recon"}),
     _module("recon", "Recon", "Collection", "Passive and active reconnaissance results.",
@@ -101,6 +105,10 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
     _module("assets", "Assets", "Correlation", "Asset inventory and relationships.",
             {"kind": "workflow", "modules": ["intelligence"], "label": "Run Correlation"}),
     _module("workers", "Workers", "Operations", "Worker nodes and queue tasks."),
+    _module("tasks", "Tasks", "Operations", "Queued tasks and dispatched jobs."),
+    _module("workflows", "Workflows", "Automation", "Workflow modules and their last run state.",
+            {"kind": "workflow", "label": "Run Workflow"}),
+    _module("integrations", "Integrations", "System", "Slack, Jira, GitHub and webhook delivery status."),
     _module("settings", "Settings", "Operations", "Runtime configuration and RBAC."),
 ]
 
@@ -202,17 +210,14 @@ def _status(db, module_id: str) -> dict:
 
 def _evidence(db, pid: int | None) -> list[dict]:
     rows: list[dict] = []
-    for item in db.list_security_evidence(limit=500):
+    for item in db.list_security_evidence(limit=500, program_id=pid):
         rows.append({"kind": "security", "asset": item.get("asset", ""),
                      "detail": item.get("description", ""),
                      "source": item.get("source", "security"),
                      "created_at": item.get("created_at", ""),
                      "raw": item.get("raw_data", "")[:2000]})
-    for finding in db.list_findings(limit=1000):
-        if pid and finding.get("program_id") not in (None, pid):
-            continue
-        if finding.get("evidence"):
-            rows.append({"kind": "finding", "asset": finding.get("subdomain", ""),
+    for finding in db.list_findings(limit=1000, program_id=pid):
+        rows.append({"kind": "finding", "asset": finding.get("subdomain", ""),
                          "detail": finding.get("evidence", "")[:2000],
                          "source": "finding", "created_at": finding.get("created_at", ""),
                          "raw": finding.get("evidence", "")[:2000]})
@@ -249,9 +254,9 @@ def _base(module_id: str, db, pid, cfg, scope: str | None) -> dict:
     }
 
 
-def _security_rows(db, check: str | None = None) -> tuple[list[dict], list[dict]]:
-    evidence = db.list_security_evidence(limit=1000)
-    findings = db.list_security_findings(limit=1000)
+def _security_rows(db, pid: int | None, check: str | None = None) -> tuple[list[dict], list[dict]]:
+    evidence = db.list_security_evidence(limit=1000, program_id=pid)
+    findings = db.list_security_findings(limit=1000, program_id=pid)
     if check:
         evidence = [e for e in evidence if e.get("check_name") == check]
         findings = [f for f in findings if check in str(f.get("title", "")).lower()
@@ -268,7 +273,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
 
     if module_id == "dashboard":
         dict(db.stats())
-        findings = _filter(db.list_findings(limit=5000), s)
+        findings = _filter(db.list_findings(limit=5000, program_id=pid), s)
         out["cards"] = [
             {"label": "Assets", "value": len(_filter(_program_rows(db, pid, "list_targets", limit=5000), s))},
             {"label": "Findings", "value": len(findings)},
@@ -283,6 +288,36 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("tasks", "Queue",
                     [["id", "ID"], ["name", "Task"], ["status", "Status"], ["queue", "Queue"]],
                     db.list_tasks(limit=20)),
+        ]
+        return out
+
+    if module_id == "pipeline":
+        findings = db.list_findings(limit=5000, program_id=pid) if pid else []
+        targets = _program_rows(db, pid, "list_targets", limit=5000)
+        reports = db.list_reports(limit=50, program_id=pid) if pid else []
+        stages = [
+            ("discover", "Discover Assets", "recon", "workflow", len(targets)),
+            ("map", "Map Tech / APIs / Params", "intelligence", "workflow", 0),
+            ("detect", "Detect Weaknesses", "security", "workflow", len(findings)),
+            ("correlate", "Correlate Evidence", "intelligence", "workflow", 0),
+            ("score", "Confidence Scoring", "security", "workflow", len(findings)),
+            ("report", "Professional Report", "reports", "report", len(reports)),
+            ("lifecycle", "Vulnerability Lifecycle", "claims", "manual", 0),
+            ("verify", "Verify Before Reporting", "validate", "manual", 0),
+        ]
+        rows = [{"stage": s[0], "capability": s[1], "module": s[2], "mode": s[3],
+                 "records": s[4]} for s in stages]
+        out["cards"] = [
+            {"label": "Stages", "value": len(stages)},
+            {"label": "Targets", "value": len(targets)},
+            {"label": "Findings", "value": len(findings)},
+            {"label": "Reports", "value": len(reports)},
+        ]
+        out["subtabs"] = [
+            _subtab("stages", "Pipeline Stages",
+                    [["stage", "Stage"], ["capability", "Capability"],
+                     ["module", "Module"], ["mode", "Mode"], ["records", "Records"]],
+                    rows),
         ]
         return out
 
@@ -327,7 +362,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         apis = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
         tech = _filter(_program_rows(db, pid, "list_technology_stacks", limit=3000), s)
         relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
-        findings = _filter(db.list_findings(limit=5000), s)
+        findings = _filter(db.list_findings(limit=5000, program_id=pid), s)
         out["subtabs"] = [
             _subtab("domains", "Domains", [["value", "Domain"], ["type", "Type"], ["criticality", "Criticality"]],
                     [t for t in targets if t.get("type") == "domain"]),
@@ -360,7 +395,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         subs = [x for x in db.list_subdomains(limit=5000)
                 if "takeover" in str(x.get("service", "")).lower()
                 or "vulnerable" in str(x.get("status", "")).lower()]
-        findings = [f for f in db.list_findings(limit=5000)
+        findings = [f for f in db.list_findings(limit=5000, program_id=pid)
                     if "takeover" in str(f.get("title", "")).lower()
                     or "takeover" in str(f.get("service", "")).lower()]
         subs = _filter(subs, s)
@@ -574,7 +609,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
     if module_id in ("security", "auth", "authz", "misconfig", "disclosure",
                      "headers", "tls", "csp", "cors"):
         check = None if module_id == "security" else module_id
-        evidence, findings = _security_rows(db, check)
+        evidence, findings = _security_rows(db, pid, check)
         evidence = _filter(evidence, s)
         findings = _filter(findings, s)
         out["subtabs"] = [
@@ -608,7 +643,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         return out
 
     if module_id == "findings":
-        rows = _filter(db.list_findings(limit=5000), s)
+        rows = _filter(db.list_findings(limit=5000, program_id=pid), s)
         out["subtabs"] = [_subtab("findings", "Findings",
             [["id", "ID"], ["subdomain", "Asset"], ["service", "Service"], ["severity", "Severity"],
              ["confidence", "Confidence"], ["status", "Status"], ["assignee", "Assignee"],
@@ -623,7 +658,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         return out
 
     if module_id == "reports":
-        reports = db.list_reports(limit=500)
+        reports = db.list_reports(limit=500, program_id=pid)
         out["subtabs"] = [_subtab("reports", "Reports",
             [["id", "ID"], ["scan_id", "Scan"], ["format", "Format"], ["path", "Path"], ["created_at", "Created"]], reports)]
         return out
@@ -648,6 +683,62 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                     [{"key": k, "value": str(v)} for k, v in data.items()]),
             _subtab("roles", "Roles", [["name", "Role"], ["permissions", "Permissions"]],
                     [{"name": r["name"], "permissions": ", ".join(r.get("permissions") or [])} for r in db.list_roles()]),
+        ]
+        return out
+
+    if module_id == "tasks":
+        tasks = db.list_tasks(limit=500)
+        jobs = db.list_jobs(limit=200)
+        out["cards"] = [
+            {"label": "Queued", "value": sum(1 for t in tasks if t.get("status") == "queued")},
+            {"label": "Running", "value": sum(1 for t in tasks if t.get("status") == "running")},
+            {"label": "Failed", "value": sum(1 for t in tasks if t.get("status") == "failed")},
+            {"label": "Jobs", "value": len(jobs)},
+        ]
+        out["subtabs"] = [
+            _subtab("tasks", "Tasks",
+                    [["id", "ID"], ["name", "Task"], ["queue", "Queue"],
+                     ["status", "Status"], ["attempts", "Attempts"],
+                     ["worker", "Worker"], ["updated_at", "Updated"]], tasks),
+            _subtab("jobs", "Jobs",
+                    [["id", "ID"], ["root", "Target"], ["status", "Status"],
+                     ["worker", "Worker"], ["updated_at", "Updated"]], jobs),
+        ]
+        return out
+    if module_id == "workflows":
+        from ..workflow.engine import module_names
+        states = db.workflow_states()
+        if pid:
+            states = [s for s in states
+                      if str(s.get("program_id")) == str(pid)]
+        out["subtabs"] = [
+            _subtab("states", "Run States",
+                    [["module", "Module"], ["root", "Target"],
+                     ["status", "Status"], ["finished_at", "Finished"]],
+                    states, "No workflow modules have run yet."),
+            _subtab("modules", "Modules", [["name", "Module"]],
+                    [{"name": name} for name in module_names()],
+                    "No workflow modules registered."),
+        ]
+        return out
+    if module_id == "integrations":
+        data = cfg.model_dump() if isinstance(cfg, Config) else (cfg or {})
+        settings = data.get("settings", {}) or {}
+        integ = settings.get("integrations", {}) or {}
+        keys = [("slack_webhook", "Slack"), ("jira_base", "Jira"),
+                ("jira_token", "Jira token"), ("github_repo", "GitHub"),
+                ("github_token", "GitHub token"), ("splunk_hec", "Splunk HEC")]
+        rows = [{"name": label, "key": key,
+                 "configured": "configured" if integ.get(key) else "not configured"}
+                for key, label in keys]
+        out["subtabs"] = [
+            _subtab("integrations", "Integrations",
+                    [["name", "Integration"], ["key", "Setting"],
+                     ["configured", "State"]], rows,
+                    "No integrations configured."),
+            _subtab("notifications", "Notifications",
+                    [["id", "ID"], ["channel", "Channel"], ["created_at", "Created"]],
+                    db.list_notifications(limit=200)),
         ]
         return out
 

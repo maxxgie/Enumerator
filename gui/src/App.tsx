@@ -11,6 +11,8 @@ import { ModuleScreen } from './components/ModuleScreen'
 import SettingsScreen from './components/SettingsScreen'
 import { ReportsScreen } from './components/ReportsScreen'
 import { TasksScreen } from './components/TasksScreen'
+import { ScheduleScreen } from './components/ScheduleScreen'
+import { IntegrationsScreen } from './components/IntegrationsScreen'
 import { ApiKeysScreen } from './components/ApiKeysScreen'
 import { AnalyticsScreen } from './components/AnalyticsScreen'
 import { FingerprintsScreen } from './components/FingerprintsScreen'
@@ -23,7 +25,7 @@ import { WorkersScreen } from './components/WorkersScreen'
 import { AttackPathScreen } from './components/AttackPathScreen'
 import { EvidenceScreen } from './components/EvidenceScreen'
 import { LoginDialog } from './components/LoginDialog'
-import { SetupDialog } from './components/SetupDialog'
+import { PipelineScreen } from './components/PipelineScreen'
 import { ProjectDialog } from './components/ProjectDialog'
 import { GlobalSearch } from './components/GlobalSearch'
 import { Notifications, Toasts } from './components/Notifications'
@@ -35,24 +37,42 @@ import { useApi } from './hooks/useApi'
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 
 function App() {
-  const { user, theme, setTheme, initialize, activeProgramId, activeProgramName, setActiveProgram } = useAppStore()
-  const { listPrograms, runModuleAction, queueControl, exportProgram } = useApi()
+  const { user, theme, setTheme, setUser, activeProgramId, activeProgramName, setActiveProgram } = useAppStore()
+  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, me, logout } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
   const navigate = useNavigate()
-  const [setupComplete, setSetupComplete] = useState(() => localStorage.getItem('setupComplete') === 'true')
   const [programs, setPrograms] = useState<any[]>([])
   const [showProjectDialog, setShowProjectDialog] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
+  // Status bar values come from the dashboard module's live cards.
+  useEffect(() => {
+    if (activeProgramId == null) return
+    let cancelled = false
+    fetchModuleMeta('dashboard', activeProgramId).then((m: any) => {
+      if (cancelled) return
+      const cards: Array<{ label: string; value: any }> = Array.isArray(m?.cards) ? m.cards : []
+      const pick = (label: string) => Number(cards.find((c) => c.label === label)?.value ?? 0)
+      setStatus({
+        state: m?.status?.state || 'idle',
+        queue: pick('Queued'),
+        workers: pick('Workers'),
+        findingsOpen: pick('Open')
+      })
+    })
+    return () => { cancelled = true }
+  }, [activeProgramId, refreshKey, fetchModuleMeta])
 
   useEffect(() => {
-    initialize()
     const savedTheme = localStorage.getItem('theme') || 'light'
     setTheme(savedTheme as 'light' | 'dark')
     document.body.dataset.theme = savedTheme
-  }, [initialize, setTheme])
+    // The server cookie is the source of truth; a stale localStorage user is ignored.
+    me().then((u) => setUser(u))
+  }, [setTheme, setUser, me])
 
   useEffect(() => {
     document.body.dataset.theme = theme
@@ -98,11 +118,6 @@ function App() {
     return <LoginDialog onLogin={handleLogin} />
   }
 
-  const isFirstRun = !setupComplete
-  if (isFirstRun) {
-    return <SetupDialog onComplete={handleSetupComplete} />
-  }
-
   return (
     <div className="frame" role="application">
       <TitleBar
@@ -133,10 +148,16 @@ function App() {
         <main className="content" role="main">
           {moduleId === 'settings' ? (
             <SettingsScreen subtabId={subtabId} />
+          ) : moduleId === 'pipeline' ? (
+            <PipelineScreen refreshKey={refreshKey} />
           ) : moduleId === 'reports' ? (
             <ReportsScreen refreshKey={refreshKey} />
           ) : moduleId === 'tasks' ? (
             <TasksScreen refreshKey={refreshKey} />
+          ) : moduleId === 'schedule' ? (
+            <ScheduleScreen refreshKey={refreshKey} />
+          ) : moduleId === 'integrations' ? (
+            <IntegrationsScreen refreshKey={refreshKey} />
           ) : moduleId === 'apikeys' ? (
             <ApiKeysScreen refreshKey={refreshKey} />
           ) : moduleId === 'analytics' ? (
@@ -171,11 +192,11 @@ function App() {
       </div>
       <LogDock />
       <StatusBar
-        state="idle"
-        queue={0}
-        workers={4}
+        state={status.state as 'running' | 'idle' | 'paused' | 'done'}
+        queue={status.queue}
+        workers={status.workers}
         scopeCount={scopeCount}
-        findingsOpen={0}
+        findingsOpen={status.findingsOpen}
         modulePath={`${mainTab?.label || 'Dashboard'} › ${module?.label || 'Dashboard'}`}
         schemaVersion={32}
       />
@@ -194,11 +215,6 @@ function App() {
 
   function handleLogin(userData: { name: string; role: string }) {
     useAppStore.getState().setUser(userData)
-  }
-
-  function handleSetupComplete() {
-    localStorage.setItem('setupComplete', 'true')
-    setSetupComplete(true)
   }
 
   function handleProjectCreated(pid: number | null, name: string) {
@@ -225,6 +241,8 @@ function App() {
 
   async function handleToolbarAction(action: string) {
     if (action === 'logout') {
+      await logout()
+      localStorage.removeItem('user')
       useAppStore.getState().setUser(null)
       return
     }

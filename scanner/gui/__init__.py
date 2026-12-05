@@ -1,5 +1,11 @@
-"""Local operations GUI for the attack-surface platform."""
+"""GUI data and execution layer for the React workstation.
 
-from .app import create_gui_app, serve
+The single user-facing GUI is the React SPA served by :mod:`scanner.gui_server`
+(``python -m scanner.main gui``). This package holds the registry
+(:mod:`scanner.gui.workspace`) and the shared module executor
+(:mod:`scanner.gui.module_runner`) that both the API and any future surface use.
+"""
 
-__all__ = ["create_gui_app", "serve"]
+from . import module_runner, workspace
+
+__all__ = ["module_runner", "workspace"]

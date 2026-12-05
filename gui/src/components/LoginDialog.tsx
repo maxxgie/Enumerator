@@ -1,21 +1,36 @@
 import React, { useState } from 'react'
+import { useApi } from '../hooks/useApi'
 
 interface LoginDialogProps {
   onLogin: (user: { name: string; role: string }) => void
 }
 
 export function LoginDialog({ onLogin }: LoginDialogProps) {
+  const { login, setup } = useApi()
+  const [mode, setMode] = useState<'login' | 'setup'>('login')
   const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [totp, setTotp] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (username && password) {
-      // Demo: accept any credentials
-      onLogin({ name: username, role: 'admin' })
-    } else {
+    setError('')
+    if (!username || !password) {
       setError('Please enter username and password')
+      return
+    }
+    setBusy(true)
+    const res = mode === 'setup'
+      ? await setup(username, email, password)
+      : await login(username, password, totp || undefined)
+    setBusy(false)
+    if (res.ok && res.user) {
+      onLogin(res.user)
+    } else {
+      setError(res.error || 'Authentication failed')
     }
   }
 
@@ -36,6 +51,17 @@ export function LoginDialog({ onLogin }: LoginDialogProps) {
           placeholder="admin"
           autoFocus
         />
+        {mode === 'setup' && (
+          <>
+            <label>Email</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@localhost"
+            />
+          </>
+        )}
         <label>Password</label>
         <input
           type="password"
@@ -43,10 +69,36 @@ export function LoginDialog({ onLogin }: LoginDialogProps) {
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"
         />
-        <button type="submit" className="primary">Sign In</button>
+        {mode === 'login' && (
+          <>
+            <label>TOTP (if enabled)</label>
+            <input
+              type="text"
+              value={totp}
+              onChange={(e) => setTotp(e.target.value)}
+              placeholder="000000"
+              inputMode="numeric"
+            />
+          </>
+        )}
+        <button type="submit" className="primary" disabled={busy}>
+          {busy ? '…' : mode === 'setup' ? 'Create Account' : 'Sign In'}
+        </button>
         <div className="foot">
           <span>v0.5.0</span>
-          <span>Local DB: scanner.db</span>
+          {mode === 'login' ? (
+            <span>
+              <a href="#" onClick={(e) => { e.preventDefault(); setMode('setup'); setError('') }}>
+                First-run setup
+              </a>
+            </span>
+          ) : (
+            <span>
+              <a href="#" onClick={(e) => { e.preventDefault(); setMode('login'); setError('') }}>
+                Back to sign in
+              </a>
+            </span>
+          )}
         </div>
       </form>
     </div>

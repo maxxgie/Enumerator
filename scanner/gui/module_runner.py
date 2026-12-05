@@ -1,0 +1,194 @@
+"""Shared module execution for every GUI surface.
+
+Both frontends dispatch "Run" through this module: the server-rendered
+workstation (``scanner/gui/app.py``) and the React bridge
+(``scanner/gui_server.py``). A button therefore always executes exactly what the
+module's registry entry in ``scanner/gui/workspace.py`` declares — workflow
+modules, the crawl pipeline, or report generation — instead of a generic job.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from ..core.audit import AuditLog
+from ..core.metrics import Metrics
+from ..core.scope import Scope
+from ..platform.infra import TaskQueue
+from ..reporting.report import Report
+from ..verify.fingerprints import FingerprintDB
+from . import workspace
+
+
+def cfg_dict(cfg: Any) -> dict:
+    """Normalise a Config object, a plain dict or None into a settings mapping."""
+    if isinstance(cfg, dict):
+        return cfg
+    dump = getattr(cfg, "model_dump", None)
+    if callable(dump):
+        return dump() or {}
+    return {}
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
+
+
+def default_root(db, program_id: int | None) -> str:
+    """First allowed domain of the program, used when no root is supplied."""
+    if not program_id:
+        return ""
+    try:
+        rows = db.list_targets(int(program_id), "domain", limit=1)
+    except Exception:
+        rows = []
+    return str(rows[0]["value"]) if rows else ""
+
+
+def execute(db, program_id: int, module_id: str, root: str, cfg: Any) -> dict:
+    """Run one module synchronously and return its result envelope.
+
+    Raises ``KeyError`` for an unknown module and ``ValueError`` when the module
+    has nothing runnable or no target can be resolved.
+    """
+    spec = workspace.MODULE_BY_ID.get(module_id)
+    if spec is None:
+        raise KeyError(module_id)
+    start = spec.get("start") or {}
+    if not start:
+        raise ValueError(f"module {module_id!r} has no runnable action")
+    data = cfg_dict(cfg)
+    settings = data.get("settings", {}) or {}
+    pid = int(program_id)
+    root = (root or default_root(db, pid)).strip().lower().rstrip(".")
+    if not root:
+        raise ValueError("target required")
+    kind = start.get("kind")
+    if kind == "pipeline":
+        stages = list(start.get("stages") or ["recon", "intelligence", "security"])
+        results: list[dict] = []
+        for stage in stages:
+            stage_spec = workspace.MODULE_BY_ID.get(stage)
+            if not stage_spec or not stage_spec.get("start"):
+                results.append({"stage": stage, "status": "skipped",
+                                "reason": "not runnable"})
+                continue
+            try:
+                stage_result = execute(db, pid, stage, root, cfg)
+                results.append({"stage": stage, "status": "completed",
+                                "result": stage_result})
+            except Exception as exc:  # noqa: BLE001 - keep the chain going
+                results.append({"stage": stage, "status": "failed",
+                                "error": str(exc)})
+        try:
+            report_result = execute(db, pid, "reports", root, cfg)
+            results.append({"stage": "report", "status": "completed",
+                            "result": report_result})
+        except Exception as exc:  # noqa: BLE001
+            results.append({"stage": "report", "status": "failed",
+                            "error": str(exc)})
+        return {"program_id": pid, "root": root, "stages": _jsonable(results)}
+    if kind == "workflow":
+        from ..workflow.engine import run_modules
+        scope = Scope.from_config(data)
+        fpdb = FingerprintDB.from_config(data)
+        audit_log = AuditLog(settings.get("audit_log", "reports/audit.jsonl"))
+        modules = list(start.get("modules") or [])
+        if not modules:
+            from ..workflow.engine import module_names
+            modules = module_names()
+        results = run_modules(db, pid, root, modules, data, scope, audit_log,
+                              Metrics(), fpdb, force=True,
+                              checks=list(start.get("checks") or []))
+        return {"program_id": pid, "root": root, "modules": _jsonable(results)}
+    if kind == "crawler":
+        from ..platform.crawler import enqueue_crawl
+        from ..platform.crawler.queue import CrawlerTaskWorker
+        queued = enqueue_crawl(db, pid, root, data, queue="crawler")
+        CrawlerTaskWorker(db, f"gui-crawler-{queued['task_id']}",
+                          data).run_once("crawler")
+        return {"program_id": pid, "root": root,
+                "job_id": queued["job_id"], "task_id": queued["task_id"]}
+    if kind == "report":
+        findings = db.list_findings(limit=5000, program_id=pid)
+        results = [{
+            "subdomain": f.get("subdomain"), "status": f.get("status"),
+            "matched_service": f.get("service"), "final_target": f.get("target"),
+            "confidence": f.get("confidence"), "http_status": f.get("http_status"),
+            "risk": {"severity": f.get("severity", "informational")},
+            "proof": {"level": "confirmed" if f.get("status") == "vulnerable"
+                      else "probable", "score": 0},
+            "validation": {},
+        } for f in findings]
+        report_dir = settings.get("report_dir", "reports")
+        saved = Report(report_dir).save([root], results, 0.0)
+        scans = db.list_scans(limit=1)
+        if scans and saved.get("html"):
+            try:
+                db.record_report(int(scans[0]["id"]), saved["html"], "html")
+            except Exception:
+                pass
+        return {"program_id": pid, "root": root, "report": saved}
+    # Registry entry with an unknown start kind: run the modules it names, if any.
+    if start.get("modules"):
+        from ..workflow.engine import run_modules
+        scope = Scope.from_config(data)
+        fpdb = FingerprintDB.from_config(data)
+        audit_log = AuditLog(settings.get("audit_log", "reports/audit.jsonl"))
+        results = run_modules(db, pid, root, list(start["modules"]), data, scope,
+                              audit_log, Metrics(), fpdb, force=True)
+        return {"program_id": pid, "root": root, "modules": _jsonable(results)}
+    raise ValueError(f"module {module_id!r} has no runnable action")
+
+
+def submit(db, program_id: int, module_id: str, root: str, cfg: Any) -> int:
+    """Queue a module run on the task queue and return its task id.
+
+    Execution is owned by the single GUI worker (``_gui_job_worker``), which
+    drains the ``gui`` task queue alongside the job queue. That is what makes
+    global pause/cancel and per-task status apply to module runs too. The GUI
+    polls the returned id for progress.
+    """
+    if module_id not in workspace.MODULE_BY_ID:
+        raise KeyError(module_id)
+    spec = workspace.MODULE_BY_ID[module_id]
+    if not spec.get("start"):
+        raise ValueError(f"module {module_id!r} has no runnable action")
+    pid = int(program_id)
+    payload = {"program_id": pid, "root": root, "module": module_id}
+    name = f"gui.module.{module_id}"
+    return TaskQueue(db).enqueue(name, payload, "gui")
+
+
+def build_handlers(db, cfg: Any) -> dict:
+    """Handler map for the GUI worker: one entry per runnable module."""
+    handlers: dict = {}
+    for module_id, spec in workspace.MODULE_BY_ID.items():
+        if not spec.get("start"):
+            continue
+        name = f"gui.module.{module_id}"
+
+        def handler(payload: dict, _mid=module_id) -> dict:
+            return execute(db, int(payload["program_id"]), _mid,
+                           str(payload.get("root", "")), cfg)
+
+        handlers[name] = handler
+    return handlers
+
+
+def report_path(report: dict | None) -> str:
+    """Best-effort human path for a generated report, for status messages."""
+    if not report:
+        return ""
+    for key in ("html", "json", "csv"):
+        value = report.get(key)
+        if value:
+            return str(Path(str(value)))
+    return ""

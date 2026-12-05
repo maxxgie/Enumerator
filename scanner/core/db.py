@@ -2075,6 +2075,7 @@ class Database:
             ("api_endpoints", "spec_id", "INTEGER"),
             ("api_endpoints", "auth_type", "TEXT DEFAULT 'unknown'"),
             ("api_endpoints", "responses", "TEXT DEFAULT '[]'"),
+            ("tasks", "heartbeat_at", "TEXT"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -2505,13 +2506,23 @@ class Database:
 
     def list_security_findings(self, run_id: int | None = None,
                                asset: str | None = None,
-                               limit: int = 200) -> list[dict]:
+                               limit: int = 200,
+                               program_id: int | None = None) -> list[dict]:
         with self.session() as s:
             stmt = select(SecurityFinding)
             if run_id is not None:
                 stmt = stmt.where(SecurityFinding.run_id == run_id)
             if asset:
                 stmt = stmt.where(SecurityFinding.asset == asset)
+            if program_id is not None:
+                # Scope in SQL: a security finding belongs to a program through
+                # its run (scans.program_id) or its linked finding.
+                scoped_runs = select(Scan.id).where(Scan.program_id == program_id)
+                scoped_findings = select(Finding.id).where(
+                    Finding.program_id == program_id)
+                stmt = stmt.where(
+                    SecurityFinding.run_id.in_(scoped_runs) |
+                    SecurityFinding.finding_id.in_(scoped_findings))
             rows = s.execute(stmt.order_by(SecurityFinding.id.desc()).limit(
                 limit)).scalars().all()
             return [{"id": r.id, "run_id": r.run_id, "finding_id": r.finding_id,
@@ -6396,9 +6407,14 @@ class Database:
             s.commit()
             return rep.id
 
-    def list_reports(self, limit: int = 100, offset: int = 0) -> list[dict]:
+    def list_reports(self, limit: int = 100, offset: int = 0,
+                     program_id: int | None = None) -> list[dict]:
         with self.session() as s:
-            rows = s.execute(select(Report).order_by(Report.id.desc())
+            stmt = select(Report)
+            if program_id is not None:
+                stmt = stmt.where(Report.scan_id.in_(
+                    select(Scan.id).where(Scan.program_id == program_id)))
+            rows = s.execute(stmt.order_by(Report.id.desc())
                              .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "scan_id": r.scan_id, "path": r.path,
                      "format": r.format, "created_at": r.created_at} for r in rows]

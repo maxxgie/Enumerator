@@ -7,23 +7,28 @@ import contextlib
 import json
 import secrets
 import signal
+import types
+import typing
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
 import yaml
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .core.audit import AuditLog
-from .core.config import load_config
+from .core.config import Settings, load_config, validate_config
 from .core.db import Database
 from .platform.api.api import create_app
 from .platform.auth.auth import Auth
 from .platform.recon.recon_intel import ReconEngine
+from .gui import module_runner as gui_module_runner
+from .gui import workspace as gui_workspace
+from .platform.infra import TaskQueue
 
 # Shared queue control state for the in-process GUI worker. The React toolbar's
 # Pause/Resume/Cancel buttons flip these flags; the background worker loop below
@@ -44,215 +49,61 @@ class SettingsField:
         self.help = help
 
 
-SETTINGS_FIELDS: list[SettingsField] = [
-    # General section
-    SettingsField('app_name', 'Application Name', 'text', 'general', 'Enumerator', placeholder='Enumerator'),
-    SettingsField('app_version', 'Version', 'text', 'general', '1.0.0', placeholder='1.0.0'),
-    SettingsField('debug_mode', 'Debug Mode', 'boolean', 'general', False, help='Enable verbose logging and debug endpoints'),
-    SettingsField('log_level', 'Log Level', 'select', 'general', 'info', options=[
-        {'value': 'debug', 'label': 'Debug'},
-        {'value': 'info', 'label': 'Info'},
-        {'value': 'warn', 'label': 'Warning'},
-        {'value': 'error', 'label': 'Error'}
-    ]),
-    SettingsField('telemetry_enabled', 'Enable Telemetry', 'boolean', 'general', False, help='Send anonymous usage statistics'),
-    SettingsField('auto_update', 'Auto Update', 'boolean', 'general', True, help='Automatically check for updates'),
-    SettingsField('language', 'Language', 'select', 'general', 'en', options=[
-        {'value': 'en', 'label': 'English'},
-        {'value': 'es', 'label': 'Spanish'},
-        {'value': 'fr', 'label': 'French'},
-        {'value': 'de', 'label': 'German'},
-        {'value': 'ja', 'label': 'Japanese'}
-    ]),
-    SettingsField('timezone', 'Timezone', 'select', 'general', 'UTC', options=[
-        {'value': 'UTC', 'label': 'UTC'},
-        {'value': 'America/New_York', 'label': 'Eastern Time'},
-        {'value': 'America/Chicago', 'label': 'Central Time'},
-        {'value': 'America/Denver', 'label': 'Mountain Time'},
-        {'value': 'America/Los_Angeles', 'label': 'Pacific Time'},
-        {'value': 'Europe/London', 'label': 'London'},
-        {'value': 'Europe/Paris', 'label': 'Paris'},
-        {'value': 'Asia/Tokyo', 'label': 'Tokyo'}
-    ]),
+def _field_default(field):
+    try:
+        return field.get_default(call_default_factory=True)
+    except Exception:
+        return None
 
-    # Scanning section
-    SettingsField('max_concurrent_scans', 'Max Concurrent Scans', 'number', 'scanning', 4, help='Maximum number of simultaneous scan jobs'),
-    SettingsField('scan_timeout', 'Scan Timeout (seconds)', 'number', 'scanning', 3600, help='Maximum time before a scan is terminated'),
-    SettingsField('default_scan_profile', 'Default Scan Profile', 'select', 'scanning', 'standard', options=[
-        {'value': 'quick', 'label': 'Quick'},
-        {'value': 'standard', 'label': 'Standard'},
-        {'value': 'deep', 'label': 'Deep'},
-        {'value': 'comprehensive', 'label': 'Comprehensive'}
-    ]),
-    SettingsField('enable_passive_recon', 'Enable Passive Recon', 'boolean', 'scanning', True),
-    SettingsField('enable_active_recon', 'Enable Active Recon', 'boolean', 'scanning', True),
-    SettingsField('enable_brute_force', 'Enable Brute Force', 'boolean', 'scanning', False, help='Enable DNS/credential brute forcing (use with caution)'),
-    SettingsField('wordlist_path', 'Wordlist Path', 'text', 'scanning', '/usr/share/wordlists', placeholder='/usr/share/wordlists'),
-    SettingsField('rate_limit_requests', 'Rate Limit (req/sec)', 'number', 'scanning', 50, help='Maximum requests per second per target'),
-    SettingsField('respect_robots_txt', 'Respect robots.txt', 'boolean', 'scanning', True),
-    SettingsField('follow_redirects', 'Follow Redirects', 'boolean', 'scanning', True),
-    SettingsField('max_redirects', 'Max Redirects', 'number', 'scanning', 10),
-    SettingsField('user_agent', 'Custom User Agent', 'text', 'scanning', 'Enumerator/1.0', placeholder='Enumerator/1.0'),
-    SettingsField('scan_ports', 'Port Range', 'text', 'scanning', '1-1000', placeholder='1-1000'),
-    SettingsField('enable_service_detection', 'Service Detection', 'boolean', 'scanning', True),
-    SettingsField('enable_os_detection', 'OS Detection', 'boolean', 'scanning', False, help='Requires root privileges'),
-    SettingsField('scan_delay', 'Scan Delay (ms)', 'number', 'scanning', 0, help='Delay between requests'),
 
-    # Network section
-    SettingsField('proxy_enabled', 'Use Proxy', 'boolean', 'network', False),
-    SettingsField('proxy_url', 'Proxy URL', 'text', 'network', '', placeholder='http://proxy:8080', help='HTTP/HTTPS/SOCKS5 proxy'),
-    SettingsField('proxy_username', 'Proxy Username', 'text', 'network', ''),
-    SettingsField('proxy_password', 'Proxy Password', 'password', 'network', ''),
-    SettingsField('dns_servers', 'DNS Servers', 'textarea', 'network', '1.1.1.1\n8.8.8.8', placeholder='One per line', help='Custom DNS resolvers'),
-    SettingsField('dns_timeout', 'DNS Timeout (seconds)', 'number', 'network', 5),
-    SettingsField('enable_ipv6', 'Enable IPv6', 'boolean', 'network', True),
-    SettingsField('source_ip', 'Source IP', 'text', 'network', '', placeholder='Auto-detect', help='Bind to specific interface IP'),
-    SettingsField('tls_verify', 'Verify TLS Certificates', 'boolean', 'network', True),
-    SettingsField('ca_bundle_path', 'CA Bundle Path', 'text', 'network', '', placeholder='/etc/ssl/certs/ca-certificates.crt'),
-    SettingsField('connection_timeout', 'Connection Timeout (seconds)', 'number', 'network', 10),
-    SettingsField('read_timeout', 'Read Timeout (seconds)', 'number', 'network', 30),
-    SettingsField('max_connections', 'Max Connections', 'number', 'network', 100, help='Total concurrent connections'),
-    SettingsField('keepalive_enabled', 'HTTP Keep-Alive', 'boolean', 'network', True),
-    SettingsField('tcp_fastopen', 'TCP Fast Open', 'boolean', 'network', False),
+def _field_type(annotation, default):
+    origin = typing.get_origin(annotation)
+    if origin is typing.Union or origin is types.UnionType:
+        args = [a for a in typing.get_args(annotation) if a is not type(None)]
+        annotation = args[0] if args else annotation
+        origin = typing.get_origin(annotation)
+    if origin is typing.Literal:
+        return 'select'
+    if annotation is bool:
+        return 'boolean'
+    if annotation in (int, float):
+        return 'number'
+    if origin in (list, tuple, set, dict):
+        return 'textarea'
+    return 'text'
 
-    # Authentication section
-    SettingsField('default_auth_type', 'Default Auth Type', 'select', 'auth', 'none', options=[
-        {'value': 'none', 'label': 'None'},
-        {'value': 'bearer', 'label': 'Bearer Token'},
-        {'value': 'basic', 'label': 'Basic Auth'},
-        {'value': 'api_key', 'label': 'API Key'},
-        {'value': 'cookie', 'label': 'Session Cookie'},
-        {'value': 'oauth2', 'label': 'OAuth 2.0'}
-    ]),
-    SettingsField('bearer_token', 'Bearer Token', 'password', 'auth', ''),
-    SettingsField('basic_username', 'Basic Auth Username', 'text', 'auth', ''),
-    SettingsField('basic_password', 'Basic Auth Password', 'password', 'auth', ''),
-    SettingsField('api_key_name', 'API Key Header Name', 'text', 'auth', 'X-API-Key', placeholder='X-API-Key'),
-    SettingsField('api_key_value', 'API Key Value', 'password', 'auth', ''),
-    SettingsField('cookie_name', 'Session Cookie Name', 'text', 'auth', 'sessionid', placeholder='sessionid'),
-    SettingsField('cookie_value', 'Session Cookie Value', 'password', 'auth', ''),
-    SettingsField('oauth2_client_id', 'OAuth2 Client ID', 'text', 'auth', ''),
-    SettingsField('oauth2_client_secret', 'OAuth2 Client Secret', 'password', 'auth', ''),
-    SettingsField('oauth2_token_url', 'OAuth2 Token URL', 'text', 'auth', '', placeholder='https://auth.example.com/token'),
-    SettingsField('oauth2_scopes', 'OAuth2 Scopes', 'text', 'auth', '', placeholder='read write'),
-    SettingsField('auth_retry_on_401', 'Retry on 401', 'boolean', 'auth', True, help='Auto-refresh token on unauthorized'),
-    SettingsField('csrf_protection', 'CSRF Protection', 'boolean', 'auth', True),
-    SettingsField('jwt_algorithm', 'JWT Algorithm', 'select', 'auth', 'HS256', options=[
-        {'value': 'HS256', 'label': 'HS256'},
-        {'value': 'RS256', 'label': 'RS256'},
-        {'value': 'ES256', 'label': 'ES256'}
-    ]),
 
-    # Storage section
-    SettingsField('database_path', 'Database Path', 'text', 'storage', './data/enumerator.db', placeholder='./data/enumerator.db'),
-    SettingsField('database_backup_enabled', 'Auto Backup', 'boolean', 'storage', True),
-    SettingsField('backup_interval_hours', 'Backup Interval (hours)', 'number', 'storage', 24),
-    SettingsField('backup_retention_days', 'Backup Retention (days)', 'number', 'storage', 30),
-    SettingsField('backup_path', 'Backup Directory', 'text', 'storage', './backups', placeholder='./backups'),
-    SettingsField('evidence_retention_days', 'Evidence Retention (days)', 'number', 'storage', 90),
-    SettingsField('max_database_size_gb', 'Max Database Size (GB)', 'number', 'storage', 10),
-    SettingsField('compress_old_data', 'Compress Old Data', 'boolean', 'storage', True, help='Compress data older than 30 days'),
-    SettingsField('export_format', 'Default Export Format', 'select', 'storage', 'json', options=[
-        {'value': 'json', 'label': 'JSON'},
-        {'value': 'csv', 'label': 'CSV'},
-        {'value': 'xlsx', 'label': 'Excel'},
-        {'value': 'pdf', 'label': 'PDF'}
-    ]),
-    SettingsField('encryption_enabled', 'Encrypt Database', 'boolean', 'storage', False, help='Encrypt SQLite database at rest'),
-    SettingsField('encryption_key', 'Encryption Key', 'password', 'storage', ''),
+def _field_options(annotation):
+    origin = typing.get_origin(annotation)
+    if origin is typing.Union or origin is types.UnionType:
+        for a in typing.get_args(annotation):
+            if typing.get_origin(a) is typing.Literal:
+                return [{'value': v, 'label': str(v)} for v in typing.get_args(a)]
+    if origin is typing.Literal:
+        return [{'value': v, 'label': str(v)} for v in typing.get_args(annotation)]
+    return None
 
-    # Integrations section
-    SettingsField('slack_webhook_url', 'Slack Webhook URL', 'text', 'integrations', '', placeholder='https://hooks.slack.com/services/...'),
-    SettingsField('slack_channel', 'Slack Channel', 'text', 'integrations', '#security', placeholder='#security'),
-    SettingsField('slack_notify_findings', 'Notify on Findings', 'boolean', 'integrations', True),
-    SettingsField('slack_notify_scans', 'Notify on Scan Complete', 'boolean', 'integrations', False),
-    SettingsField('jira_url', 'Jira URL', 'text', 'integrations', '', placeholder='https://company.atlassian.net'),
-    SettingsField('jira_username', 'Jira Username', 'text', 'integrations', ''),
-    SettingsField('jira_api_token', 'Jira API Token', 'password', 'integrations', ''),
-    SettingsField('jira_project_key', 'Jira Project Key', 'text', 'integrations', 'SEC', placeholder='SEC'),
-    SettingsField('jira_issue_type', 'Jira Issue Type', 'select', 'integrations', 'Bug', options=[
-        {'value': 'Bug', 'label': 'Bug'},
-        {'value': 'Task', 'label': 'Task'},
-        {'value': 'Story', 'label': 'Story'},
-        {'value': 'Vulnerability', 'label': 'Vulnerability'}
-    ]),
-    SettingsField('github_token', 'GitHub Token', 'password', 'integrations', ''),
-    SettingsField('github_org', 'GitHub Organization', 'text', 'integrations', ''),
-    SettingsField('github_repo', 'GitHub Repository', 'text', 'integrations', ''),
-    SettingsField('github_auto_create_issues', 'Auto Create Issues', 'boolean', 'integrations', False),
-    SettingsField('webhook_url', 'Generic Webhook URL', 'text', 'integrations', '', placeholder='https://webhook.example.com'),
-    SettingsField('webhook_secret', 'Webhook Secret', 'password', 'integrations', ''),
-    SettingsField('webhook_events', 'Webhook Events', 'textarea', 'integrations', 'finding.created\nscan.completed\nreport.generated', placeholder='One event per line'),
 
-    # Appearance section
-    SettingsField('theme', 'Theme', 'select', 'appearance', 'dark', options=[
-        {'value': 'light', 'label': 'Light'},
-        {'value': 'dark', 'label': 'Dark'},
-        {'value': 'system', 'label': 'System'}
-    ]),
-    SettingsField('accent_color', 'Accent Color', 'select', 'appearance', 'burp', options=[
-        {'value': 'burp', 'label': 'Burp Orange (#FF6633)'},
-        {'value': 'blue', 'label': 'Blue (#007ACC)'},
-        {'value': 'green', 'label': 'Green (#28A745)'},
-        {'value': 'purple', 'label': 'Purple (#6F42C1)'},
-        {'value': 'red', 'label': 'Red (#DC3545)'}
-    ]),
-    SettingsField('font_size', 'Font Size', 'select', 'appearance', 'medium', options=[
-        {'value': 'small', 'label': 'Small (12px)'},
-        {'value': 'medium', 'label': 'Medium (14px)'},
-        {'value': 'large', 'label': 'Large (16px)'}
-    ]),
-    SettingsField('compact_mode', 'Compact Mode', 'boolean', 'appearance', False, help='Reduce padding and spacing'),
-    SettingsField('show_line_numbers', 'Show Line Numbers', 'boolean', 'appearance', True),
-    SettingsField('animations_enabled', 'Animations', 'boolean', 'appearance', True),
-    SettingsField('table_density', 'Table Density', 'select', 'appearance', 'comfortable', options=[
-        {'value': 'compact', 'label': 'Compact'},
-        {'value': 'comfortable', 'label': 'Comfortable'},
-        {'value': 'spacious', 'label': 'Spacious'}
-    ]),
-    SettingsField('sidebar_width', 'Sidebar Width (px)', 'number', 'appearance', 238),
-    SettingsField('log_dock_height', 'Log Dock Height (px)', 'number', 'appearance', 158),
+def _settings_fields(settings_obj) -> list[dict]:
+    """Derive the settings UI schema from the pydantic Settings model."""
+    fields = []
+    for name, field in Settings.model_fields.items():
+        default = _field_default(field)
+        fields.append({
+            'key': name,
+            'label': name.replace('_', ' ').title(),
+            'type': _field_type(field.annotation, default),
+            'section': 'settings',
+            'defaultValue': default,
+            'value': getattr(settings_obj, name, default),
+            'options': _field_options(field.annotation),
+            'placeholder': '',
+            'help': field.description or '',
+        })
+    return fields
 
-    # Advanced section
-    SettingsField('enable_experimental', 'Experimental Features', 'boolean', 'advanced', False),
-    SettingsField('worker_processes', 'Worker Processes', 'number', 'advanced', 4, help='Number of worker processes'),
-    SettingsField('worker_memory_limit_mb', 'Worker Memory Limit (MB)', 'number', 'advanced', 512),
-    SettingsField('queue_priority_boost', 'Priority Boost', 'boolean', 'advanced', True, help='Boost priority for high-severity tasks'),
-    SettingsField('dead_letter_retention_days', 'Dead Letter Retention (days)', 'number', 'advanced', 7),
-    SettingsField('enable_profiling', 'Enable Profiling', 'boolean', 'advanced', False),
-    SettingsField('profiling_port', 'Profiling Port', 'number', 'advanced', 6060),
-    SettingsField('metrics_enabled', 'Prometheus Metrics', 'boolean', 'advanced', False),
-    SettingsField('metrics_port', 'Metrics Port', 'number', 'advanced', 9090),
-    SettingsField('api_rate_limit', 'API Rate Limit (req/min)', 'number', 'advanced', 1000),
-    SettingsField('cors_origins', 'CORS Origins', 'textarea', 'advanced', '*', placeholder='One origin per line'),
-    SettingsField('allowed_hosts', 'Allowed Hosts', 'textarea', 'advanced', '*', placeholder='One host per line'),
-    SettingsField('secret_key', 'Secret Key', 'password', 'advanced', '', help='JWT signing key (auto-generated if empty)'),
-    SettingsField('session_timeout_hours', 'Session Timeout (hours)', 'number', 'advanced', 24),
-    SettingsField('max_login_attempts', 'Max Login Attempts', 'number', 'advanced', 5),
-    SettingsField('lockout_duration_minutes', 'Lockout Duration (minutes)', 'number', 'advanced', 15),
 
-    # About section
-    SettingsField('about_version', 'Version', 'text', 'about', '1.0.0', help='Current application version'),
-    SettingsField('about_build_date', 'Build Date', 'text', 'about', '2024-12-04', help='Build timestamp'),
-    SettingsField('about_commit_hash', 'Commit Hash', 'text', 'about', 'abc123def', help='Git commit hash'),
-    SettingsField('about_license', 'License', 'text', 'about', 'MIT', help='Software license'),
-    SettingsField('about_author', 'Author', 'text', 'about', 'Enumerator Team', help='Project authors'),
-    SettingsField('about_website', 'Website', 'text', 'about', 'https://enumerator.dev', help='Project website'),
-    SettingsField('about_repository', 'Repository', 'text', 'about', 'https://github.com/enumerator/enumerator', help='Source repository'),
-    SettingsField('about_dependencies', 'Dependencies', 'textarea', 'about', 'FastAPI, SQLAlchemy, React, Vite, SQLite, ...', help='Key dependencies')
-]
-
-SECTIONS = [
-    {'id': 'general', 'label': 'General', 'icon': 'âš™ï¸'},
-    {'id': 'scanning', 'label': 'Scanning', 'icon': 'ðŸ”'},
-    {'id': 'network', 'label': 'Network', 'icon': 'ðŸŒ'},
-    {'id': 'auth', 'label': 'Authentication', 'icon': 'ðŸ”'},
-    {'id': 'storage', 'label': 'Storage', 'icon': 'ðŸ’¾'},
-    {'id': 'integrations', 'label': 'Integrations', 'icon': 'ðŸ”—'},
-    {'id': 'appearance', 'label': 'Appearance', 'icon': 'ðŸŽ¨'},
-    {'id': 'advanced', 'label': 'Advanced', 'icon': 'âš¡'},
-    {'id': 'about', 'label': 'About', 'icon': 'i'}
-]
+SECTIONS = [{'id': 'settings', 'label': 'Settings', 'icon': '\u2699'}]
 
 
 class WebSocketManager:
@@ -323,8 +174,8 @@ def _ensure_system_key(auth: Auth) -> str:
     """Ensure a dedicated admin user + API key exist for in-process GUI calls.
 
     The platform API guards every endpoint with ``require_key`` (an ``X-API-Key``
-    header). The React GUI has no login flow, so we provision a local admin
-    identity and mint a fresh key for it on each startup.
+    header). The GUI uses this local admin identity for in-process calls; human
+    users authenticate separately via the gui_token cookie flow.
     """
     username = "gui-system"
     if auth.get_user(username) is None:
@@ -405,7 +256,8 @@ async def lifespan(app: FastAPI):
     # POST /scans (and any enqueued recon job) actually executes. Without this
     # consumer, queued jobs would sit idle forever in the GUI process.
     worker_task = asyncio.create_task(
-        _gui_job_worker(app.state.database, app.state.default_program_id))
+        _gui_job_worker(app.state.database, app.state.default_program_id,
+                        app.state.cfg))
     app.state.job_worker = worker_task
     yield
     # Shutdown
@@ -415,22 +267,53 @@ async def lifespan(app: FastAPI):
 
 
 async def _gui_job_worker(database: Database, default_program_id: int | None,
-                          poll_interval: float = 1.0) -> None:
-    """Consume queued scan jobs, honouring pause/cancel, until cancelled.
+                          cfg: Any = None, poll_interval: float = 1.0) -> None:
+    """Single owner of both the job queue and the ``gui`` task queue.
 
-    Each job runs the passive ReconEngine for its root. Runs are executed in a
-    worker thread because the engine is async and the DB layer is synchronous.
+    Module runs are TaskQueue tasks; this worker drains them alongside passive
+    recon/workflow jobs so global pause/cancel and per-task status (queued,
+    paused, cancelled) apply uniformly. Runs execute in worker threads because
+    the engines are async and the DB layer is synchronous.
     """
     worker_id = "gui-worker"
+    task_queue = TaskQueue(database)
+    handlers = (gui_module_runner.build_handlers(database, cfg)
+                if cfg is not None else {})
     while True:
         if _queue_state.get("paused"):
             await asyncio.sleep(0.5)
             continue
         if _queue_state.get("cancelled"):
-            # Cancel is a one-shot: clear it after handling queued jobs.
+            # Cancel is a one-shot: clear it after cancelling queued work.
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(database.cancel_queued_jobs)
+                queued = await asyncio.to_thread(database.list_tasks, 500,
+                                                 "queued")
+                for task in queued:
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(task_queue.set_status,
+                                                int(task["id"]), "cancelled")
             _queue_state["cancelled"] = False
+        # 1) Module runs: claim from the "gui" task queue first. claim_task only
+        #    picks "queued" rows, so paused/cancelled tasks are never claimed.
+        try:
+            handle = await asyncio.to_thread(task_queue.claim, worker_id, "gui")
+        except Exception:
+            handle = None
+        if handle is not None:
+            handler = handlers.get(handle.name)
+            if handler is None:
+                await asyncio.to_thread(task_queue.fail, handle,
+                                        f"no handler for task {handle.name}")
+                continue
+            try:
+                result = await asyncio.to_thread(handler, handle.payload)
+                await asyncio.to_thread(task_queue.complete, handle, result)
+            except Exception as exc:
+                await asyncio.to_thread(task_queue.fail, handle,
+                                        f"{type(exc).__name__}: {exc}")
+            continue
+        # 2) Recon / workflow jobs.
         try:
             job = await asyncio.to_thread(database.claim_job, worker_id)
         except Exception:
@@ -477,13 +360,121 @@ def create_gui_app(
     audit = AuditLog(cfg.settings.audit_log)
 
     # Provision a system API key so the GUI can call the authenticated platform
-    # API in-process (the React frontend has no login flow of its own).
+    # API in-process. The React frontend authenticates via the gui_token cookie
+    # (see /gui/login, /gui/setup, /gui/me below).
     system_key = _ensure_system_key(auth)
     default_program_id = _default_program_id(database)
     persisted_settings = _load_gui_settings(config_path)
 
     # Create the base API app
     api_app = create_app(database, auth, audit)
+
+    # --- Real session auth (cookie + RBAC), shared with the platform Auth ----
+    def _current_user(request: Request) -> dict | None:
+        token = request.cookies.get("gui_token")
+        if not token or not auth.session_valid(token):
+            return None
+        return auth.decode_token(token)
+
+    def _require(request: Request, permission: str) -> dict:
+        user = _current_user(request)
+        if not user:
+            raise HTTPException(status_code=401, detail="unauthorized")
+        if permission != "*" and not auth.has_permission(user.get("role", ""),
+                                                         permission):
+            raise HTTPException(status_code=403, detail="forbidden")
+        return user
+
+    _OPEN_API_PATHS = {"/gui/login", "/gui/logout", "/gui/setup"}
+
+    @api_app.middleware("http")
+    async def _require_session(request: Request, call_next):
+        # The scope path carries the full mount prefix (e.g. /api/modules); match
+        # both prefixed and bare forms so the guard is mount-agnostic.
+        raw = request.scope.get("path", "")
+        guarded = raw.startswith(("/gui", "/modules", "/api/gui", "/api/modules"))
+        open_path = (raw in _OPEN_API_PATHS
+                     or raw in {"/api" + p for p in _OPEN_API_PATHS})
+        if guarded and not open_path:
+            user = _current_user(request)
+            if not user:
+                return JSONResponse(
+                    {"status": "error", "error": "unauthorized"},
+                    status_code=401)
+            is_run = ("/modules/" in raw and raw.endswith("/run"))
+            if is_run and not auth.has_permission(user.get("role", ""), "scan:run"):
+                return JSONResponse(
+                    {"status": "error", "error": "forbidden"},
+                    status_code=403)
+        return await call_next(request)
+
+    @api_app.post("/gui/setup")
+    async def gui_setup(request: Request):
+        # The in-process system identity (gui-system) is not a human admin; allow
+        # first-run setup until a real user exists.
+        if any(u.get("username") != "gui-system" for u in database.list_users()):
+            return {"status": "error", "error": "already initialized"}
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        username = str(body.get("username", "")).strip()
+        email = str(body.get("email", "")).strip()
+        password = str(body.get("password", ""))
+        if not username or not password:
+            return {"status": "error", "error": "username and password required"}
+        try:
+            auth.create_user(username, email, password, "admin")
+        except ValueError as exc:
+            return JSONResponse({"status": "error", "error": str(exc)},
+                                status_code=400)
+        token = auth.login(username, password,
+                           ip=request.client.host if request.client else "")
+        if not token:
+            return {"status": "error", "error": "login failed after setup"}
+        resp = JSONResponse({"status": "ok", "user": auth.decode_token(token)})
+        resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
+                        path="/")
+        return resp
+
+    @api_app.post("/gui/login")
+    async def gui_login(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        username = str(body.get("username", "")).strip()
+        password = str(body.get("password", ""))
+        token = auth.login(username, password, totp_code=body.get("totp"),
+                           ip=request.client.host if request.client else "")
+        if not token:
+            if audit:
+                audit.write("gui_login_failed", username=username)
+            return JSONResponse({"status": "error", "error": "invalid credentials"},
+                                status_code=401)
+        if audit:
+            audit.write("gui_login", username=username)
+        resp = JSONResponse({"status": "ok", "user": auth.decode_token(token)})
+        resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
+                        path="/")
+        return resp
+
+    @api_app.post("/gui/logout")
+    async def gui_logout(request: Request):
+        token = request.cookies.get("gui_token")
+        if token:
+            auth.revoke_session(token)
+        resp = JSONResponse({"status": "ok"})
+        resp.delete_cookie("gui_token", path="/")
+        return resp
+
+    @api_app.get("/gui/me")
+    async def gui_me(request: Request):
+        user = _current_user(request)
+        if not user:
+            return JSONResponse({"status": "error", "error": "unauthorized"},
+                                status_code=401)
+        return {"status": "ok", "user": user}
 
     # Add GUI-specific API routes to the API app (before mounting)
     # These will be available at /api/modules/...
@@ -499,6 +490,36 @@ def create_gui_app(
     ):
         """Get data for a specific module subtab, proxied to real backend."""
         pid = program_id if program_id is not None else default_program_id
+        if module_id in gui_workspace.MODULE_BY_ID:
+            try:
+                payload = await asyncio.to_thread(
+                    gui_workspace.load, database, pid, cfg, module_id, None)
+            except Exception as exc:  # noqa: BLE001 - report, never fake rows
+                return {"module_id": module_id, "subtab_id": subtab_id,
+                        "data": [], "columns": [],
+                        "meta": {"total": 0, "live": False, "error": str(exc)}}
+            tabs = payload.get("subtabs") or []
+            tab = next((t for t in tabs if t.get("id") == subtab_id), None)
+            if tab is None:
+                return {"module_id": module_id, "subtab_id": subtab_id,
+                        "data": [], "columns": [],
+                        "meta": {"total": 0, "live": True,
+                                 "error": "unknown subtab for this module",
+                                 "known": [t.get("id") for t in tabs]}}
+            result = tab.get("result") or {}
+            rows = result.get("rows") or []
+            return {"module_id": module_id, "subtab_id": subtab_id,
+                    "label": tab.get("label"),
+                    "data": rows, "columns": result.get("columns") or [],
+                    "empty": result.get("empty") or "",
+                    "cards": payload.get("cards") or [],
+                    "status": payload.get("status") or {},
+                    "config": payload.get("config") or {},
+                    "evidence": payload.get("evidence") or [],
+                    "graph": payload.get("graph"),
+                    "subtabs": [{"id": t.get("id"), "label": t.get("label")}
+                                for t in tabs],
+                    "meta": {"total": len(rows), "live": True}}
         # Map (module_id, subtab_id) to actual API endpoints. Keys match the
         # frontend navigation (gui/src/data/navigation.ts) exactly.
         subtab_endpoints: dict[tuple[str, str], dict] = {
@@ -698,134 +719,126 @@ def create_gui_app(
                      "returned": len(rows)},
         }
 
+    # The module registry, straight from the backend (the UI renders this).
+    @api_app.get("/modules")
+    async def list_modules():
+        modules_out = []
+        for spec in gui_workspace.MODULES:
+            try:
+                data = await asyncio.to_thread(gui_workspace.load, database,
+                                               default_program_id, cfg,
+                                               spec["id"], None)
+                subtabs = [{"id": t.get("id"), "label": t.get("label")}
+                           for t in (data.get("subtabs") or [])]
+            except Exception:
+                subtabs = []
+            modules_out.append({
+                "id": spec["id"], "label": spec["label"],
+                "group": spec["group"],
+                "description": spec["description"],
+                "start": spec.get("start"),
+                "controls": spec.get("controls") or [],
+                "subtabs": subtabs,
+            })
+        return {"status": "ok", "modules": modules_out}
+
     # Settings config endpoint (GET/POST for settings module) - MUST come before parameterized /modules/{module_id}/config
     @api_app.get("/modules/settings/config")
     async def get_settings_config():
-        """Get settings configuration schema with current persisted values."""
-        fields = []
-        for f in SETTINGS_FIELDS:
-            value = persisted_settings.get(f.key, f.defaultValue)
-            fields.append({"key": f.key, "label": f.label, "type": f.type, "section": f.section, "defaultValue": f.defaultValue, "value": value, "options": f.options, "placeholder": f.placeholder, "help": f.help})
+        """Settings schema + current values, derived from the pydantic model."""
+        current = cfg.settings.model_dump()
         return {
             "module_id": "settings",
-            "fields": fields,
+            "fields": _settings_fields(cfg.settings),
             "sections": SECTIONS,
-            "settings": persisted_settings,
+            "settings": current,
         }
 
     @api_app.post("/modules/settings/config")
     async def save_settings_config(request: Request):
-        """Persist settings configuration to config.yaml (gui section)."""
-        body = await request.json()
-        settings_data = body.get("settings", {})
-        if isinstance(settings_data, dict):
-            persisted_settings.update(settings_data)
-            try:
-                _save_gui_settings(config_path, persisted_settings)
-            except Exception:
-                return {"status": "error", "settings": settings_data}
-        return {"status": "saved", "settings": settings_data}
+        """Validate and persist settings to config.yaml (settings section)."""
+        nonlocal cfg
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        settings_data = body.get("settings", {}) if isinstance(body, dict) else {}
+        if not isinstance(settings_data, dict):
+            return {"status": "error", "error": "settings must be an object"}
+        merged = {**cfg.settings.model_dump(), **settings_data}
+        try:
+            validated = Settings(**merged)
+        except Exception as exc:
+            return JSONResponse({"status": "error", "error": str(exc)},
+                                status_code=400)
+        try:
+            raw = yaml.safe_load(Path(config_path).read_text(encoding="utf-8")) or {}
+            if not isinstance(raw, dict):
+                raw = {}
+            raw["settings"] = validated.model_dump()
+            # Preserve other sections (including the gui integrations store).
+            Path(config_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(config_path).write_text(
+                yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+            full = validate_config(raw)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        cfg = full
+        if audit:
+            audit.write("gui_settings_save", keys=sorted(settings_data.keys()))
+        return {"status": "saved", "settings": validated.model_dump()}
 
-    # Module action endpoint (frontend calls /run)
-    module_action_endpoints: dict[str, tuple[str, str]] = {
-        # Recon / discovery
-        "recon": ("POST", "/recon/run"),
-        "discovery": ("POST", "/recon/run"),
-        "dns": ("POST", "/recon/run"),
-        "technologies": ("POST", "/crawl/run"),
-        "email": ("POST", "/recon/run"),
-        "historical": ("POST", "/crawl/run"),
-        # Attack surface
-        "scan": ("POST", "/scans"),
-        "assets": ("POST", "/assets/enrich"),
-        "attack-surface": ("POST", "/assets/enrich"),
-        "attack-paths": ("POST", "/vuln/scan"),
-        "crawl": ("POST", "/crawl/run"),
-        "crawler": ("POST", "/crawl/run"),
-        "api": ("POST", "/api/discover"),
-        "graphql": ("POST", "/api/discover"),
-        "parameters": ("POST", "/crawl/run"),
-        "javascript": ("POST", "/js/collect"),
-        "js": ("POST", "/js/collect"),
-        "network": ("POST", "/recon/run"),
-        "cloud": ("POST", "/recon/run"),
-        "storage": ("POST", "/recon/run"),
-        # Security checks (all run the security engine)
-        "security": ("POST", "/security/run"),
-        "auth": ("POST", "/auth/analyze"),
-        "authz": ("POST", "/security/run"),
-        "misconfig": ("POST", "/security/run"),
-        "disclosure": ("POST", "/security/run"),
-        "headers": ("POST", "/security/run"),
-        "tls": ("POST", "/security/run"),
-        "csp": ("POST", "/security/run"),
-        "cors": ("POST", "/security/run"),
-        "takeover": ("POST", "/security/run"),
-        "access": ("POST", "/access/test"),
-        "vuln": ("POST", "/vuln/scan"),
-        "browser": ("POST", "/browser/run"),
-        "http": ("POST", "/http/analyze"),
-        # Reporting / automation
-        "reports": ("POST", "/reports"),
-        "target": ("POST", "/targets"),
-    }
-
+    # Module run/control endpoint (the React toolbar and per-module Run buttons).
+    # Execution is registry-driven: scanner/gui/workspace.py declares what each
+    # module actually runs, and module_runner executes it on the task queue.
     @api_app.post("/modules/{module_id}/run")
     async def run_module_action(module_id: str, request: Request):
-        """Proxy a module run/action to the real platform endpoint."""
-        target = module_action_endpoints.get(module_id)
-        if not target:
-            return {"status": "unsupported", "module_id": module_id}
-        method, path = target
+        spec = gui_workspace.MODULE_BY_ID.get(module_id)
+        if spec is None:
+            return {"status": "unsupported", "module_id": module_id,
+                    "error": "unknown module"}
         try:
             body = await request.json()
         except Exception:
             body = {}
         if not isinstance(body, dict):
             body = {}
-        body.setdefault("program_id", default_program_id)
-        # Supply a target root from the program scope so runs can start.
-        if not body.get("root"):
-            root = _default_root(database, body.get("program_id"))
-            if root:
-                body["root"] = root
-        # Recon defaults to passive (OSINT-only, non-intrusive).
-        if module_id in ("recon", "discovery", "dns", "email", "network", "cloud", "storage") and not body.get("mode"):
-            body["mode"] = "passive"
-        # Long-running modules run in the background worker (non-blocking UI).
-        long_running = {
-            "scan", "recon", "discovery", "dns", "email", "network", "cloud",
-            "storage", "crawl", "crawler", "parameters", "technologies",
-            "historical", "security", "auth", "authz", "misconfig",
-            "disclosure", "headers", "tls", "csp", "cors", "takeover", "api",
-            "graphql", "javascript", "js", "access", "vuln", "browser", "http",
-            "attack-surface", "attack-paths",
-        }
-        if module_id in long_running:
-            root = body.get("root") or _default_root(database, body.get("program_id"))
-            if not root:
+        if not spec.get("start"):
+            return {"status": "unsupported", "module_id": module_id,
+                    "error": "module is read-only (no runnable action)"}
+        pid = body.get("program_id") or default_program_id
+        if pid is None:
+            return {"status": "error", "module_id": module_id,
+                    "error": "no project selected"}
+        action = str(body.get("action") or "start").strip().lower()
+        if action in ("stop", "pause", "resume"):
+            task_id = body.get("task_id")
+            if not task_id:
                 return {"status": "error", "module_id": module_id,
-                        "error": "no target root in program scope"}
-            job_id = database.enqueue_job(root)
-            return {"status": "ok", "module_id": module_id, "background": True,
-                    "job_id": job_id, "root": root}
-        transport = httpx.ASGITransport(app=api_app, raise_app_exceptions=False)
-        async with httpx.AsyncClient(transport=transport,
-                                     base_url="http://gui-internal") as client:
-            try:
-                resp = await client.request(
-                    method, path, json=body,
-                    headers={"X-API-Key": system_key},
-                )
-            except Exception:
-                return {"status": "error", "module_id": module_id}
+                        "error": "no active task"}
+            status = {"stop": "cancelled", "pause": "paused",
+                      "resume": "queued"}[action]
+            ok = await asyncio.to_thread(TaskQueue(database).set_status,
+                                         int(task_id), status)
+            return {"status": "ok" if ok else "error",
+                    "module_id": module_id, "task_id": int(task_id),
+                    "task_status": status}
+        root = str(body.get("root") or "").strip() or _default_root(database, pid)
+        if not root:
+            return {"status": "error", "module_id": module_id,
+                    "error": "no target root in the program scope"}
         try:
-            payload = resp.json()
-        except Exception:
-            payload = {"raw": resp.text}
-        return {"status": "ok" if resp.status_code < 400 else "error",
-                "module_id": module_id, "http_status": resp.status_code,
-                "result": payload}
+            task_id = await asyncio.to_thread(
+                gui_module_runner.submit, database, int(pid), module_id, root, cfg)
+        except Exception as exc:  # noqa: BLE001 - surface the reason to the UI
+            return {"status": "error", "module_id": module_id,
+                    "error": str(exc)}
+        if audit:
+            audit.write("gui_module_start", module=module_id, root=root,
+                        program_id=int(pid), actor="gui")
+        return {"status": "ok", "module_id": module_id, "background": True,
+                "job_id": task_id, "task_id": task_id, "root": root,
+                "action": spec.get("start", {}).get("label", "Run")}
 
     # --- Real configuration (uses the existing Settings/Config system) -----
     @api_app.get("/gui/config")
@@ -1345,9 +1358,28 @@ def create_gui_app(
     @api_app.get("/gui/jobs/{job_id}")
     async def gui_job_status(job_id: int):
         job = database.get_job(job_id)
-        if not job:
+        if job:
+            return {"status": "ok", "job": job}
+        # Module runs are queued as tasks, so fall back to the task table.
+        task = database.task_status(job_id)
+        if not task:
             return {"status": "error", "error": "job not found"}
-        return {"status": "ok", "job": job}
+        state = str(task.get("status") or "queued")
+        if state == "done":
+            state = "completed"
+        payload = task.get("payload")
+        if isinstance(payload, str):
+            try:
+                import json as _json
+                payload = _json.loads(payload)
+            except Exception:
+                payload = {}
+        return {"status": "ok",
+                "job": {"id": task.get("id"), "status": state,
+                        "root": (payload or {}).get("root"),
+                        "error": task.get("error"),
+                        "result": task.get("result"),
+                        "updated_at": task.get("updated_at")}}
 
     # Program export / history proxies (used by the toolbar Export & History).
     @api_app.get("/gui/programs/{program_id}/export")
@@ -1358,15 +1390,30 @@ def create_gui_app(
     async def gui_program_history(program_id: int):
         return await _gui_proxy("GET", f"/programs/{program_id}/history")
 
-    # Module config endpoint
+    # Live module metadata: config, status, cards and sub-tabs for one module.
     @api_app.get("/modules/{module_id}/config")
-    async def get_module_config(module_id: str):
-        """Get configuration schema for a module."""
-        return {
-            "module_id": module_id,
-            "fields": [],
-            "sections": [],
-        }
+    async def get_module_config(module_id: str,
+                                program_id: int | None = None):
+        pid = program_id if program_id is not None else default_program_id
+        if module_id not in gui_workspace.MODULE_BY_ID:
+            return {"module_id": module_id, "fields": [], "sections": []}
+        try:
+            data = await asyncio.to_thread(gui_workspace.load, database, pid,
+                                           cfg, module_id, None)
+        except Exception as exc:  # noqa: BLE001
+            return {"module_id": module_id, "error": str(exc),
+                    "fields": [], "sections": []}
+        return {"module_id": module_id, "fields": [], "sections": [],
+                "label": data.get("label"),
+                "description": data.get("description"),
+                "controls": data.get("controls") or [],
+                "start": data.get("start"),
+                "config": data.get("config") or {},
+                "status": data.get("status") or {},
+                "cards": data.get("cards") or [],
+                "subtabs": data.get("subtabs") or [],
+                "evidence": data.get("evidence") or [],
+                "history": data.get("history") or []}
 
     # --- Target / scope management proxies (GUI has no key of its own) -------
     # These wrap the authenticated platform endpoints, injecting the provisioned
@@ -1524,8 +1571,6 @@ def create_gui_app(
         engine = ReconEngine.for_program(database, pid)
         return _a.run(engine.run(root, mode=payload.get("mode", "passive")))
 
-    # Module action endpoint (frontend calls /run)
-
     # WebSocket info endpoint
     @api_app.get("/ws/info")
     async def ws_info():
@@ -1592,6 +1637,7 @@ def create_gui_app(
     # Expose state for the module-level lifespan worker.
     app.state.database = database
     app.state.default_program_id = default_program_id
+    app.state.cfg = cfg
 
     # Mount the API under /api
     app.mount("/api", api_app)

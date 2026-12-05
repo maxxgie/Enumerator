@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getModule } from '../data/navigation'
-import type { Column } from '../data/navigation'
+import type { Column, Subtab } from '../data/navigation'
 import { ModuleTabs } from './ModuleTabs'
 import { SubTabs } from './SubTabs'
 import { Metrics } from './Metrics'
@@ -12,56 +12,91 @@ import { ScopeEditor } from './ScopeEditor'
 import { useApi } from '../hooks/useApi'
 import { useAppStore } from '../store/appStore'
 import { useNotifyStore } from '../store/notifyStore'
-
 interface ModuleScreenProps {
   moduleId: string
   subtabId?: string
   mainTabId: string
   refreshKey?: number
 }
-
+const PAGE_SIZE = 25
+const TERMINAL = ['done', 'completed', 'failed', 'cancelled']
 export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: ModuleScreenProps) {
   const module = getModule(moduleId)
   const navigate = useNavigate()
+  const [meta, setMeta] = useState<any>(null)
   const [activeSubtab, setActiveSubtab] = useState(subtabId || module?.subtabs[0]?.id || '')
-  const [data, setData] = useState<Record<string, any[]>>({})
+  const [rows, setRows] = useState<any[]>([])
+  const [columns, setColumns] = useState<Column[]>([])
+  const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [selected, setSelected] = useState<Record<string, any> | null>(null)
   const [page, setPage] = useState(0)
-  const [history, setHistory] = useState<any[]>([])
+  const [actionBusy, setActionBusy] = useState(false)
+  const [showNewProject, setShowNewProject] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newPlatform, setNewPlatform] = useState('private')
+  const [newUrl, setNewUrl] = useState('')
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const activeProgramName = useAppStore((s) => s.activeProgramName)
-  const { fetchModuleData, runModuleAction, getProgramHistory, getJob } = useApi()
+  const { fetchModuleData, fetchModuleMeta, runModuleAction, getJob, createProgram } = useApi()
   const { notify } = useNotifyStore()
-  const PAGE_SIZE = 25
-
-  useEffect(() => {
-    if (module?.subtabs.length) {
-      setActiveSubtab(subtabId || module.subtabs[0].id)
-    }
-  }, [module, subtabId])
-
-  useEffect(() => {
-    if (activeSubtab && module) {
-      loadData(activeSubtab)
-    }
-  }, [activeSubtab, module, activeProgramId, refreshKey])
-
-  // Reset pagination whenever the subtab or its data changes.
-  useEffect(() => { setPage(0) }, [activeSubtab, activeProgramId, refreshKey])
-
-  // Load the active project's real history for the History panel.
+  // Sub-tabs: the backend registry is authoritative; navigation.ts supplies the
+  // labels/columns for screens the web build knows about.
+  const navSubtabs: Subtab[] = module?.subtabs || []
+  const backendSubtabs: Array<{ id: string; label: string }> =
+    Array.isArray(meta?.subtabs) ? meta.subtabs : []
+  const subtabs: Subtab[] = backendSubtabs.length
+    ? backendSubtabs.map((s) => {
+        const known = navSubtabs.find((n) => n.id === s.id)
+        return { id: s.id, label: s.label || known?.label || s.id, columns: known?.columns || [] }
+      })
+    : navSubtabs
   useEffect(() => {
     let cancelled = false
-    if (activeProgramId == null) { setHistory([]); return }
-    getProgramHistory(activeProgramId)
-      .then((rows) => { if (!cancelled) setHistory(rows) })
-      .catch(() => { if (!cancelled) setHistory([]) })
+    if (!module) return
+    fetchModuleMeta(moduleId, activeProgramId).then((m) => {
+      if (!cancelled) setMeta(m)
+    })
     return () => { cancelled = true }
-  }, [activeProgramId, getProgramHistory, refreshKey])
-
-  // Live updates: refetch the active subtab when the backend broadcasts a change.
+  }, [moduleId, activeProgramId, refreshKey, fetchModuleMeta, module])
+  // Keep the active sub-tab valid once the backend's list arrives.
+  useEffect(() => {
+    if (!subtabs.length) return
+    if (subtabs.some((s) => s.id === activeSubtab)) return
+    const wanted = subtabId && subtabs.some((s) => s.id === subtabId) ? subtabId : subtabs[0].id
+    setActiveSubtab(wanted)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta, moduleId])
+  const loadData = async (id: string) => {
+    if (!id) return
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const result = await fetchModuleData(moduleId, id, activeProgramId)
+      setRows(result.rows)
+      setColumns(
+        (result.columns as any[]).map((c: any) =>
+          Array.isArray(c) ? { key: String(c[0]), label: String(c[1]) } : (c as Column)
+        )
+      )
+      setEmptyText(result.empty || '')
+      if (!result.live) setLoadError(result.error || 'Backend unreachable')
+      else if (result.error) setLoadError(result.error)
+    } catch (e: any) {
+      setRows([])
+      setLoadError(e?.message || 'Failed to load rows')
+    } finally {
+      setLoading(false)
+    }
+  }
+  useEffect(() => {
+    if (activeSubtab && module) loadData(activeSubtab)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSubtab, moduleId, activeProgramId, refreshKey])
+  useEffect(() => { setPage(0); setSelected(null) }, [activeSubtab, activeProgramId, refreshKey])
+  // Live updates: refetch the active sub-tab when the backend broadcasts a change.
   const activeSubtabRef = useRef(activeSubtab)
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])
   useEffect(() => {
@@ -78,168 +113,199 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       }
     } catch { /* WebSocket unavailable */ }
     return () => { if (ws) ws.close() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  const loadData = async (subtabId: string) => {
-    setLoading(true)
-    try {
-      const result = await fetchModuleData(moduleId, subtabId, activeProgramId)
-      let rows = Array.isArray(result.rows) ? result.rows : []
-      // Only synthesize sample rows when the backend is unreachable (offline demo).
-      if (!result.live && rows.length === 0) {
-        const sub = module?.subtabs.find(s => s.id === subtabId)
-        rows = sub?.columns.length ? buildSampleRows(sub.columns) : []
-      }
-      setData(prev => ({ ...prev, [subtabId]: rows }))
-    } catch (error) {
-      console.error('Failed to load data:', error)
-      setData(prev => ({ ...prev, [subtabId]: [] }))
-    } finally {
-      setLoading(false)
-    }
+  if (!module) {
+    return <div className="panel-b">Module not found: {moduleId}</div>
   }
-
   const selectSubtab = (id: string) => {
     setSelected(null)
     setActiveSubtab(id)
     navigate(`/${mainTabId}/${moduleId}/${id}`)
   }
-
   const selectModule = (id: string) => {
     setSelected(null)
     navigate(`/${mainTabId}/${id}`)
   }
-
+  const runLabel: string | null = meta?.start?.label || module.primary_action || null
+  const canRun = Boolean(meta?.start) || (meta === null && Boolean(module.primary_action))
   const handleRun = async () => {
-    if (!module?.primary_action) return
+    if (!runLabel) return
     setRunning(true)
     try {
-      const res = await runModuleAction(moduleId, module.primary_action, activeProgramId)
+      const res = await runModuleAction(moduleId, runLabel, activeProgramId)
       if (res?.status === 'ok' && res.background && res.job_id != null) {
-        notify('info', module.primary_action, `${module.label}: ${module.primary_action} queued (job #${res.job_id})`)
+        notify('info', runLabel, `${module.label}: queued (task #${res.job_id})`)
         const final = await pollJob(res.job_id)
         if (final === 'completed' || final === 'done') {
-          notify('success', module.primary_action, `${module.label}: ${module.primary_action} completed for ${activeProgramName || 'project'}`)
+          notify('success', runLabel, `${module.label}: finished for ${activeProgramName || 'project'}`)
         } else if (final === 'failed') {
-          notify('error', module.primary_action, `${module.label}: ${module.primary_action} failed`)
+          notify('error', runLabel, `${module.label}: failed — see the task log`)
+        } else if (final === 'cancelled') {
+          notify('warning', runLabel, `${module.label}: cancelled`)
         } else {
-          notify('warning', module.primary_action, `${module.label}: ${module.primary_action} cancelled`)
+          notify('info', runLabel, `${module.label}: still running in the background`)
         }
       } else if (res?.status === 'ok') {
-        notify('success', module.primary_action, `${module.label}: ${module.primary_action} completed for ${activeProgramName || 'project'}`)
+        notify('success', runLabel, `${module.label}: completed`)
       } else if (res?.status === 'unsupported') {
-        notify('warning', module.primary_action, `${module.label}: no runnable action is configured on the backend`)
+        notify('warning', runLabel, `${module.label}: ${res?.error || 'no runnable action configured'}`)
       } else {
-        notify('error', module.primary_action, `${module.label}: action failed (HTTP ${res?.http_status ?? res?.error ?? 'error'})`)
+        notify('error', runLabel, res?.error || `Action failed (HTTP ${res?.http_status ?? 'error'})`)
       }
+      const next = await fetchModuleMeta(moduleId, activeProgramId)
+      setMeta(next)
       await loadData(activeSubtab)
     } catch (e: any) {
-      notify('error', module.primary_action, e?.message || 'Action failed')
+      notify('error', runLabel, e?.message || 'Action failed')
     } finally {
       setRunning(false)
     }
   }
-
-  // Poll a background job until it reaches a terminal state.
+  // Poll a queued module run until it reaches a terminal state.
   const pollJob = async (jobId: number): Promise<string> => {
-    const terminal = ['done', 'completed', 'failed', 'cancelled']
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 2000))
       try {
         const r = await getJob(jobId)
         const job = r?.job
-        if (job && terminal.includes(job.status)) return job.status
+        if (job && TERMINAL.includes(job.status)) return job.status
       } catch { /* transient */ }
     }
     return 'running'
   }
-
-  if (!module) {
-    return <div className="panel-b">Module not found: {moduleId}</div>
+  const handleCreateProgram = async () => {
+    if (!newName.trim()) { notify('error', 'New Project', 'Project name required'); return }
+    setActionBusy(true)
+    try {
+      const res = await createProgram({ name: newName.trim(), platform: newPlatform, url: newUrl.trim() })
+      const created = res?.result
+      setNewName(''); setNewUrl(''); setShowNewProject(false)
+      if (created?.id) useAppStore.getState().setActiveProgram(created.id, created.name)
+      notify('success', 'New Project', `Created ${created?.name || newName}`)
+      await loadData(activeSubtab)
+    } catch (e: any) {
+      notify('error', 'New Project', e?.message || 'Failed to create project')
+    } finally { setActionBusy(false) }
   }
-
-  const currentSubtab = module.subtabs.find(s => s.id === activeSubtab)
-  const subtabData = Array.isArray(data[activeSubtab]) ? data[activeSubtab] : []
-  const pageCount = Math.max(1, Math.ceil(subtabData.length / PAGE_SIZE))
-  const pagedRows = subtabData.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
-
+  const currentSubtab = subtabs.find((s) => s.id === activeSubtab)
+  const tableColumns: Column[] = columns.length ? columns : (currentSubtab?.columns || [])
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  const pagedRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const cards: Array<{ label: string; value: number | string }> =
+    Array.isArray(meta?.cards) && meta.cards.length ? meta.cards : module.metrics
+  const status = meta?.status || {}
+  const config = meta?.config || {}
+  const history: any[] = Array.isArray(meta?.history) ? meta.history : []
+  const evidence: any[] = Array.isArray(meta?.evidence) ? meta.evidence : []
   return (
     <div>
       <PageHeader
         title={module.label}
-        description={module.description}
+        description={meta?.description || module.description}
         meta={
           <>
             <div>Program: {activeProgramName || '—'}</div>
-            <div>Last updated: {new Date().toLocaleString()}</div>
+            <div>Target: {config.target || '—'}</div>
           </>
         }
       />
-
-      {module.subtabs.length >= 1 && (
-        <SubTabs
-          subtabs={module.subtabs}
-          activeId={activeSubtab}
-          onChange={selectSubtab}
-        />
+      {subtabs.length > 0 && (
+        <SubTabs subtabs={subtabs} activeId={activeSubtab} onChange={selectSubtab} />
       )}
-
-      <ModuleTabs
-        mainTabId={mainTabId}
-        activeModule={moduleId}
-        onModuleChange={selectModule}
-      />
-
-      {module.metrics.length > 0 && <Metrics metrics={module.metrics} />}
-
-      {moduleId === 'target' && (
-        <ScopeEditor onRefresh={() => loadData(activeSubtab)} />
+      <ModuleTabs mainTabId={mainTabId} activeModule={moduleId} onModuleChange={selectModule} />
+      {cards.length > 0 && <Metrics metrics={cards} />}
+      {moduleId === 'target' && activeSubtab === 'scope' && <ScopeEditor onRefresh={() => loadData(activeSubtab)} />}
+      {loadError && (
+        <div className="panel" role="alert">
+          <div className="panel-h"><span>Backend</span><span className="tag">error</span></div>
+          <div className="panel-b">
+            <div className="kv">
+              <div>Message</div><div>{loadError}</div>
+              <div>Module</div><div>{moduleId} / {activeSubtab}</div>
+            </div>
+          </div>
+        </div>
       )}
-
       <div className="panel">
         <div className="panel-h">
           <span>Configuration</span>
-          {module.primary_action && (
-            <button className="primary" disabled={running} onClick={handleRun}>
-              {running ? 'Running…' : module.primary_action}
+          {runLabel && (
+            <button className="primary" disabled={running || !canRun} onClick={handleRun}>
+              {running ? 'Running…' : runLabel}
             </button>
           )}
         </div>
         <div className="panel-b">
           <div className="kv">
-            <div>Scope</div><div>{activeProgramName || 'No project selected'}</div>
-            <div>Auth</div><div>None configured</div>
-            <div>Rate Limit</div><div>10 req/s per host</div>
-            <div>Workers</div><div>4 active</div>
+            <div>Scope</div><div>{config.scope || activeProgramName || 'all in scope'}</div>
+            <div>Depth</div><div>{config.depth ?? '—'}</div>
+            <div>Timeout</div><div>{config.timeout ?? '—'}</div>
+            <div>Concurrency</div><div>{config.concurrency ?? '—'}</div>
+            <div>State</div><div>{status.state || 'idle'}</div>
+            <div>Progress</div><div>{Math.round(status.progress || 0)}%</div>
+            <div>Jobs running</div><div>{status.jobs_running ?? 0}</div>
+            <div>Task</div><div>{status.task_id ?? '—'}</div>
           </div>
         </div>
       </div>
-
       {currentSubtab && (
         <div className="panel">
           <div className="panel-h">
             <span>{currentSubtab.label}</span>
-            <span className="tag">{subtabData.length} rows</span>
+            <div>
+              {moduleId === 'target' && activeSubtab === 'programs' && (
+                <button className="primary" disabled={actionBusy} onClick={() => setShowNewProject((v) => !v)}>
+                  {showNewProject ? 'Cancel' : 'New Project'}
+                </button>
+              )}
+              {moduleId === 'target' && activeSubtab === 'targets' && runLabel && (
+                <button className="primary" disabled={running || !canRun} onClick={handleRun}>
+                  {running ? 'Running…' : runLabel}
+                </button>
+              )}
+              <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>
+              <span className="tag">{rows.length} rows</span>
+            </div>
           </div>
+          {moduleId === 'target' && activeSubtab === 'programs' && showNewProject && (
+            <div className="panel-b">
+              <div className="kv" style={{ gridTemplateColumns: '110px 1fr' }}>
+                <div>Name</div>
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Project name" />
+                <div>Platform</div>
+                <select value={newPlatform} onChange={(e) => setNewPlatform(e.target.value)}>
+                  <option value="private">Private</option>
+                  <option value="public">Public</option>
+                  <option value="internal">Internal</option>
+                </select>
+                <div>URL</div>
+                <input value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="https://example.com" />
+                <div></div>
+                <button className="primary" disabled={actionBusy} onClick={handleCreateProgram}>Create Project</button>
+              </div>
+            </div>
+          )}
           <div className="panel-b">
             <DataTable
-              columns={currentSubtab.columns}
+              columns={tableColumns}
               data={pagedRows}
               loading={loading}
               onRowClick={(row) => setSelected(row)}
             />
             <div className="rowfoot">
-              <span>Showing {subtabData.length} rows</span>
+              <span>
+                {rows.length ? `Showing ${page * PAGE_SIZE + 1}–${page * PAGE_SIZE + pagedRows.length} of ${rows.length}` : (emptyText || 'No rows')}
+              </span>
               <div className="pager">
                 <button className="ghost" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>‹</button>
-                <span>{page + 1}</span>
+                <span>{page + 1}/{pageCount}</span>
                 <button className="ghost" disabled={page >= pageCount - 1} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}>›</button>
               </div>
             </div>
           </div>
         </div>
       )}
-
       <div className="split2">
         <Panel title="Details" subtitle={selected ? 'Selected row' : 'Select a row to view details'}>
           <div className="kv" style={{ fontSize: '11px' }}>
@@ -248,39 +314,28 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
             )) : <><div>No row selected</div><div>Click a row in the table above</div></>}
           </div>
         </Panel>
-        <Panel title="Evidence" subtitle="Supporting evidence for selected finding">
+        <Panel title="Evidence" subtitle={selected ? 'Linked records' : 'Select a row'}>
           <div className="kv" style={{ fontSize: '11px' }}>
-            {selected ? <><div>Evidence</div><div>{selected.evidence ?? selected.description ?? 'No evidence field on this record'}</div></> : <><div>No evidence</div><div>Select a finding to view evidence</div></>}
+            {selected ? <><div>Evidence</div><div>{String(selected.evidence ?? selected.description ?? selected.raw ?? 'No evidence field on this record')}</div></> : <><div>No evidence</div><div>Select a row to view its evidence</div></>}
+            {evidence.length > 0 && <><div>Collected</div><div>{evidence.length} evidence records for this module</div></>}
           </div>
         </Panel>
       </div>
-
       <div className="section-title">History</div>
       <DataTable
         columns={[
-          { key: 'timestamp', label: 'Time' },
-          { key: 'action', label: 'Action' },
-          { key: 'user', label: 'User' },
-          { key: 'details', label: 'Details' }
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'event', label: 'Event' },
+          { key: 'source', label: 'Source' },
+          { key: 'created_at', label: 'Time' }
         ]}
-        data={history.length ? history : [{ timestamp: '—', action: 'No history', user: '', details: 'No recorded history for this project' }]}
+        data={history.length ? history : [{ asset_value: '—', event: 'No history', source: '', created_at: 'No recorded events for this project' }]}
         loading={false}
       />
     </div>
   )
 }
-
 function RowDetail({ label, value }: { label: string; value: any }) {
   const text = value === null || value === undefined ? '(empty)' : typeof value === 'object' ? JSON.stringify(value) : String(value)
   return <><div>{label}</div><div>{text}</div></>
-}
-
-function buildSampleRows(columns: Column[]): Record<string, string>[] {
-  return [1, 2, 3].map((n) => {
-    const row: Record<string, string> = {}
-    for (const col of columns) {
-      row[col.key] = `Sample ${col.label} ${n}`
-    }
-    return row
-  })
 }

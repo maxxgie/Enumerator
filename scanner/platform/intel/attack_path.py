@@ -103,16 +103,31 @@ class AttackPathEngine:
         weight = {nid: SEVERITY_WEIGHT.get(n.get("severity", "info"), 5)
                   for nid, n in nodes.items()}
         best: dict[str, int] = {}
+        # The naive "enumerate every simple path" walk is factorial in the size
+        # of each shared-host clique and hangs the request. Bound the traversal
+        # by depth and a global step budget so build() stays responsive; the
+        # per-node best score is still a useful ranking signal.
+        max_depth = int(self._conf("path_max_depth", 6) or 6)
+        step_budget = int(self._conf("path_step_budget", 200000) or 200000)
+        steps = 0
 
-        def walk(node: str, score: int, seen: set[str]) -> None:
+        def walk(node: str, score: int, seen: set[str], depth: int) -> None:
+            nonlocal steps
             best[node] = max(best.get(node, 0), score)
+            if depth >= max_depth:
+                return
             for nxt in adj.get(node, []):
                 if nxt in seen:
                     continue
-                walk(nxt, score + weight.get(nxt, 5), seen | {nxt})
+                steps += 1
+                if steps > step_budget:
+                    return
+                walk(nxt, score + weight.get(nxt, 5), seen | {nxt}, depth + 1)
 
         for start in nodes:
-            walk(start, weight.get(start, 5), {start})
+            if steps > step_budget:
+                break
+            walk(start, weight.get(start, 5), {start}, 0)
         ranked = sorted(best.items(), key=lambda kv: kv[1], reverse=True)
         return [{"node": nid, "score": score,
                  "label": nodes[nid].get("label"),

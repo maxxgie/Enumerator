@@ -477,10 +477,10 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
 
         # DNS records live in the dns module's store, not in recon results, so
         # aggregate them here to make the Recon "DNS" subtab populate after a
-        # DNS run.
-        dns_rows: list[dict] = []
-        for t in _program_rows(db, pid, "list_targets", limit=500):
-            dns_rows.extend(db.list_dns(t["value"], limit=200))
+        # DNS run. One bulk query over the program's target values avoids a
+        # per-target query storm (hundreds of round-trips for no rows).
+        target_values = [t["value"] for t in _program_rows(db, pid, "list_targets", limit=500)]
+        dns_rows = db.list_dns_for_targets(target_values, limit=5000)
 
         out["subtabs"] = [
             _subtab("passive", "Passive Discovery", [["id", "ID"], ["kind", "Kind"], ["query", "Query"], ["status", "Status"]], _filter(sources, s)),
@@ -500,11 +500,9 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         return out
 
     if module_id in ("dns", "certificates"):
-        rows: list[dict] = []
-        certs: list[dict] = []
-        for target in _program_rows(db, pid, "list_targets", limit=500):
-            rows.extend(db.list_dns(target["value"], limit=200))
-            certs.extend(db.list_certs(target["value"], limit=100))
+        target_values = [t["value"] for t in _program_rows(db, pid, "list_targets", limit=500)]
+        rows = db.list_dns_for_targets(target_values, limit=5000)
+        certs = db.list_certs_for_targets(target_values, limit=5000)
         if module_id == "dns":
             out["subtabs"] = [
                 _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),

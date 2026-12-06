@@ -3787,6 +3787,19 @@ class Database:
                      "value": r.value, "ttl": r.ttl, "source": r.source,
                      "batch": r.batch, "observed_at": r.observed_at} for r in rows]
 
+    def list_dns_for_targets(self, asset_values: list[str], limit: int = 5000) -> list[dict]:
+        values = [v for v in (asset_values or []) if v]
+        if not values:
+            return []
+        with self.session() as s:
+            rows = s.execute(select(DnsRecord).where(
+                DnsRecord.asset_value.in_(values))
+                .order_by(DnsRecord.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "asset_id": r.asset_id,
+                     "record_type": r.record_type, "name": r.name,
+                     "value": r.value, "ttl": r.ttl, "source": r.source,
+                     "batch": r.batch, "observed_at": r.observed_at} for r in rows]
+
     def record_cert(self, asset_value: str, serial: str, subject: str,
                     issuer: str, sans: list[str], not_before: str,
                     not_after: str, sha256: str = "",
@@ -3807,6 +3820,22 @@ class Database:
             rows = s.execute(select(CertRecord).where(
                 CertRecord.asset_value == asset_value)
                 .order_by(CertRecord.id.desc()).limit(limit).offset(offset)).scalars().all()
+            return [{"id": r.id, "asset_id": r.asset_id, "serial": r.serial,
+                     "subject": r.subject,
+                     "issuer": r.issuer, "sans": json.loads(r.sans or "[]"),
+                     "not_before": r.not_before, "not_after": r.not_after,
+                     "sha256": r.sha256, "pem": r.pem,
+                     "observed_at": r.observed_at}
+                    for r in rows]
+
+    def list_certs_for_targets(self, asset_values: list[str], limit: int = 5000) -> list[dict]:
+        values = [v for v in (asset_values or []) if v]
+        if not values:
+            return []
+        with self.session() as s:
+            rows = s.execute(select(CertRecord).where(
+                CertRecord.asset_value.in_(values))
+                .order_by(CertRecord.id.desc()).limit(limit)).scalars().all()
             return [{"id": r.id, "asset_id": r.asset_id, "serial": r.serial,
                      "subject": r.subject,
                      "issuer": r.issuer, "sans": json.loads(r.sans or "[]"),

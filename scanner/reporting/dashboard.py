@@ -315,6 +315,7 @@ def render_page(db, program_id: int, name: str, role: str,
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
         f"<title>{html.escape(model['title'])}</title></head><body>"
+        "<header>Subdomain Takeover Scanner</header>"
         f"<h1>{html.escape(model['title'])}</h1>"
         f"<nav>{nav}</nav>"
         f"<p class='muted'>{model['total']} row(s) · page {name} · "

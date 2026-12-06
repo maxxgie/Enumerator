@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
 import socket
@@ -14,6 +15,7 @@ import httpx
 
 from ...core.audit import AuditLog
 from ...core.db import Database
+from ...core.hostname import valid_hostname
 from ...core.scope import ProgramScope, ScopeError
 from ...discovery.discovery import DEFAULT_WORDLIST, permutations
 from ...discovery.resolver import Resolver
@@ -22,6 +24,14 @@ from ..infra import EgressGuard, classify_ip
 from ..intel.intelligence import IntelStore
 
 HOST_RE = re.compile(r"(?i)([a-z0-9][a-z0-9._-]+\.[a-z]{2,})")
+
+
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
 TOP20_TCP = [
     21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 443, 445, 993, 995,
     1433, 1521, 3306, 3389, 5432,
@@ -234,7 +244,7 @@ class ReconEngine:
         count = 0
         for host in sorted(names):
             host = self._normalize(host)
-            if not host or not self._in_scope(host):
+            if not host or not valid_hostname(host) or not self._in_scope(host):
                 continue
             asset_id = self.db.upsert_target(self.program_id, host, "subdomain")
             self.db.record_recon_result(source_id, host, confidence,
@@ -556,7 +566,7 @@ class ReconEngine:
         for item in rows:
             host = item if isinstance(item, str) else item.get("host", "")
             host = self._normalize(host)
-            if not host or not self._in_scope(host):
+            if not host or not valid_hostname(host) or not self._in_scope(host):
                 continue
             asset_id = self.db.upsert_target(self.program_id, host, "subdomain")
             self.db.record_recon_result(source_id, host, 0.5, item
@@ -593,6 +603,8 @@ class ReconEngine:
                 for name in hostnames or [ip]:
                     if not name or not self._in_scope(name):
                         continue
+                    if not valid_hostname(name) and not _is_ip(name):
+                        continue
                     asset_id = self.db.upsert_target(
                         self.program_id, name, "subdomain")
                     self.db.record_recon_result(
@@ -614,6 +626,8 @@ class ReconEngine:
                 host = (match.group(1) if match else
                         left.split("Host:")[1].strip()).lower()
                 if not host or not self._in_scope(host):
+                    continue
+                if not valid_hostname(host) and not _is_ip(host):
                     continue
                 ports: list[int] = []
                 services: list[str] = []

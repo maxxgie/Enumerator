@@ -1197,6 +1197,7 @@ def create_app(db: Database, auth, audit=None,
                                  media_type="text/plain; version=0.0.4")
 
     @app.get("/sso/providers")
+    @app.get("/api/sso/providers")
     def sso_providers():
         if sso is None:
             return {"providers": []}
@@ -1230,6 +1231,7 @@ def create_app(db: Database, auth, audit=None,
         return {"domains": db.list_domains(limit=limit, offset=offset)}
 
     @app.get("/programs")
+    @app.get("/api/programs")
     def programs(status: str | None = Query(default=None), user=Depends(require_key)):
         if getattr(user, "role", "viewer") == "admin":
             rows = db.list_programs(status)
@@ -1240,6 +1242,7 @@ def create_app(db: Database, auth, audit=None,
         return {"programs": rows}
 
     @app.post("/programs", status_code=201)
+    @app.post("/api/programs", status_code=201)
     def program_create(body: ProgramIn, user=Depends(require_perm("scan:run"))):
         pid = db.create_program(body.name, body.platform, body.url, body.notes,
                                 actor=getattr(user, "username", "api"),
@@ -1247,6 +1250,7 @@ def create_app(db: Database, auth, audit=None,
         return db.get_program(pid)
 
     @app.get("/programs/{program_id}")
+    @app.get("/api/programs/{program_id}")
     def program_detail(program_id: int, user=Depends(require_key)):
         p = db.get_program(program_id)
         if not p:
@@ -2261,23 +2265,6 @@ def create_app(db: Database, auth, audit=None,
             return {"workflow": wf, "run": engine.run(wf["id"], resume=False)}
         except (ValueError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.get("/dashboard")
-    def dashboard_page(program_id: int = Query(default=1),
-                       page: str = Query(default="overview"),
-                       q: str | None = Query(default=None),
-                       limit: int | None = Query(default=None),
-                       offset: int = Query(default=0),
-                       user=Depends(require_key)):
-        from .reporting.dashboard import page as dash_page
-        try:
-            return dash_page(db, program_id, page,
-                             getattr(user, "role", "viewer"),
-                             search=q, limit=limit, offset=offset)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc))
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc))
 
     @app.get("/analytics")
     def analytics_get(program_id: int = Query(default=1),

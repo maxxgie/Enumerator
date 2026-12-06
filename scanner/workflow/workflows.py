@@ -8,40 +8,16 @@ platform engines so the legacy full scan remains available.
 from __future__ import annotations
 
 import asyncio
-import re
 from datetime import UTC, datetime
 
 from ..core.db import Database
+from ..core.hostname import valid_hostname
 from ..platform.intel import IntelStore
 from .engine import ModuleSpec, WorkflowContext
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
-
-
-# A registrable-looking hostname: dot-separated labels, alpha TLD. Rejects
-# crawled asset filenames, URLs, IPs and anything with path/query separators.
-_DOMAIN_RE = re.compile(
-    r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
-_ASSET_EXT = (
-    ".js", ".css", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp",
-    ".ico", ".woff", ".woff2", ".ttf", ".eot", ".otf", ".mp4", ".webm",
-    ".pdf", ".zip", ".gz", ".wasm", ".txt", ".json", ".xml", ".csv",
-    ".rss", ".atom", ".webmanifest", ".mjs", ".cjs", ".md", ".markdown",
-    ".log", ".tmp", ".dat", ".bin", ".exe", ".dll", ".so", ".dylib",
-    ".jar", ".war", ".class", ".scss", ".sass", ".less", ".hbs", ".ejs",
-    ".pug", ".bak", ".swp", ".lock",
-)
-
-
-def _is_domain(value: str) -> bool:
-    v = (value or "").strip().lower().rstrip(".")
-    if not v or len(v) > 253 or "/" in v or ":" in v or "@" in v:
-        return False
-    if v.endswith(_ASSET_EXT):
-        return False
-    return bool(_DOMAIN_RE.match(v))
 
 
 def _targets(db: Database, program_id: int) -> list[dict]:
@@ -118,7 +94,7 @@ async def email(ctx: WorkflowContext) -> dict:
         if target.get("type") in ("domain", "subdomain"):
             all_candidates.add(target["value"].lower().rstrip("."))
     # Drop crawled asset filenames / URLs that were ingested as "subdomains".
-    all_candidates = {c for c in all_candidates if _is_domain(c)}
+    all_candidates = {c for c in all_candidates if valid_hostname(c)}
     all_candidates.add(root)
 
     if cfg.get("email_collect_subdomains", False):

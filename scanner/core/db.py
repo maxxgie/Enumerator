@@ -40,6 +40,8 @@ from sqlalchemy.orm import (
     sessionmaker,
 )
 
+from .hostname import valid_hostname
+
 
 class Base(DeclarativeBase):
     pass
@@ -2034,6 +2036,11 @@ class Database:
             # Connection pooling for production database servers.
             kwargs.update(pool_size=10, max_overflow=20, pool_pre_ping=True,
                           pool_recycle=1800)
+        elif ":memory:" not in url:
+            # File-based SQLite: close each connection on return so the file is
+            # not held open (Windows cannot delete/replace a locked DB file).
+            from sqlalchemy.pool import NullPool
+            kwargs["poolclass"] = NullPool
         self.engine: Engine = create_engine(url, **kwargs)
         Base.metadata.create_all(self.engine)
         self._ensure_program_columns()
@@ -3938,6 +3945,8 @@ class Database:
                       owner: str = "", criticality: int = 0,
                       metadata: dict | None = None) -> int:
         value = value.strip().lower().rstrip(".")
+        if type_ in ("subdomain", "domain") and not valid_hostname(value):
+            raise ValueError(f"invalid {type_} target: {value!r}")
         with self.session() as s:
             t = s.execute(select(Target).where(
                 Target.program_id == program_id,
@@ -4312,6 +4321,39 @@ class Database:
                     "body_sha256": row.body_sha256, "body_size": row.body_size,
                     "dom_snapshot": row.dom_snapshot, "error": row.error,
                     "fetched_at": row.fetched_at}
+
+    def record_crawl_url(self, job_id: int, url: str, method: str = "GET",
+                         status: int = 0, content_type: str = "",
+                         depth: int = 0, priority: int = 50,
+                         discovered_from: str = "seed",
+                         response_id: int | None = None,
+                         request_headers: dict | None = None,
+                         response_headers: dict | None = None,
+                         body_sha256: str = "", body_size: int = 0,
+                         dom_snapshot: str = "", error: str = "",
+                         fetched_at: str | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(CrawlUrl).where(
+                CrawlUrl.job_id == job_id, CrawlUrl.url == url)).scalar_one_or_none()
+            if row is None:
+                row = CrawlUrl(job_id=job_id, url=url)
+                s.add(row)
+            row.method = method
+            row.status = status
+            row.content_type = content_type
+            row.depth = depth
+            row.priority = priority
+            row.discovered_from = discovered_from
+            row.response_id = response_id
+            row.request_headers = json.dumps(request_headers or {}, default=str)
+            row.response_headers = json.dumps(response_headers or {}, default=str)
+            row.body_sha256 = body_sha256
+            row.body_size = body_size
+            row.dom_snapshot = dom_snapshot
+            row.error = error
+            row.fetched_at = fetched_at or _now()
+            s.commit()
+            return row.id
 
     def record_crawl_param(self, url_id: int, name: str,
                            location: str = "query",

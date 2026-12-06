@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ...core.db import Database
+from ...core.hostname import valid_hostname
 from ...core.scope import ProgramScope, ScopeError
 from ..infra import classify_ip
 
@@ -244,7 +245,7 @@ class AssetIntelligenceEngine:
         count = 0
         for r in results:
             host = normalize_asset(r.get("subdomain", ""))
-            if not host:
+            if not host or not valid_hostname(host):
                 continue
             try:
                 host = self._guard(host)

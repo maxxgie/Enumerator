@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ...core.db import Database
+from ...core.hostname import valid_hostname
 from ...core.scope import ProgramScope
 
 TECH_SIGNATURES = [
@@ -159,9 +160,11 @@ class IntelStore:
             host = normalize_asset(r.get("subdomain", ""))
             if not host:
                 continue
+            atype = classify_asset(host, r)
+            if atype in ("subdomain", "domain") and not valid_hostname(host):
+                continue
             assets.add(host)
-            self.db.upsert_target(self.program_id, host,
-                                  classify_asset(host, r),
+            self.db.upsert_target(self.program_id, host, atype,
                                   criticality=20 if r.get("matched_service") else 0,
                                   metadata={"service": r.get("matched_service")})
             self.db.record_intel(self.program_id, host, "subdomain", source,
@@ -283,6 +286,8 @@ class IntelStore:
                 count += 1
                 for sub in res.get("subdomains", []):
                     sub = normalize_asset(sub)
+                    if not valid_hostname(sub):
+                        continue
                     if self.scope.rules and not self.scope.is_in_scope(sub):
                         continue
                     self.db.upsert_target(self.program_id, sub, "subdomain")

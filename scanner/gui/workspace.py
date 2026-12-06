@@ -192,16 +192,27 @@ def _tasks(db, module_id: str) -> list[dict]:
 
 
 def _status(db, module_id: str) -> dict:
-    tasks = _tasks(db, module_id)
+    tasks = _tasks(db, module_id)  # id desc: newest run first
     active = next((t for t in tasks if t.get("status") in ("queued", "running", "paused")), None)
     done = [t for t in tasks if t.get("status") == "done"]
     queued = [t for t in tasks if t.get("status") == "queued"]
     position = queued.index(active) + 1 if active in queued else None
-    total = len(tasks)
-    completed = len(done)
+    latest = tasks[0] if tasks else None
+    # Progress reflects the *current* run (one task per run), not the share of
+    # all historical tasks. Using done/total made the percentage fall on every
+    # rerun (a new task grew the denominator); anchor on the newest task so a
+    # rerun restarts at 0 and climbs to 100 instead of decreasing.
+    if latest is None:
+        progress = 0.0
+    elif latest.get("status") in ("done", "failed", "cancelled"):
+        progress = 100.0
+    elif latest.get("status") == "running":
+        progress = 50.0
+    else:  # queued / paused
+        progress = 5.0
     return {
         "state": active.get("status") if active else ("idle" if not tasks else tasks[0].get("status")),
-        "progress": (completed / total * 100.0) if total else 0.0,
+        "progress": progress,
         "jobs_running": sum(1 for t in tasks if t.get("status") == "running"),
         "queue_position": position,
         "errors": next((t.get("error") for t in tasks if t.get("error")), ""),
@@ -233,8 +244,41 @@ def _evidence(db, pid: int | None) -> list[dict]:
     return rows[:1000]
 
 
-def _history(db, pid: int | None) -> list[dict]:
-    return _program_rows(db, pid, "list_timeline", limit=200)
+_HISTORY_TOKENS: dict[str, set[str]] = {
+    "recon": {"recon", "discovery", "subdomain", "dns", "cert", "crtsh",
+              "passive", "active", "wordlist", "permutation", "vhost"},
+    "discovery": {"recon", "discovery", "subdomain", "dns", "cert", "crtsh",
+                  "passive", "active", "wordlist", "permutation", "vhost"},
+    "target": {"target", "scope", "program", "asset", "rule"},
+    "intelligence": {"intel", "intelligence", "tech", "technology", "enrich"},
+    "security": {"security", "finding", "vuln", "check", "detect"},
+    "detection": {"security", "finding", "vuln", "check", "detect"},
+    "reports": {"report", "export"},
+    "pipeline": {"recon", "security", "report", "workflow", "pipeline", "stage"},
+    "validate": {"validate", "validation", "verify"},
+    "claims": {"claim", "lifecycle"},
+    "evidence": {"evidence", "finding", "security"},
+}
+
+
+def _history(db, pid: int | None, module_id: str = "") -> list[dict]:
+    rows = _program_rows(db, pid, "list_timeline", limit=500)
+    if module_id in ("", "dashboard", "pipeline"):
+        return rows[:200]
+    tokens = _HISTORY_TOKENS.get(module_id)
+    if not tokens:
+        # No mapping: show only events explicitly tagged with this module.
+        tokens = {module_id}
+    mid = module_id.lower()
+
+    def _match(row: dict) -> bool:
+        source = str(row.get("source") or "").lower()
+        event = str(row.get("event") or "").lower()
+        if source == mid or mid in source or mid in event:
+            return True
+        return any(tok in source or tok in event for tok in tokens)
+
+    return [r for r in rows if _match(r)][:200]
 
 
 def _base(module_id: str, db, pid, cfg, scope: str | None) -> dict:
@@ -252,7 +296,7 @@ def _base(module_id: str, db, pid, cfg, scope: str | None) -> dict:
         "cards": [],
         "charts": [],
         "evidence": [],
-        "history": _history(db, pid),
+        "history": _history(db, pid, module_id),
         "empty": EMPTY,
     }
 
@@ -415,19 +459,37 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         return out
 
     if module_id == "recon":
-        data = {
-            "sources": _program_rows(db, pid, "list_recon_sources", limit=500),
-            "results": _program_rows(db, pid, "list_recon_results", limit=1000),
-            "tech": _program_rows(db, pid, "list_tech_hits", limit=1000),
-            "ips": _program_rows(db, pid, "list_ip_assets", limit=500),
-        }
+        sources = _program_rows(db, pid, "list_recon_sources", limit=500)
+        results = _program_rows(db, pid, "list_recon_results", limit=20000)
+        # Annotate each result with its producing source kind so the subtabs can
+        # distinguish active vs passive discovery instead of all showing the
+        # same unfiltered list. Prefer the raw payload kind, fall back to the
+        # source_id -> kind map.
+        kind_by_source = {x.get("id"): x.get("kind") for x in sources}
+        for r in results:
+            r["source_kind"] = ((r.get("raw") or {}).get("kind")
+                                or kind_by_source.get(r.get("source_id")))
+        active_kinds = {"wordlist", "permutation", "vhost", "asn", "tls_sni"}
+        cert_kinds = {"crtsh", "cert", "tls_sni"}
+
+        def _by_kinds(kinds: set[str]) -> list[dict]:
+            return [r for r in results if r.get("source_kind") in kinds]
+
+        # DNS records live in the dns module's store, not in recon results, so
+        # aggregate them here to make the Recon "DNS" subtab populate after a
+        # DNS run.
+        dns_rows: list[dict] = []
+        for t in _program_rows(db, pid, "list_targets", limit=500):
+            dns_rows.extend(db.list_dns(t["value"], limit=200))
+
         out["subtabs"] = [
-            _subtab("passive", "Passive Discovery", [["id", "ID"], ["kind", "Kind"], ["query", "Query"], ["status", "Status"]], _filter(data["sources"], s)),
-            _subtab("active", "Active Discovery", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
-            _subtab("dns", "DNS", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
-            _subtab("certs", "Certificates", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
-            _subtab("subdomains", "Subdomains", [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], _filter(data["results"], s)),
-            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"]], _filter(data["tech"], s)),
+            _subtab("passive", "Passive Discovery", [["id", "ID"], ["kind", "Kind"], ["query", "Query"], ["status", "Status"]], _filter(sources, s)),
+            _subtab("active", "Active Discovery", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(_by_kinds(active_kinds), s),
+                    "No active discovery results yet. Authorize the target root, then run Active or Full."),
+            _subtab("dns", "DNS", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(dns_rows, s)),
+            _subtab("certs", "Certificates", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(_by_kinds(cert_kinds), s)),
+            _subtab("subdomains", "Subdomains", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(results, s)),
+            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"]], _filter(_program_rows(db, pid, "list_tech_hits", limit=1000), s)),
         ]
         return out
 

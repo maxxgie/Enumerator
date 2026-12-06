@@ -52,8 +52,58 @@ def default_root(db, program_id: int | None) -> str:
     return str(rows[0]["value"]) if rows else ""
 
 
-def execute(db, program_id: int, module_id: str, root: str, cfg: Any) -> dict:
+def _apply_program_authorization(db, pid: int, data: dict) -> None:
+    """Merge a program's stored authorization roots into the run config.
+
+    Authorization roots are persisted as scope rules with ``kind == "authorize"``
+    (managed from the GUI Authorization panel). Injecting them into
+    ``data["authorization"]["roots"]`` lets the fail-closed authorization gate
+    (``scanner.platform.auth.authorization.enforce``) cover active/full runs for
+    programs the operator has explicitly authorized, without editing the global
+    config file.
+    """
+    try:
+        rules = db.list_scope_rules(pid)
+    except Exception:
+        return
+    roots = [str(r.get("value")).strip() for r in rules
+             if str(r.get("kind")) == "authorize" and r.get("value")]
+    roots = [r for r in roots if r]
+    if not roots:
+        return
+    auth = dict(data.get("authorization") or {})
+    merged = list(dict.fromkeys(list(auth.get("roots") or []) + roots))
+    auth["roots"] = merged
+    auth.setdefault("program", f"program-{pid}")
+    auth.setdefault("actions", ["scan"])
+    data["authorization"] = auth
+
+
+def _scope_roots(db, pid: int) -> list[str]:
+    """Distinct in-scope domain roots (allow rules) for a program."""
+    roots: list[str] = []
+    try:
+        rules = db.list_scope_rules(pid)
+    except Exception:
+        return roots
+    for rule in rules:
+        if (rule.get("kind") or "allow").lower() != "allow":
+            continue
+        if (rule.get("target_type") or "domain").lower() not in ("domain", ""):
+            continue
+        value = str(rule.get("value") or "").strip().lower().rstrip(".")
+        value = value.removeprefix("*.")
+        if value and value not in roots:
+            roots.append(value)
+    return roots
+
+
+def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
+            mode: str | None = None, all_roots: bool = False) -> dict:
     """Run one module synchronously and return its result envelope.
+
+    ``mode`` optionally overrides the reconnaissance mode (passive/active/full)
+    for this run; it is ignored by modules that do not use it.
 
     Raises ``KeyError`` for an unknown module and ``ValueError`` when the module
     has nothing runnable or no target can be resolved.
@@ -65,11 +115,38 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any) -> dict:
     if not start:
         raise ValueError(f"module {module_id!r} has no runnable action")
     data = cfg_dict(cfg)
+    if mode:
+        data["recon_mode"] = mode
+    _apply_program_authorization(db, int(program_id), data)
     settings = data.get("settings", {}) or {}
     pid = int(program_id)
+    # Run the module once per in-scope domain root (used by the GUI
+    # "All Domains" actions so a single click covers every authorized root).
+    if all_roots and module_id == "recon":
+        roots = _scope_roots(db, pid)
+        if not roots:
+            raise ValueError("no in-scope domains to scan")
+        runs: list[dict] = []
+        for one_root in roots:
+            try:
+                runs.append({"root": one_root, "status": "completed",
+                             "result": execute(db, pid, module_id, one_root, cfg,
+                                               mode=mode)})
+            except Exception as exc:
+                runs.append({"root": one_root, "status": "failed",
+                             "error": str(exc)})
+        return {"program_id": pid, "all_roots": True, "mode": mode,
+                "roots": roots, "runs": _jsonable(runs)}
     root = (root or default_root(db, pid)).strip().lower().rstrip(".")
     if not root:
         raise ValueError("target required")
+    # Fail fast (and loudly) when an active/full run is not covered by an
+    # explicit authorization root. Without this the workflow engine would
+    # swallow the AuthorizationError and the job would "complete" with no
+    # findings, leaving the operator confused.
+    if module_id == "recon" and mode in ("active", "full"):
+        from ..platform.auth.authorization import enforce
+        enforce(root, data, "scan")
     kind = start.get("kind")
     if kind == "pipeline":
         stages = list(start.get("stages") or ["recon", "intelligence", "security"])
@@ -84,14 +161,14 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any) -> dict:
                 stage_result = execute(db, pid, stage, root, cfg)
                 results.append({"stage": stage, "status": "completed",
                                 "result": stage_result})
-            except Exception as exc:  # noqa: BLE001 - keep the chain going
+            except Exception as exc:
                 results.append({"stage": stage, "status": "failed",
                                 "error": str(exc)})
         try:
             report_result = execute(db, pid, "reports", root, cfg)
             results.append({"stage": "report", "status": "completed",
                             "result": report_result})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             results.append({"stage": "report", "status": "failed",
                             "error": str(exc)})
         return {"program_id": pid, "root": root, "stages": _jsonable(results)}
@@ -148,7 +225,8 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any) -> dict:
     raise ValueError(f"module {module_id!r} has no runnable action")
 
 
-def submit(db, program_id: int, module_id: str, root: str, cfg: Any) -> int:
+def submit(db, program_id: int, module_id: str, root: str, cfg: Any,
+           mode: str | None = None, all_roots: bool = False) -> int:
     """Queue a module run on the task queue and return its task id.
 
     Execution is owned by the single GUI worker (``_gui_job_worker``), which
@@ -163,6 +241,10 @@ def submit(db, program_id: int, module_id: str, root: str, cfg: Any) -> int:
         raise ValueError(f"module {module_id!r} has no runnable action")
     pid = int(program_id)
     payload = {"program_id": pid, "root": root, "module": module_id}
+    if mode:
+        payload["mode"] = mode
+    if all_roots:
+        payload["all_roots"] = True
     name = f"gui.module.{module_id}"
     return TaskQueue(db).enqueue(name, payload, "gui")
 
@@ -177,7 +259,9 @@ def build_handlers(db, cfg: Any) -> dict:
 
         def handler(payload: dict, _mid=module_id) -> dict:
             return execute(db, int(payload["program_id"]), _mid,
-                           str(payload.get("root", "")), cfg)
+                           str(payload.get("root", "")), cfg,
+                           mode=payload.get("mode"),
+                           all_roots=bool(payload.get("all_roots")))
 
         handlers[name] = handler
     return handlers

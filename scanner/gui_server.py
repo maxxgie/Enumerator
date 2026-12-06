@@ -951,9 +951,17 @@ def create_gui_app(
         if not root:
             return {"status": "error", "module_id": module_id,
                     "error": "no target root in the program scope"}
+        mode = body.get("mode")
+        if mode is not None:
+            mode = str(mode).strip().lower()
+            if mode not in ("passive", "active", "full"):
+                return {"status": "error", "module_id": module_id,
+                        "error": "mode must be passive, active, or full"}
+        all_roots = bool(body.get("all_roots"))
         try:
             task_id = await asyncio.to_thread(
-                gui_module_runner.submit, database, int(pid), module_id, root, cfg)
+                gui_module_runner.submit, database, int(pid), module_id, root, cfg,
+                mode, all_roots)
         except Exception as exc:
             return {"status": "error", "module_id": module_id,
                     "error": str(exc)}
@@ -1574,6 +1582,10 @@ def create_gui_app(
         if not isinstance(body, dict):
             body = {}
         return await _gui_proxy("POST", "/programs", body)
+
+    @api_app.get("/gui/programs/{program_id}/scope")
+    async def gui_scope_list(program_id: int):
+        return await _gui_proxy("GET", f"/programs/{program_id}/scope")
 
     @api_app.post("/gui/programs/{program_id}/scope")
     async def gui_scope_add(program_id: int, request: Request):

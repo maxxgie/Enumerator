@@ -10,6 +10,7 @@ import { Panel } from './Panel'
 import { PageHeader } from './PageHeader'
 import { ScopeEditor } from './ScopeEditor'
 import { UsersScreen } from './UsersScreen'
+import { AuthorizationPanel } from './AuthorizationPanel'
 import { useApi } from '../hooks/useApi'
 import { useAppStore } from '../store/appStore'
 import { useNotifyStore } from '../store/notifyStore'
@@ -20,7 +21,7 @@ interface ModuleScreenProps {
   refreshKey?: number
 }
 const PAGE_SIZE = 25
-const TERMINAL = ['done', 'completed', 'failed', 'cancelled']
+const TERMINAL = ['done', 'completed', 'failed', 'cancelled', 'dead']
 export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: ModuleScreenProps) {
   const module = getModule(moduleId)
   const navigate = useNavigate()
@@ -36,6 +37,8 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const [page, setPage] = useState(0)
   const [actionBusy, setActionBusy] = useState(false)
   const [showNewProject, setShowNewProject] = useState(false)
+  const [reconMode, setReconMode] = useState<'passive' | 'active' | 'full'>('passive')
+  const [authorized, setAuthorized] = useState(false)
   const [newName, setNewName] = useState('')
   const [newPlatform, setNewPlatform] = useState('private')
   const [newUrl, setNewUrl] = useState('')
@@ -133,38 +136,49 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   }
   const runLabel: string | null = meta?.start?.label || module.primary_action || null
   const canRun = Boolean(meta?.start) || (meta === null && Boolean(module.primary_action))
-  const handleRun = async () => {
-    if (!runLabel) return
+  // Run an action, optionally targeting a different module and/or passing a
+  // recon mode (passive/active/full). Used by the Recon mode selector and the
+  // per-subtab run buttons.
+  const runAction = async (runModuleId: string, label: string, extra?: Record<string, any>) => {
+    const reqMode = extra?.mode
+    if (runModuleId === 'recon' && (reqMode === 'active' || reqMode === 'full') && !authorized) {
+      notify('warning', label, 'Authorize the target root first — use the Active-scan authorization panel below.')
+      return
+    }
     setRunning(true)
     try {
-      const res = await runModuleAction(moduleId, runLabel, activeProgramId)
+      const res = await runModuleAction(runModuleId, label, activeProgramId, extra)
       if (res?.status === 'ok' && res.background && res.job_id != null) {
-        notify('info', runLabel, `${module.label}: queued (task #${res.job_id})`)
+        notify('info', label, `${module.label}: queued (task #${res.job_id})`)
         const final = await pollJob(res.job_id)
         if (final === 'completed' || final === 'done') {
-          notify('success', runLabel, `${module.label}: finished for ${activeProgramName || 'project'}`)
-        } else if (final === 'failed') {
-          notify('error', runLabel, `${module.label}: failed — see the task log`)
+          notify('success', label, `${module.label}: finished for ${activeProgramName || 'project'}`)
+        } else if (final === 'failed' || final === 'dead') {
+          notify('error', label, `${module.label}: failed — see the task log`)
         } else if (final === 'cancelled') {
-          notify('warning', runLabel, `${module.label}: cancelled`)
+          notify('warning', label, `${module.label}: cancelled`)
         } else {
-          notify('info', runLabel, `${module.label}: still running in the background`)
+          notify('info', label, `${module.label}: still running in the background`)
         }
       } else if (res?.status === 'ok') {
-        notify('success', runLabel, `${module.label}: completed`)
+        notify('success', label, `${module.label}: completed`)
       } else if (res?.status === 'unsupported') {
-        notify('warning', runLabel, `${module.label}: ${res?.error || 'no runnable action configured'}`)
+        notify('warning', label, `${module.label}: ${res?.error || 'no runnable action configured'}`)
       } else {
-        notify('error', runLabel, res?.error || `Action failed (HTTP ${res?.http_status ?? 'error'})`)
+        notify('error', label, res?.error || `Action failed (HTTP ${res?.http_status ?? 'error'})`)
       }
       const next = await fetchModuleMeta(moduleId, activeProgramId)
       setMeta(next)
       await loadData(activeSubtab)
     } catch (e: any) {
-      notify('error', runLabel, e?.message || 'Action failed')
+      notify('error', label, e?.message || 'Action failed')
     } finally {
       setRunning(false)
     }
+  }
+  const handleRun = () => {
+    if (!runLabel) return
+    void runAction(moduleId, runLabel)
   }
   // Poll a queued module run until it reaches a terminal state.
   const pollJob = async (jobId: number): Promise<string> => {
@@ -234,7 +248,28 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       <div className="panel">
         <div className="panel-h">
           <span>Configuration</span>
-          {runLabel && (
+          {moduleId === 'recon' && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <select value={reconMode} onChange={(e) => setReconMode(e.target.value as any)}>
+                <option value="passive">Passive</option>
+                <option value="active">Active</option>
+                <option value="full">Full</option>
+              </select>
+              <button className="primary" disabled={running} onClick={() => runAction('recon', `Run Recon (${reconMode})`, { mode: reconMode })}>
+                {running ? 'Running…' : `Run ${reconMode}`}
+              </button>
+              <button className="ghost" disabled={running} onClick={() => runAction('recon', 'Run Active Discovery', { mode: 'active' })}>
+                Run Active Discovery
+              </button>
+              <button className="ghost" disabled={running} onClick={() => runAction('recon', 'Run Active (All Domains)', { mode: 'active', all_roots: true })}>
+                Run Active (All Domains)
+              </button>
+              <button className="ghost" disabled={running} onClick={() => runAction('recon', 'Run Full (All Domains)', { mode: 'full', all_roots: true })}>
+                Run Full (All Domains)
+              </button>
+            </div>
+          )}
+          {runLabel && moduleId !== 'recon' && (
             <button className="primary" disabled={running || !canRun} onClick={handleRun}>
               {running ? 'Running…' : runLabel}
             </button>
@@ -253,6 +288,9 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
           </div>
         </div>
       </div>
+      {moduleId === 'recon' && (
+        <AuthorizationPanel programId={activeProgramId} onStatus={setAuthorized} />
+      )}
       {currentSubtab && (
         <div className="panel">
           <div className="panel-h">
@@ -266,6 +304,21 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
               {moduleId === 'target' && activeSubtab === 'targets' && runLabel && (
                 <button className="primary" disabled={running || !canRun} onClick={handleRun}>
                   {running ? 'Running…' : runLabel}
+                </button>
+              )}
+              {moduleId === 'recon' && activeSubtab === 'tech' && (
+                <button className="primary" disabled={running} onClick={() => runAction('technologies', 'Run Technologies')}>
+                  Run Technologies
+                </button>
+              )}
+              {moduleId === 'recon' && activeSubtab === 'dns' && (
+                <button className="primary" disabled={running} onClick={() => runAction('dns', 'Run DNS')}>
+                  Run DNS
+                </button>
+              )}
+              {moduleId === 'recon' && (activeSubtab === 'certs' || activeSubtab === 'subdomains' || activeSubtab === 'passive') && (
+                <button className="primary" disabled={running} onClick={() => runAction('recon', `Run Recon (${reconMode})`, { mode: reconMode })}>
+                  Run Recon
                 </button>
               )}
               <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>

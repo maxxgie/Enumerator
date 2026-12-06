@@ -28,7 +28,7 @@ import { LoginDialog } from './components/LoginDialog'
 import { AccessDenied } from './components/AccessDenied'
 import { canAccess, requiredPermission } from './auth/permissions'
 import { PipelineScreen } from './components/PipelineScreen'
-import { ProjectDialog } from './components/ProjectDialog'
+import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { Notifications, Toasts } from './components/Notifications'
 import { HistoryDialog } from './components/HistoryDialog'
@@ -45,7 +45,7 @@ function App() {
   const location = useLocation()
   const navigate = useNavigate()
   const [programs, setPrograms] = useState<any[]>([])
-  const [showProjectDialog, setShowProjectDialog] = useState(false)
+  const [showProjectSelect, setShowProjectSelect] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -80,7 +80,8 @@ function App() {
     document.body.dataset.theme = theme
   }, [theme])
 
-  // Load programs for the logged-in session and ensure an active project.
+  // Load programs for the logged-in session. If no valid project is
+  // active, send the user to the project-select page instead of a dialog.
   useEffect(() => {
     if (!user) return
     let cancelled = false
@@ -88,13 +89,10 @@ function App() {
       if (cancelled) return
       setPrograms(rows)
       const stillValid = rows.some((p) => p.id === activeProgramId)
-      if (!stillValid) {
-        if (rows.length) setActiveProgram(rows[0].id, rows[0].name)
-        else setShowProjectDialog(true)
-      }
-    }).catch(() => { if (!cancelled) setShowProjectDialog(true) })
+      if (!stillValid) setShowProjectSelect(true)
+    }).catch(() => { if (!cancelled) setShowProjectSelect(true) })
     return () => { cancelled = true }
-  }, [user, listPrograms, setActiveProgram, activeProgramId])
+  }, [user, listPrograms, activeProgramId])
 
   // Track the active project's scope size for the status bar.
   useEffect(() => {
@@ -105,7 +103,7 @@ function App() {
       .then((p) => { if (!cancelled) setScopeCount(Array.isArray(p?.data) ? p.data.length : 0) })
       .catch(() => { if (!cancelled) setScopeCount(0) })
     return () => { cancelled = true }
-  }, [activeProgramId, showProjectDialog])
+  }, [activeProgramId, showProjectSelect])
 
   // Parse route: /:mainTab?/:module?/:subtab?
   const pathParts = location.pathname.split('/').filter(Boolean)
@@ -147,6 +145,16 @@ function App() {
     )
   }
 
+  if (showProjectSelect || activeProgramId == null) {
+    return (
+      <ProjectSelect
+        currentProgramId={activeProgramId}
+        onChoose={handleProjectChosen}
+        onCancel={activeProgramId != null ? () => setShowProjectSelect(false) : undefined}
+      />
+    )
+  }
+
   return (
     <div className="frame" role="application">
       <TitleBar
@@ -165,7 +173,7 @@ function App() {
         activeProgramId={activeProgramId}
         activeProgramName={activeProgramName}
         onSelectProgram={handleSelectProgram}
-        onNewProject={() => setShowProjectDialog(true)}
+        onNewProject={() => setShowProjectSelect(true)}
       />
       <div className="workspace">
         <Rail
@@ -233,29 +241,28 @@ function App() {
       <Notifications />
       <Toasts />
       {showHistory && <HistoryDialog onClose={() => setShowHistory(false)} />}
-      {showProjectDialog && (
-        <ProjectDialog
-          onCreated={handleProjectCreated}
-          onCancel={programs.length ? () => setShowProjectDialog(false) : undefined}
-        />
-      )}
     </div>
   )
 
   function handleLogin(userData: { name: string; role: string }) {
     useAppStore.getState().setUser(userData)
+    // Always land on the project picker after a fresh login so the operator
+    // chooses which engagement to open before reaching the dashboard.
+    setShowProjectSelect(true)
   }
 
   async function handleSwitchUser() {
     await logout()
     localStorage.removeItem('user')
+    setActiveProgram(null, null)
     useAppStore.getState().setUser(null)
   }
 
-  function handleProjectCreated(pid: number | null, name: string) {
+  function handleProjectChosen(pid: number, name: string) {
     setActiveProgram(pid, name)
-    setShowProjectDialog(false)
+    setShowProjectSelect(false)
     listPrograms().then(setPrograms).catch(() => {})
+    navigate('/overview/dashboard')
   }
 
   function handleSelectProgram(id: number, name: string) {
@@ -278,6 +285,7 @@ function App() {
     if (action === 'logout') {
       await logout()
       localStorage.removeItem('user')
+      setActiveProgram(null, null)
       useAppStore.getState().setUser(null)
       return
     }

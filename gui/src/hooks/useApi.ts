@@ -86,6 +86,14 @@ export function useApi() {
     return await response.json()
   }, [])
 
+  const listScopeRules = useCallback(async (programId: number) => {
+    const response = await fetch(`${API_BASE}/gui/programs/${programId}/scope`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    const rows = payload?.rules ?? payload?.result?.rules ?? []
+    return Array.isArray(rows) ? rows : []
+  }, [])
+
   const addScopeRule = useCallback(async (programId: number, rule: { kind?: string; target_type?: string; value: string; source?: string }) => {
     const response = await fetch(`${API_BASE}/gui/programs/${programId}/scope`, {
       method: 'POST',
@@ -392,5 +400,5 @@ export function useApi() {
     return await r.json()
   }, [])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser }
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser }
 }

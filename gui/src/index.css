@@ -1441,6 +1441,134 @@ body[data-theme="dark"] .section-title {
   word-break: break-word;
 }
 
+/* ---------- Project Select ---------- */
+.projwrap {
+  min-height: 100vh;
+  background: #2B2B2B;
+  padding: 32px 24px;
+  overflow: auto;
+}
+
+.projhead {
+  max-width: 1080px;
+  margin: 0 auto 20px;
+}
+
+.projhead .brandline {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.projhead h1 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+.projhead p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.projcols {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.projlist {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.projcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  background: var(--bar);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: border-color .12s ease, background .12s ease;
+}
+
+.projcard:hover {
+  border-color: var(--burp);
+  background: var(--panel);
+}
+
+.projcard .pc-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.projcard .pc-meta {
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.projnew label {
+  display: block;
+  margin: 10px 0 3px;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+}
+
+.projnew input,
+.projnew select,
+.projnew textarea {
+  width: 100%;
+}
+
+.projnew .row2 {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 10px;
+}
+
+.projnew .hint {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin: 3px 0 0;
+}
+
+.projnew .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.projempty {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 18px;
+  text-align: center;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+}
+
+@media (max-width: 860px) {
+  .projcols {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .rail {

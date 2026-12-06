@@ -3,9 +3,10 @@ import { useApi } from '../hooks/useApi'
 
 interface LoginDialogProps {
   onLogin: (user: { name: string; role: string }) => void
+  context?: { title: string; subtitle?: string }
 }
 
-export function LoginDialog({ onLogin }: LoginDialogProps) {
+export function LoginDialog({ onLogin, context }: LoginDialogProps) {
   const { login, setup } = useApi()
   const [mode, setMode] = useState<'login' | 'setup'>('login')
   const [username, setUsername] = useState('')
@@ -42,6 +43,13 @@ export function LoginDialog({ onLogin }: LoginDialogProps) {
           <h1>Takeover Scanner</h1>
         </div>
         <p>Security Workstation — Local Web UI</p>
+        {context && (
+          <div style={{ border: '1px solid var(--line)', background: 'var(--bar)', borderRadius: 3, padding: '8px 10px', marginBottom: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Authentication required</div>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{context.title}</div>
+            {context.subtitle && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{context.subtitle}</div>}
+          </div>
+        )}
         {error && <div style={{ color: 'var(--bad)', fontSize: 11, marginBottom: 8 }}>{error}</div>}
         <label>Username</label>
         <input

@@ -83,6 +83,23 @@ def test_requires_session():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_me_returns_role_permissions_for_ui_gating():
+    tmp = tempfile.mkdtemp()
+    try:
+        app = _build_app(tmp)
+        with TestClient(app) as client:
+            _login(client)
+            me = client.get("/api/gui/me")
+            assert me.status_code == 200, me.text
+            user = me.json()["user"]
+            # First-run setup creates an admin, which the UI uses to gate the
+            # configuration-only tabs/subtabs.
+            assert user["role"] == "admin"
+            assert "*" in user["permissions"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_schedule_endpoints():
     tmp = tempfile.mkdtemp()
     try:

@@ -25,6 +25,8 @@ import { WorkersScreen } from './components/WorkersScreen'
 import { AttackPathScreen } from './components/AttackPathScreen'
 import { EvidenceScreen } from './components/EvidenceScreen'
 import { LoginDialog } from './components/LoginDialog'
+import { AccessDenied } from './components/AccessDenied'
+import { canAccess, requiredPermission } from './auth/permissions'
 import { PipelineScreen } from './components/PipelineScreen'
 import { ProjectDialog } from './components/ProjectDialog'
 import { GlobalSearch } from './components/GlobalSearch'
@@ -114,8 +116,35 @@ function App() {
   const mainTab = navigation.find(n => n.id === mainTabId)
   const module = moduleMap.get(moduleId)
 
+  // UI-level auth gate: unauthenticated users get the authentication page for
+  // the tab/subtab they are trying to reach; authenticated users lacking the
+  // required permission get an access-denied page.
+  const locationLabel = subtabId
+    ? `${mainTab?.label || mainTabId} › ${module?.label || moduleId} › ${subtabId}`
+    : `${mainTab?.label || mainTabId} › ${module?.label || moduleId}`
+  const required = requiredPermission(mainTabId, moduleId, subtabId)
+
   if (!user) {
-    return <LoginDialog onLogin={handleLogin} />
+    return (
+      <LoginDialog
+        onLogin={handleLogin}
+        context={{
+          title: locationLabel,
+          subtitle: 'Sign in to continue to this tab or subtab.'
+        }}
+      />
+    )
+  }
+
+  if (!canAccess(user.role, mainTabId, moduleId, subtabId)) {
+    return (
+      <AccessDenied
+        location={locationLabel}
+        required={required}
+        role={user.role}
+        onSwitch={handleSwitchUser}
+      />
+    )
   }
 
   return (
@@ -215,6 +244,12 @@ function App() {
 
   function handleLogin(userData: { name: string; role: string }) {
     useAppStore.getState().setUser(userData)
+  }
+
+  async function handleSwitchUser() {
+    await logout()
+    localStorage.removeItem('user')
+    useAppStore.getState().setUser(null)
   }
 
   function handleProjectCreated(pid: number | null, name: string) {

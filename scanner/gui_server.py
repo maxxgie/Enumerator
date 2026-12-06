@@ -23,12 +23,12 @@ from fastapi.staticfiles import StaticFiles
 from .core.audit import AuditLog
 from .core.config import Settings, load_config, validate_config
 from .core.db import Database
-from .platform.api.api import create_app
-from .platform.auth.auth import Auth
-from .platform.recon.recon_intel import ReconEngine
 from .gui import module_runner as gui_module_runner
 from .gui import workspace as gui_workspace
+from .platform.api.api import create_app
+from .platform.auth.auth import ROLES, Auth
 from .platform.infra import TaskQueue
+from .platform.recon.recon_intel import ReconEngine
 
 # Shared queue control state for the in-process GUI worker. The React toolbar's
 # Pause/Resume/Cancel buttons flip these flags; the background worker loop below
@@ -387,6 +387,12 @@ def create_gui_app(
 
     _OPEN_API_PATHS = {"/gui/login", "/gui/logout", "/gui/setup"}
 
+    def _with_permissions(user: dict) -> dict:
+        # Attach the role's permission set so the UI can gate tabs/subtabs
+        # without a second round-trip.
+        role = user.get("role", "")
+        return {**user, "permissions": sorted(ROLES.get(role, set()))}
+
     @api_app.middleware("http")
     async def _require_session(request: Request, call_next):
         # The scope path carries the full mount prefix (e.g. /api/modules); match
@@ -432,7 +438,7 @@ def create_gui_app(
                            ip=request.client.host if request.client else "")
         if not token:
             return {"status": "error", "error": "login failed after setup"}
-        resp = JSONResponse({"status": "ok", "user": auth.decode_token(token)})
+        resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token))})
         resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
                         path="/")
         return resp
@@ -454,7 +460,7 @@ def create_gui_app(
                                 status_code=401)
         if audit:
             audit.write("gui_login", username=username)
-        resp = JSONResponse({"status": "ok", "user": auth.decode_token(token)})
+        resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token))})
         resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
                         path="/")
         return resp
@@ -474,7 +480,7 @@ def create_gui_app(
         if not user:
             return JSONResponse({"status": "error", "error": "unauthorized"},
                                 status_code=401)
-        return {"status": "ok", "user": user}
+        return {"status": "ok", "user": _with_permissions(user)}
 
     # Add GUI-specific API routes to the API app (before mounting)
     # These will be available at /api/modules/...
@@ -494,7 +500,7 @@ def create_gui_app(
             try:
                 payload = await asyncio.to_thread(
                     gui_workspace.load, database, pid, cfg, module_id, None)
-            except Exception as exc:  # noqa: BLE001 - report, never fake rows
+            except Exception as exc:
                 return {"module_id": module_id, "subtab_id": subtab_id,
                         "data": [], "columns": [],
                         "meta": {"total": 0, "live": False, "error": str(exc)}}
@@ -830,7 +836,7 @@ def create_gui_app(
         try:
             task_id = await asyncio.to_thread(
                 gui_module_runner.submit, database, int(pid), module_id, root, cfg)
-        except Exception as exc:  # noqa: BLE001 - surface the reason to the UI
+        except Exception as exc:
             return {"status": "error", "module_id": module_id,
                     "error": str(exc)}
         if audit:
@@ -1400,7 +1406,7 @@ def create_gui_app(
         try:
             data = await asyncio.to_thread(gui_workspace.load, database, pid,
                                            cfg, module_id, None)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             return {"module_id": module_id, "error": str(exc),
                     "fields": [], "sections": []}
         return {"module_id": module_id, "fields": [], "sections": [],

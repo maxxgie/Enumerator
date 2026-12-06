@@ -211,7 +211,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
         }
       />
       {subtabs.length > 0 && (
-        <SubTabs subtabs={subtabs} activeId={activeSubtab} onChange={selectSubtab} />
+        <SubTabs subtabs={subtabs} activeId={activeSubtab} onChange={selectSubtab} moduleId={moduleId} />
       )}
       <ModuleTabs mainTabId={mainTabId} activeModule={moduleId} onModuleChange={selectModule} />
       {cards.length > 0 && <Metrics metrics={cards} />}

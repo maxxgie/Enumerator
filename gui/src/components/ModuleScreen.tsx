@@ -9,6 +9,7 @@ import { DataTable } from './DataTable'
 import { Panel } from './Panel'
 import { PageHeader } from './PageHeader'
 import { ScopeEditor } from './ScopeEditor'
+import { UsersScreen } from './UsersScreen'
 import { useApi } from '../hooks/useApi'
 import { useAppStore } from '../store/appStore'
 import { useNotifyStore } from '../store/notifyStore'
@@ -117,6 +118,9 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   }, [])
   if (!module) {
     return <div className="panel-b">Module not found: {moduleId}</div>
+  }
+  if (moduleId === 'users') {
+    return <UsersScreen />
   }
   const selectSubtab = (id: string) => {
     setSelected(null)

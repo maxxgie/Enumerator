@@ -10,6 +10,7 @@ import signal
 import types
 import typing
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,16 +20,25 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
 
 from .core.audit import AuditLog
 from .core.config import Settings, load_config, validate_config
-from .core.db import Database
+from .core.db import Database, User
 from .gui import module_runner as gui_module_runner
 from .gui import workspace as gui_workspace
 from .platform.api.api import create_app
-from .platform.auth.auth import ROLES, Auth
+from .platform.auth.auth import ROLES, Auth, hash_password
 from .platform.infra import TaskQueue
 from .platform.recon.recon_intel import ReconEngine
+
+
+def _utcnow() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _from_hours(hours: float) -> str:
+    return (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
 
 # Shared queue control state for the in-process GUI worker. The React toolbar's
 # Pause/Resume/Cancel buttons flip these flags; the background worker loop below
@@ -481,6 +491,114 @@ def create_gui_app(
             return JSONResponse({"status": "error", "error": "unauthorized"},
                                 status_code=401)
         return {"status": "ok", "user": _with_permissions(user)}
+
+    # --- User management (admin/config:write only) ------------------------
+    # The React "System -> Users" screen drives these. Passwords are never
+    # returned; only role/status metadata crosses the wire.
+    def _serialize_user(u: User) -> dict:
+        locked = bool(u.locked_until) and u.locked_until > _utcnow()
+        return {
+            "id": u.id,
+            "username": u.username,
+            "email": u.email,
+            "role": u.role,
+            "totp_enabled": bool(u.totp_secret),
+            "active": not locked,
+            "locked": locked,
+            "created_at": u.created_at,
+        }
+
+    @api_app.get("/gui/users")
+    async def gui_users_list(request: Request):
+        _require(request, "config:write")
+        with database.session() as s:
+            rows = s.execute(select(User).order_by(User.id)).scalars().all()
+            return {"status": "ok", "users": [_serialize_user(u) for u in rows]}
+
+    @api_app.post("/gui/users")
+    async def gui_users_create(request: Request):
+        actor = _require(request, "config:write")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        username = str(body.get("username", "")).strip()
+        email = str(body.get("email", "")).strip()
+        password = str(body.get("password", ""))
+        role = str(body.get("role", "viewer")).strip() or "viewer"
+        if not username or not password:
+            return JSONResponse({"status": "error", "error": "username and password required"},
+                                status_code=400)
+        if auth.get_user(username) is not None:
+            return JSONResponse({"status": "error", "error": "username already exists"},
+                                status_code=409)
+        try:
+            uid = auth.create_user(username, email, password, role)
+        except ValueError as exc:
+            return JSONResponse({"status": "error", "error": str(exc)}, status_code=400)
+        if audit:
+            audit.write("gui_user_create", actor=actor.get("username"), target=username)
+        with database.session() as s:
+            u = s.get(User, uid)
+            return JSONResponse({"status": "ok", "user": _serialize_user(u)})
+
+    @api_app.patch("/gui/users/{user_id}")
+    async def gui_users_update(user_id: int, request: Request):
+        actor = _require(request, "config:write")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        with database.session() as s:
+            u = s.get(User, user_id)
+            if u is None:
+                return JSONResponse({"status": "error", "error": "user not found"},
+                                    status_code=404)
+            if "role" in body:
+                role = str(body.get("role", "")).strip()
+                if role not in ROLES:
+                    return JSONResponse({"status": "error", "error": "invalid role"},
+                                        status_code=400)
+                u.role = role
+            if "email" in body:
+                u.email = str(body.get("email", "")).strip() or None
+            if body.get("password"):
+                u.password_hash = hash_password(str(body["password"]))
+                u.password_changed_at = _utcnow()
+                u.failed_attempts = 0
+                u.locked_until = None
+            if "active" in body:
+                if body.get("active"):
+                    u.locked_until = None
+                    u.failed_attempts = 0
+                else:
+                    u.locked_until = _from_hours(24 * 365)
+            s.commit()
+            if audit:
+                audit.write("gui_user_update", actor=actor.get("username"),
+                            target=u.username)
+            return {"status": "ok", "user": _serialize_user(u)}
+
+    @api_app.delete("/gui/users/{user_id}")
+    async def gui_users_delete(user_id: int, request: Request):
+        actor = _require(request, "config:write")
+        with database.session() as s:
+            u = s.get(User, user_id)
+            if u is None:
+                return JSONResponse({"status": "error", "error": "user not found"},
+                                    status_code=404)
+            if u.username == "gui-system":
+                return JSONResponse({"status": "error", "error": "system user cannot be deleted"},
+                                    status_code=400)
+            if u.username == actor.get("username"):
+                return JSONResponse({"status": "error", "error": "cannot delete yourself"},
+                                    status_code=400)
+            name = u.username
+            s.delete(u)
+            s.commit()
+        if audit:
+            audit.write("gui_user_delete", actor=actor.get("username"), target=name)
+        return {"status": "ok"}
 
     # Add GUI-specific API routes to the API app (before mounting)
     # These will be available at /api/modules/...

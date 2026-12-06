@@ -370,5 +370,27 @@ export function useApi() {
     }
   }, [])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup }
+  // --- User management (System -> Users, config:write) ---
+  const listUsers = useCallback(async () => {
+    const r = await fetch(`${API_BASE}/gui/users`)
+    return await r.json()
+  }, [])
+  const createUser = useCallback(async (body: { username: string; email?: string; password: string; role?: string }) => {
+    const r = await fetch(`${API_BASE}/gui/users`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    })
+    return await r.json()
+  }, [])
+  const updateUser = useCallback(async (id: number, body: { role?: string; email?: string; password?: string; active?: boolean }) => {
+    const r = await fetch(`${API_BASE}/gui/users/${id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    })
+    return await r.json()
+  }, [])
+  const deleteUser = useCallback(async (id: number) => {
+    const r = await fetch(`${API_BASE}/gui/users/${id}`, { method: 'DELETE' })
+    return await r.json()
+  }, [])
+
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser }
 }

@@ -27,7 +27,8 @@ const TAB_PERMISSIONS: Record<string, string> = {
 const MODULE_PERMISSIONS: Record<string, string> = {
   apikeys: 'config:write',
   settings: 'config:write',
-  integrations: 'config:write'
+  integrations: 'config:write',
+  users: 'config:write'
 }
 
 // Per-subtab permission overrides, keyed "module/subtab".

@@ -125,6 +125,7 @@ export const navigation: NavItem[] = [
     modules: [
       { id: 'integrations', label: 'Integrations' },
       { id: 'apikeys', label: 'API Keys' },
+      { id: 'users', label: 'Users' },
       { id: 'evidence', label: 'Evidence' },
       { id: 'settings', label: 'Settings' }
     ]
@@ -1553,6 +1554,19 @@ export const modules: Module[] = [
     description: 'Program metrics, trends and exports.',
     primary_action: null,
     has_charts: true,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'users',
+    route: 'users.html',
+    label: 'Users',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Manage local accounts, roles, passwords and access.',
+    primary_action: null,
+    has_charts: false,
     has_graph: false,
     metrics: [],
     subtabs: []

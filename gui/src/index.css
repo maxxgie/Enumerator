@@ -1102,6 +1102,30 @@ body[data-theme="dark"] .section-title {
   border-top: 1px solid #000;
 }
 
+.logdock.collapsed {
+  height: auto;
+}
+
+.logbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #111;
+  padding: 3px 8px;
+}
+
+.logbar-label {
+  color: #B9B9B9;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+.logbar .right {
+  margin-left: auto;
+  color: #B9B9B9;
+  font-size: 11px;
+}
+
 .logtabs {
   display: flex;
   gap: 1px;

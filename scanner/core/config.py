@@ -70,9 +70,13 @@ class Settings(BaseModel):
     network_udp_ports: list[int] = Field(default_factory=lambda: [53, 123, 161])
     email_enabled: bool = True
     email_timeout: float = Field(5.0, gt=0.0)
+    email_dns_timeout: float = Field(3.0, gt=0.0)
     email_dkim_selectors: list[str] = Field(default_factory=lambda: [
         "google", "selector1", "selector2", "facebook", "default",
     ])
+    email_collect_subdomains: bool = False
+    email_max_domains: int = Field(50, ge=1)
+    email_concurrency: int = Field(8, ge=1)
     web_intel_enabled: bool = True
     web_intel_timeout: float = Field(10.0, gt=0.0)
     web_intel_max_sitemap_urls: int = Field(500, ge=1)

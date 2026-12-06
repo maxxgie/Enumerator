@@ -81,6 +81,7 @@ export const navigation: NavItem[] = [
     label: 'Security',
     modules: [
       { id: 'security', label: 'Security Checks' },
+      { id: 'active-confirm', label: 'Active Confirmation' },
       { id: 'detection', label: 'Detection' },
       { id: 'attackpath', label: 'Attack Paths' },
       { id: 'validate', label: 'Validation' },
@@ -1568,6 +1569,31 @@ export const modules: Module[] = [
     has_graph: false,
     metrics: [],
     subtabs: []
+  },
+  {
+    id: 'active-confirm',
+    route: 'active-confirm.html',
+    label: 'Active Confirmation',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Actively confirm injection candidates with real payloads, differential and OOB markers.',
+    primary_action: 'Run Active Confirmation',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'candidates',
+        label: 'Confirmed Candidates',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'class', label: 'Class' },
+          { key: 'status', label: 'Status' },
+          { key: 'confidence', label: 'Confidence' },
+          { key: 'location', label: 'Location' }
+        ]
+      }
+    ]
   },
   {
     id: 'detection',

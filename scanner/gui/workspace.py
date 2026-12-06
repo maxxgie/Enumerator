@@ -33,7 +33,7 @@ MODULES: list[dict] = [
     _module("dashboard", "Dashboard", "Overview", "Live program posture and queue state."),
     _module("pipeline", "Pipeline", "Overview",
             "End-to-end bug-finding workflow: discover, map, detect, correlate, score, report.",
-            {"kind": "pipeline", "stages": ["recon", "intelligence", "security"],
+            {"kind": "pipeline", "stages": ["recon", "intelligence", "security", "active_confirm"],
              "label": "Run Full Pipeline"}),
     _module("target", "Target", "Engagement", "Program, scope rules and target inventory.",
             {"kind": "workflow", "modules": ["recon"], "label": "Run Recon"}),
@@ -69,6 +69,9 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
     _module("security", "Security Checks", "Security", "Security check runs, evidence and findings.",
             {"kind": "workflow", "modules": ["security"], "label": "Run All Checks"}),
+    _module("active-confirm", "Active Confirmation", "Security",
+            "Actively confirm injection candidates with real payloads, differential and OOB markers.",
+            {"kind": "workflow", "modules": ["active_confirm"], "label": "Run Active Confirmation"}),
     _module("auth", "Authentication", "Security", "Authentication check results.",
             {"kind": "workflow", "modules": ["security"], "checks": ["auth"],
              "label": "Run Auth Check"}),
@@ -300,6 +303,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             ("map", "Map Tech / APIs / Params", "intelligence", "workflow", 0),
             ("detect", "Detect Weaknesses", "security", "workflow", len(findings)),
             ("correlate", "Correlate Evidence", "intelligence", "workflow", 0),
+            ("confirm", "Active Exploit Confirmation", "active-confirm", "workflow", 0),
             ("score", "Confidence Scoring", "security", "workflow", len(findings)),
             ("report", "Professional Report", "reports", "report", len(reports)),
             ("lifecycle", "Vulnerability Lifecycle", "claims", "manual", 0),
@@ -640,6 +644,24 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                             "detail": e.get("description", ""), "source": e.get("check_name", "security"),
                             "created_at": e.get("created_at", ""), "raw": e.get("raw_data", "")[:2000]}
                            for e in evidence] + http_evidence
+        return out
+
+    if module_id == "active-confirm":
+        candidates = _filter(
+            db.list_vuln_candidates(int(pid), None, None, 1000), s) if pid else []
+        out["cards"] = [
+            {"label": "Candidates", "value": len(candidates)},
+            {"label": "Confirmed",
+             "value": sum(1 for c in candidates
+                          if str(c.get("status", "")).lower()
+                          in ("confirmed", "vulnerable"))},
+        ]
+        out["subtabs"] = [
+            _subtab("candidates", "Confirmed Candidates",
+                    [["id", "ID"], ["class", "Class"], ["status", "Status"],
+                     ["confidence", "Confidence"], ["location", "Location"]],
+                    candidates),
+        ]
         return out
 
     if module_id == "findings":

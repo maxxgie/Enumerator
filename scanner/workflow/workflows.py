@@ -7,6 +7,7 @@ platform engines so the legacy full scan remains available.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from ..core.db import Database
@@ -80,18 +81,52 @@ async def email(ctx: WorkflowContext) -> dict:
                 "domains": len(db.list_email_infrastructure(pid)),
                 "reason": "email infrastructure exists"}
     from ..platform.recon import EmailIntelligenceEngine
-    engine = EmailIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
-    candidates = {root.lower().rstrip(".")}
+    cfg = dict(ctx.cfg_dict)
+    cfg.setdefault("dns_timeout",
+                   float(cfg.get("email_dns_timeout",
+                                 cfg.get("dns_timeout", 3.0))))
+    engine = EmailIntelligenceEngine.for_program(db, pid, cfg)
+
+    root = root.lower().rstrip(".")
+    all_candidates = {root}
     for target in db.list_targets(pid):
         if target.get("type") in ("domain", "subdomain"):
-            candidates.add(target["value"].lower().rstrip("."))
-    collected = 0
-    for domain in sorted(candidates):
-        await engine.collect(domain)
-        collected += 1
+            all_candidates.add(target["value"].lower().rstrip("."))
+
+    if cfg.get("email_collect_subdomains", False):
+        candidates = set(all_candidates)
+        mode = "subdomains"
+    else:
+        # Apex domains only: a candidate that is not a subdomain of another.
+        # Mail routing (MX/SPF/DMARC) is an org-level property, so collecting
+        # it once per apex avoids ~N redundant, slow lookups per subdomain.
+        candidates = {
+            c for c in all_candidates
+            if not any(other != c and c.endswith("." + other)
+                       for other in all_candidates)
+        }
+        candidates.add(root)
+        mode = "apex"
+
+    max_domains = int(cfg.get("email_max_domains", 50))
+    ordered = sorted(candidates)[:max_domains]
+    concurrency = max(1, int(cfg.get("email_concurrency", 8)))
+    sem = asyncio.Semaphore(concurrency)
+
+    async def one(domain: str) -> dict:
+        async with sem:
+            try:
+                return await engine.collect(domain)
+            except Exception as exc:  # isolate per-domain failures
+                return {"domain": domain, "error": str(exc)}
+
+    results = await asyncio.gather(*(one(d) for d in ordered))
+    collected = sum(1 for r in results if "error" not in r)
+    failed = [r["domain"] for r in results if "error" in r]
     return {"domains": len(db.list_email_infrastructure(pid)),
             "findings": len(db.list_mail_security_findings(pid)),
-            "collected": collected}
+            "collected": collected, "candidates": len(ordered),
+            "failed": failed, "mode": mode}
 
 
 async def web(ctx: WorkflowContext) -> dict:
@@ -343,6 +378,30 @@ async def validate(ctx: WorkflowContext) -> dict:
     return {"count": out.get("count", 0)}
 
 
+async def active_confirm(ctx: WorkflowContext) -> dict:
+    """Actively confirm injection candidates.
+
+    Sends real payloads to discovered parameters and confirms each hit with a
+    differential baseline, a negative control and (when configured) an
+    out-of-band marker callback. Scope is enforced inside the engine
+    (``_guard_url`` / ``Scope.is_in_scope``) and the payload level defaults to
+    ``safe``. Confirmed candidates are persisted with evidence and payloads.
+    """
+    import asyncio as _asyncio
+
+    from ..platform.vuln import VulnResearchEngine
+    db, pid = ctx.db, ctx.program_id
+    settings = ctx.cfg_dict.get("settings", {}) if isinstance(ctx.cfg_dict, dict) else {}
+    limit = int(settings.get("active_limit", 100))
+    engine = VulnResearchEngine.for_program(db, pid, ctx.cfg_dict)
+    out = await _asyncio.to_thread(engine.audit_discovered, limit=limit)
+    candidates = db.list_vuln_candidates(pid, None, None, 1000)
+    confirmed = sum(1 for c in candidates
+                    if str(c.get("status", "")).lower() in ("confirmed", "vulnerable"))
+    return {"discovered": out.get("discovered", 0),
+            "candidates": len(candidates), "confirmed": confirmed}
+
+
 MODULES = [
     ModuleSpec("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
                [], recon),
@@ -372,5 +431,7 @@ MODULES = [
                ["crawl"], auth_analyze),
     ModuleSpec("validate", "Aggregate validation state for stored candidates.",
                ["crawl"], validate),
+    ModuleSpec("active_confirm", "Actively confirm injection candidates with payloads, differential and OOB markers.",
+               ["recon"], active_confirm),
     ModuleSpec("report", "Render reports from the database.", ["recon"], reporting),
 ]

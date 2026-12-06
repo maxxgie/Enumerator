@@ -91,7 +91,7 @@ class NetworkScanner:
         scanner = PortScanner(grabber, bool(self.cfg.get("udp_enabled", False)))
         detector = ServiceDetector()
         risk = NetworkRiskEngine()
-        ips = self._resolve(asset)[:max_hosts]
+        ips = (await asyncio.to_thread(self._resolve, asset))[:max_hosts]
         if not ips:
             return {"asset": asset, "ips": 0, "open": 0, "ports": ports}
         observed = 0
@@ -112,8 +112,9 @@ class NetworkScanner:
                            "resolves_to", 80)
             await asyncio.to_thread(limiter.wait, ip)
             for protocol, port_list in (("tcp", ports), ("udp", udp_ports)):
-                for result in scanner.scan(asset, ip, port_list, timeout,
-                                           protocol):
+                scan_results = await asyncio.to_thread(
+                    scanner.scan, asset, ip, port_list, timeout, protocol)
+                for result in scan_results:
                     port = result["port"]
                     fact = detector.detect(port, result.get("banner", ""),
                                            result.get("tls"), protocol)

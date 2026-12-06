@@ -27,11 +27,18 @@ function tsOf(value?: string): string {
 
 export function LogDock() {
   const [activeTab, setActiveTab] = useState('events')
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('logdock-collapsed') === '1' } catch { return false }
+  })
   const { connected, logs, clearLogs } = useLogWebSocket()
   const { getActivity } = useApi()
   const [events, setEvents] = useState<any[]>([])
   const [jobs, setJobs] = useState<any[]>([])
   const [schedules, setSchedules] = useState<any[]>([])
+
+  useEffect(() => {
+    try { localStorage.setItem('logdock-collapsed', collapsed ? '1' : '0') } catch { /* ignore */ }
+  }, [collapsed])
 
   useEffect(() => {
     const handler = () => clearLogs()
@@ -81,6 +88,22 @@ export function LogDock() {
     return lines
   }, [lines, activeTab])
 
+  if (collapsed) {
+    return (
+      <div className="logdock collapsed" role="region" aria-label="Event log dock (collapsed)">
+        <div className="logbar">
+          <button className="btn-icon" onClick={() => setCollapsed(false)}
+            title="Restore event log" aria-label="Restore event log">▲</button>
+          <span className="logbar-label">Event log</span>
+          <span className="right">
+            {connected ? <span className="ws-connected" title="WebSocket connected">●</span> : <span className="ws-disconnected" title="WebSocket disconnected">○</span>}
+            {' '}{new Date().toLocaleTimeString()}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="logdock" role="region" aria-label="Event log dock">
       <div className="logtabs" role="tablist">
@@ -97,6 +120,8 @@ export function LogDock() {
       </div>
       <div className="log-toolbar">
         <button className="btn-icon" onClick={clearLogs} title="Clear logs">🗑️</button>
+        <button className="btn-icon" onClick={() => setCollapsed(true)}
+          title="Collapse event log" aria-label="Collapse event log">▼</button>
       </div>
       <pre className="log" role="log" aria-live="polite">
         {filtered.length === 0

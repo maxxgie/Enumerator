@@ -28,6 +28,16 @@ class Scope:
         pattern = pattern.lower().rstrip(".")
         return host == pattern or host.endswith("." + pattern)
 
+    @property
+    def rules(self) -> list[dict]:
+        """Rule-dict view so engines that read ``scope.rules`` work with a
+        plain ``Scope`` (``ProgramScope`` exposes the same shape natively)."""
+        out = [{"kind": "allow", "target_type": "domain", "value": a}
+               for a in self.allow]
+        out += [{"kind": "deny", "target_type": "domain", "value": e}
+                for e in self.exclude]
+        return out
+
     def is_in_scope(self, host: str) -> bool:
         if not host:
             return False

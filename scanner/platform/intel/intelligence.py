@@ -296,7 +296,8 @@ class IntelStore:
                              external: bool = False,
                              sources: list[str] | None = None) -> dict:
         target = self._guard(target)
-        external_count = self.collect_external(target, sources) if external else 0
+        external_count = (await asyncio.to_thread(
+            self.collect_external, target, sources) if external else 0)
         from ...discovery.resolver import Resolver
         from ...verify import tls
         resolver = Resolver({})

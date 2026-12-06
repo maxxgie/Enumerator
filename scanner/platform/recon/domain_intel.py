@@ -87,7 +87,8 @@ class RDAPClient:
 
     def fetch(self, domain: str) -> tuple[int, dict | None]:
         with httpx.Client(base_url=self.base_url, timeout=self.timeout,
-                          transport=self.transport) as client:
+                          transport=self.transport,
+                          follow_redirects=True) as client:
             response = client.get(domain)
             if response.status_code == 404:
                 return 404, None

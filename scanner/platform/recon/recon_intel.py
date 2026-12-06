@@ -296,19 +296,22 @@ class ReconEngine:
 
     async def _tls_sni(self, root: str,
                        candidates: set[str]) -> set[str]:
-        found: set[str] = set()
         timeout = float(self.cfg.get("http_timeout", 5.0))
-        for host in sorted(candidates)[:50]:
-            if not self._in_scope(host):
-                continue
+
+        def probe(host: str) -> bool:
             try:
                 context = ssl.create_default_context()
-                with socket.create_connection((host, 443), timeout=timeout) as sock:
+                with socket.create_connection(
+                        (host, 443), timeout=timeout) as sock:
                     with context.wrap_socket(sock, server_hostname=host):
-                        found.add(host)
+                        return True
             except Exception:
-                continue
-        return found
+                return False
+
+        hosts = [h for h in sorted(candidates)[:50] if self._in_scope(h)]
+        results = await asyncio.gather(
+            *(asyncio.to_thread(probe, h) for h in hosts))
+        return {h for h, ok in zip(hosts, results, strict=False) if ok}
 
     def merged_assets(self) -> dict[str, dict]:
         merged: dict[str, dict] = {}

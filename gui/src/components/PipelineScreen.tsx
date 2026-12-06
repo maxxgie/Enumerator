@@ -19,6 +19,7 @@ const STAGES: Stage[] = [
   { key: 'map', capability: 'Map technologies, APIs, parameters, relationships', module: 'intelligence', mode: 'workflow', link: '/recon/technologies' },
   { key: 'detect', capability: 'Detect likely weaknesses (safe, standard checks)', module: 'security', mode: 'workflow', link: '/security/security' },
   { key: 'correlate', capability: 'Correlate evidence from multiple sources', module: 'intelligence', mode: 'workflow', link: '/security/attackpath' },
+  { key: 'confirm', capability: 'Actively confirm injections (payloads + differential + OOB)', module: 'active-confirm', mode: 'workflow', link: '/security/active-confirm' },
   { key: 'score', capability: 'Assign confidence scores', module: 'security', mode: 'workflow', link: '/security/quality' },
   { key: 'report', capability: 'Produce professional reports with reproducible evidence', module: 'reports', mode: 'report', link: '/findings/reports' },
   { key: 'lifecycle', capability: 'Track vulnerability lifecycle (discovery to submission)', module: 'claims', mode: 'manual', link: '/security/claims' },

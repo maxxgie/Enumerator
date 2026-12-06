@@ -8,6 +8,7 @@ Every observation is source-attributed and persisted for history and risk use.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -132,19 +133,29 @@ class EmailIntelligenceEngine:
         self._whois_history_if_changed(domain, previous, whois)
 
         mx = sorted({host for host in (
-            _mx_host(v) for v in self._resolve(domain, "MX")) if host})
-        txt = _clean_txt(self._resolve(domain, "TXT"))
-        spf = next((v for v in txt if "v=spf1" in v.lower()), "")
-        dmarc_values = _clean_txt(self._resolve(f"_dmarc.{domain}", "TXT"))
-        dmarc = next((v for v in dmarc_values if "v=dmarc1" in v.lower()), "")
-        bimi_values = _clean_txt(self._resolve(f"default._bimi.{domain}", "TXT"))
-        bimi = next((v for v in bimi_values if "v=bimi1" in v.lower()), "")
+            _mx_host(v) for v in await asyncio.to_thread(
+                self._resolve, domain, "MX")) if host})
         selectors = list(self.cfg.get("email_dkim_selectors") or DEFAULT_DKIM_SELECTORS)
+        lookups = [
+            asyncio.to_thread(self._resolve, domain, "TXT"),
+            asyncio.to_thread(self._resolve, f"_dmarc.{domain}", "TXT"),
+            asyncio.to_thread(self._resolve, f"default._bimi.{domain}", "TXT"),
+        ]
+        lookups.extend(
+            asyncio.to_thread(
+                self._resolve, f"{selector}._domainkey.{domain}", "TXT")
+            for selector in selectors)
+        resolved = await asyncio.gather(*lookups)
+        txt = _clean_txt(resolved[0])
+        spf = next((v for v in txt if "v=spf1" in v.lower()), "")
+        dmarc = next((v for v in _clean_txt(resolved[1])
+                      if "v=dmarc1" in v.lower()), "")
+        bimi = next((v for v in _clean_txt(resolved[2])
+                     if "v=bimi1" in v.lower()), "")
         dkim: list[str] = []
-        for selector in selectors:
-            values = _clean_txt(self._resolve(
-                f"{selector}._domainkey.{domain}", "TXT"))
-            dkim.extend(f"{selector}:{value}" for value in values)
+        for selector, values in zip(selectors, resolved[3:], strict=False):
+            dkim.extend(f"{selector}:{value}"
+                        for value in _clean_txt(values))
         provider = _provider(mx)
         policy = _dmarc_policy(dmarc)
 
@@ -157,7 +168,8 @@ class EmailIntelligenceEngine:
             self.db.record_mail_security_finding(
                 self.program_id, domain, check, severity, score, evidence)
 
-        ips = self._resolve(domain, "A") + self._resolve(domain, "AAAA")
+        ips = (await asyncio.to_thread(self._resolve, domain, "A")
+               + await asyncio.to_thread(self._resolve, domain, "AAAA"))
         info = classify_ip(ips[0]) if ips else {}
         metadata = {
             "mx": mx, "spf": spf, "dmarc": dmarc, "dkim": dkim,

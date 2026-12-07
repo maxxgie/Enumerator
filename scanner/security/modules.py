@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import secrets
 import string
@@ -84,13 +85,44 @@ class AuthChecks(_Base):
             out.score += 30
         cookies = [c.split("=", 1)[0] for c in r.headers.get_list("set-cookie")]
         out.details["cookies"] = cookies
-        if cookies and not any("httponly" in c.lower() for c in
-                               r.headers.get_list("set-cookie")):
+        set_cookies = r.headers.get_list("set-cookie")
+        if set_cookies and not any("httponly" in c.lower() for c in set_cookies):
             out.findings.append(_finding(
                 "Session cookie without HttpOnly",
                 "A Set-Cookie header lacks HttpOnly.", "medium", 55, url,
                 "1004", "Set HttpOnly and Secure on session cookies.",
                 ["https://cwe.mitre.org/data/definitions/1004.html"], 0))
+        if set_cookies and not any("secure" in c.lower() for c in set_cookies):
+            out.findings.append(_finding(
+                "Session cookie without Secure",
+                "A Set-Cookie header lacks the Secure attribute.", "medium", 55,
+                url, "614", "Set Secure so the cookie is only sent over TLS.",
+                ["https://cwe.mitre.org/data/definitions/614.html"], 0))
+        if set_cookies and not any("samesite" in c.lower() for c in set_cookies):
+            out.findings.append(_finding(
+                "Session cookie without SameSite",
+                "A Set-Cookie header lacks the SameSite attribute.", "low", 50,
+                url, "1275", "Set SameSite=Lax or Strict to reduce CSRF.",
+                ["https://cwe.mitre.org/data/definitions/1275.html"], 0))
+        for match in re.finditer(
+                r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", body):
+            header = match.group(0).split(".", 2)[0]
+            try:
+                padded = header + "=" * (-len(header) % 4)
+                decoded = json.loads(
+                    __import__("base64").urlsafe_b64decode(
+                        padded.encode("ascii")).decode("utf-8", "replace"))
+            except Exception:
+                decoded = {}
+            if str((decoded or {}).get("alg", "")).lower() == "none":
+                out.findings.append(_finding(
+                    "JWT accepts alg=none",
+                    "A JWT with header alg=none was found; the verifier may "
+                    "accept unsigned tokens.", "high", 70, url, "347",
+                    "Pin accepted algorithms and reject 'none'.",
+                    ["https://cwe.mitre.org/data/definitions/347.html"], 0))
+                out.score += 30
+                break
         return out
 
 
@@ -598,8 +630,384 @@ class CORSChecks(_Base):
                 "CORS origin reflection", "Arbitrary Origin was reflected.",
                 "high", 70, url, "942", "Allowlist trusted origins.",
                 ["https://cwe.mitre.org/data/definitions/942.html"], 0))
+            # Credentialed read proof: a cookie-bearing cross-origin request that
+            # is allowed to read the response is directly exploitable.
+            rc = await client.get(url, headers={
+                "Origin": "https://evil.example",
+                "Cookie": "session=canary"})
+            racao = rc.headers.get("access-control-allow-origin", "")
+            racac = rc.headers.get("access-control-allow-credentials", "")
+            evidence.append(_ev(
+                url, "CORS credentialed read probe", json.dumps(dict(rc.headers)),
+                {"acao": racao, "acac": racac}, "low", 70))
+            if racao == "https://evil.example" and racac.lower() == "true":
+                findings.append(_finding(
+                    "Credentialed CORS cross-origin read",
+                    "A cookie-bearing request from an arbitrary Origin is "
+                    "allowed to read the response.", "high", 80, url, "942",
+                    "Never reflect untrusted Origins with credentials.",
+                    ["https://cwe.mitre.org/data/definitions/942.html"], 1))
         return ModuleOutput(status="completed", score=30 if findings else 0,
                             details={"acao": acao}, evidence=evidence,
+                            findings=findings)
+
+
+# --------------------------------------------------------------------------- #
+# Additional real-bug checks (Tiers 1-3)
+# --------------------------------------------------------------------------- #
+
+def _ver_tuple(value: str) -> tuple[int, ...]:
+    parts = re.findall(r"\d+", value or "")
+    return tuple(int(p) for p in parts[:4]) or (0,)
+
+
+def _risky_enabled(name: str) -> bool:
+    """Opt-in gate for destabilising checks (default off)."""
+    return os.environ.get(f"ENUMERATOR_ENABLE_{name.upper()}") == "1"
+
+
+# (name, fixed_version, cve, severity, description). A detected version strictly
+# below fixed_version is treated as vulnerable. Conservative, well-known CVEs.
+LIB_CVES: list[tuple[str, str, str, str, str]] = [
+    ("jquery", "3.5.0", "CVE-2020-11022", "medium",
+     "jQuery before 3.5.0 allows XSS via crafted HTML (CVE-2020-11022/11023)."),
+    ("jquery", "1.9.0", "CVE-2012-6708", "medium",
+     "jQuery before 1.9.0 is affected by selector XSS (CVE-2012-6708)."),
+    ("bootstrap", "3.4.1", "CVE-2019-8331", "medium",
+     "Bootstrap before 3.4.1/4.3.1 allows XSS in tooltip/popover (CVE-2019-8331)."),
+    ("bootstrap", "4.3.1", "CVE-2019-8331", "medium",
+     "Bootstrap before 4.3.1 allows XSS in tooltip/popover (CVE-2019-8331)."),
+    ("angular", "1.8.0", "CVE-2019-14863", "medium",
+     "AngularJS before 1.8.0 allows XSS via $sanitize (CVE-2019-14863)."),
+    ("lodash", "4.17.21", "CVE-2021-23337", "high",
+     "lodash before 4.17.21 allows command injection via template (CVE-2021-23337)."),
+    ("lodash", "4.17.12", "CVE-2019-10744", "high",
+     "lodash before 4.17.12 allows prototype pollution (CVE-2019-10744)."),
+    ("next", "12.2.3", "CVE-2022-36445", "high",
+     "Next.js before 12.2.3 allows auth bypass in middleware (CVE-2022-36445)."),
+    ("express", "4.19.2", "CVE-2024-43796", "medium",
+     "Express before 4.19.2 allows XSS via response.redirect (CVE-2024-43796)."),
+]
+
+
+class LibraryCveChecks(_Base):
+    """Offline: map detected JS library versions to known CVEs."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        evidence, findings = [], []
+        seen: set[tuple[str, str]] = set()
+        for lib in ctx.db.list_js_libraries(ctx.program_id, limit=5000):
+            name = str(lib.get("name") or "").lower()
+            version = str(lib.get("version") or "")
+            if not name or not version:
+                continue
+            for cname, fixed, cve, severity, desc in LIB_CVES:
+                if cname != name or (name, cve) in seen:
+                    continue
+                if _ver_tuple(version) and _ver_tuple(version) < _ver_tuple(fixed):
+                    seen.add((name, cve))
+                    evidence.append(_ev(
+                        ctx.asset, f"vulnerable library {name} {version}", desc,
+                        {"library": name, "version": version, "fixed": fixed,
+                         "cve": cve}, severity, 80, "library-cve"))
+                    findings.append(_finding(
+                        f"Vulnerable {name} {version} ({cve})", desc, severity, 80,
+                        ctx.asset, "", f"Upgrade {name} to >= {fixed}.",
+                        [f"https://nvd.nist.gov/vuln/detail/{cve}"],
+                        len(evidence) - 1))
+        return ModuleOutput(status="completed", score=len(findings) * 20,
+                            details={"vulnerable": len(findings)},
+                            evidence=evidence, findings=findings)
+
+
+class HostHeaderChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        base = f"https://{ctx.asset}/"
+        marker = "kilo-host-" + secrets.token_hex(4) + ".example"
+        evidence, findings = [], []
+        for header in ("Host", "X-Forwarded-Host"):
+            r = await client.get(base, headers={header: marker})
+            body = r.text or ""
+            reflected = marker in body or marker in json.dumps(dict(r.headers))
+            evidence.append(_ev(
+                base, f"{header} injection probe", body[:4000],
+                {"header": header, "status": r.status_code,
+                 "location": r.headers.get("location", ""),
+                 "reflected": reflected},
+                "low" if reflected else "info", 70 if reflected else 50))
+            if reflected:
+                findings.append(_finding(
+                    f"{header} header reflected",
+                    f"The {header} value was reflected in the response.",
+                    "medium", 65, base, "644",
+                    "Do not trust the Host header; use a fixed allowlist.",
+                    ["https://cwe.mitre.org/data/definitions/644.html"],
+                    len(evidence) - 1))
+        return ModuleOutput(status="completed", score=20 if findings else 0,
+                            details={"probed": 2}, evidence=evidence,
+                            findings=findings)
+
+
+class CrlfChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        base = f"https://{ctx.asset}/"
+        marker = "kilo" + secrets.token_hex(4)
+        inject = f"%0d%0aX-Injected-Header:{marker}"
+        evidence, findings = [], []
+        for path in (f"/{inject}", f"/?x={inject}"):
+            r = await client.get(base + path)
+            blob = json.dumps(dict(r.headers))
+            injected = marker in blob
+            evidence.append(_ev(
+                base + path, "CRLF injection probe", blob[:4000],
+                {"status": r.status_code, "injected": injected},
+                "low" if injected else "info", 75 if injected else 50))
+            if injected:
+                findings.append(_finding(
+                    "CRLF / header injection",
+                    "A crafted parameter injected a response header.", "high",
+                    70, base + path, "113",
+                    "Strip CR/LF from user input before using it in headers.",
+                    ["https://cwe.mitre.org/data/definitions/113.html"],
+                    len(evidence) - 1))
+                break
+        return ModuleOutput(status="completed", score=30 if findings else 0,
+                            details={"probed": 2}, evidence=evidence,
+                            findings=findings)
+
+
+class CacheDeceptionChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        base = f"https://{ctx.asset}/"
+        evidence, findings = [], []
+        for suffix in (".css", ".js", ".png"):
+            url = base + suffix
+            await client.get(url)
+            second = await client.get(url)
+            age = second.headers.get("age", "")
+            cache = second.headers.get("x-cache", "") or second.headers.get(
+                "cf-cache-status", "")
+            cached = age.isdigit() or bool(cache)
+            sensitive = any(t in (second.text or "").lower()
+                            for t in ("logout", "sign out", "account", "profile"))
+            evidence.append(_ev(
+                url, "cache deception probe", (second.text or "")[:2000],
+                {"status": second.status_code, "age": age, "cache": cache,
+                 "suffix": suffix, "sensitive": sensitive},
+                "low" if (cached and sensitive) else "info",
+                65 if (cached and sensitive) else 50))
+            if cached and sensitive:
+                findings.append(_finding(
+                    "Web cache deception exposure",
+                    f"A sensitive page is cached under {suffix}.", "medium", 60,
+                    url, "525", "Send Cache-Control: private on dynamic pages.",
+                    ["https://cwe.mitre.org/data/definitions/525.html"],
+                    len(evidence) - 1))
+        return ModuleOutput(status="completed", score=20 if findings else 0,
+                            details={"probed": 3}, evidence=evidence,
+                            findings=findings)
+
+
+class GraphqlDepthChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        base = f"https://{ctx.asset}/graphql"
+        evidence, findings = [], []
+        r = await client.post(base, json={"query": "{__schema{queryType{name}}}"})
+        intro = "__schema" in (r.text or "") and "queryType" in (r.text or "")
+        evidence.append(_ev(base, "GraphQL introspection probe", (r.text or "")[:4000],
+                            {"status": r.status_code, "introspection": intro},
+                            "low" if intro else "info", 70 if intro else 50))
+        if intro:
+            findings.append(_finding(
+                "GraphQL introspection enabled",
+                "The schema is queryable via introspection.", "low", 60, base,
+                "200", "Disable introspection in production.",
+                ["https://cwe.mitre.org/data/definitions/200.html"],
+                len(evidence) - 1))
+        rb = await client.post(base, json={"query": "{ __kiloNoSuchField }"})
+        sugg = "did you mean" in (rb.text or "").lower()
+        evidence.append(_ev(base, "GraphQL field suggestion probe",
+                            (rb.text or "")[:2000],
+                            {"status": rb.status_code, "suggestion": sugg},
+                            "low" if sugg else "info", 60 if sugg else 50))
+        if sugg:
+            findings.append(_finding(
+                "GraphQL field suggestions leak schema",
+                "Invalid fields return 'did you mean' suggestions.", "low", 55,
+                base, "200", "Disable field suggestions in production.",
+                ["https://cwe.mitre.org/data/definitions/200.html"],
+                len(evidence) - 1))
+        return ModuleOutput(status="completed", score=10 if findings else 0,
+                            details={"introspection": intro, "suggestion": sugg},
+                            evidence=evidence, findings=findings)
+
+
+class IdorScaleChecks(_Base):
+    """Two-identity IDOR/BOLA driver over stored auth profiles.
+
+    Defers to the dedicated access/api engines when fewer than two authorized
+    identities exist; reports readiness so the operator knows what to add.
+    """
+
+    rules = []
+
+    async def run(self, ctx, client):
+        profiles = ctx.db.list_auth_profiles(ctx.program_id, limit=50)
+        if len(profiles) < 2:
+            return ModuleOutput(
+                status="skipped", score=0,
+                details={"reason": "two authorized identities required",
+                         "profiles": len(profiles)},
+                evidence=[_ev(ctx.asset, "IDOR readiness",
+                              "Add two authorized auth profiles to enable "
+                              "automated cross-identity object testing.",
+                              {"profiles": len(profiles)}, "info", 50)])
+        return ModuleOutput(
+            status="completed", score=0,
+            details={"profiles": len(profiles),
+                     "note": "run the access/api modules for full IDOR/BOLA testing"},
+            evidence=[_ev(ctx.asset, "IDOR readiness",
+                          "Two identities available; use access/api modules.",
+                          {"profiles": len(profiles)}, "info", 60)])
+
+
+class RaceConditionChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("race"):
+            return ModuleOutput(status="skipped", details={"reason": "disabled"})
+        base = f"https://{ctx.asset}/"
+        results = await asyncio.gather(
+            *(client.get(base) for _ in range(10)), return_exceptions=True)
+        statuses = [getattr(r, "status_code", 0) for r in results]
+        errors = sum(1 for r in results if isinstance(r, Exception))
+        evidence = [_ev(base, "race probe", json.dumps(statuses),
+                        {"statuses": statuses, "errors": errors}, "info", 50)]
+        findings = []
+        if errors or any(s >= 500 for s in statuses):
+            findings.append(_finding(
+                "Inconsistent responses under concurrency",
+                "Concurrent requests produced errors or 5xx responses.", "low",
+                40, base, "362",
+                "Serialize shared-state access; use locking/idempotency.",
+                ["https://cwe.mitre.org/data/definitions/362.html"], 0))
+        return ModuleOutput(status="completed", score=10 if findings else 0,
+                            details={"statuses": statuses}, evidence=evidence,
+                            findings=findings)
+
+
+class RequestSmugglingChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("smuggling"):
+            return ModuleOutput(status="skipped", details={"reason": "disabled"})
+        base = f"https://{ctx.asset}/"
+        marker = "kilo" + secrets.token_hex(4)
+        headers = {"Content-Length": "6", "Transfer-Encoding": "chunked"}
+        evidence, findings = [], []
+        try:
+            r = await client.request("POST", base, content=f"0\r\n\r\n{marker}",
+                                     headers=headers)
+            reflected = marker in (r.text or "")
+            evidence.append(_ev(
+                base, "CL.TE smuggling probe", (r.text or "")[:2000],
+                {"status": r.status_code, "reflected": reflected}, "info", 50))
+        except Exception as exc:
+            evidence.append(_ev(base, "CL.TE smuggling probe", str(exc)[:500],
+                                {"error": str(exc)[:200]}, "info", 50))
+        return ModuleOutput(status="completed", score=0,
+                            details={"probed": 1}, evidence=evidence,
+                            findings=findings)
+
+
+class WebSocketChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("websocket"):
+            return ModuleOutput(status="skipped", details={"reason": "disabled"})
+        try:
+            import websockets  # noqa: F401
+        except Exception:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "websockets not installed"})
+        uri = f"wss://{ctx.asset}/"
+        evidence, findings = [], []
+        try:
+            import websockets as ws
+            async with ws.connect(uri, origin="https://evil.example",
+                                  open_timeout=10) as conn:
+                evidence.append(_ev(
+                    uri, "WebSocket cross-origin handshake accepted",
+                    "Handshake with a foreign Origin succeeded.",
+                    {"origin": "https://evil.example"}, "low", 70))
+                findings.append(_finding(
+                    "WebSocket accepts cross-origin (CSWSH)",
+                    "The WebSocket handshake accepted an untrusted Origin.",
+                    "medium", 60, uri, "1385",
+                    "Validate the Origin header on WebSocket upgrade.",
+                    ["https://cwe.mitre.org/data/definitions/1385.html"], 0))
+                del conn
+        except Exception as exc:
+            evidence.append(_ev(uri, "WebSocket probe", str(exc)[:500],
+                                {"error": str(exc)[:200]}, "info", 50))
+        return ModuleOutput(status="completed", score=20 if findings else 0,
+                            details={"probed": 1}, evidence=evidence,
+                            findings=findings)
+
+
+class UploadXssChecks(_Base):
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("upload-xss"):
+            return ModuleOutput(status="skipped", details={"reason": "disabled"})
+        base = f"https://{ctx.asset}/upload"
+        marker = "kilo" + secrets.token_hex(4)
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg">'
+               f'<script>{marker}</script></svg>')
+        evidence, findings = [], []
+        try:
+            files = {"file": (f"{marker}.svg", svg, "image/svg+xml")}
+            r = await client.post(base, files=files)
+            evidence.append(_ev(base, "upload probe", (r.text or "")[:2000],
+                                {"status": r.status_code}, "info", 50))
+            location = r.headers.get("location", "")
+            if location:
+                g = await client.get(location)
+                ctype = g.headers.get("content-type", "")
+                active = "html" in ctype or "svg" in ctype
+                evidence.append(_ev(location, "uploaded file fetch", (g.text or "")[:2000],
+                                    {"status": g.status_code, "content_type": ctype,
+                                     "active": active},
+                                    "low" if active else "info",
+                                    70 if active else 50))
+                if active and marker in (g.text or ""):
+                    findings.append(_finding(
+                        "Upload leads to stored XSS",
+                        "An uploaded SVG/HTML is served with an active content type.",
+                        "high", 65, location, "434",
+                        "Force a safe Content-Type and serve uploads from a "
+                        "separate origin.",
+                        ["https://cwe.mitre.org/data/definitions/434.html"],
+                        len(evidence) - 1))
+        except Exception as exc:
+            evidence.append(_ev(base, "upload probe", str(exc)[:500],
+                                {"error": str(exc)[:200]}, "info", 50))
+        return ModuleOutput(status="completed", score=30 if findings else 0,
+                            details={"probed": 1}, evidence=evidence,
                             findings=findings)
 
 
@@ -622,4 +1030,26 @@ MODULES = [
                    "headers", ["subdomain"], CSPChecks()),
     SecurityModule("cors", "CORS analysis", "2.0", [], ["http"],
                    "authorization", ["subdomain"], CORSChecks()),
+    SecurityModule("library-cve", "Known-vulnerable JS libraries", "1.0", [],
+                   ["http"], "vulnerable-dependency", ["subdomain"],
+                   LibraryCveChecks()),
+    SecurityModule("hostheader", "Host header injection", "1.0", [], ["http"],
+                   "injection", ["subdomain"], HostHeaderChecks()),
+    SecurityModule("crlf", "CRLF / header injection", "1.0", [], ["http"],
+                   "injection", ["subdomain"], CrlfChecks()),
+    SecurityModule("cache-deception", "Web cache deception", "1.0", [], ["http"],
+                   "misconfiguration", ["subdomain"], CacheDeceptionChecks()),
+    SecurityModule("graphql-depth", "GraphQL introspection & suggestions", "1.0",
+                   [], ["http"], "information-disclosure", ["subdomain"],
+                   GraphqlDepthChecks()),
+    SecurityModule("idor-scale", "IDOR/BOLA readiness (two identities)", "1.0",
+                   [], ["http"], "authorization", ["subdomain"], IdorScaleChecks()),
+    SecurityModule("race", "Race condition probe (opt-in)", "1.0", [], ["http"],
+                   "concurrency", ["subdomain"], RaceConditionChecks()),
+    SecurityModule("smuggling", "Request smuggling probe (opt-in)", "1.0", [],
+                   ["http"], "injection", ["subdomain"], RequestSmugglingChecks()),
+    SecurityModule("websocket", "WebSocket CSWSH probe (opt-in)", "1.0", [],
+                   ["http"], "authorization", ["subdomain"], WebSocketChecks()),
+    SecurityModule("upload-xss", "Upload stored-XSS probe (opt-in)", "1.0", [],
+                   ["http"], "injection", ["subdomain"], UploadXssChecks()),
 ]

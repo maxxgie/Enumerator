@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { useApi } from '../hooks/useApi'
 
 interface ProjectSelectProps {
@@ -8,7 +8,7 @@ interface ProjectSelectProps {
 }
 
 export function ProjectSelect({ onChoose, onCancel, currentProgramId }: ProjectSelectProps) {
-  const { listPrograms, createProgram, addScopeRule } = useApi()
+  const { listPrograms, createProgram, deleteProgram, addScopeRule } = useApi()
   const [programs, setPrograms] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -54,6 +54,20 @@ export function ProjectSelect({ onChoose, onCancel, currentProgramId }: ProjectS
     }
   }
 
+  const removeProject = async (e: MouseEvent, p: any) => {
+    e.stopPropagation()
+    if (!window.confirm(`Delete project "${p.name}" (#${p.id})? This permanently removes all of its data.`)) return
+    setBusy(true); setError(null)
+    try {
+      await deleteProgram(p.id)
+      setPrograms((cur) => cur.filter((x) => x.id !== p.id))
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete project')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="projwrap">
       <div className="projhead">
@@ -76,10 +90,13 @@ export function ProjectSelect({ onChoose, onCancel, currentProgramId }: ProjectS
           ) : (
             <div className="projlist">
               {programs.map((p) => (
-                <button
+                <div
                   key={p.id}
                   className="projcard"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onChoose(p.id, p.name)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') onChoose(p.id, p.name) }}
                   style={p.id === currentProgramId ? { borderColor: 'var(--burp)' } : undefined}
                 >
                   <span className="pc-name">{p.name}{p.id === currentProgramId ? '  ·  current' : ''}</span>
@@ -88,7 +105,16 @@ export function ProjectSelect({ onChoose, onCancel, currentProgramId }: ProjectS
                     {p.url ? <span>{p.url}</span> : null}
                     <span>#{p.id}</span>
                   </span>
-                </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    style={{ marginTop: 8 }}
+                    disabled={busy}
+                    onClick={(e) => removeProject(e, p)}
+                  >
+                    Delete
+                  </button>
+                </div>
               ))}
             </div>
           )}

@@ -44,7 +44,7 @@ MODULES: list[dict] = [
     _module("discovery", "Discovery", "Collection", "Subdomain and asset discovery results.",
             {"kind": "workflow", "modules": ["recon"], "label": "Run Discovery"}),
     _module("dns", "DNS", "Collection", "DNS records and certificate intelligence.",
-            {"kind": "workflow", "modules": ["recon"], "label": "Run DNS Collection"}),
+            {"kind": "dns", "label": "Run DNS Collection"}),
     _module("network", "Network", "Infrastructure", "Ports, services and network exposures.",
             {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
     _module("crawler", "Web Crawler", "Application", "Crawl jobs, URLs, endpoints and forms.",
@@ -96,6 +96,86 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
     _module("cors", "CORS", "Security", "Cross-origin resource sharing check results.",
             {"kind": "workflow", "modules": ["security"], "checks": ["cors"],
              "label": "Run CORS Check"}),
+    _module("library-cve", "Vulnerable Libraries", "Security",
+            "Known-CVE mapping for detected JavaScript libraries.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["library-cve"],
+             "label": "Run Library CVE Check"}),
+    _module("hostheader", "Host Header", "Security",
+            "Host / X-Forwarded-Host injection check.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["hostheader"],
+             "label": "Run Host Header Check"}),
+    _module("crlf", "CRLF Injection", "Security",
+            "CRLF / HTTP header injection check.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["crlf"],
+             "label": "Run CRLF Check"}),
+    _module("cache-deception", "Cache Deception", "Security",
+            "Web cache deception exposure check.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["cache-deception"],
+             "label": "Run Cache Deception Check"}),
+    _module("graphql-depth", "GraphQL Depth", "Security",
+            "GraphQL introspection and field-suggestion leak check.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["graphql-depth"],
+             "label": "Run GraphQL Check"}),
+    _module("idor-scale", "IDOR Readiness", "Security",
+            "Two-identity IDOR/BOLA readiness over stored auth profiles.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["idor-scale"],
+             "label": "Run IDOR Readiness Check"}),
+    _module("race", "Race Conditions", "Security",
+            "Concurrency race probe (opt-in: ENUMERATOR_ENABLE_RACE=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["race"],
+             "label": "Run Race Check"}),
+    _module("smuggling", "Request Smuggling", "Security",
+            "CL.TE request smuggling probe (opt-in: ENUMERATOR_ENABLE_SMUGGLING=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["smuggling"],
+             "label": "Run Smuggling Check"}),
+    _module("websocket", "WebSocket CSWSH", "Security",
+            "WebSocket cross-origin handshake probe (opt-in: ENUMERATOR_ENABLE_WEBSOCKET=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["websocket"],
+             "label": "Run WebSocket Check"}),
+    _module("upload-xss", "Upload Stored XSS", "Security",
+            "Benign upload → stored XSS probe (opt-in: ENUMERATOR_ENABLE_UPLOAD_XSS=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["upload-xss"],
+             "label": "Run Upload XSS Check"}),
+    _module("openapi-ingest", "OpenAPI Ingestion", "Security",
+            "Ingest OpenAPI/Swagger specs into API + parameter intel.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["openapi-ingest"],
+             "label": "Run OpenAPI Ingestion"}),
+    _module("content-discovery", "Content Discovery", "Security",
+            "Backup/source file probing with a 404 baseline.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["content-discovery"],
+             "label": "Run Content Discovery"}),
+    _module("cms-pack", "CMS / Framework Pack", "Security",
+            "CMS and framework exposure probes (wp-json, actuator, jenkins, grafana).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["cms-pack"],
+             "label": "Run CMS Pack"}),
+    _module("pii-sweep", "PII Sweep", "Security",
+            "Offline sweep of crawled content for PII and secrets.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["pii-sweep"],
+             "label": "Run PII Sweep"}),
+    _module("takeover-enrich", "Takeover Enrichment", "Security",
+            "Dangling-CNAME enrichment from DNS + certificate SANs.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["takeover-enrich"],
+             "label": "Run Takeover Enrichment"}),
+    _module("jwt-attacks", "JWT Attacks", "Security",
+            "Offline JWT weak-HMAC cracking and untrusted header checks.",
+            {"kind": "workflow", "modules": ["security"], "checks": ["jwt-attacks"],
+             "label": "Run JWT Attacks"}),
+    _module("ssrf-depth", "SSRF Depth", "Security",
+            "Cloud-metadata SSRF canary probes (opt-in: ENUMERATOR_ENABLE_SSRF_DEPTH=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["ssrf-depth"],
+             "label": "Run SSRF Depth"}),
+    _module("dns-deep", "DNS Deep (AXFR)", "Security",
+            "DNS zone-transfer attempt (opt-in: ENUMERATOR_ENABLE_DNS_DEEP=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["dns-deep"],
+             "label": "Run DNS Deep"}),
+    _module("storage-probe", "Storage Exposure", "Security",
+            "Public cloud-bucket probing (opt-in: ENUMERATOR_ENABLE_STORAGE_PROBE=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["storage-probe"],
+             "label": "Run Storage Probe"}),
+    _module("biz-logic", "Business Logic", "Security",
+            "Price/quantity/coupon tampering probes (opt-in: ENUMERATOR_ENABLE_BIZ_LOGIC=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["biz-logic"],
+             "label": "Run Business Logic"}),
     _module("takeover", "Takeover", "Security", "Takeover candidates and confirmed findings.",
             {"kind": "workflow", "modules": ["takeover"], "label": "Run Takeover"}),
     _module("attack-paths", "Attack Paths", "Correlation", "Relationship graph from stored assets.",
@@ -121,6 +201,14 @@ MODULE_BY_ID = {m["id"]: m for m in MODULES}
 def _limit(value: int | None, default: int = 500) -> int:
     try:
         return max(1, min(int(value or default), 5000))
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_float(value, default: float = 0.0) -> float:
+    """Best-effort float cast that never raises on bad DB values."""
+    try:
+        return float(value)
     except (TypeError, ValueError):
         return default
 
@@ -411,16 +499,29 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         tech = _filter(_program_rows(db, pid, "list_technology_stacks", limit=3000), s)
         relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
         findings = _filter(db.list_findings(limit=5000, program_id=pid), s)
+        # Recon only persists subdomain-type targets, so a domain-type target is
+        # usually absent. Fall back to the program's in-scope root domains from
+        # scope rules so the Domains tab is never misleadingly empty.
+        domain_rows = [t for t in targets if t.get("type") == "domain"]
+        if not domain_rows:
+            rules = db.list_scope_rules(int(pid)) if pid else []
+            domain_rows = _filter(
+                [{"value": r.get("value"), "type": "domain",
+                  "criticality": r.get("source") or "scope"}
+                 for r in rules
+                 if r.get("target_type") == "domain"
+                 and (r.get("kind") or "allow") == "allow"],
+                s)
         out["subtabs"] = [
             _subtab("domains", "Domains", [["value", "Domain"], ["type", "Type"], ["criticality", "Criticality"]],
-                    [t for t in targets if t.get("type") == "domain"]),
+                    domain_rows),
             _subtab("subdomains", "Subdomains", [["host", "Host"], ["service", "Service"], ["status", "Status"]], subs),
             _subtab("applications", "Applications", [["name", "Application"], ["asset_value", "Asset"], ["tech", "Technology"]], apps),
             _subtab("apis", "APIs", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], apis),
             _subtab("technologies", "Technologies", [["asset_value", "Asset"], ["name", "Technology"], ["version", "Version"]], tech),
             _subtab("relationships", "Relationships", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
             _subtab("risk", "Risk Ranking", [["id", "ID"], ["subdomain", "Asset"], ["severity", "Severity"], ["score", "Score"]],
-                    sorted(findings, key=lambda f: float(f.get("risk_score") or 0), reverse=True)),
+                    sorted(findings, key=lambda f: _as_float(f.get("risk_score")), reverse=True)),
         ]
         out["graph"] = {"nodes": targets, "edges": relations}
         return out
@@ -482,13 +583,29 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         target_values = [t["value"] for t in _program_rows(db, pid, "list_targets", limit=500)]
         dns_rows = db.list_dns_for_targets(target_values, limit=5000)
 
+        # Subdomains and Certificates must not show the same rows. Certificate
+        # transparency results (crtsh/cert/tls_sni) are surfaced on their own
+        # "Certificates" tab; the "Subdomains" tab shows the *other* discovery
+        # sources, de-duplicated by host so it reads as a clean asset list.
+        cert_rows = _by_kinds(cert_kinds)
+        seen_hosts: set[str] = set()
+        subdomain_rows: list[dict] = []
+        for r in results:
+            if r.get("source_kind") in cert_kinds:
+                continue
+            host = str(r.get("asset_value") or "")
+            if not host or host in seen_hosts:
+                continue
+            seen_hosts.add(host)
+            subdomain_rows.append(r)
+
         out["subtabs"] = [
             _subtab("passive", "Passive Discovery", [["id", "ID"], ["kind", "Kind"], ["query", "Query"], ["status", "Status"]], _filter(sources, s)),
             _subtab("active", "Active Discovery", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(_by_kinds(active_kinds), s),
                     "No active discovery results yet. Authorize the target root, then run Active or Full."),
             _subtab("dns", "DNS", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(dns_rows, s)),
-            _subtab("certs", "Certificates", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(_by_kinds(cert_kinds), s)),
-            _subtab("subdomains", "Subdomains", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(results, s)),
+            _subtab("certs", "Certificates", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(cert_rows, s)),
+            _subtab("subdomains", "Subdomains", [["asset_value", "Host"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(subdomain_rows, s)),
             _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"]], _filter(_program_rows(db, pid, "list_tech_hits", limit=1000), s)),
         ]
         return out
@@ -671,7 +788,12 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         return out
 
     if module_id in ("security", "auth", "authz", "misconfig", "disclosure",
-                     "headers", "tls", "csp", "cors"):
+                     "headers", "tls", "csp", "cors", "library-cve",
+                     "hostheader", "crlf", "cache-deception", "graphql-depth",
+                     "idor-scale", "race", "smuggling", "websocket",
+                     "upload-xss", "openapi-ingest", "content-discovery",
+                     "cms-pack", "pii-sweep", "takeover-enrich", "jwt-attacks",
+                     "ssrf-depth", "dns-deep", "storage-probe", "biz-logic"):
         check = None if module_id == "security" else module_id
         evidence, findings = _security_rows(db, pid, check)
         evidence = _filter(evidence, s)

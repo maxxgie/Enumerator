@@ -65,7 +65,7 @@ export function AuthorizationPanel({ programId, onStatus }: AuthorizationPanelPr
         <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'var(--muted)' }}>
           Active and Full reconnaissance send live traffic. The platform refuses those runs unless the
           target root is explicitly authorized here. Add the exact root you will scan (for example the
-          apex domain <strong>crypto.com</strong>, not a subdomain) — a run of <strong>crypto.com</strong> is
+          apex domain <strong>example.com</strong>, not a subdomain) — a run of <strong>example.com</strong> is
           only covered when an authorized root equals it or is a parent of it. Only authorize roots you
           are permitted to test.
         </p>

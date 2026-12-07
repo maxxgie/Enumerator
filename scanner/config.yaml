@@ -74,12 +74,16 @@ settings:
   - 161
   email_enabled: true
   email_timeout: 5.0
+  email_dns_timeout: 3.0
   email_dkim_selectors:
   - google
   - selector1
   - selector2
   - facebook
   - default
+  email_collect_subdomains: false
+  email_max_domains: 50
+  email_concurrency: 8
   web_intel_enabled: true
   web_intel_timeout: 10.0
   web_intel_max_sitemap_urls: 500
@@ -529,3 +533,5 @@ fingerprints:
   confidence: medium
 gui:
   default_scan_profile: comprehensive
+  integrations_config:
+    items: []

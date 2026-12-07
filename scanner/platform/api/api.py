@@ -1266,6 +1266,16 @@ def create_app(db: Database, auth, audit=None,
             raise HTTPException(status_code=404, detail="program not found")
         return p
 
+    @app.delete("/programs/{program_id}")
+    def program_delete(program_id: int, user=Depends(require_perm("scan:run"))):
+        if getattr(user, "role", "viewer") != "admin":
+            raise HTTPException(status_code=403,
+                                detail="admin role required to delete a program")
+        if not db.delete_program(program_id,
+                                 actor=getattr(user, "username", "api")):
+            raise HTTPException(status_code=404, detail="program not found")
+        return {"deleted": True, "id": program_id}
+
     @app.get("/programs/{program_id}/export")
     def program_export(program_id: int, user=Depends(require_key)):
         data = db.export_program(program_id)

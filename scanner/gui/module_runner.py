@@ -9,6 +9,7 @@ modules, the crawl pipeline, or report generation — instead of a generic job.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -213,6 +214,13 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
             except Exception:
                 pass
         return {"program_id": pid, "root": root, "report": saved}
+    if kind == "dns":
+        # DNS collection is not part of the recon workflow; run the dedicated
+        # multi-resolver engine so the DNS subtabs actually populate.
+        from ..platform.recon.dns_intel import DNSEngine
+        engine = DNSEngine(db, pid)
+        result = asyncio.run(engine.collect(root))
+        return {"program_id": pid, "root": root, "dns": _jsonable(result)}
     # Registry entry with an unknown start kind: run the modules it names, if any.
     if start.get("modules"):
         from ..workflow.engine import run_modules

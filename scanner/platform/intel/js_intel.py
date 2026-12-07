@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import UTC
+from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import httpx
@@ -250,6 +251,146 @@ def source_map_url(body: str, headers: dict | None = None) -> str:
     return value.strip()
 
 
+def extract_source_map_facts(text: str) -> dict:
+    """Mine endpoints, secrets and parameters out of a source map's
+    ``sourcesContent``.
+
+    A source map embeds the original, un-minified module sources. Running the
+    same extractors over each embedded source recovers endpoints and secrets
+    that the minified bundle obfuscated. The raw content is never persisted;
+    only the derived facts (already redacted) are returned.
+    """
+    try:
+        data = json.loads(text or "{}")
+    except (TypeError, ValueError):
+        return {"endpoints": [], "secrets": [], "sources": 0}
+    sources = data.get("sources") or []
+    contents = data.get("sourcesContent") or []
+    endpoints: list[dict] = []
+    secrets: list[dict] = []
+    mined_sources = 0
+    for index, content in enumerate(contents):
+        if not isinstance(content, str) or not content:
+            continue
+        mined_sources += 1
+        src = str(sources[index]) if index < len(sources) else f"sourcemap:{index}"
+        for endpoint in extract_endpoints(content, src):
+            endpoint["source"] = "source_map"
+            endpoints.append(endpoint)
+        for secret in extract_secrets(content, src):
+            secret["source"] = "source_map"
+            secrets.append(secret)
+    return {"endpoints": endpoints, "secrets": secrets,
+            "sources": mined_sources}
+
+
+# Vendor verification endpoints for secret kinds that expose a stable,
+# read-only "who am I" API. Only these exact hosts are ever contacted, and only
+# when ``js_verify_secrets`` is explicitly enabled. The discovered value is sent
+# solely to its own vendor over TLS; it is never written to disk or logged.
+_SECRET_VERIFIERS: dict[str, tuple[str, str, str]] = {
+    # kind: (method, url_template, auth_header_template)
+    "stripe": ("GET", "https://api.stripe.com/v1/account",
+               "Bearer {value}"),
+    "google_api": ("GET",
+                   "https://www.googleapis.com/discovery/v1/apis?key={value}",
+                   ""),
+}
+
+
+def _jwt_unverified_claims(value: str) -> dict:
+    """Decode a JWT's header/payload without verifying its signature.
+
+    This is an offline expiry/issuer check only; it performs no network access
+    and asserts nothing about the token's authenticity.
+    """
+    parts = value.split(".")
+    if len(parts) != 3:
+        return {}
+    out: dict = {}
+    for label, segment in (("header", parts[0]), ("payload", parts[1])):
+        try:
+            padded = segment + "=" * (-len(segment) % 4)
+            raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+            decoded = json.loads(raw.decode("utf-8", "replace"))
+            if isinstance(decoded, dict):
+                out[label] = decoded
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
+async def verify_secrets(body: str, cfg: dict | None = None) -> dict:
+    """Verify a subset of discovered secrets against their own vendor API.
+
+    Returns a mapping of ``value_hash`` -> verification result. The raw secret
+    value is used in-memory for the request and is never returned, stored or
+    logged. Disabled by default; enable with ``js_verify_secrets: true``.
+    """
+    cfg = cfg or {}
+    if not bool(cfg.get("js_verify_secrets", False)):
+        return {}
+    timeout = float(cfg.get("secret_verify_timeout", 10.0))
+    verify_ssl = bool(cfg.get("verify_ssl", True))
+    user_agent = cfg.get("user_agent", "takeover-scanner/0.5")
+    results: dict[str, dict] = {}
+    seen: set[str] = set()
+    limits = httpx.Limits(max_connections=4, max_keepalive_connections=4)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False,
+                                 verify=verify_ssl, headers={"User-Agent": user_agent},
+                                 limits=limits) as client:
+        for kind, pattern, _confidence in SECRET_PATTERNS:
+            verifier = _SECRET_VERIFIERS.get(kind)
+            is_jwt = kind == "jwt"
+            if verifier is None and not is_jwt:
+                continue
+            for match in pattern.finditer(body or ""):
+                raw = match.group(1) if match.groups() else match.group(0)
+                if not raw:
+                    continue
+                digest = _sha(raw)
+                if digest in seen:
+                    continue
+                seen.add(digest)
+                if is_jwt:
+                    claims = _jwt_unverified_claims(raw)
+                    payload = claims.get("payload") or {}
+                    exp = payload.get("exp")
+                    status = "unverifiable"
+                    if exp:
+                        status = "expired" if float(exp) < datetime.now(UTC).timestamp() else "active"
+                    results[digest] = {"kind": kind, "status": status,
+                                       "offline": True,
+                                       "claims": {k: payload.get(k)
+                                                  for k in ("iss", "sub", "aud", "exp")
+                                                  if payload.get(k) is not None}}
+                    continue
+                method, url_template, auth_template = verifier
+                url = url_template.format(value=raw)
+                headers = {}
+                if auth_template:
+                    headers["Authorization"] = auth_template.format(value=raw)
+                try:
+                    resp = await client.request(method, url, headers=headers)
+                    status = ("valid" if resp.status_code == 200
+                              else "invalid" if resp.status_code in (401, 403)
+                              else "error")
+                    results[digest] = {"kind": kind, "status": status,
+                                       "http_status": resp.status_code,
+                                       "endpoint": url}
+                except Exception as exc:
+                    results[digest] = {"kind": kind, "status": "error",
+                                       "error": str(exc)[:200], "endpoint": url}
+    return results
+
+
+def _verified_confidence(verify: dict, fallback: float) -> float:
+    """Fold a verification outcome into a 0..1 confidence score."""
+    status = str((verify or {}).get("status", "")).lower()
+    return {"valid": 0.99, "active": 0.9, "invalid": 0.1,
+            "expired": 0.2, "error": fallback}.get(status, fallback)
+
+
 @dataclass
 class JsAnalyzer:
     db: Database
@@ -358,6 +499,7 @@ class JsAnalyzer:
         libraries = extract_libraries(body, headers)
         map_ref = source_map_url(body, headers)
         map_data: dict = {}
+        map_body = ""
         if map_ref:
             map_url = urljoin(fetched.get("final_url") or url, map_ref)
             if self.cfg.get("js_follow_source_maps", True):
@@ -365,13 +507,27 @@ class JsAnalyzer:
                     self._client, map_url,
                     int(self.cfg.get("js_max_file_bytes", 2097152)))
                 if mapped.get("body"):
-                    map_data = parse_source_map(mapped["body"])
+                    map_body = mapped["body"]
+                    map_data = parse_source_map(map_body)
                     map_data["map_url"] = map_url
+                    mined = extract_source_map_facts(map_body)
+                    for endpoint in mined["endpoints"]:
+                        endpoint["line"] = 0
+                        endpoints.append(endpoint)
+                    secrets.extend(mined["secrets"])
+                    map_data["mined_endpoints"] = len(mined["endpoints"])
+                    map_data["mined_secrets"] = len(mined["secrets"])
+                    map_data["mined_sources"] = mined["sources"]
                 else:
                     map_data = {"map_url": map_url,
                                 "error": mapped.get("error", "source map fetch failed")}
             else:
                 map_data = {"map_url": map_url, "skipped": True}
+        verification: dict = {}
+        if self.cfg.get("js_verify_secrets", False):
+            verification.update(await verify_secrets(body, self.cfg))
+            if map_body:
+                verification.update(await verify_secrets(map_body, self.cfg))
         encrypted = ""
         if self.cfg.get("js_encrypted_blob"):
             try:
@@ -394,12 +550,18 @@ class JsAnalyzer:
                 {"js_file": url, "line": endpoint["line"],
                  "rule_id": "endpoint", "snippet": endpoint["snippet"]})
         for secret in secrets:
+            verify = verification.get(secret["value_hash"])
+            confidence = secret["confidence"]
+            if verify:
+                secret["verification"] = verify
+                confidence = _verified_confidence(verify, confidence)
             self.db.record_js_secret(
                 self.program_id, file_id, secret["kind"], secret["value_hash"],
                 secret["redacted_preview"], secret["entropy"], secret["line"],
-                secret["confidence"],
+                confidence,
                 {"js_file": url, "line": secret["line"],
-                 "rule_id": secret["kind"], "snippet": secret["snippet"]})
+                 "rule_id": secret["kind"], "snippet": secret["snippet"],
+                 "verification": verify})
         for library in libraries:
             self.db.record_js_library(
                 self.program_id, file_id, library["name"], library["version"],

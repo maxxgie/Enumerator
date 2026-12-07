@@ -1583,6 +1583,10 @@ def create_gui_app(
             body = {}
         return await _gui_proxy("POST", "/programs", body)
 
+    @api_app.delete("/gui/programs/{program_id}")
+    async def gui_program_delete(program_id: int):
+        return await _gui_proxy("DELETE", f"/programs/{program_id}")
+
     @api_app.get("/gui/programs/{program_id}/scope")
     async def gui_scope_list(program_id: int):
         return await _gui_proxy("GET", f"/programs/{program_id}/scope")

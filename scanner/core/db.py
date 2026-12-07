@@ -28,6 +28,7 @@ from sqlalchemy import (
     delete,
     func,
     select,
+    text,
     update,
 )
 from sqlalchemy.engine import Engine
@@ -2893,6 +2894,33 @@ class Database:
             "members": self.list_program_members(program_id),
             "history": self.list_history(program_id, limit=1000),
         }
+
+    def delete_program(self, program_id: int, actor: str = "system") -> bool:
+        """Delete a program and every row that belongs to it.
+
+        Child rows are removed from every table carrying a ``program_id``
+        column (discovered from the live schema, so new tables are covered
+        automatically), then the program row itself. Returns False when the
+        program does not exist.
+        """
+        with self.session() as s:
+            p = s.get(Program, program_id)
+            if not p:
+                return False
+            tables = [r[0] for r in s.execute(text(
+                "select name from sqlite_master where type='table'")).all()]
+            for tbl in tables:
+                if tbl == Program.__tablename__:
+                    continue
+                cols = [c[1] for c in s.execute(
+                    text(f'pragma table_info("{tbl}")')).all()]
+                if "program_id" in cols:
+                    s.execute(text(
+                        f'delete from "{tbl}" where program_id = :pid'),
+                        {"pid": program_id})
+            s.delete(p)
+            s.commit()
+            return True
 
     def record_intel(self, program_id: int, asset_value: str, kind: str,
                      source: str = "manual", confidence: int = 50,

@@ -62,7 +62,8 @@ class SecurityEngine:
 
     def _default_modules(self) -> list[SecurityModule]:
         from .modules import MODULES
-        return MODULES
+        from .packs import MODULES as PACK_MODULES
+        return list(MODULES) + list(PACK_MODULES)
 
     def _register_defaults(self) -> None:
         for m in self.modules.values():

@@ -31,7 +31,7 @@ def _finding(db, sid, pid, **over):
 
 
 def test_schema_version_is_25():
-    assert SCHEMA_VERSION == "32"
+    assert SCHEMA_VERSION == "34"
 
 
 def test_vrt_category_from_cwe():

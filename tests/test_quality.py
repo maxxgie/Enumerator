@@ -23,7 +23,7 @@ def _old_scan(db, pid):
 
 
 def test_schema_version_is_30():
-    assert SCHEMA_VERSION == "32"
+    assert SCHEMA_VERSION == "34"
 
 
 def test_quality_audit_runs():

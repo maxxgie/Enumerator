@@ -57,7 +57,7 @@ def _engine(db, pid):
 
 
 def test_schema_version_is_14():
-    assert SCHEMA_VERSION == "32"
+    assert SCHEMA_VERSION == "34"
 
 
 def test_email_collect_persists_infrastructure_findings_metadata_and_history():

@@ -36,7 +36,7 @@ def _transport():
 
 
 def test_schema_v18_and_real_entities():
-    assert SCHEMA_VERSION == "32"
+    assert SCHEMA_VERSION == "34"
     assert Endpoint.__tablename__ == "endpoints"
     assert Parameter.__tablename__ == "parameters"
 

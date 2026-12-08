@@ -4,7 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.core.db import SCHEMA_VERSION, Database, DnsCache
+from sqlalchemy import delete
 from scanner.core.scope import ProgramScope
 from scanner.platform.infra.infrastructure import classify_ip
 from scanner.platform.infra.queue import AsyncWorker, DBQueue
@@ -22,7 +23,7 @@ def _db():
 
 
 def test_schema_and_target_crud():
-    assert SCHEMA_VERSION == "32"
+    assert SCHEMA_VERSION == "34"
     db, pid = _db()
     tid = db.upsert_target(pid, "api.example.com", "api", criticality=40,
                            metadata={"service": "AWS"})
@@ -50,6 +51,10 @@ def test_dns_engine_cache_history_and_diff():
         ["5.6.7.8"] if rtype == "A" else
         ["v=spf1 include:example.com -all"] if rtype == "TXT" else [])
     engine._cache.clear()
+    # Clear DB cache so resolve() hits the mocked _query
+    with db.session() as s:
+        s.execute(delete(DnsCache).where(DnsCache.host == "www.example.com"))
+        s.commit()
     asyncio.run(engine.collect("www.example.com"))
     diff = engine.diff("www.example.com")
     assert any(c["type"] == "A" and "5.6.7.8" in c["added"]

@@ -220,7 +220,8 @@ class CrawlEngine:
                         self.program_id, url, "GET", response.status_code,
                         response.headers.get("content-type", ""), depth,
                         list(page_params), parser.forms, dict(response.headers),
-                        hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest())
+                        hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest(),
+                        body=body)
                     crawl_url_id = self.db.record_crawl_url(
                         job_id, url, "GET", response.status_code,
                         response.headers.get("content-type", ""), depth,
@@ -228,7 +229,7 @@ class CrawlEngine:
                         response_id, {"method": "GET", "url": url},
                         dict(response.headers),
                         hashlib.sha256(body.encode("utf-8", "ignore")).hexdigest(),
-                        len(response.content), error="",
+                        len(response.content), body=body, error="",
                         fetched_at=datetime.now(UTC).isoformat())
                     if is_api(url):
                         self.db.add_endpoint(

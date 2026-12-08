@@ -34,11 +34,23 @@ def normalize_hostname(value: str) -> str:
     return (value or "").strip().lower().rstrip(".")
 
 
+def is_wildcard_hostname(value: str) -> bool:
+    """True when *value* is a wildcard pattern like ``*.example.com``."""
+    v = normalize_hostname(value)
+    return v.startswith("*.") and len(v) > 2
+
+
 def valid_hostname(value: str) -> bool:
-    """True when *value* is a plausible DNS hostname (not a filename/URL/IP)."""
+    """True when *value* is a plausible DNS hostname (not a filename/URL/IP).
+
+    Wildcard patterns (``*.example.com``) are accepted so callers can store
+    scope roots that resolve to many concrete subdomains.
+    """
     v = normalize_hostname(value)
     if not v or len(v) > 253 or "/" in v or ":" in v or "@" in v or "?" in v:
         return False
     if v.endswith(_ASSET_EXT):
         return False
+    if is_wildcard_hostname(v):
+        return bool(_HOSTNAME_RE.match(v[2:]))
     return bool(_HOSTNAME_RE.match(v))

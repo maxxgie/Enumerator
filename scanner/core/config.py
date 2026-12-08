@@ -116,6 +116,53 @@ class Settings(BaseModel):
     retention_days: int | None = None
     auto_register: bool = False
     notify: dict = Field(default_factory=dict)
+    # Permutation engine settings
+    enable_permutations: bool = True
+    permutation_tech: list[str] = Field(default_factory=lambda: ["altdns", "dnsgen"])
+    permutation_wordlist: str | None = None
+    permutation_max_perms: int = Field(50000, ge=1)
+    # Passive DNS API keys and settings
+    securitytrails_key: str | None = None
+    censys_id: str | None = None
+    censys_secret: str | None = None
+    farsight_key: str | None = None
+    dnsdb_key: str | None = None
+    virustotal_key: str | None = None
+    passivetotal_key: str | None = None
+    passivetotal_user: str | None = None
+    passive_dns_enabled_sources: list[str] | None = None
+    passive_dns_disabled_sources: list[str] | None = None
+    passive_dns_rate_limit: float = Field(10.0, ge=0.0)
+    passive_dns_timeout: float = Field(30.0, gt=0.0)
+    passive_dns_max_results: int = Field(5000, ge=1)
+    # SSL Certificate Transparency settings
+    ssl_ct_logs: list[str] | None = None
+    ssl_enabled_sources: list[str] | None = None
+    ssl_disabled_sources: list[str] | None = None
+    ssl_timeout: float = Field(30.0, gt=0.0)
+    ssl_max_certificates: int = Field(10000, ge=1)
+    ssl_verify_merkle: bool = True
+    ssl_include_expired: bool = True
+    ssl_include_precursors: bool = True
+    ssl_rate_limit: float = Field(20.0, ge=0.0)
+
+    # Cloud Asset Enumeration settings
+    aws_access_key: str | None = None
+    aws_secret_key: str | None = None
+    aws_region: str = "us-east-1"
+    gcp_project: str | None = None
+    gcp_credentials: str | None = None
+    azure_subscription_id: str | None = None
+    azure_tenant_id: str | None = None
+    azure_client_id: str | None = None
+    azure_client_secret: str | None = None
+    cloud_enabled_providers: list[str] | None = None
+    cloud_disabled_providers: list[str] | None = None
+    cloud_timeout: float = Field(30.0, gt=0.0)
+    cloud_rate_limit: float = Field(10.0, ge=0.0)
+    cloud_max_buckets: int = Field(5000, ge=1)
+    cloud_check_permissions: bool = True
+    cloud_wordlist: str | None = None
 
     @field_validator("speed")
     @classmethod

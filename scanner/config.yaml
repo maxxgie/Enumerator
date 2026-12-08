@@ -45,6 +45,54 @@ settings:
   network_timeout: 3.0
   network_max_hosts: 5
   network_max_ports: 50
+  # Permutation engine settings
+  enable_permutations: true
+  permutation_tech: ["altdns", "dnsgen"]
+  permutation_wordlist: null
+  permutation_max_perms: 50000
+  # Passive DNS API keys and settings
+  securitytrails_key: null
+  censys_id: null
+  censys_secret: null
+  farsight_key: null
+  dnsdb_key: null
+  virustotal_key: null
+  passivetotal_key: null
+  passivetotal_user: null
+  passive_dns_enabled_sources: null
+  passive_dns_disabled_sources: null
+  passive_dns_rate_limit: 10.0
+  passive_dns_timeout: 30.0
+  passive_dns_max_results: 5000
+  # SSL Certificate Transparency settings
+  ssl_ct_logs: null
+  ssl_enabled_sources: null
+  ssl_disabled_sources: null
+  ssl_timeout: 30.0
+  ssl_max_certificates: 10000
+  ssl_verify_merkle: true
+  ssl_include_expired: true
+  ssl_include_precursors: true
+  ssl_rate_limit: 20.0
+
+  # Cloud Asset Enumeration settings
+  aws_access_key: null
+  aws_secret_key: null
+  aws_region: "us-east-1"
+  gcp_project: null
+  gcp_credentials: null
+  azure_subscription_id: null
+  azure_tenant_id: null
+  azure_client_id: null
+  azure_client_secret: null
+  cloud_enabled_providers: null
+  cloud_disabled_providers: null
+  cloud_timeout: 30.0
+  cloud_rate_limit: 10.0
+  cloud_max_buckets: 5000
+  cloud_check_permissions: true
+  cloud_wordlist: null
+
   network_ports:
   - 21
   - 22

@@ -25,6 +25,9 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     ("firebase", re.compile(
         r"(?i)(?:firebaseio\.com|firebaseapp\.com|[a-z0-9-]+\.firebaseio\.com)"), 0.8),
     ("stripe", re.compile(r"sk_(?:live|test)_[0-9A-Za-z]{16,}"), 0.98),
+    ("github", re.compile(r"gh[pousr]_[0-9A-Za-z]{36,}"), 0.95),
+    ("slack", re.compile(r"xox[baprs]-[0-9A-Za-z-]{10,}"), 0.9),
+    ("twilio", re.compile(r"SK[0-9a-fA-F]{32}"), 0.85),
     ("jwt", re.compile(
         r"eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+"), 0.95),
     ("generic_key", re.compile(
@@ -295,6 +298,10 @@ _SECRET_VERIFIERS: dict[str, tuple[str, str, str]] = {
     "google_api": ("GET",
                    "https://www.googleapis.com/discovery/v1/apis?key={value}",
                    ""),
+    "github": ("GET", "https://api.github.com/user",
+               "token {value}"),
+    "slack": ("GET", "https://slack.com/api/auth.test",
+              "Bearer {value}"),
 }
 
 

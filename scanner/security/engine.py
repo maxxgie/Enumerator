@@ -28,6 +28,69 @@ class SecurityContext:
     scan_id: int
     transport: object | None = None
     timeout: float = 15.0
+    _response_cache: dict = field(default_factory=dict)
+
+    def _existing_finding_titles(self, asset: str) -> set[str]:
+        """Titles already reported for this asset/program (for dedup)."""
+        titles: set[str] = set()
+        for f in self.db.list_security_findings(
+                program_id=self.program_id, asset=asset, limit=5000):
+            t = (f.get("title") or "").strip().lower()
+            if t:
+                titles.add(t)
+        return titles
+
+    async def cached_get(self, client, url: str):
+        """Fetch ``url`` once per scan, reusing stored crawl bodies.
+
+        Returns an httpx.Response-like object with ``status_code``, ``text``,
+        ``headers`` and ``content``. Never re-fetches a URL already persisted
+        in ``web_urls``/``crawl_urls`` with a body, and never re-fetches within
+        the same scan.
+        """
+        key = url
+        if key in self._response_cache:
+            return self._response_cache[key]
+        # Reuse any previously persisted body for this exact URL.
+        for row in self.db.list_web_urls(self.program_id, limit=5000):
+            if row.get("url") == url and row.get("body"):
+                resp = _CachedResponse(
+                    int(row.get("status") or 200), row.get("body") or "",
+                    row.get("headers") or {})
+                self._response_cache[key] = resp
+                return resp
+        for row in self.db.list_crawl_urls(self.program_id, limit=5000):
+            if row.get("url") == url and row.get("body"):
+                resp = _CachedResponse(
+                    int(row.get("status") or 200), row.get("body") or "",
+                    row.get("response_headers") or {})
+                self._response_cache[key] = resp
+                return resp
+        import httpx
+        try:
+            r = await client.get(url)
+        except httpx.RequestError as exc:
+            resp = _CachedResponse(0, str(exc), {})
+            self._response_cache[key] = resp
+            return resp
+        try:
+            self.db.add_web_url(
+                self.program_id, url, "GET", r.status_code,
+                r.headers.get("content-type", ""), 0, [], [],
+                dict(r.headers), r.text or "", body=r.text or "")
+        except Exception:
+            pass
+        resp = _CachedResponse(r.status_code, r.text or "", dict(r.headers))
+        self._response_cache[key] = resp
+        return resp
+
+
+class _CachedResponse:
+    def __init__(self, status_code: int, text: str, headers: dict):
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers
+        self.content = text.encode("utf-8", "ignore")
 
 
 @dataclass
@@ -151,7 +214,11 @@ class SecurityEngine:
                     int(ev.get("confidence", 50)),
                     program_id=self.program_id))
             finding_ids = []
+            existing_titles = ctx._existing_finding_titles(asset)
             for f in out.findings:
+                title_key = (f.get("title") or "").strip().lower()
+                if title_key and title_key in existing_titles:
+                    continue  # cross-module dedup: same finding already reported
                 ev_id = evidence_ids[f.get("evidence_index", 0)] if evidence_ids else None
                 payload = {
                     "subdomain": asset, "status": "vulnerable",

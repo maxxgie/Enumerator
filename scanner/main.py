@@ -2131,6 +2131,22 @@ def asset_add(program_id: int, value: str, type_: str, owner: str,
     database.close()
 
 
+@asset.command("expand-wildcards")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", type=int, default=200)
+@click.option("--db", default="scanner.db")
+def asset_expand_wildcards(program_id: int, limit: int, db: str) -> None:
+    """Resolve wildcard targets (*.example.com) into concrete subdomains."""
+    database = Database(db)
+    out = database.expand_wildcard_targets(program_id, limit=limit)
+    console.print(
+        f"[green]expanded {out['count']} wildcard subdomain(s) for program "
+        f"{out['program_id']}[/green]")
+    for name in out["expanded"]:
+        console.print(f"  + {name}")
+    database.close()
+
+
 @asset.command("list")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--type", "type_", default=None)
@@ -2276,6 +2292,53 @@ def asset_export(program_id: int, fmt: str, output: str | None,
         console.print(f"[green]exported {output}[/green]")
     else:
         console.print(data)
+    database.close()
+
+
+@asset.command("permute")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True, help="Root domain (e.g., example.com)")
+@click.option("--tech", "techniques", multiple=True,
+              type=click.Choice(["altdns", "dnsgen", "reciprocal", "tld"]),
+              default=["altdns", "dnsgen"],
+              help="Permutation techniques to use")
+@click.option("--wordlist", default=None, help="Custom wordlist file")
+@click.option("--max-perms", type=int, default=50000, help="Maximum permutations to generate")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def asset_permute(program_id: int, root: str, techniques: tuple[str, ...],
+                  wordlist: str | None, max_perms: int, config: str, db: str) -> None:
+    """Generate subdomain permutations using dnsgen/altdns techniques."""
+    from .discovery.permutations import PermutationConfig, run_permutations
+    database = Database(db)
+    load_config(config).model_dump()
+
+    perm_config = PermutationConfig(
+        enable_dnsgen="dnsgen" in techniques,
+        enable_altdns="altdns" in techniques,
+        wordlist_path=wordlist,
+        max_permutations=max_perms
+    )
+
+    result = asyncio.run(run_permutations(
+        database, program_id, root, perm_config, list(techniques)
+    ))
+
+    console.print(
+        f"[green]Permutation complete for program {result['program_id']}[/green]"
+    )
+    console.print(f"  Root domain: {result['root_domain']}")
+    console.print(f"  Seed subdomains: {result['seeds']}")
+    console.print(f"  Generated permutations: {result['generated']}")
+    console.print(f"  New subdomains added: {result['new_subdomains']}")
+
+    if result["new_subdomains"] > 0:
+        console.print("\n[cyan]New subdomains:[/cyan]")
+        for perm in result["permutations"][:50]:
+            console.print(f"  + {perm}")
+        if len(result["permutations"]) > 50:
+            console.print(f"  ... and {len(result['permutations']) - 50} more")
+
     database.close()
 
 
@@ -2440,6 +2503,170 @@ def intelligence_picture(program_id: int, asset: str | None, db: str) -> None:
     picture = AttackSurfaceEngine.for_program(database, program_id).picture(
         program_id, asset)
     console.print(json.dumps(picture, indent=2, default=str))
+    database.close()
+
+
+@intelligence.command("passive-dns")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True, help="Root domain (e.g., example.com)")
+@click.option("--source", "sources", multiple=True,
+              type=click.Choice(["securitytrails", "censys", "farsight", "virustotal",
+                                 "passivetotal", "crt_sh", "threatcrowd", "dnsdumpster"]),
+              help="Passive DNS source to query; repeatable. Defaults to all enabled.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def intelligence_passive_dns(program_id: int, root: str, sources: tuple[str, ...],
+                              config: str, db: str) -> None:
+    """Collect passive DNS data from commercial and public APIs."""
+
+    from .platform.recon.passive_dns import PassiveDNSConfig, run_passive_dns
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+
+    # Extract API keys from config
+    passive_config = PassiveDNSConfig(
+        securitytrails_key=cfg.get("securitytrails_key"),
+        censys_id=cfg.get("censys_id"),
+        censys_secret=cfg.get("censys_secret"),
+        farsight_key=cfg.get("farsight_key"),
+        dnsdb_key=cfg.get("dnsdb_key"),
+        virustotal_key=cfg.get("virustotal_key"),
+        passivetotal_key=cfg.get("passivetotal_key"),
+        passivetotal_user=cfg.get("passivetotal_user"),
+        enabled_sources=cfg.get("passive_dns_enabled_sources"),
+        disabled_sources=cfg.get("passive_dns_disabled_sources"),
+        rate_limit=cfg.get("passive_dns_rate_limit", 10.0),
+        timeout=cfg.get("passive_dns_timeout", 30.0),
+    )
+
+    result = asyncio.run(run_passive_dns(
+        database, program_id, root, passive_config, list(sources) or None
+    ))
+
+    console.print(f"[green]Passive DNS collected for {result['root']}[/green]")
+    console.print(f"  Total subdomains: {result['total']}")
+    console.print(f"  Sources queried: {len(result['sources'])}")
+    for src in result["sources"]:
+        console.print(f"    {src['kind']:<15} {src.get('count', 0):>5} subdomains  (id: {src.get('source_id', 'error')})")
+
+    if result.get("names"):
+        console.print("\n[cyan]Subdomains found:[/cyan]")
+        for name in result["names"][:50]:
+            console.print(f"  {name}")
+        if len(result["names"]) > 50:
+            console.print(f"  ... and {len(result['names']) - 50} more")
+
+    database.close()
+
+
+@intelligence.command("ssl-history")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True, help="Root domain (e.g., example.com)")
+@click.option("--source", "sources", multiple=True,
+              help="CT log URL to query; repeatable. Defaults to all known logs.")
+@click.option("--max-certs", type=int, default=10000, help="Maximum certificates per log")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def intelligence_ssl_history(program_id: int, root: str, sources: tuple[str, ...],
+                              max_certs: int, config: str, db: str) -> None:
+    """Collect historical SSL certificates from Certificate Transparency logs."""
+    from .platform.recon.ssl_history import SSLHistoryConfig, run_ssl_history
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+
+    ssl_config = SSLHistoryConfig(
+        ct_logs=cfg.get("ssl_ct_logs"),
+        enabled_sources=cfg.get("ssl_enabled_sources"),
+        disabled_sources=cfg.get("ssl_disabled_sources"),
+        timeout=cfg.get("ssl_timeout", 30.0),
+        max_certificates=max_certs,
+        verify_merkle=cfg.get("ssl_verify_merkle", True),
+        include_expired=cfg.get("ssl_include_expired", True),
+        include_precursors=cfg.get("ssl_include_precursors", True),
+        rate_limit=cfg.get("ssl_rate_limit", 20.0),
+    )
+
+    result = asyncio.run(run_ssl_history(
+        database, program_id, root, ssl_config, list(sources) or None
+    ))
+
+    console.print(f"[green]SSL History collected for {result['root']}[/green]")
+    console.print(f"  Total certificates: {result['total_certificates']}")
+    console.print(f"  Total subdomains: {result['total_subdomains']}")
+    console.print(f"  Logs queried: {len(result['logs'])}")
+    for log in result["logs"]:
+        console.print(f"    {log.get('log', log.get('source', 'unknown')):<50} "
+                      f"certs: {log.get('certificates', 0):>5} "
+                      f"subs: {log.get('subdomains', 0):>5}")
+        if log.get("errors"):
+            for err in log["errors"][:3]:
+                console.print(f"      [red]Error:[/red] {err}")
+
+    if result.get("errors"):
+        console.print(f"\n[red]Total errors: {len(result['errors'])}[/red]")
+
+    database.close()
+
+
+@intelligence.command("cloud-assets")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", required=True, help="Root domain/organization name (e.g., example.com)")
+@click.option("--provider", "providers", multiple=True,
+              type=click.Choice(["aws", "gcp", "azure"]),
+              help="Cloud provider to enumerate; repeatable. Defaults to all enabled.")
+@click.option("--max-buckets", type=int, default=5000, help="Maximum buckets to check per provider")
+@click.option("--check-perms/--no-check-perms", default=True, help="Check bucket permissions")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def intelligence_cloud_assets(program_id: int, root: str, providers: tuple[str, ...],
+                               max_buckets: int, check_perms: bool, config: str, db: str) -> None:
+    """Enumerate cloud storage assets (S3, GCS, Azure Blob)."""
+    from .platform.recon.cloud_assets import CloudAssetConfig, run_cloud_enum
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+
+    cloud_config = CloudAssetConfig(
+        aws_access_key=cfg.get("aws_access_key"),
+        aws_secret_key=cfg.get("aws_secret_key"),
+        aws_region=cfg.get("aws_region", "us-east-1"),
+        gcp_project=cfg.get("gcp_project"),
+        gcp_credentials=cfg.get("gcp_credentials"),
+        azure_subscription_id=cfg.get("azure_subscription_id"),
+        azure_tenant_id=cfg.get("azure_tenant_id"),
+        azure_client_id=cfg.get("azure_client_id"),
+        azure_client_secret=cfg.get("azure_client_secret"),
+        enabled_providers=cfg.get("cloud_enabled_providers"),
+        disabled_providers=cfg.get("cloud_disabled_providers"),
+        timeout=cfg.get("cloud_timeout", 30.0),
+        rate_limit=cfg.get("cloud_rate_limit", 10.0),
+        max_buckets=max_buckets,
+        check_permissions=check_perms,
+        wordlist_path=cfg.get("cloud_wordlist"),
+    )
+
+    result = asyncio.run(run_cloud_enum(
+        database, program_id, root, cloud_config, list(providers) or None
+    ))
+
+    console.print(f"[green]Cloud assets enumerated for {result['root']}[/green]")
+    console.print(f"  Total assets: {result['total_assets']}")
+    console.print(f"  Public assets: {result['public_assets']}")
+    for provider, data in result["providers"].items():
+        if "error" in data:
+            console.print(f"  [red]{provider}:[/red] {data['error']}")
+        else:
+            console.print(f"  {provider}: {data['assets_found']} assets ({data['public_assets']} public)")
+            for atype, count in data.get("asset_types", {}).items():
+                console.print(f"    {atype}: {count}")
+
+    if result.get("assets"):
+        console.print("\n[cyan]Discovered assets:[/cyan]")
+        for asset in result["assets"][:50]:
+            pub = "[green]PUBLIC[/green]" if asset["public"] else "[dim]private[/dim]"
+            console.print(f"  {asset['provider']}/{asset['type']}: {asset['name']} {pub}")
+        if len(result["assets"]) > 50:
+            console.print(f"  ... and {len(result['assets']) - 50} more")
+
     database.close()
 
 
@@ -3198,7 +3425,7 @@ def _security_command(name: str):
 
 
 for _name in ("auth", "authz", "misconfig", "misconfig-lifecycle", "disclosure", "headers", "tls",
-              "csp", "cors", "all"):
+              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "ssrf-metadata", "all"):
     security_cli.add_command(_security_command(_name), name=_name)
 
 

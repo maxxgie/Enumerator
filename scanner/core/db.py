@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import json
 import shutil
+import socket
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,7 +42,7 @@ from sqlalchemy.orm import (
     sessionmaker,
 )
 
-from .hostname import valid_hostname
+from .hostname import is_wildcard_hostname, normalize_hostname, valid_hostname
 
 
 class Base(DeclarativeBase):
@@ -1423,6 +1424,7 @@ class WebUrl(Base):
     forms: Mapped[str] = mapped_column(Text, default="[]")
     headers: Mapped[str] = mapped_column(Text, default="{}")
     response_hash: Mapped[str] = mapped_column(String, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String, default="crawl")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -1464,6 +1466,7 @@ class CrawlUrl(Base):
     response_headers: Mapped[str] = mapped_column(Text, default="{}")
     body_sha256: Mapped[str] = mapped_column(String, default="")
     body_size: Mapped[int] = mapped_column(Integer, default=0)
+    body: Mapped[str] = mapped_column(Text, default="")
     dom_snapshot: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(Text, default="")
     fetched_at: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -2016,7 +2019,51 @@ class TechSignature(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "32"
+class AttackPath(Base):
+    __tablename__ = "attack_paths"
+    __table_args__ = (Index("ix_attackpath_program", "program_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AttackPathNode(Base):
+    __tablename__ = "attack_path_nodes"
+    __table_args__ = (Index("ix_attackpathnode_path", "path_id"),
+                      Index("ix_attackpathnode_type", "node_type"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    path_id: Mapped[int] = mapped_column(ForeignKey("attack_paths.id"),
+                                         nullable=False)
+    node_type: Mapped[str] = mapped_column(String, nullable=False)  # asset, finding, tech, credential, crown_jewel
+    asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    finding_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    label: Mapped[str] = mapped_column(String, nullable=False)
+    severity: Mapped[str] = mapped_column(String, default="info")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AttackPathEdge(Base):
+    __tablename__ = "attack_path_edges"
+    __table_args__ = (Index("ix_attackpathedge_path", "path_id"),
+                      Index("ix_attackpathedge_src", "src_node_id"),
+                      Index("ix_attackpathedge_dst", "dst_node_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    path_id: Mapped[int] = mapped_column(ForeignKey("attack_paths.id"),
+                                         nullable=False)
+    src_node_id: Mapped[int] = mapped_column(ForeignKey("attack_path_nodes.id"),
+                                             nullable=False)
+    dst_node_id: Mapped[int] = mapped_column(ForeignKey("attack_path_nodes.id"),
+                                             nullable=False)
+    relation: Mapped[str] = mapped_column(String, nullable=False)  # chains_into, exploits, accesses, lateral_moves_to
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+SCHEMA_VERSION = "33"
 
 
 class Database:
@@ -2083,6 +2130,8 @@ class Database:
             ("api_endpoints", "spec_id", "INTEGER"),
             ("api_endpoints", "auth_type", "TEXT DEFAULT 'unknown'"),
             ("api_endpoints", "responses", "TEXT DEFAULT '[]'"),
+            ("web_urls", "body", "TEXT DEFAULT ''"),
+            ("crawl_urls", "body", "TEXT DEFAULT ''"),
             ("tasks", "heartbeat_at", "TEXT"),
         ]
         with self.engine.begin() as conn:
@@ -4001,8 +4050,13 @@ class Database:
     def upsert_target(self, program_id: int, value: str, type_: str = "subdomain",
                       owner: str = "", criticality: int = 0,
                       metadata: dict | None = None) -> int:
-        value = value.strip().lower().rstrip(".")
-        if type_ in ("subdomain", "domain") and not valid_hostname(value):
+        value = normalize_hostname(value)
+        if is_wildcard_hostname(value):
+            type_ = "wildcard"
+            base = value[2:]
+            if not valid_hostname(base):
+                raise ValueError(f"invalid wildcard target: {value!r}")
+        elif type_ in ("subdomain", "domain") and not valid_hostname(value):
             raise ValueError(f"invalid {type_} target: {value!r}")
         with self.session() as s:
             t = s.execute(select(Target).where(
@@ -4026,6 +4080,44 @@ class Database:
                                     event="asset_created", source="intel"))
             s.commit()
             return t.id
+
+    def expand_wildcard_targets(self, program_id: int, limit: int = 200) -> dict:
+        """Resolve wildcard targets (*.example.com) into concrete subdomains.
+
+        Brute-forces common subdomain names from ``scanner/content_wordlist.txt``
+        and inserts each resolvable host as a ``subdomain`` target. Wildcard
+        roots are left in place. Only run this on targets you own or are
+        explicitly authorized to test.
+        """
+        wordlist_path = Path(__file__).resolve().parent.parent / "content_wordlist.txt"
+        try:
+            names = [
+                line.strip()
+                for line in wordlist_path.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.startswith("#")
+            ][:limit]
+        except OSError:
+            names = ["www", "api", "dev", "staging", "test", "mail", "ftp", "blog"]
+
+        expanded: list[str] = []
+        wildcard_rows = self.list_targets(program_id, type_="wildcard", limit=500)
+        for row in wildcard_rows:
+            pattern = row["value"]
+            if not is_wildcard_hostname(pattern):
+                continue
+            base = pattern[2:]
+            for name in names:
+                candidate = f"{name}.{base}"
+                if not valid_hostname(candidate):
+                    continue
+                try:
+                    socket.getaddrinfo(candidate, None)
+                except (socket.gaierror, UnicodeEncodeError, OSError):
+                    continue
+                self.upsert_target(program_id, candidate, "subdomain")
+                expanded.append(candidate)
+
+        return {"program_id": program_id, "expanded": expanded, "count": len(expanded)}
 
     def list_targets(self, program_id: int, type_: str | None = None,
                      limit: int = 500, offset: int = 0, status: str | None = None,
@@ -4265,14 +4357,14 @@ class Database:
                     status: int = 0, content_type: str = "", depth: int = 0,
                     params: list | None = None, forms: list | None = None,
                     headers: dict | None = None, response_hash: str = "",
-                    source: str = "crawl") -> int:
+                    body: str = "", source: str = "crawl") -> int:
         with self.session() as s:
             row = WebUrl(program_id=program_id, url=url, method=method,
                          status=status, content_type=content_type, depth=depth,
                          params=json.dumps(params or []),
                          forms=json.dumps(forms or []),
                          headers=json.dumps(headers or {}, default=str),
-                         response_hash=response_hash, source=source)
+                         response_hash=response_hash, body=body, source=source)
             s.add(row)
             s.commit()
             return row.id
@@ -4284,7 +4376,7 @@ class Database:
             return [{"id": r.id, "url": r.url, "method": r.method,
                      "status": r.status, "params": json.loads(r.params or "[]"),
                      "forms": json.loads(r.forms or "[]"),
-                     "source": r.source} for r in rows]
+                     "source": r.source, "body": r.body} for r in rows]
 
     def create_crawl_job(self, program_id: int, seed: str,
                          config: dict | None = None,
@@ -4359,9 +4451,10 @@ class Database:
                      "response_id": r.response_id,
                      "request_headers": json.loads(r.request_headers or "{}"),
                      "response_headers": json.loads(r.response_headers or "{}"),
-                     "body_sha256": r.body_sha256, "body_size": r.body_size,
-                     "dom_snapshot": r.dom_snapshot, "error": r.error,
-                     "fetched_at": r.fetched_at} for r in rows]
+                      "body_sha256": r.body_sha256, "body_size": r.body_size,
+                      "body": r.body,
+                      "dom_snapshot": r.dom_snapshot, "error": r.error,
+                      "fetched_at": r.fetched_at} for r in rows]
 
     def get_crawl_url(self, program_id: int, url_id: int) -> dict | None:
         with self.session() as s:
@@ -4387,8 +4480,9 @@ class Database:
                          request_headers: dict | None = None,
                          response_headers: dict | None = None,
                          body_sha256: str = "", body_size: int = 0,
-                         dom_snapshot: str = "", error: str = "",
-                         fetched_at: str | None = None) -> int:
+                         body: str = "", dom_snapshot: str = "",
+                         error: str = "", fetched_at: str | None = None
+                         ) -> int:
         with self.session() as s:
             row = s.execute(select(CrawlUrl).where(
                 CrawlUrl.job_id == job_id, CrawlUrl.url == url)).scalar_one_or_none()
@@ -4406,6 +4500,7 @@ class Database:
             row.response_headers = json.dumps(response_headers or {}, default=str)
             row.body_sha256 = body_sha256
             row.body_size = body_size
+            row.body = body
             row.dom_snapshot = dom_snapshot
             row.error = error
             row.fetched_at = fetched_at or _now()
@@ -6713,6 +6808,110 @@ class Database:
                 j.updated_at = _now()
             s.commit()
             return len(rows)
+
+    # ---- Attack Path methods ----
+    def create_attack_path(self, program_id: int, name: str,
+                           score: float = 0.0, metadata: dict | None = None) -> int:
+        with self.session() as s:
+            path = AttackPath(program_id=program_id, name=name,
+                              score=score, metadata=json.dumps(metadata or {}))
+            s.add(path)
+            s.commit()
+            return path.id
+
+    def get_attack_path(self, path_id: int) -> dict | None:
+        with self.session() as s:
+            path = s.get(AttackPath, path_id)
+            if not path:
+                return None
+            return {"id": path.id, "program_id": path.program_id,
+                    "name": path.name, "score": path.score,
+                    "metadata": json.loads(path.metadata or "{}"),
+                    "created_at": path.created_at}
+
+    def list_attack_paths(self, program_id: int, limit: int = 100,
+                          offset: int = 0) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AttackPath).where(
+                AttackPath.program_id == program_id).order_by(
+                AttackPath.score.desc()).limit(limit).offset(offset)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "name": r.name, "score": r.score,
+                     "metadata": json.loads(r.metadata or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def delete_attack_path(self, path_id: int) -> bool:
+        with self.session() as s:
+            path = s.get(AttackPath, path_id)
+            if not path:
+                return False
+            # Cascade delete nodes and edges
+            s.execute(delete(AttackPathEdge).where(AttackPathEdge.path_id == path_id))
+            s.execute(delete(AttackPathNode).where(AttackPathNode.path_id == path_id))
+            s.delete(path)
+            s.commit()
+            return True
+
+    def add_attack_path_node(self, path_id: int, node_type: str,
+                             label: str, severity: str = "info",
+                             asset_id: int | None = None,
+                             finding_id: int | None = None,
+                             metadata: dict | None = None,
+                             order: int = 0) -> int:
+        with self.session() as s:
+            node = AttackPathNode(path_id=path_id, node_type=node_type,
+                                  asset_id=asset_id, finding_id=finding_id,
+                                  label=label, severity=severity,
+                                  metadata=json.dumps(metadata or {}),
+                                  order=order)
+            s.add(node)
+            s.commit()
+            return node.id
+
+    def list_attack_path_nodes(self, path_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AttackPathNode).where(
+                AttackPathNode.path_id == path_id).order_by(
+                AttackPathNode.order)).scalars().all()
+            return [{"id": r.id, "path_id": r.path_id,
+                     "node_type": r.node_type, "asset_id": r.asset_id,
+                     "finding_id": r.finding_id, "label": r.label,
+                     "severity": r.severity,
+                     "metadata": json.loads(r.metadata or "{}"),
+                     "order": r.order} for r in rows]
+
+    def add_attack_path_edge(self, path_id: int, src_node_id: int,
+                             dst_node_id: int, relation: str,
+                             metadata: dict | None = None,
+                             order: int = 0) -> int:
+        with self.session() as s:
+            edge = AttackPathEdge(path_id=path_id, src_node_id=src_node_id,
+                                  dst_node_id=dst_node_id, relation=relation,
+                                  metadata=json.dumps(metadata or {}),
+                                  order=order)
+            s.add(edge)
+            s.commit()
+            return edge.id
+
+    def list_attack_path_edges(self, path_id: int) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AttackPathEdge).where(
+                AttackPathEdge.path_id == path_id).order_by(
+                AttackPathEdge.order)).scalars().all()
+            return [{"id": r.id, "path_id": r.path_id,
+                     "src_node_id": r.src_node_id, "dst_node_id": r.dst_node_id,
+                     "relation": r.relation,
+                     "metadata": json.loads(r.metadata or "{}"),
+                     "order": r.order} for r in rows]
+
+    def get_attack_path_full(self, path_id: int) -> dict | None:
+        """Get full attack path with nodes and edges."""
+        path = self.get_attack_path(path_id)
+        if not path:
+            return None
+        path["nodes"] = self.list_attack_path_nodes(path_id)
+        path["edges"] = self.list_attack_path_edges(path_id)
+        return path
 
     def get_job(self, job_id: int) -> dict | None:
         with self.session() as s:

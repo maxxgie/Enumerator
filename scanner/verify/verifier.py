@@ -16,15 +16,16 @@ from ..platform.ops import (
 )
 from ..reporting.screenshots import Screenshotter
 from . import tls as tls_mod
-from .fingerprints import FingerprintDB
+from .fingerprints import STORAGE_TAKEOVER_FINGERPRINTS, FingerprintDB
 
 CDN_HINTS = ("cloudflare", "akamai", "fastly", "cloudfront", "incapsula", "sucuri")
 PARKING_HINTS = ("domain is for sale", "buy this domain", "parked free", "sedo", "godaddy")
 DEFAULT_PAGE_HINTS = ("default web page", "welcome to nginx", "apache2 ubuntu default")
 
 PROVIDER_HINTS = {
-    "aws s3": ("s3.amazonaws.com", "s3-website"),
+    "aws s3": ("s3.amazonaws.com", "s3-website", "s3.", ".s3."),
     "aws elb": ("elb.amazonaws.com",),
+    "aws route53": ("awsdns-", "ns-*.awsdns-"),
     "github pages": ("github.io",),
     "heroku": ("herokuapp.com", "herokudns"),
     "netlify": ("netlify.app", "netlify.com"),
@@ -32,9 +33,15 @@ PROVIDER_HINTS = {
     "shopify": ("myshopify.com",),
     "zendesk": ("zendesk.com",),
     "fastly": ("fastly.net",),
-    "cloudflare": ("cloudflare.net",),
-    "azure": ("azurewebsites.net", "trafficmanager.net"),
-    "google cloud": ("googlehosted.com", "ghs.google.com"),
+    "cloudflare": ("cloudflare.net", "cloudflare.com"),
+    "azure": ("azurewebsites.net", "trafficmanager.net", "azure-dns.com"),
+    "google cloud": ("googlehosted.com", "ghs.google.com", "google.com"),
+    "dnsmadeeasy": ("dnsmadeeasy.com",),
+    "dyn": ("dyn.com",),
+    "ultradns": ("ultradns.com",),
+    "ns1": ("nsone.net",),
+    "gcs": ("storage.googleapis.com", "c.storage.googleapis.com"),
+    "azure storage": ("blob.core.windows.net", "file.core.windows.net", "queue.core.windows.net", "table.core.windows.net"),
 }
 
 
@@ -191,6 +198,111 @@ class Verifier:
             "verify", host=host, service=fp.service, http_status=status,
             classification=result["status"], confidence=fp.confidence, wildcard=wildcard)
         return result
+
+    async def check_ns_delegation(self, record: dict) -> dict:
+        """Check NS delegation for potential takeover."""
+        host = record["host"]
+        ns_records = record.get("ns_records", [])
+        
+        if not ns_records:
+            self.audit.write("verify_ns_delegation", host=host, reason="no_ns_records")
+            return {"subdomain": host, "status": "no_ns_records"}
+        
+        from .fingerprints import NS_DELEGATION_FINGERPRINTS
+        
+        results = {
+            "subdomain": host,
+            "ns_records": ns_records,
+            "delegation_checks": [],
+            "status": "no_issue"
+        }
+        
+        for ns in ns_records:
+            ns_lower = ns.lower()
+            for fp in NS_DELEGATION_FINGERPRINTS:
+                if fp.nameserver.replace("*", "") in ns_lower or ns_lower.endswith(fp.nameserver.replace("*", "")):
+                    # This NS matches a known provider pattern, check for delegation issues
+                    # In a real implementation, we'd query the nameserver directly
+                    # For now, we flag it as needing manual verification
+                    results["delegation_checks"].append({
+                        "nameserver": ns,
+                        "provider": fp.provider,
+                        "pattern": fp.pattern,
+                        "description": fp.description,
+                        "confidence": fp.confidence,
+                        "check_type": "ns_delegation"
+                    })
+                    results["status"] = "needs_manual_verification"
+        
+        if results["status"] == "needs_manual_verification":
+            self.audit.write("verify_ns_delegation_vulnerable", host=host,
+                           checks=results["delegation_checks"])
+        else:
+            self.audit.write("verify_ns_delegation", host=host, status="clean")
+
+        return results
+
+    async def check_storage_takeover(self, record: dict) -> dict:
+        """Check cloud storage bucket/blob for potential takeover."""
+        host = record["host"]
+        chain = record.get("cname_chain", [])
+        cname_target = record.get("final_target", "")
+        
+        results = {
+            "subdomain": host,
+            "cname_chain": chain,
+            "final_target": cname_target,
+            "storage_checks": [],
+            "status": "no_issue"
+        }
+        
+        if not cname_target:
+            self.audit.write("verify_storage_takeover", host=host, reason="no_cname_target")
+            return results
+        
+        cname_lower = cname_target.lower()
+        
+        for fp in STORAGE_TAKEOVER_FINGERPRINTS:
+            if fp.cname_pattern.lower() in cname_lower:
+                # This CNAME target matches a known storage provider pattern
+                # Probe the target directly to check for takeover
+                probe_urls = []
+                for path in (fp.verify_paths or ["/"]):
+                    probe_urls.append(f"http://{cname_target}{path}")
+                    probe_urls.append(f"https://{cname_target}{path}")
+                
+                for probe_url in probe_urls:
+                    try:
+                        status, body, _headers, _redirect = await self._fetch(probe_url)
+                    except Exception:
+                        continue
+                    
+                    body_lower = body.lower()
+                    fingerprint_found = fp.fingerprint.lower() in body_lower
+                    status_match = fp.http_status is None or status == fp.http_status
+                    
+                    if fingerprint_found and status_match:
+                        results["storage_checks"].append({
+                            "target": cname_target,
+                            "provider": fp.provider,
+                            "asset_type": fp.asset_type,
+                            "cname_pattern": fp.cname_pattern,
+                            "fingerprint": fp.fingerprint,
+                            "http_status": status,
+                            "confidence": fp.confidence,
+                            "probe_url": probe_url,
+                            "check_type": "storage_takeover"
+                        })
+                        results["status"] = "needs_manual_verification"
+                        break
+        
+        if results["status"] == "needs_manual_verification":
+            self.audit.write("verify_storage_takeover_vulnerable", host=host,
+                           checks=results["storage_checks"])
+        else:
+            self.audit.write("verify_storage_takeover", host=host, status="clean")
+        
+        return results
 
     async def run(self, records: list[dict]) -> list[dict]:
         sem = asyncio.Semaphore(self.concurrency)

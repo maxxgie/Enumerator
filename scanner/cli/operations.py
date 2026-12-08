@@ -1171,6 +1171,61 @@ def attack_paths_graph(program_id: int, out: str, db: str) -> None:
     _close(database)
 
 
+@attack_paths.command("build")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", default=None, help="Root domain (optional)")
+@click.option("--limit", type=int, default=50, help="Max paths to build")
+@click.option("--max-depth", type=int, default=6, help="Max path depth")
+@click.option("--persist/--no-persist", default=True, help="Persist to database")
+@click.option("--export", default=None, help="Export directory for all formats")
+@click.option("--format", "export_format", type=click.Choice(["json", "graphml", "dot", "cytoscape", "mermaid", "markdown"]), default="json")
+@click.option("--db", default="scanner.db")
+def attack_paths_build(program_id: int, root: str | None, limit: int,
+                       max_depth: int, persist: bool, export: str | None,
+                       export_format: str, db: str) -> None:
+    """Build attack paths from intelligence data."""
+    from ..platform.attack_paths import AttackPathBuilder, AttackPathExporter
+    
+    database = _database(db)
+    builder = AttackPathBuilder.for_program(database, program_id)
+    
+    console.print(f"[cyan]Building attack paths for program {program_id}...[/cyan]")
+    paths = builder.build(limit=limit, max_depth=max_depth)
+    
+    if not paths:
+        console.print("[yellow]No attack paths found[/yellow]")
+        _close(database)
+        return
+    
+    console.print(f"[green]Found {len(paths)} attack paths[/green]")
+    
+    # Display top paths
+    for i, path in enumerate(paths[:10], 1):
+        score = path.get("score", 0)
+        length = path.get("length", len(path.get("nodes", [])))
+        source_type = path.get("source_type", "unknown")
+        target_type = path.get("target_type", "unknown")
+        console.print(f"  {i}. Score: {score:.2f} | Length: {length} | {source_type} -> {target_type}")
+        # Show node chain
+        node_labels = [n.get("label", n.get("id", "?")) for n in path.get("nodes", [])]
+        console.print(f"     {' -> '.join(node_labels)}")
+    
+    if persist:
+        console.print("[cyan]Persisting to database...[/cyan]")
+        path_ids = builder.persist_paths(paths)
+        console.print(f"[green]Persisted {len(path_ids)} paths to database[/green]")
+    
+    if export:
+        console.print(f"[cyan]Exporting to {export}...[/cyan]")
+        exporter = AttackPathExporter()
+        exporter.add_paths(paths)
+        files = exporter.export_all(export, prefix=f"attack_paths_program_{program_id}")
+        for fmt, filepath in files.items():
+            console.print(f"  {fmt}: {filepath}")
+    
+    _close(database)
+
+
 @click.group()
 def cloud() -> None:
     """Cloud and hosting infrastructure records."""

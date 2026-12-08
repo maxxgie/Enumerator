@@ -176,6 +176,14 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             "Price/quantity/coupon tampering probes (opt-in: ENUMERATOR_ENABLE_BIZ_LOGIC=1).",
             {"kind": "workflow", "modules": ["security"], "checks": ["biz-logic"],
              "label": "Run Business Logic"}),
+    _module("takeover-verify", "Takeover Verify", "Security",
+            "Probes dangling CNAMEs for claimable services (opt-in: ENUMERATOR_ENABLE_TAKEOVER_VERIFY=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["takeover-verify"],
+             "label": "Run Takeover Verify"}),
+    _module("dns-email", "Email Auth Depth", "Security",
+            "Scores missing/weak SPF, DMARC and DKIM records (opt-in: ENUMERATOR_ENABLE_DNS_EMAIL=1).",
+            {"kind": "workflow", "modules": ["security"], "checks": ["dns-email"],
+             "label": "Run DNS Email Depth"}),
     _module("takeover", "Takeover", "Security", "Takeover candidates and confirmed findings.",
             {"kind": "workflow", "modules": ["takeover"], "label": "Run Takeover"}),
     _module("attack-paths", "Attack Paths", "Correlation", "Relationship graph from stored assets.",
@@ -793,7 +801,8 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                      "idor-scale", "race", "smuggling", "websocket",
                      "upload-xss", "openapi-ingest", "content-discovery",
                      "cms-pack", "pii-sweep", "takeover-enrich", "jwt-attacks",
-                     "ssrf-depth", "dns-deep", "storage-probe", "biz-logic"):
+                     "ssrf-depth", "dns-deep", "storage-probe", "biz-logic",
+                     "takeover-verify", "dns-email"):
         check = None if module_id == "security" else module_id
         evidence, findings = _security_rows(db, pid, check)
         evidence = _filter(evidence, s)

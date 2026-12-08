@@ -662,8 +662,12 @@ def _ver_tuple(value: str) -> tuple[int, ...]:
 
 
 def _risky_enabled(name: str) -> bool:
-    """Opt-in gate for destabilising checks (default off)."""
-    return os.environ.get(f"ENUMERATOR_ENABLE_{name.upper()}") == "1"
+    """Opt-in gate for destabilising checks (default off).
+
+    Env keys use underscores, e.g. ``ENUMERATOR_ENABLE_UPLOAD_XSS=1``.
+    """
+    key = f"ENUMERATOR_ENABLE_{name.upper().replace('-', '_')}"
+    return os.environ.get(key) == "1"
 
 
 # (name, fixed_version, cve, severity, description). A detected version strictly
@@ -1011,6 +1015,122 @@ class UploadXssChecks(_Base):
                             findings=findings)
 
 
+class NSTakeoverChecks(_Base):
+    """NS Delegation Takeover Detection.
+    
+    Checks if subdomains have NS records pointing to nameservers that may be
+    vulnerable to delegation takeover (expired domains, misconfigured zones, etc.).
+    """
+    rules = []
+
+    async def run(self, ctx, client):
+        # Query NS records for the asset
+        import dns.exception
+        import dns.resolver
+        
+        evidence, findings = [], []
+        asset = ctx.asset
+        
+        try:
+            resolver = dns.resolver.Resolver()
+            resolver.timeout = 5.0
+            resolver.lifetime = 10.0
+            
+            # Query NS records
+            ns_answers = resolver.resolve(asset, "NS")
+            ns_records = [str(r.target).rstrip(".") for r in ns_answers]
+            
+            if not ns_records:
+                evidence.append(_ev(
+                    f"dns://{asset}", "No NS records found", "",
+                    {"ns_records": []}, "info", 50))
+                return ModuleOutput(status="completed", score=0,
+                                    details={"ns_records": []},
+                                    evidence=evidence)
+            
+            # Check for known vulnerable NS patterns
+            vulnerable_providers = {
+                "aws": ["awsdns-", "ns-*.awsdns-"],
+                "cloudflare": ["cloudflare.com"],
+                "azure": ["azure-dns.com"],
+                "gcp": ["google.com", "googledomains.com"],
+                "dnsmadeeasy": ["dnsmadeeasy.com"],
+                "dyn": ["dyn.com"],
+                "ultradns": ["ultradns.com"],
+                "ns1": ["nsone.net"],
+            }
+            
+            delegation_issues = []
+            for ns in ns_records:
+                ns_lower = ns.lower()
+                for provider, patterns in vulnerable_providers.items():
+                    for pattern in patterns:
+                        pattern_clean = pattern.replace("*", "").replace(".", "")
+                        if pattern_clean in ns_lower:
+                            # This NS points to a known provider
+                            # Check if we can detect delegation issues
+                            # In a real implementation, we'd query the NS directly
+                            delegation_issues.append({
+                                "nameserver": ns,
+                                "provider": provider,
+                                "pattern": pattern
+                            })
+            
+            evidence.append(_ev(
+                f"dns://{asset}", "NS delegation check", "",
+                {"ns_records": ns_records, "delegation_issues": delegation_issues},
+                "info" if not delegation_issues else "low", 70))
+            
+            score = 0
+            if delegation_issues:
+                score = 30
+                findings.append(_finding(
+                    "NS delegation to known provider - manual verification needed",
+                    f"Subdomain {asset} uses NS records pointing to {', '.join(set(i['provider'] for i in delegation_issues))}. "
+                    "Verify the zone is properly configured in the provider's DNS management.",
+                    "low", 50, f"dns://{asset}", "300",
+                    "Ensure DNS zones are properly configured and delegated.",
+                    ["https://owasp.org/www-project-top-ten/2017/A6_2017-Security_Misconfiguration"],
+                    len(evidence) - 1))
+                
+                # Check for potential dangling delegation
+                # (This would require querying the NS directly which is more complex)
+                findings.append(_finding(
+                    "Potential NS delegation takeover",
+                    f"Subdomain {asset} delegates to external nameservers. "
+                    "If the zone is removed from the provider but NS records remain, "
+                    "an attacker could claim the zone.",
+                    "medium", 40, f"dns://{asset}", "300",
+                    "Remove stale NS records when decommissioning zones. "
+                    "Monitor NS delegations for unauthorized changes.",
+                    ["https://owasp.org/www-project-top-ten/2017/A6_2017-Security_Misconfiguration",
+                     "https://blog.detectify.com/2016/10/24/hostile-subdomain-takeover-using-herokugithubdesk-more/"],
+                    len(evidence) - 1))
+            
+            return ModuleOutput(
+                status="completed",
+                score=score,
+                details={"ns_records": ns_records, "delegation_issues": delegation_issues},
+                evidence=evidence,
+                findings=findings
+            )
+            
+        except dns.exception.DNSException as exc:
+            evidence.append(_ev(
+                f"dns://{asset}", "NS query failed", str(exc)[:500],
+                {"error": str(exc)[:200]}, "info", 50))
+            return ModuleOutput(status="completed", score=0,
+                                details={"error": str(exc)[:200]},
+                                evidence=evidence)
+        except Exception as exc:
+            evidence.append(_ev(
+                f"dns://{asset}", "NS delegation check error", str(exc)[:500],
+                {"error": str(exc)[:200]}, "info", 50))
+            return ModuleOutput(status="completed", score=0,
+                                details={"error": str(exc)[:200]},
+                                evidence=evidence)
+
+
 MODULES = [
     SecurityModule("auth", "Authentication checks", "2.0", [], ["http"],
                    "authentication", ["subdomain"], AuthChecks()),
@@ -1048,8 +1168,10 @@ MODULES = [
                    "concurrency", ["subdomain"], RaceConditionChecks()),
     SecurityModule("smuggling", "Request smuggling probe (opt-in)", "1.0", [],
                    ["http"], "injection", ["subdomain"], RequestSmugglingChecks()),
-    SecurityModule("websocket", "WebSocket CSWSH probe (opt-in)", "1.0", [],
-                   ["http"], "authorization", ["subdomain"], WebSocketChecks()),
-    SecurityModule("upload-xss", "Upload stored-XSS probe (opt-in)", "1.0", [],
-                   ["http"], "injection", ["subdomain"], UploadXssChecks()),
+    SecurityModule("websocket", "WebSocket CSWSH probe (opt-in)", "1.0", [], ["http"],
+                   "authorization", ["subdomain"], WebSocketChecks()),
+    SecurityModule("upload-xss", "Upload stored-XSS probe (opt-in)", "1.0", [], ["http"],
+                   "injection", ["subdomain"], UploadXssChecks()),
+    SecurityModule("ns-takeover", "NS delegation takeover detection", "1.0", [], ["dns"],
+                   "takeover", ["subdomain"], NSTakeoverChecks()),
 ]

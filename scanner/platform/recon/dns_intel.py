@@ -23,6 +23,7 @@ def _now() -> str:
 @dataclass
 class DNSRecord:
     host: str
+    owner: str
     rtype: str
     value: str
     ttl: int = 0
@@ -57,6 +58,12 @@ class DNSEngine:
         cached = self._cache.get(key)
         if cached and time.time() - cached[1] < self.cache_ttl:
             return cached[0]
+        # Persistent DB cache: reuse previously resolved values before hitting
+        # the network again.
+        persisted = self.db.cached_dns(host, rtype)
+        if persisted:
+            self._cache[key] = (persisted, time.time())
+            return persisted
         for resolver in self.resolvers:
             values = self._query(host, rtype, resolver)
             if values:
@@ -73,19 +80,22 @@ class DNSEngine:
         records: list[DNSRecord] = []
         for rtype in types:
             for value in await asyncio.to_thread(self.resolve, host, rtype):
-                records.append(DNSRecord(host, rtype, value))
+                records.append(DNSRecord(host, host, rtype, value))
         spf = [r.value for r in records if r.rtype == "TXT" and "v=spf1" in r.value.lower()]
-        dmarc = await asyncio.to_thread(self.resolve, f"_dmarc.{host}", "TXT")
+        dmarc_owner = f"_dmarc.{host}"
+        dmarc = await asyncio.to_thread(self.resolve, dmarc_owner, "TXT")
         if include_dkim:
             for sel in DKIM_SELECTORS:
+                dkim_owner = f"{sel}._domainkey.{host}"
                 dkim = await asyncio.to_thread(
-                    self.resolve, f"{sel}._domainkey.{host}", "TXT")
+                    self.resolve, dkim_owner, "TXT")
                 for value in dkim:
-                    records.append(DNSRecord(host, "DKIM", f"{sel}:{value}"))
+                    records.append(DNSRecord(host, dkim_owner, "DKIM",
+                                             f"{sel}:{value}"))
         for value in dmarc:
-            records.append(DNSRecord(host, "DMARC", value))
+            records.append(DNSRecord(host, dmarc_owner, "DMARC", value))
         for value in spf:
-            records.append(DNSRecord(host, "SPF", value))
+            records.append(DNSRecord(host, host, "SPF", value))
         self.save(host, records)
         return {"host": host, "count": len(records),
                 "types": sorted({r.rtype for r in records})}
@@ -94,8 +104,8 @@ class DNSEngine:
         import uuid
         batch = f"batch_{uuid.uuid4().hex}"
         for r in records:
-            self.db.record_dns(host, r.rtype, host, r.value, r.ttl, r.source,
-                               batch)
+            self.db.record_dns(host, r.rtype, r.owner, r.value, r.ttl,
+                               r.source, batch)
         self.db.record_intel(self.program_id, host, "dns", "dns_engine", 90,
                              {"count": len(records)})
         self.db.add_timeline(self.program_id, host, "dns_collected",

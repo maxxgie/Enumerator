@@ -4052,12 +4052,164 @@ def intel_summary(target, db, program_id, output):
     database.close()
 
 
+@intel_cli.command("hypotheses")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_hypotheses(target, db, program_id, output):
+    """Generate investigation hypotheses from contextual analysis."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.reasoning.generate_hypotheses_from_context()
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Hypotheses saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("prioritize")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--limit", default=20, help="Number of top priorities to show")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_prioritize(target, db, program_id, limit, output):
+    """Prioritize investigation areas based on contextual scoring."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.reasoning.prioritize_investigations(limit)
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Priorities saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("understand")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_understand(target, db, program_id, output):
+    """Build application understanding model (areas, journeys, auth boundaries, data flows)."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.reasoning.build_application_understanding()
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Understanding model saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("ask")
+@click.argument("target")
+@click.argument("question")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_ask(target, db, program_id, question, output):
+    """Ask research questions about the application."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.reasoning.answer_research_question(question)
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Answer saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("correlate-context")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_correlate_context(target, db, program_id, output):
+    """Build contextual correlations across all module types."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.correlation.build_contextual_correlations()
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Correlations saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("compare")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--current-snapshot", type=int, default=None, help="Current snapshot ID (default: latest)")
+@click.option("--previous-snapshot", type=int, default=None, help="Previous snapshot ID (default: auto)")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_compare(target, db, program_id, current_snapshot, previous_snapshot, output):
+    """Compare current assessment with previous (Intelligence Memory)."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.memory.compare_with_previous(current_snapshot or 0, previous_snapshot)
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Comparison saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("report")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_report(target, db, program_id, output):
+    """Generate comprehensive intelligence report (researcher-style output)."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.report.generate_full_report()
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Report saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
 # Add imports needed for intel commands
 from .platform.intel.intelligence_engine import (
     IntelligenceEngine, KnowledgeGraph, ModuleNormalizer, IntelligenceScorer,
     ChangeDetector, FindingCorrelator, EvidenceManager, ReasoningEngine,
     EntityResolver, ResearchWorkflow, EventSystem, PipelineManager,
     IntelAsset, IntelRelationship, IntelResearchNote,
+    ContextualCorrelationEngine, IntelligenceMemory, IntelligenceReportGenerator,
 )
 from .platform.intel.intelligence import normalize_asset
 

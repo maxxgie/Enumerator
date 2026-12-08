@@ -1642,6 +1642,59 @@ def create_app(db: Database, auth, audit=None,
         engine = IntelligenceEngine(db, program_id)
         return engine.graph.export(format)
 
+    @app.get("/intelligence/hypotheses")
+    def intelligence_hypotheses(program_id: int = Query(...),
+                                 user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.reasoning.generate_hypotheses_from_context()
+
+    @app.get("/intelligence/priorities")
+    def intelligence_priorities(program_id: int = Query(...),
+                                 limit: int = Query(default=20),
+                                 user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return {"priorities": engine.reasoning.prioritize_investigations(limit)}
+
+    @app.get("/intelligence/understand")
+    def intelligence_understand(program_id: int = Query(...),
+                                 user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.reasoning.build_application_understanding()
+
+    @app.post("/intelligence/ask")
+    def intelligence_ask(program_id: int = Query(...),
+                          question: str = Query(...),
+                          user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.reasoning.answer_research_question(question)
+
+    @app.get("/intelligence/correlations/contextual")
+    def intelligence_contextual_correlations(program_id: int = Query(...),
+                                              user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.correlation.build_contextual_correlations()
+
+    @app.get("/intelligence/memory/compare")
+    def intelligence_memory_compare(program_id: int = Query(...),
+                                     current_snapshot_id: int = Query(default=0),
+                                     previous_snapshot_id: int | None = Query(default=None),
+                                     user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.memory.compare_with_previous(current_snapshot_id or 0, previous_snapshot_id)
+
+    @app.get("/intelligence/report")
+    def intelligence_full_report(program_id: int = Query(...),
+                                  user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.report.generate_full_report()
+
     @app.get("/intelligence/entities")
     def intelligence_entities(program_id: int = Query(...),
                                entity_type: str | None = Query(default=None),

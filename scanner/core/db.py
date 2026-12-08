@@ -2315,6 +2315,8 @@ class IntelResearchNote(Base):
     title: Mapped[str] = mapped_column(String, default="")
     body: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[str] = mapped_column(Text, default="[]")
+    evidence_ids: Mapped[str] = mapped_column(Text, default="[]")
+    reasoning_ids: Mapped[str] = mapped_column(Text, default="[]")
     status: Mapped[str] = mapped_column(String, default="open")  # open, in_progress, resolved, archived
     priority: Mapped[str] = mapped_column(String, default="medium")
     metadata: Mapped[str] = mapped_column(Text, default="{}")

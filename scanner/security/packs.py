@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import urllib.parse
+from datetime import datetime, timedelta
 
 from ..platform.vuln.api_testing import ApiTestingEngine
 from .engine import ModuleOutput, SecurityModule
@@ -2713,6 +2714,1649 @@ class AssetGraphChecks(_Base):
                             evidence=evidence, findings=findings)
 
 
+class EmailTakeoverChecks(_Base):
+    """Opt-in: Email provider subdomain takeover detection."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("EMAIL_TAKEOVER"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_EMAIL_TAKEOVER=1"})
+
+        try:
+            from ..platform.recon.email_intel import (
+                detect_email_provider, verify_email_takeover, list_all_providers,
+                get_provider_info, EMAIL_PROVIDERS)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "email_intel module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=500)]
+
+        # Get DNS records for all targets
+        dns_records = ctx.db.list_dns_for_targets(targets, limit=5000)
+        by_host: dict[str, list[dict]] = {}
+        for r in dns_records:
+            host = str(r.get("asset_value") or "")
+            by_host.setdefault(host, []).append(r)
+
+        # Detect email providers from DNS
+        for host, records in by_host.items():
+            detected = detect_email_provider(records)
+            for det in detected:
+                provider_id = det["provider_id"]
+                provider_name = det["provider_name"]
+                confidence = det["confidence"]
+                matches = det["matches"]
+
+                # Record evidence of provider detection
+                evidence.append(_ev(
+                    host, f"Email provider detected: {provider_name}",
+                    f"CNAME: {len(matches.get('cname', []))}, MX: {len(matches.get('mx', []))}, TXT: {len(matches.get('txt', []))}",
+                    {"provider": provider_id, "confidence": confidence, "matches": matches},
+                    "info", 70, "email"))
+
+                # Verify takeover via HTTP
+                verify_result = await verify_email_takeover(ctx, client, host, provider_id)
+
+                if verify_result.get("verified"):
+                    # Record verification evidence
+                    for check in verify_result.get("checks", []):
+                        tc = check.get("takeover_check", {})
+                        if tc.get("vulnerable"):
+                            evidence.append(_ev(
+                                host, f"Email takeover verified: {provider_name}",
+                                f"Vulnerable endpoint: {check.get('url')} (status: {check.get('status')})",
+                                {"provider": provider_id, "url": check.get("url"), "status": check.get("status"),
+                                 "indicators": tc.get("indicators_found")},
+                                "critical", 95, "email"))
+
+                            findings.append(_finding(
+                                f"Email provider takeover: {provider_name}",
+                                f"Subdomain {host} points to {provider_name} but the domain is unclaimed/available for takeover.",
+                                "critical", 95, host, "200",
+                                f"Claim the domain in {provider_name} or remove the DNS records pointing to it.",
+                                ["https://cwe.mitre.org/data/definitions/200.html"],
+                                len(evidence) - 1))
+
+        return ModuleOutput(status="completed", score=40 if findings else 0,
+                            details={
+                                "targets_scanned": len(targets),
+                                "providers_checked": len(list_all_providers()),
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class DnssecChecks(_Base):
+    """Opt-in: DNSSEC validation and analysis."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("DNSSEC"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_DNSSEC=1"})
+
+        try:
+            from ..platform.recon.dnssec_intel import (
+                DnssecStatus, analyze_algorithm, parse_dnskey_record,
+                parse_ds_record, parse_rrsig_record, parse_nsec3_record,
+                check_key_rollover, check_nsec3_parameters, validate_chain_of_trust)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "dnssec_intel module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=500)]
+
+        # Get DNS records for all targets
+        dns_records = ctx.db.list_dns_for_targets(targets, limit=5000)
+        by_host: dict[str, list[dict]] = {}
+        for r in dns_records:
+            host = str(r.get("asset_value") or "")
+            by_host.setdefault(host, []).append(r)
+
+        for host, records in by_host.items():
+            # Extract DNSSEC records
+            dnskey_records = []
+            ds_records = []
+            rrsig_records = []
+            nsec3_records = []
+
+            for r in records:
+                rtype = str(r.get("record_type") or "").upper()
+                value = str(r.get("value") or "")
+
+                if rtype == "DNSKEY":
+                    parsed = parse_dnskey_record(value)
+                    if parsed:
+                        parsed["source_record"] = r
+                        dnskey_records.append(parsed)
+                elif rtype == "DS":
+                    parsed = parse_ds_record(value)
+                    if parsed:
+                        parsed["source_record"] = r
+                        ds_records.append(parsed)
+                elif rtype == "RRSIG":
+                    parsed = parse_rrsig_record(value)
+                    if parsed:
+                        parsed["source_record"] = r
+                        rrsig_records.append(parsed)
+                elif rtype in ("NSEC3", "NSEC3PARAM"):
+                    parsed = parse_nsec3_record(value)
+                    if parsed:
+                        parsed["source_record"] = r
+                        nsec3_records.append(parsed)
+
+            if not dnskey_records and not ds_records:
+                # No DNSSEC records - insecure
+                evidence.append(_ev(
+                    host, "DNSSEC not deployed", "Zone is unsigned",
+                    {"status": DnssecStatus.INSECURE.value}, "info", 60, "dnssec"))
+                findings.append(_finding(
+                    f"DNSSEC not deployed: {host}",
+                    f"The zone {host} does not have DNSSEC enabled. No DNSKEY or DS records found.",
+                    "medium", 70, host, "326",
+                    "Enable DNSSEC for this zone. Generate KSK/ZSK key pair, sign zone, and publish DS to parent.",
+                    ["https://cwe.mitre.org/data/definitions/326.html"],
+                    len(evidence) - 1))
+                continue
+
+            # Analyze algorithms
+            all_algorithms = set()
+            for r in dnskey_records:
+                all_algorithms.add(r.get("algorithm"))
+            for r in ds_records:
+                all_algorithms.add(r.get("algorithm"))
+
+            weak_algos = []
+            for algo in all_algorithms:
+                analysis = analyze_algorithm(algo)
+                if analysis["strength"] == "weak":
+                    weak_algos.append(analysis)
+                    evidence.append(_ev(
+                        host, f"Weak DNSSEC algorithm: {analysis['name']}",
+                        f"Algorithm {algo} ({analysis['name']}) is weak/deprecated",
+                        {"algorithm": algo, "analysis": analysis}, "high", 85, "dnssec"))
+                    findings.append(_finding(
+                        f"Weak DNSSEC algorithm: {analysis['name']}",
+                        f"Zone {host} uses deprecated algorithm {analysis['name']} ({algo}).",
+                        "high", 85, host, "326",
+                        analysis["recommendation"] or "Upgrade to RSASHA256 (8), ECDSAP256SHA256 (13), or ED25519 (15).",
+                        ["https://cwe.mitre.org/data/definitions/326.html"],
+                        len(evidence) - 1))
+
+            # Check key rollover
+            rollover = check_key_rollover(dnskey_records)
+            if rollover["issues"]:
+                for issue in rollover["issues"]:
+                    evidence.append(_ev(
+                        host, "DNSSEC key rollover issue", issue,
+                        {"ksk_count": rollover["ksk_count"], "zsk_count": rollover["zsk_count"]},
+                        "medium", 70, "dnssec"))
+
+            # Check NSEC3
+            if nsec3_records:
+                nsec3_check = check_nsec3_parameters(nsec3_records)
+                if not nsec3_check["secure"]:
+                    for issue in nsec3_check["issues"]:
+                        evidence.append(_ev(
+                            host, "NSEC3 configuration issue", issue,
+                            nsec3_check["parameters"], "medium", 70, "dnssec"))
+                        findings.append(_finding(
+                            f"NSEC3 misconfiguration: {host}",
+                            f"NSEC3 parameter issue: {issue}",
+                            "medium", 70, host, "326",
+                            "Review NSEC3 parameters: use iterations 1-5000, salt >= 8 chars, disable Opt-Out.",
+                            ["https://cwe.mitre.org/data/definitions/326.html"],
+                            len(evidence) - 1))
+
+            # Validate chain of trust
+            chain_result = validate_chain_of_trust(host, dnskey_records, ds_records)
+            if not chain_result["valid"]:
+                for issue in chain_result["issues"]:
+                    evidence.append(_ev(
+                        host, "DNSSEC chain of trust broken", issue,
+                        {"chain": chain_result["chain"]}, "critical", 90, "dnssec"))
+                    findings.append(_finding(
+                        f"DNSSEC chain of trust broken: {host}",
+                        f"Chain validation failed: {issue}",
+                        "critical", 90, host, "326",
+                        "Fix DS/DNSKEY mismatch. Ensure DS in parent matches KSK in child zone.",
+                        ["https://cwe.mitre.org/data/definitions/326.html"],
+                        len(evidence) - 1))
+
+            # Check for RRSIG expiration
+            from datetime import datetime, UTC
+            for rrsig in rrsig_records:
+                exp_str = rrsig.get("expiration", "")
+                if exp_str:
+                    try:
+                        # RRSIG expiration format: YYYYMMDDHHMMSS
+                        exp_dt = datetime.strptime(exp_str, "%Y%m%d%H%M%S")
+                        now = datetime.now(UTC)
+                        if exp_dt < now:
+                            evidence.append(_ev(
+                                host, "RRSIG expired", f"Signature for {rrsig.get('type_covered')} expired",
+                                {"expiration": exp_str, "type_covered": rrsig.get("type_covered")},
+                                "high", 85, "dnssec"))
+                            findings.append(_finding(
+                                f"Expired RRSIG: {host}",
+                                f"RRSIG for {rrsig.get('type_covered')} expired on {exp_str}",
+                                "high", 85, host, "326",
+                                "Resign zone immediately. Expired signatures cause validation failures.",
+                                ["https://cwe.mitre.org/data/definitions/326.html"],
+                                len(evidence) - 1))
+                    except ValueError:
+                        pass
+
+        return ModuleOutput(status="completed", score=50 if findings else 0,
+                            details={
+                                "targets_scanned": len(targets),
+                                "zones_with_dnssec": sum(1 for h, r in by_host.items()
+                                                         if any(str(x.get("record_type", "")).upper() in ("DNSKEY", "DS")
+                                                                for x in r)),
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class FastFluxDgaChecks(_Base):
+    """Opt-in: Fast Flux and DGA (Domain Generation Algorithm) detection."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("FASTFLUX_DGA"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_FASTFLUX_DGA=1"})
+
+        try:
+            from ..platform.recon.fastflux_dga import (
+                detect_fast_flux, detect_dga, detect_fast_flux_from_dnsdb,
+                is_legitimate_high_entropy, FastFluxIndicator, DgaIndicator)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "fastflux_dga module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=500)]
+
+        # Get DNS records for all targets
+        dns_records = ctx.db.list_dns_for_targets(targets, limit=5000)
+
+        # Group by host
+        by_host: dict[str, list[dict]] = {}
+        for r in dns_records:
+            host = str(r.get("asset_value") or "")
+            by_host.setdefault(host, []).append(r)
+
+        # Fast Flux detection from DNS records
+        for host, records in by_host.items():
+            ff_indicator = detect_fast_flux_from_dnsdb(host, records)
+            if ff_indicator and ff_indicator.flux_score > 30:
+                # Skip known legitimate high-entropy domains (CDNs)
+                if is_legitimate_high_entropy(host):
+                    continue
+
+                evidence.append(_ev(
+                    host, f"Fast Flux suspected (score: {ff_indicator.flux_score:.0f})",
+                    "; ".join(ff_indicator.evidence),
+                    {
+                        "ip_count": ff_indicator.ip_count,
+                        "unique_asns": ff_indicator.unique_asns,
+                        "unique_countries": ff_indicator.unique_countries,
+                        "ttl_min": ff_indicator.ttl_min,
+                        "ttl_max": ff_indicator.ttl_max,
+                        "ttl_avg": ff_indicator.ttl_avg,
+                        "flux_score": ff_indicator.flux_score,
+                    },
+                    "high" if ff_indicator.flux_score > 60 else "medium",
+                    80 if ff_indicator.flux_score > 60 else 65, "dns"))
+
+                findings.append(_finding(
+                    f"Fast Flux behavior detected: {host}",
+                    f"Domain {host} resolves to {ff_indicator.ip_count} IPs with low TTL ({ff_indicator.ttl_avg:.0f}s avg). "
+                    f"Flux score: {ff_indicator.flux_score:.0f}/100. {'; '.join(ff_indicator.evidence)}",
+                    "high" if ff_indicator.flux_score > 60 else "medium",
+                    80 if ff_indicator.flux_score > 60 else 65, host, "326",
+                    "Investigate domain for botnet/C2 infrastructure. Block at DNS firewall.",
+                    ["https://cwe.mitre.org/data/definitions/326.html"],
+                    len(evidence) - 1))
+
+        # DGA detection on all discovered domains
+        all_domains = list(by_host.keys())
+        if all_domains:
+            dga_indicators = detect_dga(all_domains)
+
+            for dga in dga_indicators:
+                if dga.likely_dga and not is_legitimate_high_entropy(dga.domain):
+                    evidence.append(_ev(
+                        dga.domain, f"DGA suspected (score: {dga.dga_score:.0f})",
+                        f"Entropy: {dga.entropy:.2f}, Length: {dga.length}, "
+                        f"CV ratio: {dga.consonant_vowel_ratio:.2f}, "
+                        f"Dict match: {dga.dictionary_match:.2f}, "
+                        f"N-gram: {dga.ngram_score:.2f}" + (f", Family: {dga.dga_family}" if dga.dga_family else ""),
+                        {
+                            "entropy": dga.entropy,
+                            "length": dga.length,
+                            "consonant_vowel_ratio": dga.consonant_vowel_ratio,
+                            "dictionary_match": dga.dictionary_match,
+                            "ngram_score": dga.ngram_score,
+                            "dga_score": dga.dga_score,
+                            "dga_family": dga.dga_family,
+                        },
+                        "high" if dga.dga_score > 70 else "medium",
+                        85 if dga.dga_score > 70 else 70, "dns"))
+
+                    findings.append(_finding(
+                        f"DGA-generated domain suspected: {dga.domain}",
+                        f"Domain {dga.domain} has characteristics of algorithmically generated domain "
+                        f"(DGA score: {dga.dga_score:.0f}/100). "
+                        f"Entropy: {dga.entropy:.2f}, Length: {dga.length}. "
+                        f"{'Matched family: ' + dga.dga_family if dga.dga_family else 'No known family match.'}",
+                        "high" if dga.dga_score > 70 else "medium",
+                        85 if dga.dga_score > 70 else 70, dga.domain, "326",
+                        "Block domain at DNS firewall. Investigate for malware C2 communication.",
+                        ["https://cwe.mitre.org/data/definitions/326.html"],
+                        len(evidence) - 1))
+
+        return ModuleOutput(status="completed", score=45 if findings else 0,
+                            details={
+                                "targets_scanned": len(targets),
+                                "domains_analyzed": len(all_domains),
+                                "fast_flux_candidates": sum(1 for h, r in by_host.items()
+                                                            if detect_fast_flux_from_dnsdb(h, r)
+                                                            and detect_fast_flux_from_dnsdb(h, r).flux_score > 30),
+                                "dga_candidates": sum(1 for d in detect_dga(all_domains) if d.likely_dga),
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class CnameChainChecks(_Base):
+    """Opt-in: CNAME chain loop detection and hijacking risk analysis."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("CNAME_CHAIN"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_CNAME_CHAIN=1"})
+
+        try:
+            from ..platform.recon.cname_analysis import (
+                analyze_cname_security, find_all_loops, extract_cname_chains,
+                detect_cname_hijacking_risks, CnameLoop, MAX_CNAME_DEPTH)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "cname_analysis module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=500)]
+
+        # Get DNS records for all targets
+        dns_records = ctx.db.list_dns_for_targets(targets, limit=5000)
+
+        # Analyze CNAME security
+        analysis = analyze_cname_security(dns_records)
+
+        # Report loops
+        for loop in analysis.get("loops", []):
+            evidence.append(_ev(
+                loop["entry_point"], "CNAME loop detected",
+                f"Loop: {' -> '.join(loop['loop'])} (length: {loop['length']})",
+                {"loop": loop["loop"], "entry_point": loop["entry_point"],
+                 "length": loop["length"], "severity": loop["severity"]},
+                "critical", 95, "dns"))
+
+            findings.append(_finding(
+                f"CNAME loop: {loop['entry_point']}",
+                f"CNAME chain forms a loop: {' -> '.join(loop['loop'])}. "
+                f"Loop length: {loop['length']}. This causes resolution failures.",
+                "critical", 95, loop["entry_point"], "326",
+                "Fix DNS configuration. Remove circular CNAME references.",
+                ["https://cwe.mitre.org/data/definitions/326.html"],
+                len(evidence) - 1))
+
+        # Report dangling chains
+        for domain, chain_info in analysis.get("chains", {}).items():
+            if chain_info.get("dangling"):
+                evidence.append(_ev(
+                    domain, "Dangling CNAME chain",
+                    f"CNAME chain ({chain_info['cname_count']} hops) ends at {chain_info['final_target']} with no A/AAAA records",
+                    {"chain": chain_info["chain"], "final_target": chain_info["final_target"],
+                     "cname_count": chain_info["cname_count"]},
+                    "high", 85, "dns"))
+
+                findings.append(_finding(
+                    f"Dangling CNAME chain: {domain}",
+                    f"Domain {domain} has a CNAME chain of {chain_info['cname_count']} hops "
+                    f"ending at {chain_info['final_target']} which has no A/AAAA records. "
+                    f"This causes resolution failures and potential takeover risk.",
+                    "high", 85, domain, "326",
+                    "Ensure final CNAME target has valid A/AAAA records. Remove or fix dangling CNAMEs.",
+                    ["https://cwe.mitre.org/data/definitions/326.html"],
+                    len(evidence) - 1))
+
+        # Report deep chains
+        for domain, chain_info in analysis.get("chains", {}).items():
+            if chain_info.get("cname_count", 0) > 8:
+                evidence.append(_ev(
+                    domain, "Excessively deep CNAME chain",
+                    f"CNAME chain has {chain_info['cname_count']} hops (recommended max: 8)",
+                    {"chain": chain_info["chain"], "cname_count": chain_info["cname_count"]},
+                    "medium", 70, "dns"))
+
+                findings.append(_finding(
+                    f"Deep CNAME chain: {domain}",
+                    f"Domain {domain} has a CNAME chain of {chain_info['cname_count']} hops. "
+                    f"Deep chains increase resolution latency and failure risk.",
+                    "medium", 70, domain, "326",
+                    "Flatten CNAME chain. Use direct A/AAAA records where possible.",
+                    ["https://cwe.mitre.org/data/definitions/326.html"],
+                    len(evidence) - 1))
+
+        # Report external CNAME risks
+        for risk in analysis.get("external_risks", []):
+            evidence.append(_ev(
+                risk["source"], "External CNAME target",
+                f"CNAME points to external domain {risk['target']} ({risk['target_root']})",
+                {"source": risk["source"], "target": risk["target"],
+                 "target_root": risk["target_root"], "risk": risk["risk"]},
+                "medium", 75, "dns"))
+
+            findings.append(_finding(
+                f"External CNAME target: {risk['source']}",
+                f"Domain {risk['source']} CNAME points to external domain {risk['target']} "
+                f"({risk['target_root']}). If the target is unclaimed, this enables subdomain takeover.",
+                "medium", 75, risk["source"], "326",
+                "Verify ownership of external CNAME target. Monitor for takeover risk.",
+                ["https://cwe.mitre.org/data/definitions/326.html"],
+                len(evidence) - 1))
+
+        stats = analysis.get("statistics", {})
+        return ModuleOutput(status="completed", score=40 if findings else 0,
+                            details={
+                                "targets_scanned": len(targets),
+                                "total_chains": stats.get("total_chains", 0),
+                                "loops_detected": stats.get("loops_detected", 0),
+                                "dangling_chains": stats.get("dangling_chains", 0),
+                                "deep_chains": stats.get("deep_chains", 0),
+                                "external_risks": stats.get("external_cname_risks", 0),
+                                "max_chain_length": stats.get("max_chain_length", 0),
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class SstiChecks(_Base):
+    """Opt-in: Server-Side Template Injection (SSTI) advanced payloads and detection."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("SSTI"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_SSTI=1"})
+
+        try:
+            from ..platform.recon.ssti_payloads import (
+                TemplateEngine, SSTI_PAYLOADS, detect_engine_from_error,
+                detect_engine_from_response, get_all_payloads,
+                apply_waf_bypass, WAF_BYPASS_TECHNIQUES,
+                is_blind_payload)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "ssti_payloads module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=200)]
+
+        # Get endpoints that might be vulnerable to SSTI
+        endpoints = ctx.db.list_api_endpoints(ctx.program_id, limit=500)
+
+        # Parameters that commonly accept template input
+        template_params = [
+            "template", "tmpl", "tpl", "view", "page", "content",
+            "message", "body", "subject", "email", "html", "text",
+            "format", "layout", "theme", "skin", "render",
+            "q", "query", "search", "filter", "sort", "order",
+            "data", "input", "payload", "json", "xml", "yaml",
+        ]
+
+        tested = 0
+        for ep in endpoints:
+            if tested >= 50:  # Limit tests
+                break
+
+            url = ep.get("url") or ""
+            method = ep.get("method", "GET").upper()
+            params = ep.get("params", [])
+
+            # Find template-like parameters
+            test_params = [p for p in params if any(tp in p.lower() for tp in template_params)]
+            if not test_params and method == "GET":
+                # Test common params
+                test_params = template_params[:5]
+
+            for param in test_params:
+                if tested >= 50:
+                    break
+
+                # Test with basic probes for each engine
+                test_payloads = [
+                    ("{{7*7}}", "jinja2/twig/mustache"),
+                    ("${7*7}", "freemarker/velocity/mako/thymeleaf/pug/ejs/dot/nunjucks"),
+                    ("#{7*7}", "pug"),
+                    ("<%= 7*7 %>", "ejs/erb"),
+                    ("@(7*7)", "razor"),
+                    ("{{ 7 | times: 7 }}", "liquid"),
+                    ("= 7*7", "slim"),
+                ]
+
+                for payload, engines in test_payloads:
+                    if tested >= 50:
+                        break
+
+                    test_url = f"{url}?{param}={payload}" if method == "GET" else url
+                    test_data = {param: payload} if method == "POST" else None
+
+                    try:
+                        if method == "GET":
+                            r = await client.get(test_url)
+                        else:
+                            r = await client.post(test_url, json=test_data)
+
+                        tested += 1
+                        body = r.text[:5000]
+
+                        # Check for successful evaluation
+                        if "49" in body and "7*7" not in body:
+                            # Arithmetic was evaluated!
+                            detected_engines = detect_engine_from_response(body)
+                            if not detected_engines:
+                                detected_engines = [e.strip() for e in engines.split("/")]
+
+                            evidence.append(_ev(
+                                url, f"SSTI detected via {param}",
+                                f"Payload: {payload}, Engine(s): {', '.join(detected_engines)}",
+                                {"parameter": param, "payload": payload,
+                                 "engines": detected_engines, "status": r.status_code},
+                                "critical", 90, "injection"))
+
+                            findings.append(_finding(
+                                f"SSTI vulnerability: {url}",
+                                f"Parameter '{param}' is vulnerable to Server-Side Template Injection. "
+                                f"Payload '{payload}' was evaluated (result: 49). "
+                                f"Detected engine(s): {', '.join(detected_engines)}",
+                                "critical", 90, url, "1336",
+                                "Use sandboxed template engines. Validate/sanitize user input. "
+                                "Disable dangerous functions (exec, eval, system). Use logic-less templates where possible.",
+                                ["https://cwe.mitre.org/data/definitions/1336.html"],
+                                len(evidence) - 1))
+
+                            # Try RCE payloads for detected engines
+                            for engine_name in detected_engines:
+                                try:
+                                    engine = TemplateEngine(engine_name.lower())
+                                    rce_payloads = [p for p in SSTI_PAYLOADS.get(engine, []) if p.rce]
+                                    for rce_payload in rce_payloads[:2]:  # Limit RCE tests
+                                        if "sleep" in rce_payload.payload.lower():
+                                            continue  # Skip blind in active scan
+                                        rce_url = f"{url}?{param}={rce_payload.payload}" if method == "GET" else url
+                                        rce_data = {param: rce_payload.payload} if method == "POST" else None
+                                        try:
+                                            if method == "GET":
+                                                rr = await client.get(rce_url)
+                                            else:
+                                                rr = await client.post(rce_url, json=rce_data)
+                                            if "root:" in rr.text or "uid=" in rr.text or "gid=" in rr.text:
+                                                evidence.append(_ev(
+                                                    url, f"SSTI RCE confirmed: {engine_name}",
+                                                    f"RCE payload executed successfully: {rce_payload.name}",
+                                                    {"parameter": param, "payload": rce_payload.payload,
+                                                     "engine": engine_name, "output": rr.text[:1000]},
+                                                    "critical", 95, "injection"))
+                                                findings.append(_finding(
+                                                    f"SSTI RCE: {url}",
+                                                    f"Remote Code Execution confirmed via SSTI in parameter '{param}'. "
+                                                    f"Engine: {engine_name}, Payload: {rce_payload.name}",
+                                                    "critical", 95, url, "1336",
+                                                    "Immediate action required. Patch template engine. Restrict template capabilities.",
+                                                    ["https://cwe.mitre.org/data/definitions/1336.html"],
+                                                    len(evidence) - 1))
+                                                break
+                                        except Exception:
+                                            pass
+                                except ValueError:
+                                    pass
+
+                            break  # Found SSTI, no need to test more payloads for this param
+
+                        # Check for error messages revealing engine
+                        detected_engines = detect_engine_from_error(body)
+                        if detected_engines:
+                            evidence.append(_ev(
+                                url, f"Template engine disclosed via error: {param}",
+                                f"Engine(s): {', '.join([e.value for e in detected_engines])}",
+                                {"parameter": param, "engines": [e.value for e in detected_engines],
+                                 "error_sample": body[:500]},
+                                "medium", 70, "injection"))
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            url, f"SSTI test error on {param}",
+                            str(e), {"parameter": param}, "info", 30, "injection"))
+
+        # Test WAF bypass techniques on known vulnerable params (if any found)
+        # This would be more sophisticated in practice
+
+        return ModuleOutput(status="completed", score=50 if findings else 0,
+                            details={
+                                "targets_scanned": len(targets),
+                                "endpoints_tested": len(endpoints),
+                                "parameters_tested": tested,
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class PrototypePollutionChecks(_Base):
+    """Opt-in: Prototype Pollution detection for JavaScript/Node.js applications."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("PROTOTYPE_POLLUTION"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_PROTOTYPE_POLLUTION=1"})
+
+        try:
+            from ..platform.recon.prototype_pollution import (
+                PROTOTYPE_POLLUTION_PAYLOADS, detect_pollution_in_response,
+                check_library_version, PrototypePollutionVector,
+                generate_pollution_test_payloads)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "prototype_pollution module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=200)]
+        endpoints = ctx.db.list_api_endpoints(ctx.program_id, limit=500)
+
+        tested = 0
+        for ep in endpoints:
+            if tested >= 30:
+                break
+
+            url = ep.get("url") or ""
+            method = ep.get("method", "GET").upper()
+            params = ep.get("params", [])
+
+            # Test all parameters for prototype pollution
+            for param in params:
+                if tested >= 30:
+                    break
+
+                test_payloads = generate_pollution_test_payloads()
+
+                for payload in test_payloads[:10]:  # Limit per param
+                    if tested >= 30:
+                        break
+
+                    test_url = f"{url}?{param}={json.dumps(payload)}" if method == "GET" else url
+                    test_data = {param: payload} if method == "POST" else None
+
+                    try:
+                        if method == "GET":
+                            r = await client.get(test_url)
+                        else:
+                            r = await client.post(test_url, json=test_data)
+
+                        tested += 1
+                        body = r.text[:5000]
+
+                        # Check for pollution in response
+                        if detect_pollution_in_response(body, payload):
+                            # Identify vector
+                            vector = PrototypePollutionVector.PROTO_POLLUTION
+                            if "constructor" in str(payload):
+                                vector = PrototypePollutionVector.CONSTRUCTOR_POLLUTION
+
+                            evidence.append(_ev(
+                                url, f"Prototype Pollution detected via {param}",
+                                f"Payload: {json.dumps(payload)[:500]}",
+                                {"parameter": param, "payload": payload,
+                                 "vector": vector.value, "status": r.status_code},
+                                "high", 85, "injection"))
+
+                            findings.append(_finding(
+                                f"Prototype Pollution: {url}",
+                                f"Parameter '{param}' is vulnerable to Prototype Pollution. "
+                                f"Payload {json.dumps(payload)[:200]} was reflected/processed. "
+                                f"Vector: {vector.value}",
+                                "high", 85, url, "1321",
+                                "Use Object.freeze(Object.prototype). Avoid recursive merge with user input. "
+                                "Validate/sanitize input. Use lodash >= 4.17.21, jQuery >= 3.4.0.",
+                                ["https://cwe.mitre.org/data/definitions/1321.html"],
+                                len(evidence) - 1))
+                            break  # Found pollution, move to next param
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            url, f"Prototype pollution test error on {param}",
+                            str(e), {"parameter": param}, "info", 30, "injection"))
+
+        # Check for vulnerable library versions in JS files
+        js_techs = ctx.db.list_tech_fingerprints(ctx.program_id, limit=200)
+        for tech in js_techs:
+            name = tech.get("name", "").lower()
+            version = tech.get("version", "")
+            if name in ("lodash", "jquery", "underscore", "merge", "deepmerge", "hoek"):
+                result = check_library_version(name, version)
+                if result.get("vulnerable"):
+                    for detail in result["details"]:
+                        evidence.append(_ev(
+                            ctx.asset, f"Vulnerable library version: {name}",
+                            f"{name}@{version} has known prototype pollution vulnerability in {detail['function']}",
+                            {"library": name, "version": version, "function": detail['function'],
+                             "fixed_version": detail['fixed_version']},
+                            "high", 80, "injection"))
+                        findings.append(_finding(
+                            f"Vulnerable library: {name}@{version}",
+                            f"Library {name} version {version} has known prototype pollution vulnerability "
+                            f"in {detail['function']}. Fixed in {detail['fixed_version']}.",
+                            "high", 80, ctx.asset, "1321",
+                            f"Upgrade {name} to version {detail['fixed_version']} or later.",
+                            ["https://cwe.mitre.org/data/definitions/1321.html"],
+                            len(evidence) - 1))
+
+        return ModuleOutput(status="completed", score=45 if findings else 0,
+                            details={
+                                "targets_scanned": len(targets),
+                                "endpoints_tested": len(endpoints),
+                                "parameters_tested": tested,
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class MassAssignmentChecks(_Base):
+    """Opt-in: Mass Assignment and Rate Limit Bypass detection."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("MASS_ASSIGNMENT"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_MASS_ASSIGNMENT=1"})
+
+        try:
+            from ..platform.recon.mass_assignment import (
+                generate_mass_assignment_payloads, generate_rate_limit_bypass_payloads,
+                detect_mass_assignment_in_response, test_rate_limit_bypass,
+                parse_rate_limit_headers,
+                SENSITIVE_FIELDS, PRIVILEGE_FIELDS)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "mass_assignment module not available"})
+
+        evidence, findings = [], []
+        endpoints = ctx.db.list_api_endpoints(ctx.program_id, limit=300)
+
+        # Test mass assignment on write endpoints
+        write_methods = {"POST", "PUT", "PATCH"}
+        write_endpoints = [e for e in endpoints if e.get("method", "").upper() in write_methods]
+
+        mass_payloads = generate_mass_assignment_payloads()
+        tested_mass = 0
+
+        for ep in write_endpoints[:20]:
+            if tested_mass >= 30:
+                break
+
+            url = ep.get("url") or ""
+            method = ep.get("method", "POST").upper()
+            params = ep.get("params", [])
+
+            # Get baseline response
+            baseline = None
+            try:
+                if method == "GET":
+                    r = await client.get(url)
+                else:
+                    r = await client.post(url, json={})
+                if r.status_code < 500:
+                    baseline = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"text": r.text[:500]}
+            except Exception:
+                pass
+
+            for param in params[:5]:
+                if tested_mass >= 30:
+                    break
+
+                for payload_obj in mass_payloads[:8]:
+                    if tested_mass >= 30:
+                        break
+
+                    test_payload = {param: payload_obj.payload}
+                    try:
+                        if method == "GET":
+                            r = await client.get(url, params=test_payload)
+                        else:
+                            r = await client.post(url, json=test_payload)
+
+                        tested_mass += 1
+
+                        if r.status_code >= 500:
+                            continue
+
+                        test_response = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"text": r.text[:500]}
+
+                        if baseline:
+                            vuln, ev = detect_mass_assignment_in_response(baseline, test_response, test_payload)
+                            if vuln:
+                                is_privilege = any(f in PRIVILEGE_FIELDS for f in test_payload.keys())
+                                severity = "critical" if is_privilege else "high"
+                                score = 95 if is_privilege else 85
+
+                                evidence.append(_ev(
+                                    url, f"Mass Assignment: {param} -> {list(test_payload.keys())[0]}",
+                                    f"Field '{param}' accepted sensitive value: {json.dumps(test_payload)[:500]}",
+                                    {"parameter": param, "payload": test_payload,
+                                     "vector": payload_obj.vector.value,
+                                     "status": r.status_code, "privilege_escalation": is_privilege},
+                                    severity, score, "injection"))
+
+                                findings.append(_finding(
+                                    f"Mass Assignment: {url}",
+                                    f"Parameter '{param}' accepts additional field '{list(test_payload.keys())[0]}' "
+                                    f"which may lead to {'privilege escalation' if is_privilege else 'unauthorized data modification'}. "
+                                    f"Vector: {payload_obj.vector.value}",
+                                    severity, score, url, "915" if is_privilege else "1021",
+                                    "Implement allowlist of permitted fields. Use DTOs/ViewModels. "
+                                    "Disable mass assignment binding. Validate all input.",
+                                    ["https://cwe.mitre.org/data/definitions/915.html",
+                                     "https://cwe.mitre.org/data/definitions/1021.html"],
+                                    len(evidence) - 1))
+                                break  # Found mass assignment, move to next param
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            url, f"Mass assignment test error on {param}",
+                            str(e), {"parameter": param}, "info", 30, "injection"))
+
+        # Test rate limit bypass on sensitive endpoints
+        sensitive_paths = ["/login", "/register", "/password", "/reset", "/auth", "/signin", "/signup",
+                          "/forgot", "/verify", "/confirm", "/api/auth", "/api/login", "/api/register"]
+
+        rate_endpoints = []
+        for ep in endpoints:
+            url = ep.get("url", "").lower()
+            if any(sp in url for sp in sensitive_paths):
+                rate_endpoints.append(ep)
+
+        rate_payloads = generate_rate_limit_bypass_payloads()
+        tested_rate = 0
+
+        for ep in rate_endpoints[:15]:
+            if tested_rate >= 20:
+                break
+
+            url = ep.get("url") or ""
+            method = ep.get("method", "POST").upper()
+
+            # Test a few bypass techniques
+            for payload_obj in rate_payloads[:5]:
+                if tested_rate >= 20:
+                    break
+
+                try:
+                    # First check baseline
+                    if method == "GET":
+                        r = await client.get(url, headers=payload_obj.headers, params=payload_obj.params)
+                    else:
+                        r = await client.post(url, headers=payload_obj.headers, json=payload_obj.params or None)
+
+                    tested_rate += 1
+
+                    # Check if we got through (not 429)
+                    if r.status_code == 429:
+                        # Rate limited - try with bypass headers
+                        continue
+                    elif r.status_code < 400:
+                        # Check rate limit headers
+                        rate_headers = parse_rate_limit_headers(dict(r.headers))
+                        if rate_headers:
+                            evidence.append(_ev(
+                                url, f"Rate limit headers detected",
+                                f"Headers: {rate_headers}",
+                                {"endpoint": url, "headers": rate_headers},
+                                "medium", 60, "rate-limit"))
+
+                except Exception as e:
+                    evidence.append(_ev(
+                        url, f"Rate limit test error",
+                        str(e), {"endpoint": url}, "info", 30, "rate-limit"))
+
+        return ModuleOutput(status="completed", score=40 if findings else 0,
+                            details={
+                                "write_endpoints_tested": len(write_endpoints),
+                                "rate_endpoints_tested": len(rate_endpoints),
+                                "mass_tests": tested_mass,
+                                "rate_tests": tested_rate,
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class SamlSsoChecks(_Base):
+    """Opt-in: SAML/SSO vulnerability testing."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("SAML_SSO"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_SAML_SSO=1"})
+
+        try:
+            from ..platform.recon.saml_sso import (
+                generate_saml_payloads, generate_sso_payloads,
+                decode_saml_response, parse_saml_assertion,
+                detect_saml_vulnerabilities, test_sso_endpoint,
+                SAML_ENDPOINTS, OIDC_ENDPOINTS, SSOVector)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "saml_sso module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=100)]
+
+        # Test SAML endpoints
+        saml_payloads = generate_saml_payloads()
+        tested_saml = 0
+
+        for target in targets[:10]:
+            if tested_saml >= 20:
+                break
+
+            for endpoint in SAML_ENDPOINTS:
+                if tested_saml >= 20:
+                    break
+
+                url = f"https://{target}{endpoint}"
+                for payload in saml_payloads[:5]:
+                    if tested_saml >= 20:
+                        break
+
+                    try:
+                        # Try POST with SAML response
+                        r = await client.post(url, data={"SAMLResponse": base64.b64encode(payload.payload.encode()).decode()},
+                                             headers={"Content-Type": "application/x-www-form-urlencoded"})
+                        tested_saml += 1
+
+                        # Check for successful authentication indicators
+                        if r.status_code in (200, 302):
+                            # Check if session cookie set
+                            if 'session' in r.headers.get('Set-Cookie', '').lower() or \
+                               'auth' in r.headers.get('Set-Cookie', '').lower():
+                                evidence.append(_ev(
+                                    url, f"SAML auth bypass: {payload.name}",
+                                    f"SAML payload {payload.name} may have bypassed auth",
+                                    {"endpoint": endpoint, "payload": payload.name,
+                                     "vector": payload.vector.value, "status": r.status_code},
+                                    "critical", 95, "authentication"))
+                                findings.append(_finding(
+                                    f"SAML Authentication Bypass: {url}",
+                                    f"SAML endpoint accepted malicious payload '{payload.name}' ({payload.vector.value}). "
+                                    f"May indicate signature validation bypass or other SAML vulnerability.",
+                                    "critical", 95, url, "347",
+                                    "Implement strict SAML signature validation. Validate all assertions. "
+                                    "Check AudienceRestriction, Recipient, NotOnOrAfter. "
+                                    "Use established SAML libraries (python3-saml, OpenSAML).",
+                                    ["https://cwe.mitre.org/data/definitions/347.html"],
+                                    len(evidence) - 1))
+                                break
+
+                        # Check for error messages revealing SAML processing
+                        if 'saml' in r.text.lower() or 'assertion' in r.text.lower():
+                            evidence.append(_ev(
+                                url, f"SAML error disclosure: {endpoint}",
+                                f"SAML-related error message in response",
+                                {"endpoint": endpoint, "error_sample": r.text[:500]},
+                                "medium", 60, "information-disclosure"))
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            url, f"SAML test error on {endpoint}",
+                            str(e), {"endpoint": endpoint}, "info", 30, "authentication"))
+
+        # Test OIDC/OAuth endpoints
+        sso_payloads = generate_sso_payloads()
+        tested_sso = 0
+
+        for target in targets[:10]:
+            if tested_sso >= 30:
+                break
+
+            for endpoint in OIDC_ENDPOINTS:
+                if tested_sso >= 30:
+                    break
+
+                url = f"https://{target}{endpoint}"
+                for payload in sso_payloads[:3]:
+                    if tested_sso >= 30:
+                        break
+
+                    try:
+                        result = test_sso_endpoint(client, url, payload)
+                        tested_sso += 1
+
+                        if 'error' in result:
+                            continue
+
+                        # Check for open redirect
+                        if payload.vector == SSOVector.OPEN_REDIRECT:
+                            location = result.get('location', '')
+                            if location and 'attacker.com' in location:
+                                evidence.append(_ev(
+                                    url, f"Open redirect in {endpoint}",
+                                    f"Redirect to attacker-controlled domain: {location}",
+                                    {"endpoint": endpoint, "redirect_to": location,
+                                     "payload": payload.params.get('redirect_uri')},
+                                    "high", 80, "authentication"))
+                                findings.append(_finding(
+                                    f"Open Redirect in OAuth/OIDC: {url}",
+                                    f"OAuth/OIDC endpoint {endpoint} redirects to attacker-controlled domain "
+                                    f"via redirect_uri parameter. This can lead to authorization code theft.",
+                                    "high", 80, url, "601",
+                                    "Validate redirect_uri against pre-registered allowlist. "
+                                    "Use exact matching. Implement state parameter.",
+                                    ["https://cwe.mitre.org/data/definitions/601.html"],
+                                    len(evidence) - 1))
+
+                        # Check for missing state parameter handling
+                        if payload.vector == SSOVector.STATE_PARAMETER:
+                            if 'state' not in payload.params:
+                                # Check if endpoint accepts requests without state
+                                if result.get('status_code') in (200, 302):
+                                    evidence.append(_ev(
+                                        url, f"Missing state parameter accepted: {endpoint}",
+                                        f"Endpoint accepted request without state parameter",
+                                        {"endpoint": endpoint},
+                                        "medium", 65, "authentication"))
+                                    findings.append(_finding(
+                                        f"Missing State Parameter: {url}",
+                                        f"OAuth/OIDC endpoint {endpoint} accepts requests without state parameter. "
+                                        f"This enables CSRF attacks on the authorization flow.",
+                                        "medium", 65, url, "352",
+                                        "Require state parameter. Generate cryptographically random state. "
+                                        "Validate state on callback.",
+                                        ["https://cwe.mitre.org/data/definitions/352.html"],
+                                        len(evidence) - 1))
+
+                        # Check for scope escalation
+                        if payload.vector == SSOVector.SCOPE_ESCALATION:
+                            if 'admin' in payload.params.get('scope', '') or '*' in payload.params.get('scope', ''):
+                                if result.get('status_code') in (200, 302):
+                                    evidence.append(_ev(
+                                        url, f"Scope escalation possible: {endpoint}",
+                                        f"Endpoint accepted escalated scope: {payload.params.get('scope')}",
+                                        {"endpoint": endpoint, "requested_scope": payload.params.get('scope')},
+                                        "high", 75, "authorization"))
+                                    findings.append(_finding(
+                                        f"Scope Escalation: {url}",
+                                        f"OAuth/OIDC endpoint {endpoint} accepted excessive scope "
+                                        f"'{payload.params.get('scope')}'. May indicate insufficient scope validation.",
+                                        "high", 75, url, "269",
+                                        "Validate requested scopes against client configuration. "
+                                        "Implement principle of least privilege.",
+                                        ["https://cwe.mitre.org/data/definitions/269.html"],
+                                        len(evidence) - 1))
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            url, f"SSO test error on {endpoint}",
+                            str(e), {"endpoint": endpoint}, "info", 30, "authentication"))
+
+        return ModuleOutput(status="completed", score=50 if findings else 0,
+                            details={
+                                "targets_tested": len(targets),
+                                "saml_tests": tested_saml,
+                                "sso_tests": tested_sso,
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class WebSocketSecurityChecks(_Base):
+    """Opt-in: Enhanced WebSocket security testing."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("WEBSOCKET_SECURITY"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_WEBSOCKET_SECURITY=1"})
+
+        try:
+            from ..platform.recon.websocket_security import (
+                generate_websocket_payloads, discover_websocket_endpoints,
+                analyze_websocket_response, test_websocket_handshake,
+                WEBSOCKET_TEST_CASES, WebSocketVector)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "websocket_security module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=50)]
+
+        ws_payloads = generate_websocket_payloads()
+        tested = 0
+
+        for target in targets[:10]:
+            if tested >= 50:
+                break
+
+            # Discover WebSocket endpoints
+            base_url = f"https://{target}"
+            endpoints = discover_websocket_endpoints(client, base_url)
+
+            for endpoint in endpoints[:10]:
+                if tested >= 50:
+                    break
+
+                # Test handshake with various origins
+                origin_tests = [
+                    "https://evil.com",
+                    "https://target.evil.com",
+                    "null",
+                    "",
+                ]
+
+                for origin in origin_tests:
+                    if tested >= 50:
+                        break
+
+                    try:
+                        # Test handshake
+                        handshake_result = await test_websocket_handshake(client, endpoint, {"Origin": origin})
+                        tested += 1
+
+                        if "error" not in handshake_result:
+                            # Analyze response for vulnerabilities
+                            vulns = analyze_websocket_response(handshake_result)
+                            for vuln in vulns:
+                                evidence.append(_ev(
+                                    endpoint.url, f"WebSocket {vuln['type']}",
+                                    vuln['description'],
+                                    {"endpoint": endpoint.url, "origin": origin, "vuln": vuln},
+                                    vuln['severity'], 70 if vuln['severity'] == 'high' else 50, "websocket"))
+
+                                findings.append(_finding(
+                                    f"WebSocket {vuln['type'].replace('_', ' ').title()}: {endpoint.url}",
+                                    f"WebSocket endpoint {endpoint.url} has {vuln['type']}: {vuln['description']}",
+                                    vuln['severity'], 70 if vuln['severity'] == 'high' else 50,
+                                    endpoint.url, "346" if vuln['type'] == 'missing_origin_validation' else "693",
+                                    "Validate Origin header strictly. Use allowlist of permitted origins. "
+                                    "Disable unnecessary subprotocols and extensions.",
+                                    ["https://cwe.mitre.org/data/definitions/346.html",
+                                     "https://cwe.mitre.org/data/definitions/693.html"],
+                                    len(evidence) - 1))
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            endpoint.url, f"WebSocket handshake test error",
+                            str(e), {"endpoint": endpoint.url, "origin": origin}, "info", 30, "websocket"))
+
+                # Test message payloads (would need actual WS connection)
+                # For now, test via HTTP upgrade if possible
+                test_payloads = [p for p in ws_payloads if p.vector in (
+                    WebSocketVector.INJECTION,
+                    WebSocketVector.AUTH_BYPASS,
+                    WebSocketVector.INFORMATION_DISCLOSURE,
+                    WebSocketVector.PROTOCOL_CONFUSION,
+                )][:5]
+
+                for payload in test_payloads:
+                    if tested >= 50:
+                        break
+
+                    try:
+                        # Try HTTP POST with upgrade header to test message handling
+                        headers = {
+                            "Upgrade": "websocket",
+                            "Connection": "Upgrade",
+                            "Sec-WebSocket-Version": "13",
+                            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+                        }
+                        if payload.frames[0].get("headers"):
+                            headers.update(payload.frames[0]["headers"])
+
+                        r = await client.post(f"https://{target}/", data=payload.frames[0].get("data", ""), headers=headers)
+                        tested += 1
+
+                        # Check for interesting responses
+                        if r.status_code in (101, 200, 400, 401, 403, 500):
+                            if "error" in r.text.lower() or "exception" in r.text.lower() or "stack" in r.text.lower():
+                                evidence.append(_ev(
+                                    endpoint.url, f"WebSocket error disclosure: {payload.name}",
+                                    f"Server returned error for payload {payload.name}",
+                                    {"payload": payload.name, "vector": payload.vector.value,
+                                     "status": r.status_code, "response_sample": r.text[:500]},
+                                    "medium", 60, "information-disclosure"))
+                                findings.append(_finding(
+                                    f"WebSocket Error Disclosure: {endpoint.url}",
+                                    f"WebSocket endpoint returned error information for payload '{payload.name}'. "
+                                    f"May reveal internal implementation details.",
+                                    "medium", 60, endpoint.url, "209",
+                                    "Implement proper error handling. Don't expose stack traces or internal errors.",
+                                    ["https://cwe.mitre.org/data/definitions/209.html"],
+                                    len(evidence) - 1))
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            endpoint.url, f"WebSocket message test error: {payload.name}",
+                            str(e), {"payload": payload.name}, "info", 30, "websocket"))
+
+        return ModuleOutput(status="completed", score=40 if findings else 0,
+                            details={
+                                "targets_tested": len(targets),
+                                "endpoints_discovered": len(endpoints) if 'endpoints' in locals() else 0,
+                                "tests_performed": tested,
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class DomXssChecks(_Base):
+    """Opt-in: DOM-based XSS and postMessage testing."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("DOM_XSS"):
+            return ModuleOutput(status="skipped",
+                                details={"reason": "opt-in via ENUMERATOR_ENABLE_DOM_XSS=1"})
+
+        try:
+            from ..platform.recon.dom_xss import (
+                generate_dom_xss_payloads, generate_postmessage_payloads,
+                detect_dom_xss_patterns, detect_postmessage_patterns,
+                analyze_dom_xss_flow, POSTMESSAGE_ENDPOINTS, MESSAGE_HANDLERS,
+                PostMessageVector, DOMXSSVector)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "dom_xss module not available"})
+
+        evidence, findings = [], []
+        targets = [t["value"] for t in ctx.db.list_targets(ctx.program_id, limit=50)]
+
+        dom_payloads = generate_dom_xss_payloads()
+        pm_payloads = generate_postmessage_payloads()
+        tested = 0
+
+        for target in targets[:10]:
+            if tested >= 100:
+                break
+
+            base_url = f"https://{target}"
+
+            # Test postMessage endpoints
+            for endpoint in POSTMESSAGE_ENDPOINTS:
+                if tested >= 100:
+                    break
+
+                url = f"{base_url}{endpoint}"
+
+                # Test origin validation
+                for payload in [p for p in pm_payloads if p.vector == PostMessageVector.ORIGIN_VALIDATION][:5]:
+                    if tested >= 100:
+                        break
+
+                    try:
+                        # Try to load the page and check for postMessage handlers
+                        r = await client.get(url)
+                        tested += 1
+
+                        if r.status_code == 200:
+                            # Check for postMessage patterns in response
+                            pm_findings = detect_postmessage_patterns(r.text)
+                            for pf in pm_findings:
+                                if 'origin' in pf['code'].lower() and '*'.lower() in pf['code'].lower():
+                                    evidence.append(_ev(
+                                        url, f"postMessage wildcard origin: {endpoint}",
+                                        f"Found postMessage with wildcard origin: {pf['code'][:100]}",
+                                        {"endpoint": endpoint, "pattern": pf['name'],
+                                         "line": pf['line'], "code": pf['code'][:200]},
+                                        "high", 80, "xss"))
+                                    findings.append(_finding(
+                                        f"postMessage Wildcard Origin: {url}",
+                                        f"Endpoint {endpoint} uses postMessage with wildcard origin (*). "
+                                        f"This allows any origin to send messages, enabling XSS and data theft.",
+                                        "high", 80, url, "346",
+                                        "Validate event.origin against allowlist. Never use * for targetOrigin. "
+                                        "Check event.source if possible.",
+                                        ["https://cwe.mitre.org/data/definitions/346.html"],
+                                        len(evidence) - 1))
+
+                            # Check for DOM XSS patterns
+                            dom_findings = detect_dom_xss_patterns(r.text)
+                            sources = [d for d in dom_findings if d['type'] == 'source']
+                            sinks = [d for d in dom_findings if d['type'] == 'sink']
+
+                            if sources and sinks:
+                                # Potential DOM XSS flow
+                                for source in sources[:3]:
+                                    for sink in sinks[:3]:
+                                        # Check if there's code between them
+                                        if source['line'] < sink['line']:
+                                            code_between = '\n'.join(r.text.split('\n')[source['line']:sink['line']])
+                                            flow = analyze_dom_xss_flow(source['name'], sink['name'], code_between)
+                                            if flow['vulnerable']:
+                                                evidence.append(_ev(
+                                                    url, f"Potential DOM XSS: {source['name']} -> {sink['name']}",
+                                                    f"Data flows from {source['name']} to {sink['name']} without sanitization",
+                                                    {"endpoint": endpoint, "source": source['name'],
+                                                     "sink": sink['name'], "source_line": source['line'],
+                                                     "sink_line": sink['line']},
+                                                    "high", 85, "xss"))
+                                                findings.append(_finding(
+                                                    f"Potential DOM XSS: {url}",
+                                                    f"Data from {source['name']} (line {source['line']}) flows to "
+                                                    f"{sink['name']} (line {sink['line']}) without proper sanitization. "
+                                                    f"This could lead to DOM-based XSS.",
+                                                    "high", 85, url, "79",
+                                                    "Sanitize all user-controlled data before using in DOM sinks. "
+                                                    "Use textContent instead of innerHTML. Implement CSP.",
+                                                    ["https://cwe.mitre.org/data/definitions/79.html"],
+                                                    len(evidence) - 1))
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            url, f"postMessage test error: {endpoint}",
+                            str(e), {"endpoint": endpoint}, "info", 30, "xss"))
+
+            # Test DOM XSS via reflected parameters
+            test_params = ["q", "search", "query", "keyword", "term", "id", "name", "data", "callback", "jsonp"]
+            for param in test_params:
+                if tested >= 100:
+                    break
+
+                for payload_obj in dom_payloads[:10]:
+                    if tested >= 100:
+                        break
+
+                    test_url = f"{base_url}/?{param}={urllib.parse.quote(payload_obj.payload)}"
+                    try:
+                        r = await client.get(test_url)
+                        tested += 1
+
+                        if r.status_code == 200:
+                            # Check if payload reflected unsanitized
+                            if payload_obj.payload in r.text:
+                                evidence.append(_ev(
+                                    test_url, f"Reflected DOM XSS payload: {param}",
+                                    f"Payload reflected in response: {payload_obj.payload[:100]}",
+                                    {"parameter": param, "payload": payload_obj.payload[:200],
+                                     "vector": payload_obj.vector.value, "sink": payload_obj.sink},
+                                    "high", 80, "xss"))
+                                findings.append(_finding(
+                                    f"Reflected DOM XSS: {test_url}",
+                                    f"Parameter '{param}' reflects user input without sanitization. "
+                                    f"Payload: {payload_obj.payload[:100]}. "
+                                    f"Potential sink: {payload_obj.sink}",
+                                    "high", 80, test_url, "79",
+                                                    "Implement proper output encoding. Use CSP. "
+                                                    "Validate and sanitize all user input.",
+                                                    ["https://cwe.mitre.org/data/definitions/79.html"],
+                                                    len(evidence) - 1))
+                                break
+
+                    except Exception as e:
+                        evidence.append(_ev(
+                            test_url, f"DOM XSS test error: {param}",
+                            str(e), {"parameter": param}, "info", 30, "xss"))
+
+        return ModuleOutput(status="completed", score=50 if findings else 0,
+                            details={
+                                "targets_tested": len(targets),
+                                "postmessage_endpoints_tested": len(POSTMESSAGE_ENDPOINTS),
+                                "dom_payloads_tested": len(dom_payloads),
+                                "tests_performed": tested,
+                                "findings": len(findings),
+                            },
+                            evidence=evidence, findings=findings)
+
+
+class ExecutiveReportingChecks(_Base):
+    """Executive reporting and risk posture assessment."""
+
+    rules = []
+
+    async def run(self, ctx, client):
+        # This module doesn't require opt-in - it generates reports from existing data
+        evidence, findings = [], []
+
+        try:
+            from ..platform.recon.executive_reporting import (
+                calculate_risk_score, determine_risk_level, calculate_trend,
+                generate_executive_summary, generate_technical_report,
+                generate_compliance_report, export_report_json, export_report_markdown,
+                RiskLevel, ReportFormat, TrendDirection,
+                FindingSummary, AssetRiskProfile, ProgramRiskPosture, ExecutiveReport)
+        except ImportError:
+            return ModuleOutput(status="skipped",
+                                details={"reason": "executive_reporting module not available"})
+
+        # Gather all findings for the program
+        all_findings = []
+        for sev in ["critical", "high", "medium", "low", "info"]:
+            findings_list = ctx.db.list_findings(ctx.program_id, severity=sev, limit=1000)
+            for f in findings_list:
+                f["severity"] = sev
+                all_findings.append(f)
+
+        if not all_findings:
+            return ModuleOutput(status="completed", score=0,
+                                details={"message": "No findings to report"},
+                                evidence=evidence, findings=findings)
+
+        # Get assets
+        targets = ctx.db.list_targets(ctx.program_id, limit=500)
+        asset_count = len(targets)
+
+        # Get crown jewels
+        crown_jewels = set()
+        cj_findings = ctx.db.list_findings(ctx.program_id, category="crown-jewel", limit=100)
+        for f in cj_findings:
+            if f.get("asset"):
+                crown_jewels.add(f["asset"])
+
+        # Calculate overall risk score
+        risk_score = calculate_risk_score(all_findings)
+        overall_risk = determine_risk_level(risk_score.overall)
+
+        # Count findings by severity
+        severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        category_counts = {}
+        asset_type_counts = {}
+
+        for f in all_findings:
+            severity_counts[f.get("severity", "info")] += 1
+            cat = f.get("category", "unknown")
+            category_counts[cat] = category_counts.get(cat, 0) + 1
+            atype = f.get("asset_type", "unknown")
+            asset_type_counts[atype] = asset_type_counts.get(atype, 0) + 1
+
+        # Build top findings
+        top_findings = []
+        sorted_findings = sorted(all_findings, key=lambda x: (
+            {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}.get(x.get("severity", "info"), 0),
+            x.get("cvss_score", 0)
+        ), reverse=True)
+
+        for f in sorted_findings[:10]:
+            top_findings.append(FindingSummary(
+                id=f.get("id", ""),
+                title=f.get("title", "Unknown"),
+                severity=RiskLevel(f.get("severity", "info")),
+                cvss_score=f.get("cvss_score", 0),
+                asset=f.get("asset", ""),
+                category=f.get("category", ""),
+                status=f.get("status", "open"),
+                discovered=datetime.fromisoformat(f.get("discovered", datetime.now().isoformat())),
+                remediation_deadline=datetime.fromisoformat(f.get("remediation_deadline", "")) if f.get("remediation_deadline") else None,
+                business_impact=f.get("business_impact", "medium"),
+            ))
+
+        # Build asset risk profiles
+        asset_profiles = []
+        for target in targets[:20]:
+            asset_findings = [f for f in all_findings if f.get("asset") == target["value"]]
+            asset_risk = calculate_risk_score(asset_findings, asset_criticality=2.0 if target["value"] in crown_jewels else 1.0)
+
+            asset_severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            for f in asset_findings:
+                asset_severity[f.get("severity", "info")] += 1
+
+            asset_profiles.append(AssetRiskProfile(
+                asset=target["value"],
+                asset_type=target.get("type", "subdomain"),
+                risk_score=asset_risk,
+                critical_findings=asset_severity["critical"],
+                high_findings=asset_severity["high"],
+                medium_findings=asset_severity["medium"],
+                low_findings=asset_severity["low"],
+                total_findings=len(asset_findings),
+                last_scan=datetime.now(),
+                trend=TrendDirection.STABLE,
+                crown_jewel=target["value"] in crown_jewels,
+            ))
+
+        # Sort by risk score
+        asset_profiles.sort(key=lambda x: -x.risk_score.overall)
+
+        # Calculate trend (compare with previous period if available)
+        # For now, use stable
+        trend = TrendDirection.STABLE
+
+        # Compliance gaps
+        compliance_gaps = []
+        if severity_counts["critical"] > 0:
+            compliance_gaps.append(f"{severity_counts['critical']} critical findings require immediate attention")
+        if severity_counts["high"] > 5:
+            compliance_gaps.append(f"{severity_counts['high']} high findings exceed threshold")
+
+        compliance_status = {
+            "OWASP Top 10": "Partial" if category_counts.get("injection", 0) > 0 else "Compliant",
+            "NIST CSF": "Partial" if severity_counts["critical"] > 0 else "Compliant",
+            "ISO 27001": "Partial" if category_counts.get("cryptography", 0) > 0 else "Compliant",
+            "PCI DSS": "Non-Compliant" if severity_counts["critical"] > 0 else "Compliant",
+        }
+
+        # Build risk posture
+        risk_posture = ProgramRiskPosture(
+            program_id=ctx.program_id,
+            program_name=ctx.program_id,  # Would get from DB
+            overall_risk=overall_risk,
+            risk_score=risk_score,
+            asset_count=asset_count,
+            critical_assets=len(crown_jewels),
+            total_findings=len(all_findings),
+            critical_findings=severity_counts["critical"],
+            high_findings=severity_counts["high"],
+            medium_findings=severity_counts["medium"],
+            low_findings=severity_counts["low"],
+            findings_by_category=category_counts,
+            findings_by_asset_type=asset_type_counts,
+            trend=trend,
+            last_assessment=datetime.now(),
+            compliance_gaps=compliance_gaps,
+            top_risks=top_findings,
+            remediation_stats={
+                "open": sum(1 for f in all_findings if f.get("status") == "open"),
+                "in_progress": sum(1 for f in all_findings if f.get("status") == "in_progress"),
+                "resolved": sum(1 for f in all_findings if f.get("status") == "resolved"),
+                "accepted": sum(1 for f in all_findings if f.get("status") == "accepted"),
+            },
+        )
+
+        # Generate reports
+        executive_summary = generate_executive_summary(risk_posture)
+
+        report = ExecutiveReport(
+            report_id=f"rpt-{ctx.program_id}-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+            program_id=ctx.program_id,
+            program_name=ctx.program_id,
+            generated_at=datetime.now(),
+            period_start=datetime.now() - timedelta(days=30),
+            period_end=datetime.now(),
+            format=ReportFormat.EXECUTIVE_SUMMARY,
+            executive_summary=executive_summary,
+            risk_posture=risk_posture,
+            key_metrics={
+                "risk_score": risk_score.overall,
+                "finding_velocity": len(all_findings) / 30,  # per day
+                "remediation_rate": risk_posture.remediation_stats.get("resolved", 0) / max(len(all_findings), 1),
+                "critical_asset_coverage": len(crown_jewels) / max(asset_count, 1),
+            },
+            top_findings=top_findings,
+            asset_risk_profiles=asset_profiles,
+            trends={"overall": trend.value},
+            recommendations=[
+                f"Remediate {severity_counts['critical']} critical findings immediately",
+                f"Address {severity_counts['high']} high findings within 30 days",
+                f"Review {len(crown_jewels)} crown jewel assets for additional protection",
+                "Implement continuous monitoring for critical assets",
+                "Update incident response procedures based on findings",
+            ],
+            compliance_status=compliance_status,
+        )
+
+        # Export reports
+        json_report = export_report_json(report)
+        md_report = export_report_markdown(report)
+
+        # Store reports as evidence
+        evidence.append(_ev(
+            ctx.asset, "Executive Report (JSON)",
+            "Executive security risk assessment report in JSON format",
+            {"report": json_report},
+            "info", 50, "reporting"))
+
+        evidence.append(_ev(
+            ctx.asset, "Executive Report (Markdown)",
+            "Executive security risk assessment report in Markdown format",
+            {"report": md_report},
+            "info", 50, "reporting"))
+
+        findings.append(_finding(
+            f"Executive Risk Report Generated: {ctx.program_id}",
+            f"Executive risk assessment report generated with overall risk level: {overall_risk.value.upper()}. "
+            f"Risk score: {risk_score.overall}/100. {len(all_findings)} total findings analyzed.",
+            "info", 50, ctx.asset, "1035",
+            "Review report and prioritize remediation based on risk scores.",
+            ["https://cwe.mitre.org/data/definitions/1035.html"],
+            len(evidence) - 1))
+
+        return ModuleOutput(status="completed", score=30,
+                            details={
+                                "report_id": report.report_id,
+                                "overall_risk": overall_risk.value,
+                                "risk_score": risk_score.overall,
+                                "total_findings": len(all_findings),
+                                "assets_analyzed": asset_count,
+                                "reports_generated": 2,
+                            },
+                            evidence=evidence, findings=findings)
+
+
 class DnsEmailChecks(_Base):
     """Passive: score missing/weak email authentication (SPF/DMARC/DKIM)."""
 
@@ -2804,6 +4448,39 @@ MODULES = [
     SecurityModule("asset-graph", "Asset relationship graph (opt-in)", "1.0", [],
                     ["http"], "information-disclosure", ["subdomain"],
                     AssetGraphChecks()),
+    SecurityModule("email-takeover", "Email provider subdomain takeover (opt-in)", "1.0", [],
+                    ["http", "dns"], "takeover", ["subdomain"],
+                    EmailTakeoverChecks()),
+    SecurityModule("dnssec", "DNSSEC validation and analysis (opt-in)", "1.0", [],
+                    ["dns"], "cryptography", ["subdomain"],
+                    DnssecChecks()),
+    SecurityModule("fastflux-dga", "Fast Flux and DGA detection (opt-in)", "1.0", [],
+                    ["dns"], "malware", ["subdomain"],
+                    FastFluxDgaChecks()),
+    SecurityModule("cname-chain", "CNAME chain loop detection and hijacking risk (opt-in)", "1.0", [],
+                    ["dns"], "misconfiguration", ["subdomain"],
+                    CnameChainChecks()),
+    SecurityModule("ssti", "Server-Side Template Injection advanced payloads (opt-in)", "1.0", [],
+                    ["http"], "injection", ["subdomain"],
+                    SstiChecks()),
+    SecurityModule("prototype-pollution", "Prototype Pollution detection (opt-in)", "1.0", [],
+                    ["http"], "injection", ["subdomain"],
+                    PrototypePollutionChecks()),
+    SecurityModule("mass-assignment", "Mass Assignment and Rate Limit Bypass (opt-in)", "1.0", [],
+                    ["http"], "authorization", ["subdomain"],
+                    MassAssignmentChecks()),
+    SecurityModule("saml-sso", "SAML/SSO vulnerability testing (opt-in)", "1.0", [],
+                    ["http"], "authentication", ["subdomain"],
+                    SamlSsoChecks()),
+    SecurityModule("websocket-security", "Enhanced WebSocket security testing (opt-in)", "1.0", [],
+                    ["http"], "websocket", ["subdomain"],
+                    WebSocketSecurityChecks()),
+    SecurityModule("dom-xss", "DOM-based XSS and postMessage testing (opt-in)", "1.0", [],
+                    ["http"], "xss", ["subdomain"],
+                    DomXssChecks()),
+    SecurityModule("executive-reporting", "Executive reporting and risk posture assessment", "1.0", [],
+                    ["http"], "reporting", ["subdomain"],
+                    ExecutiveReportingChecks()),
     SecurityModule("biz-logic", "Business logic tampering (opt-in)", "1.0", [],
                    ["http"], "business-logic", ["subdomain"], BizLogicChecks()),
     SecurityModule("ssrf-metadata", "Cloud metadata SSRF takeover (opt-in)", "1.0", [],

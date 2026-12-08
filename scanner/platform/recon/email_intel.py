@@ -1,260 +1,431 @@
-"""Email and domain metadata intelligence.
-
-The collector correlates registration facts, mail routing, SPF/DKIM/DMARC/BIMI
-posture, and hosting metadata. DNS collection is delegated to the existing
-multi-resolver engine; registration facts are delegated to the RDAP engine.
-Every observation is source-attributed and persisted for history and risk use.
-"""
+"""Email provider subdomain takeover detection."""
 
 from __future__ import annotations
 
-import asyncio
-import re
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from typing import Any
-
-from ...core.db import Database
-from ...core.scope import ProgramScope, ScopeError
-from ..infra import classify_ip
-from ..recon import DNSEngine, DomainIntelEngine, normalize_domain
-
-DEFAULT_DKIM_SELECTORS = ["google", "selector1", "selector2", "facebook", "default"]
-PROVIDER_MARKERS = (
-    ("google", "Google Workspace"),
-    ("googlemail", "Google Workspace"),
-    ("outlook", "Microsoft 365"),
-    ("protection.outlook", "Microsoft 365"),
-    ("mimecast", "Mimecast"),
-    ("proofpoint", "Proofpoint"),
-    ("pphosted", "Proofpoint"),
-    ("zoho", "Zoho Mail"),
-    ("amazonaws", "Amazon WorkMail"),
-    ("mailgun", "Mailgun"),
-    ("sendgrid", "SendGrid"),
-    ("icloud", "Apple iCloud"),
-    ("yandex", "Yandex Mail"),
-)
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat()
-
-
-def _clean_txt(values: list[str]) -> list[str]:
-    return [str(v or "").strip().strip('"') for v in values if str(v or "").strip()]
-
-
-def _mx_host(value: str) -> str:
-    parts = str(value or "").split()
-    host = parts[-1] if parts else ""
-    return host.strip().strip('"').rstrip(".").lower()
-
-
-def _provider(mx_hosts: list[str]) -> str:
-    joined = " ".join(mx_hosts).lower()
-    for marker, name in PROVIDER_MARKERS:
-        if marker in joined:
-            return name
-    return "self-hosted" if mx_hosts else ""
-
-
-def _dmarc_policy(dmarc: str) -> str:
-    match = re.search(r"(?:^|;\s*)p=([a-z]+)", dmarc or "", re.IGNORECASE)
-    return match.group(1).lower() if match else ""
+import re
 
 
 @dataclass
-class EmailIntelligenceEngine:
-    db: Database
-    program_id: int
-    cfg: dict = field(default_factory=dict)
-    scope: ProgramScope = field(default_factory=ProgramScope)
-    dns: Any | None = None
-    domain: Any | None = None
+class EmailProviderFingerprint:
+    """Fingerprint for an email provider that can be taken over."""
+    name: str
+    cname_patterns: list[str]
+    mx_patterns: list[str]
+    txt_patterns: list[str]
+    error_signatures: list[str]
+    takeover_indicators: list[str]
 
-    @classmethod
-    def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
-                    dns: Any | None = None,
-                    domain: Any | None = None) -> EmailIntelligenceEngine:
-        rules = db.list_scope_rules(program_id)
-        return cls(
-            db=db, program_id=program_id, cfg=cfg or {},
-            scope=ProgramScope.from_rules(rules),
-            dns=dns or DNSEngine(db, program_id,
-                                 timeout=float((cfg or {}).get("dns_timeout", 5.0))),
-            domain=domain or DomainIntelEngine.for_program(db, program_id))
 
-    def _guard(self, domain: str) -> str:
-        domain = normalize_domain(domain)
-        if self.scope.rules and not self.scope.is_in_scope(domain):
-            raise ScopeError(f"out-of-scope email intelligence target: {domain}")
-        return domain
+EMAIL_PROVIDERS: dict[str, EmailProviderFingerprint] = {
+    "google_workspace": EmailProviderFingerprint(
+        name="Google Workspace",
+        cname_patterns=[r"ghs\.googlehosted\.com", r"googlemail\.l\.google\.com"],
+        mx_patterns=[r"aspmx\.l\.google\.com", r"alt\d+\.aspmx\.l\.google\.com"],
+        txt_patterns=[r"google-site-verification=", r"v=spf1 include:_spf\.google\.com"],
+        error_signatures=[
+            "The requested URL was not found on this server",
+            "404. That's an error",
+            "No such app",
+            "The page you requested was not found",
+        ],
+        takeover_indicators=[
+            "google.com/a/",
+            "admin.google.com",
+            "Not found",
+            "domain not found",
+        ],
+    ),
+    "microsoft_365": EmailProviderFingerprint(
+        name="Microsoft 365 / Exchange Online",
+        cname_patterns=[r"outlook\.com", r"mail\.protection\.outlook\.com", r"autodiscover\.outlook\.com"],
+        mx_patterns=[r".*\.mail\.protection\.outlook\.com"],
+        txt_patterns=[r"MS=", r"v=spf1 include:spf\.protection\.outlook\.com"],
+        error_signatures=[
+            "The page can't be found",
+            "404 - File or directory not found",
+            "No such organization",
+            "Domain not found",
+        ],
+        takeover_indicators=[
+            "portal.office.com",
+            "admin.microsoft.com",
+            "domain not found",
+            "organization not found",
+        ],
+    ),
+    "zoho_mail": EmailProviderFingerprint(
+        name="Zoho Mail",
+        cname_patterns=[r"zmverify\.zoho\.com", r"business\.zoho\.com", r"mail\.zoho\.com"],
+        mx_patterns=[r"mx\.zoho\.com", r"mx2\.zoho\.com", r"mx3\.zoho\.com"],
+        txt_patterns=[r"v=spf1 include:zoho\.com"],
+        error_signatures=[
+            "The domain is not registered",
+            "Domain not found",
+            "404 - Page not found",
+        ],
+        takeover_indicators=[
+            "admin.zoho.com",
+            "mailadmin.zoho.com",
+            "domain not registered",
+        ],
+    ),
+    "proton_mail": EmailProviderFingerprint(
+        name="Proton Mail",
+        cname_patterns=[r"protonmail\.ch", r"mail\.proton\.me"],
+        mx_patterns=[r"mail\.proton\.me", r"protonmail\.ch"],
+        txt_patterns=[r"protonmail-verification="],
+        error_signatures=[
+            "Domain not found",
+            "404 Not Found",
+        ],
+        takeover_indicators=[
+            "mail.proton.me",
+            "domain not found",
+        ],
+    ),
+    "fastmail": EmailProviderFingerprint(
+        name="Fastmail",
+        cname_patterns=[r"mail\.messagingengine\.com", r"www\.fastmail\.com"],
+        mx_patterns=[r"in1-smtp\.messagingengine\.com", r"in2-smtp\.messagingengine\.com"],
+        txt_patterns=[r"v=spf1 include:spf\.messagingengine\.com"],
+        error_signatures=[
+            "Unknown domain",
+            "Domain not found",
+            "404 Not Found",
+        ],
+        takeover_indicators=[
+            "fastmail.com",
+            "unknown domain",
+        ],
+    ),
+    "mailgun": EmailProviderFingerprint(
+        name="Mailgun",
+        cname_patterns=[r"mailgun\.org", r"m\.mailgun\.org"],
+        mx_patterns=[r"mxa\.mailgun\.org", r"mxb\.mailgun\.org"],
+        txt_patterns=[r"v=spf1 include:mailgun\.org"],
+        error_signatures=[
+            "Domain not found",
+            "Unrecognized domain",
+            "404 Not Found",
+        ],
+        takeover_indicators=[
+            "app.mailgun.com",
+            "domain not found",
+        ],
+    ),
+    "sendgrid": EmailProviderFingerprint(
+        name="SendGrid",
+        cname_patterns=[r"sendgrid\.net", r"u\d+\.w\.sendgrid\.net"],
+        mx_patterns=[r"sendgrid\.net"],
+        txt_patterns=[r"v=spf1 include:sendgrid\.net"],
+        error_signatures=[
+            "Domain not found",
+            "The domain does not exist",
+            "404 Not Found",
+        ],
+        takeover_indicators=[
+            "app.sendgrid.com",
+            "domain does not exist",
+        ],
+    ),
+    "amazon_ses": EmailProviderFingerprint(
+        name="Amazon SES",
+        cname_patterns=[r"amazonses\.com", r"email-smtp\..*\.amazonaws\.com"],
+        mx_patterns=[r"email-smtp\..*\.amazonaws\.com"],
+        txt_patterns=[r"amazonses", r"v=spf1 include:amazonses\.com"],
+        error_signatures=[
+            "The configuration set was not found",
+            "Configuration set does not exist",
+        ],
+        takeover_indicators=[
+            "console.aws.amazon.com/ses",
+            "configuration set not found",
+        ],
+    ),
+    "mailchimp": EmailProviderFingerprint(
+        name="Mailchimp Transactional (Mandrill)",
+        cname_patterns=[r"mandrillapp\.com", r"mailchimp\.com"],
+        mx_patterns=[r"mandrillapp\.com"],
+        txt_patterns=[r"v=spf1 include:servers\.mcsv\.net"],
+        error_signatures=[
+            "Domain not found",
+            "Unknown domain",
+            "404 Not Found",
+        ],
+        takeover_indicators=[
+            "mandrillapp.com",
+            "mailchimp.com",
+            "domain not found",
+        ],
+    ),
+    "postmark": EmailProviderFingerprint(
+        name="Postmark",
+        cname_patterns=[r"pm\.mtasv\.net", r"postmarkapp\.com"],
+        mx_patterns=[r"pm\.mtasv\.net"],
+        txt_patterns=[r"v=spf1 include:spf\.postmarkapp\.com"],
+        error_signatures=[
+            "Domain not found",
+            "Unknown domain",
+        ],
+        takeover_indicators=[
+            "postmarkapp.com",
+            "domain not found",
+        ],
+    ),
+    "office365_atlas": EmailProviderFingerprint(
+        name="Office 365 (Atlas/legacy)",
+        cname_patterns=[r"atlas\.office365\.com", r"msa\.office365\.com"],
+        mx_patterns=[r".*\.mail\.protection\.outlook\.com"],
+        txt_patterns=[r"v=spf1 include:spf\.protection\.outlook\.com"],
+        error_signatures=[
+            "The page can't be found",
+            "404 - File or directory not found",
+        ],
+        takeover_indicators=[
+            "portal.office.com",
+            "domain not found",
+        ],
+    ),
+    "rackspace_email": EmailProviderFingerprint(
+        name="Rackspace Email",
+        cname_patterns=[r"emailsrvr\.com", r"webmail\.rackspace\.com"],
+        mx_patterns=[r"mx1\.emailsrvr\.com", r"mx2\.emailsrvr\.com"],
+        txt_patterns=[r"v=spf1 include:emailsrvr\.com"],
+        error_signatures=[
+            "Domain not found",
+            "Unknown domain",
+        ],
+        takeover_indicators=[
+            "apps.rackspace.com",
+            "domain not found",
+        ],
+    ),
+    "godaddy_email": EmailProviderFingerprint(
+        name="GoDaddy Email / Microsoft 365",
+        cname_patterns=[r"secureserver\.net", r"email\.secureserver\.net"],
+        mx_patterns=[r"smtp\.secureserver\.net", r"mailstore1\.secureserver\.net"],
+        txt_patterns=[r"v=spf1 include:secureserver\.net"],
+        error_signatures=[
+            "Domain not found",
+            "This domain is not configured",
+        ],
+        takeover_indicators=[
+            "email.secureserver.net",
+            "domain not configured",
+        ],
+    ),
+    "namecheap_email": EmailProviderFingerprint(
+        name="Namecheap Private Email",
+        cname_patterns=[r"mail\.namecheap\.com", r"privateemail\.com"],
+        mx_patterns=[r"mx1\.privateemail\.com", r"mx2\.privateemail\.com"],
+        txt_patterns=[r"v=spf1 include:spf\.privateemail\.com"],
+        error_signatures=[
+            "Domain not found",
+            "No such domain",
+        ],
+        takeover_indicators=[
+            "privateemail.com",
+            "domain not found",
+        ],
+    ),
+    "titan_email": EmailProviderFingerprint(
+        name="Titan Email",
+        cname_patterns=[r"titan\.email", r"mail\.titan\.email"],
+        mx_patterns=[r"mx\.titan\.email"],
+        txt_patterns=[r"v=spf1 include:spf\.titan\.email"],
+        error_signatures=[
+            "Domain not found",
+            "404 Not Found",
+        ],
+        takeover_indicators=[
+            "titan.email",
+            "domain not found",
+        ],
+    ),
+    "yandex_mail": EmailProviderFingerprint(
+        name="Yandex Mail",
+        cname_patterns=[r"domain\.yandex\.net", r"mail\.yandex\.com"],
+        mx_patterns=[r"mx\.yandex\.net"],
+        txt_patterns=[r"v=spf1 include:_spf\.yandex\.net"],
+        error_signatures=[
+            "Domain not found",
+            "Домен не найден",
+        ],
+        takeover_indicators=[
+            "connect.yandex.ru",
+            "domain not found",
+        ],
+    ),
+    "mail_ru": EmailProviderFingerprint(
+        name="Mail.ru Business",
+        cname_patterns=[r"biz\.mail\.ru", r"mail\.ru"],
+        mx_patterns=[r"mx\.mail\.ru", r"mx2\.mail\.ru"],
+        txt_patterns=[r"v=spf1 include:_spf\.mail\.ru"],
+        error_signatures=[
+            "Domain not found",
+            "Домен не найден",
+        ],
+        takeover_indicators=[
+            "biz.mail.ru",
+            "domain not found",
+        ],
+    ),
+}
 
-    def _resolve(self, host: str, rtype: str) -> list[str]:
-        if self.dns is None:
-            return []
-        return list(self.dns.resolve(host, rtype) or [])
 
-    def _whois_history_if_changed(self, domain: str, previous: dict | None,
-                                  whois: dict) -> None:
-        if not whois.get("found"):
-            return
-        current = {
-            "registrar": whois.get("registrar", ""),
-            "registrant_org": whois.get("registrant_org", ""),
-            "country": whois.get("registrant_country", ""),
-            "nameservers": whois.get("nameservers", []),
-            "statuses": whois.get("statuses", []),
-        }
-        normalized_previous = dict(previous or {})
-        if normalized_previous:
-            normalized_previous["country"] = normalized_previous.get(
-                "registrant_country", "")
-        if previous is None or any(normalized_previous.get(k) != v
-                                   for k, v in current.items()):
-            self.db.record_whois_history(
-                self.program_id, domain,
-                registrar=current["registrar"],
-                registrant_org=current["registrant_org"],
-                country=current["country"],
-                nameservers=current["nameservers"],
-                statuses=current["statuses"],
-                events=whois.get("events", []),
-                source=whois.get("source", "rdap"))
+def detect_email_provider(dns_records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Detect email providers from DNS records."""
+    results = []
 
-    async def collect(self, domain: str) -> dict:
-        domain = self._guard(domain)
-        if not self.cfg.get("email_enabled", True):
-            return {"domain": domain, "skipped": True,
-                    "reason": "email collection disabled"}
-        previous = self.db.latest_whois(self.program_id, domain)
-        whois = await self.domain.collect(domain)
-        self._whois_history_if_changed(domain, previous, whois)
+    # Group records by type
+    cnames = [r for r in dns_records if r.get("type") == "CNAME"]
+    mx_records = [r for r in dns_records if r.get("type") == "MX"]
+    txt_records = [r for r in dns_records if r.get("type") == "TXT"]
 
-        mx = sorted({host for host in (
-            _mx_host(v) for v in await asyncio.to_thread(
-                self._resolve, domain, "MX")) if host})
-        selectors = list(self.cfg.get("email_dkim_selectors") or DEFAULT_DKIM_SELECTORS)
-        lookups = [
-            asyncio.to_thread(self._resolve, domain, "TXT"),
-            asyncio.to_thread(self._resolve, f"_dmarc.{domain}", "TXT"),
-            asyncio.to_thread(self._resolve, f"default._bimi.{domain}", "TXT"),
-        ]
-        lookups.extend(
-            asyncio.to_thread(
-                self._resolve, f"{selector}._domainkey.{domain}", "TXT")
-            for selector in selectors)
-        resolved = await asyncio.gather(*lookups)
-        txt = _clean_txt(resolved[0])
-        spf = next((v for v in txt if "v=spf1" in v.lower()), "")
-        dmarc = next((v for v in _clean_txt(resolved[1])
-                      if "v=dmarc1" in v.lower()), "")
-        bimi = next((v for v in _clean_txt(resolved[2])
-                     if "v=bimi1" in v.lower()), "")
-        dkim: list[str] = []
-        for selector, values in zip(selectors, resolved[3:], strict=False):
-            dkim.extend(f"{selector}:{value}"
-                        for value in _clean_txt(values))
-        provider = _provider(mx)
-        policy = _dmarc_policy(dmarc)
+    for provider_id, fp in EMAIL_PROVIDERS.items():
+        matches = {"cname": [], "mx": [], "txt": []}
+        confidence = 0
 
-        self.db.record_email_infrastructure(
-            self.program_id, domain, mx=mx, spf=spf, dmarc=dmarc,
-            dkim=dkim, bimi=bimi, provider=provider, policy=policy,
-            source="dns", confidence=85)
-        findings = self._mail_findings(domain, mx, spf, dmarc, policy, dkim, bimi)
-        for check, severity, score, evidence in findings:
-            self.db.record_mail_security_finding(
-                self.program_id, domain, check, severity, score, evidence)
+        # Check CNAME
+        for cname in cnames:
+            target = cname.get("value", "").lower()
+            for pattern in fp.cname_patterns:
+                if re.search(pattern, target, re.IGNORECASE):
+                    matches["cname"].append(cname)
+                    confidence += 30
 
-        ips = (await asyncio.to_thread(self._resolve, domain, "A")
-               + await asyncio.to_thread(self._resolve, domain, "AAAA"))
-        info = classify_ip(ips[0]) if ips else {}
-        metadata = {
-            "mx": mx, "spf": spf, "dmarc": dmarc, "dkim": dkim,
-            "bimi": bimi, "provider": provider, "policy": policy,
-            "ips": sorted(set(ips)),
-        }
-        self.db.record_domain_metadata(
-            self.program_id, domain,
-            registrar=whois.get("registrar", ""),
-            registrant_org=whois.get("registrant_org", ""),
-            country=whois.get("registrant_country", ""),
-            asn=info.get("asn", ""), org=info.get("org", ""),
-            cloud=info.get("cloud", ""), cdn=info.get("cdn", ""),
-            metadata=metadata, source="rdap+dns", confidence=85)
-        self.db.record_intel(self.program_id, domain, "email", "dns", 85,
-                             {"mx": mx, "provider": provider,
-                              "spf": bool(spf), "dmarc": bool(dmarc),
-                              "dkim": len(dkim), "bimi": bool(bimi)})
-        self.db.record_intel(self.program_id, domain, "domain_metadata",
-                             "rdap+dns", 85,
-                             {"registrar": whois.get("registrar", ""),
-                              "country": whois.get("registrant_country", ""),
-                              "asn": info.get("asn", ""),
-                              "cloud": info.get("cloud", "")})
-        if provider:
-            self.db.relate(self.program_id, "domain", domain, "provider",
-                           provider, "uses_mail_provider", 70)
-        self.db.add_timeline(self.program_id, domain, "email_collected",
-                             source="dns")
-        return {"domain": domain, "mx": mx, "provider": provider,
-                "spf": bool(spf), "dmarc": bool(dmarc), "policy": policy,
-                "dkim": len(dkim), "bimi": bool(bimi),
-                "findings": len(findings)}
+        # Check MX
+        for mx in mx_records:
+            target = mx.get("value", "").lower()
+            for pattern in fp.mx_patterns:
+                if re.search(pattern, target, re.IGNORECASE):
+                    matches["mx"].append(mx)
+                    confidence += 30
 
-    def _mail_findings(self, domain: str, mx: list[str], spf: str, dmarc: str,
-                       policy: str, dkim: list[str], bimi: str
-                       ) -> list[tuple[str, str, int, dict]]:
-        findings: list[tuple[str, str, int, dict]] = []
-        if not spf:
-            findings.append(("missing_spf", "medium", 35,
-                             {"domain": domain, "mx": mx}))
-        elif not spf.lower().rstrip().endswith("-all"):
-            findings.append(("weak_spf", "medium", 20,
-                             {"domain": domain, "spf": spf}))
-        if not dmarc:
-            findings.append(("missing_dmarc", "high", 45,
-                             {"domain": domain, "mx": mx}))
-        elif policy == "none":
-            findings.append(("dmarc_policy_none", "medium", 25,
-                             {"domain": domain, "dmarc": dmarc}))
-        if not dkim:
-            findings.append(("missing_dkim", "low", 10,
-                             {"domain": domain, "selectors": []}))
-        if not bimi:
-            findings.append(("missing_bimi", "low", 5,
-                             {"domain": domain}))
-        return findings
+        # Check TXT
+        for txt in txt_records:
+            value = txt.get("value", "").lower()
+            for pattern in fp.txt_patterns:
+                if re.search(pattern, value, re.IGNORECASE):
+                    matches["txt"].append(txt)
+                    confidence += 20
 
-    async def collect_queued(self, domain: str) -> dict:
-        from ..platform import AsyncWorker, DBQueue
-        domain = self._guard(domain)
-        queue_name = f"email:{self.program_id}"
-        queue = DBQueue(self.db, queue_name)
-        queue.add(domain)
+        if matches["cname"] or matches["mx"] or matches["txt"]:
+            results.append({
+                "provider_id": provider_id,
+                "provider_name": fp.name,
+                "confidence": min(confidence, 100),
+                "matches": matches,
+                "fingerprint": fp,
+            })
 
-        async def runner(root: str | None) -> dict:
-            return await self.collect(root or domain)
+    return results
 
-        worker = AsyncWorker(self.db, runner, f"email-{self.program_id}",
-                             queue=queue_name, poll_interval=0.1)
-        await worker.run_forever(max_idle=1)
-        return {"domain": domain, "queued": 1, "processed": worker.processed,
-                "failed": worker.failed, "queue": queue_name}
 
-    def history(self, domain: str) -> list[dict]:
-        return self.db.list_whois_history(self.program_id, normalize_domain(domain))
+def check_takeover_via_http(provider_id: str, domain: str, http_body: str, status_code: int) -> dict[str, Any]:
+    """Check if an email provider subdomain can be taken over via HTTP response."""
+    fp = EMAIL_PROVIDERS.get(provider_id)
+    if not fp:
+        return {"vulnerable": False, "reason": "Unknown provider"}
 
-    def findings(self, domain: str | None = None) -> list[dict]:
-        return self.db.list_mail_security_findings(
-            self.program_id, normalize_domain(domain) if domain else None)
+    body_lower = http_body.lower()
+    indicators_found = []
 
-    def infrastructure(self, domain: str | None = None) -> list[dict]:
-        return self.db.list_email_infrastructure(
-            self.program_id, normalize_domain(domain) if domain else None)
+    for indicator in fp.takeover_indicators:
+        if indicator.lower() in body_lower:
+            indicators_found.append(indicator)
 
-    def metadata(self, domain: str | None = None) -> list[dict]:
-        return self.db.list_domain_metadata(
-            self.program_id, normalize_domain(domain) if domain else None)
+    for error in fp.error_signatures:
+        if error.lower() in body_lower:
+            indicators_found.append(f"error: {error}")
+
+    vulnerable = len(indicators_found) > 0 and status_code in (404, 403, 410, 500, 502, 503)
+
+    return {
+        "vulnerable": vulnerable,
+        "provider": fp.name,
+        "domain": domain,
+        "status_code": status_code,
+        "indicators_found": indicators_found,
+        "confidence": 90 if vulnerable else 10,
+    }
+
+
+async def verify_email_takeover(ctx, client, domain: str, provider_id: str) -> dict[str, Any]:
+    """Verify email provider takeover by checking web endpoints."""
+    fp = EMAIL_PROVIDERS.get(provider_id)
+    if not fp:
+        return {"verified": False, "reason": "Unknown provider"}
+
+    # Common admin/verification URLs for each provider
+    verification_paths = {
+        "google_workspace": [
+            f"https://admin.google.com/ac/domain/{domain}",
+            f"https://www.google.com/a/{domain}",
+        ],
+        "microsoft_365": [
+            f"https://portal.office.com/{domain}",
+            f"https://admin.microsoft.com/AdminPortal/Home#/domains/{domain}",
+        ],
+        "zoho_mail": [
+            f"https://mailadmin.zoho.com/{domain}",
+            f"https://www.zoho.com/mail/{domain}",
+        ],
+        "proton_mail": [
+            f"https://mail.proton.me/{domain}",
+        ],
+        "fastmail": [
+            f"https://www.fastmail.com/account/{domain}",
+        ],
+        "mailgun": [
+            f"https://app.mailgun.com/app/domains/{domain}",
+        ],
+        "sendgrid": [
+            f"https://app.sendgrid.com/settings/sender_auth/domains/{domain}",
+        ],
+        "amazon_ses": [
+            f"https://console.aws.amazon.com/ses/home?region=us-east-1#verified-senders-domain:{domain}",
+        ],
+        "mailchimp": [
+            f"https://mandrillapp.com/settings/domains/{domain}",
+        ],
+        "postmark": [
+            f"https://account.postmarkapp.com/servers/domain/{domain}",
+        ],
+    }
+
+    paths = verification_paths.get(provider_id, [f"https://{domain}"])
+    results = []
+
+    for path in paths:
+        try:
+            r = await client.get(path)
+            takeover_check = check_takeover_via_http(provider_id, domain, r.text, r.status_code)
+            results.append({
+                "url": path,
+                "status": r.status_code,
+                "takeover_check": takeover_check,
+            })
+            if takeover_check["vulnerable"]:
+                break
+        except Exception as e:
+            results.append({"url": path, "error": str(e)})
+
+    return {
+        "verified": any(r.get("takeover_check", {}).get("vulnerable") for r in results),
+        "provider": fp.name,
+        "domain": domain,
+        "checks": results,
+    }
+
+
+def get_provider_info(provider_id: str) -> EmailProviderFingerprint | None:
+    """Get provider fingerprint by ID."""
+    return EMAIL_PROVIDERS.get(provider_id)
+
+
+def list_all_providers() -> list[dict[str, str]]:
+    """List all known email providers."""
+    return [{"id": k, "name": v.name} for k, v in EMAIL_PROVIDERS.items()]

@@ -1381,6 +1381,284 @@ def create_app(db: Database, auth, audit=None,
                                   user=Depends(require_key)):
         return {"applications": db.list_applications(program_id)}
 
+    # New Intelligence Engine endpoints
+    @app.get("/intelligence/graph/detailed")
+    def intelligence_graph_detailed(program_id: int = Query(...),
+                                     asset_type: str | None = Query(default=None),
+                                     asset_value: str | None = Query(default=None),
+                                     depth: int = Query(default=2),
+                                     user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.graph.get_graph(
+            asset_type=asset_type,
+            asset_value=asset_value,
+            depth=depth
+        )
+
+    @app.get("/intelligence/score/assets")
+    def intelligence_score_assets(program_id: int = Query(...),
+                                   asset_type: str | None = Query(default=None),
+                                   min_score: float = Query(default=0.0),
+                                   user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        scores = engine.scorer.score_all_assets()
+        if asset_type:
+            scores = [s for s in scores if s.asset_type == asset_type]
+        if min_score > 0:
+            scores = [s for s in scores if s.composite_score >= min_score]
+        return {"scores": [
+            {"asset_id": s.asset_id, "asset_type": s.asset_type, "asset_value": s.asset_value,
+             "composite_score": s.composite_score, "risk_factors": s.risk_factors}
+            for s in scores
+        ]}
+
+    @app.post("/intelligence/snapshot")
+    def intelligence_create_snapshot(program_id: int = Query(...),
+                                      label: str = Query(...),
+                                      description: str = Query(default=""),
+                                      user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        snapshot_id = engine.change_detector.create_snapshot(label, description)
+        return {"snapshot_id": snapshot_id}
+
+    @app.get("/intelligence/snapshots")
+    def intelligence_list_snapshots(program_id: int = Query(...),
+                                     user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return {"snapshots": engine.change_detector.list_snapshots()}
+
+    @app.get("/intelligence/snapshots/{snapshot_id}/diff")
+    def intelligence_snapshot_diff(program_id: int = Query(...),
+                                    snapshot_id: int = Query(...),
+                                    user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        diff = engine.change_detector.get_snapshot_diff(snapshot_id)
+        return {"diff": diff}
+
+    @app.get("/intelligence/correlations")
+    def intelligence_correlations(program_id: int = Query(...),
+                                   group_id: int | None = Query(default=None),
+                                   user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        if group_id:
+            return {"group": engine.correlator.get_group(group_id)}
+        return {"groups": engine.correlator.get_correlation_groups()}
+
+    @app.post("/intelligence/correlate")
+    def intelligence_correlate(program_id: int = Query(...),
+                                finding_id: int = Query(...),
+                                user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        group = engine.correlator.correlate_finding(finding_id, {})
+        return {"group": group}
+
+    @app.get("/intelligence/evidence")
+    def intelligence_evidence(program_id: int = Query(...),
+                               asset_id: int | None = Query(default=None),
+                               finding_id: int | None = Query(default=None),
+                               user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        evidence = engine.evidence.get_evidence(asset_id=asset_id, finding_id=finding_id)
+        return {"evidence": evidence}
+
+    @app.post("/intelligence/evidence")
+    def intelligence_add_evidence(program_id: int = Query(...),
+                                   asset_id: int = Query(...),
+                                   source_module: str = Query(...),
+                                   evidence_type: str = Query(...),
+                                   content: dict = Query(...),
+                                   confidence: int = Query(default=80),
+                                   user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        evidence_id = engine.evidence.add_evidence(
+            asset_id=asset_id, source_module=source_module,
+            evidence_type=evidence_type, content=content, confidence=confidence
+        )
+        return {"evidence_id": evidence_id}
+
+    @app.post("/intelligence/evidence/link")
+    def intelligence_link_evidence(program_id: int = Query(...),
+                                    evidence_id: int = Query(...),
+                                    finding_id: int = Query(...),
+                                    user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        engine.evidence.link_evidence_to_finding(evidence_id, finding_id)
+        return {"ok": True}
+
+    @app.get("/intelligence/reasoning")
+    def intelligence_reasoning(program_id: int = Query(...),
+                                finding_id: int | None = Query(default=None),
+                                user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        records = engine.reasoning.get_reasoning(finding_id=finding_id)
+        return {"reasoning": records}
+
+    @app.post("/intelligence/reasoning")
+    def intelligence_add_reasoning(program_id: int = Query(...),
+                                    finding_id: int = Query(...),
+                                    reasoning_type: str = Query(...),
+                                    hypothesis: str = Query(...),
+                                    evidence_ids: list[int] = Query(default=[]),
+                                    confidence: int = Query(default=50),
+                                    user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        record_id = engine.reasoning.add_reasoning(
+            finding_id=finding_id, reasoning_type=reasoning_type,
+            hypothesis=hypothesis, evidence_ids=evidence_ids, confidence=confidence
+        )
+        return {"record_id": record_id}
+
+    @app.get("/intelligence/notes")
+    def intelligence_notes(program_id: int = Query(...),
+                            finding_id: int | None = Query(default=None),
+                            tag: str | None = Query(default=None),
+                            user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        notes = engine.research.get_notes(finding_id=finding_id, tag=tag)
+        return {"notes": notes}
+
+    @app.post("/intelligence/notes")
+    def intelligence_add_note(program_id: int = Query(...),
+                               title: str = Query(...),
+                               content: str = Query(...),
+                               finding_id: int | None = Query(default=None),
+                               tags: list[str] = Query(default=[]),
+                               user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        note_id = engine.research.add_note(
+            title=title, content=content, finding_id=finding_id, tags=tags
+        )
+        return {"note_id": note_id}
+
+    @app.patch("/intelligence/notes/{note_id}")
+    def intelligence_update_note(program_id: int = Query(...),
+                                  note_id: int = Query(...),
+                                  content: str = Query(...),
+                                  tags: list[str] = Query(default=[]),
+                                  user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        engine.research.update_note(note_id, content=content, tags=tags)
+        return {"ok": True}
+
+    @app.get("/intelligence/events")
+    def intelligence_events(program_id: int = Query(...),
+                             event_type: str | None = Query(default=None),
+                             limit: int = Query(default=100),
+                             user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        events = engine.events.get_events(event_type=event_type, limit=limit)
+        return {"events": events}
+
+    @app.get("/intelligence/events/unprocessed")
+    def intelligence_unprocessed_events(program_id: int = Query(...),
+                                         limit: int = Query(default=100),
+                                         user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        events = engine.events.get_unprocessed_events(limit)
+        return {"events": events}
+
+    @app.post("/intelligence/events/{event_id}/process")
+    def intelligence_process_event(program_id: int = Query(...),
+                                    event_id: int = Query(...),
+                                    user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        engine.events.mark_processed(event_id)
+        return {"ok": True}
+
+    @app.get("/intelligence/pipelines")
+    def intelligence_pipelines(program_id: int = Query(...),
+                                user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return {"pipelines": engine.pipeline.list_pipelines()}
+
+    @app.post("/intelligence/pipelines")
+    def intelligence_create_pipeline(program_id: int = Query(...),
+                                      name: str = Query(...),
+                                      stages: list[str] = Query(...),
+                                      user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        pipeline_id = engine.pipeline.create_pipeline(name, stages)
+        return {"pipeline_id": pipeline_id}
+
+    @app.post("/intelligence/pipelines/{pipeline_id}/run")
+    def intelligence_run_pipeline(program_id: int = Query(...),
+                                   pipeline_id: int = Query(...),
+                                   user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        result = engine.pipeline.run_pipeline(pipeline_id)
+        return {"result": result}
+
+    @app.post("/intelligence/pipelines/{pipeline_id}/pause")
+    def intelligence_pause_pipeline(program_id: int = Query(...),
+                                     pipeline_id: int = Query(...),
+                                     user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        engine.pipeline.pause_pipeline(pipeline_id)
+        return {"ok": True}
+
+    @app.post("/intelligence/pipelines/{pipeline_id}/resume")
+    def intelligence_resume_pipeline(program_id: int = Query(...),
+                                      pipeline_id: int = Query(...),
+                                      user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        engine.pipeline.resume_pipeline(pipeline_id)
+        return {"ok": True}
+
+    @app.get("/intelligence/summary")
+    def intelligence_summary(program_id: int = Query(...),
+                              user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.get_intelligence_summary()
+
+    @app.get("/intelligence/export")
+    def intelligence_export(program_id: int = Query(...),
+                             format: str = Query(default="json"),
+                             user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.graph.export(format)
+
+    @app.get("/intelligence/entities")
+    def intelligence_entities(program_id: int = Query(...),
+                               entity_type: str | None = Query(default=None),
+                               user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        entities = engine.entity_resolver.get_entities(entity_type=entity_type)
+        return {"entities": entities}
+
+    @app.post("/intelligence/entities/resolve")
+    def intelligence_resolve_entities(program_id: int = Query(...),
+                                       user=Depends(require_perm("scan:run"))):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        result = engine.entity_resolver.resolve_all()
+        return {"result": result}
+
     @app.get("/network/services")
     def network_services(program_id: int = Query(...),
                          asset: str | None = Query(default=None),

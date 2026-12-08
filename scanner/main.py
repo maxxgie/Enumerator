@@ -1097,6 +1097,189 @@ def program_member_add(program_id: int, user_id: int, role: str,
 
 
 @click.group()
+def team() -> None:
+    """Manage teams and memberships."""
+
+
+@team.command("create")
+@click.option("--name", required=True)
+@click.option("--org-id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def team_create(name: str, org_id: int, db: str) -> None:
+    database = Database(db)
+    from .core.db import Team
+    from sqlalchemy import select
+    with database.session() as s:
+        t = Team(name=name, org_id=org_id)
+        s.add(t)
+        s.commit()
+        console.print(f"[green]Team {t.id}: {name} (org={org_id})[/green]")
+    database.close()
+
+
+@team.command("list")
+@click.option("--org-id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def team_list(org_id: int, db: str) -> None:
+    database = Database(db)
+    from .core.db import Team
+    from sqlalchemy import select
+    with database.session() as s:
+        teams = s.execute(select(Team).where(Team.org_id == org_id)).scalars().all()
+        for t in teams:
+            console.print(f"{t.id:>3}  {t.name}")
+    database.close()
+
+
+@team.command("show")
+@click.option("--team-id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def team_show(team_id: int, db: str) -> None:
+    database = Database(db)
+    from .core.db import Team, Membership, User
+    from sqlalchemy import select
+    with database.session() as s:
+        t = s.get(Team, team_id)
+        if not t:
+            raise click.ClickException("team not found")
+        console.print(f"Team: {t.name} (id={t.id}, org_id={t.org_id})")
+        console.print("Members:")
+        members = s.execute(select(Membership).where(Membership.team_id == team_id)).scalars().all()
+        for m in members:
+            u = s.get(User, m.username)
+            console.print(f"  {m.username} ({m.permission})")
+    database.close()
+
+
+@team.command("add-member")
+@click.option("--team-id", type=int, required=True)
+@click.option("--username", required=True)
+@click.option("--permission", default="viewer",
+              type=click.Choice(["viewer", "researcher", "lead", "admin"]))
+@click.option("--db", default="scanner.db")
+def team_add_member(team_id: int, username: str, permission: str, db: str) -> None:
+    database = Database(db)
+    from .core.db import Membership
+    from sqlalchemy import select
+    with database.session() as s:
+        m = Membership(team_id=team_id, username=username, permission=permission)
+        s.add(m)
+        s.commit()
+        console.print(f"[green]Member {username} added to team {team_id} as {permission}[/green]")
+    database.close()
+
+
+@team.command("remove-member")
+@click.option("--team-id", type=int, required=True)
+@click.option("--username", required=True)
+@click.option("--db", default="scanner.db")
+def team_remove_member(team_id: int, username: str, db: str) -> None:
+    database = Database(db)
+    from .core.db import Membership
+    from sqlalchemy import select
+    with database.session() as s:
+        m = s.execute(select(Membership).where(
+            Membership.team_id == team_id, Membership.username == username)).scalar_one_or_none()
+        if not m:
+            raise click.ClickException("member not found")
+        s.delete(m)
+        s.commit()
+        console.print(f"[green]Member {username} removed from team {team_id}[/green]")
+    database.close()
+
+
+@click.group()
+def tenant() -> None:
+    """Manage tenants and quotas."""
+
+
+@tenant.command("create")
+@click.option("--name", required=True)
+@click.option("--settings", default="{}", help="JSON settings")
+@click.option("--policy", default="{}", help="JSON policy")
+@click.option("--quotas", default="{}", help="JSON quotas")
+@click.option("--db", default="scanner.db")
+def tenant_create(name: str, settings: str, policy: str, quotas: str, db: str) -> None:
+    database = Database(db)
+    import json
+    tid = database.upsert_tenant(
+        name,
+        settings=json.loads(settings),
+        policy=json.loads(policy),
+        quotas=json.loads(quotas),
+    )
+    console.print(f"[green]Tenant {tid}: {name}[/green]")
+    database.close()
+
+
+@tenant.command("list")
+@click.option("--db", default="scanner.db")
+def tenant_list(db: str) -> None:
+    database = Database(db)
+    from .core.db import Tenant
+    from sqlalchemy import select
+    with database.session() as s:
+        tenants = s.execute(select(Tenant)).scalars().all()
+        for t in tenants:
+            console.print(f"{t.id:>3}  {t.name:<24} created={t.created_at}")
+    database.close()
+
+
+@tenant.command("show")
+@click.option("--name", required=True)
+@click.option("--db", default="scanner.db")
+def tenant_show(name: str, db: str) -> None:
+    database = Database(db)
+    t = database.get_tenant(name)
+    if not t:
+        raise click.ClickException("tenant not found")
+    import json
+    console.print(json.dumps(t, indent=2, default=str))
+    database.close()
+
+
+@tenant.command("usage")
+@click.option("--name", required=True)
+@click.option("--db", default="scanner.db")
+def tenant_usage(name: str, db: str) -> None:
+    database = Database(db)
+    t = database.get_tenant(name)
+    if not t:
+        raise click.ClickException("tenant not found")
+    usage = database.usage(t["id"])
+    import json
+    console.print(json.dumps(usage, indent=2, default=str))
+    database.close()
+
+
+@tenant.command("set-quota")
+@click.option("--name", required=True)
+@click.option("--quotas", required=True, help="JSON quotas")
+@click.option("--db", default="scanner.db")
+def tenant_set_quota(name: str, quotas: str, db: str) -> None:
+    database = Database(db)
+    import json
+    database.upsert_tenant(name, quotas=json.loads(quotas))
+    console.print(f"[green]Quotas updated for tenant {name}[/green]")
+    database.close()
+
+
+@tenant.command("record-usage")
+@click.option("--name", required=True)
+@click.option("--metric", required=True)
+@click.option("--value", type=float, required=True)
+@click.option("--db", default="scanner.db")
+def tenant_record_usage(name: str, metric: str, value: float, db: str) -> None:
+    database = Database(db)
+    t = database.get_tenant(name)
+    if not t:
+        raise click.ClickException("tenant not found")
+    database.record_usage(t["id"], metric, value)
+    console.print(f"[green]Usage recorded: {metric}={value} for tenant {name}[/green]")
+    database.close()
+
+
+@click.group()
 def network() -> None:
     """Enterprise network intelligence."""
 
@@ -3425,8 +3608,458 @@ def _security_command(name: str):
 
 
 for _name in ("auth", "authz", "misconfig", "misconfig-lifecycle", "disclosure", "headers", "tls",
-              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "ssrf-metadata", "all"):
+              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "email-takeover", "dnssec", "fastflux-dga", "cname-chain", "ssti", "prototype-pollution", "mass-assignment", "saml-sso", "websocket-security", "dom-xss", "executive-reporting", "ssrf-metadata", "all"):
     security_cli.add_command(_security_command(_name), name=_name)
+
+
+# =====================================================================
+# INTELLIGENCE LAYER CLI COMMANDS
+# =====================================================================
+
+@click.group("intel")
+def intel_cli() -> None:
+    """Intelligence engine: graph, scoring, correlation, reasoning, evidence."""
+
+
+@intel_cli.command("graph")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--asset-type", default=None, help="Filter by asset type")
+@click.option("--asset-value", default=None, help="Show neighbors for specific asset value")
+@click.option("--depth", type=int, default=2, help="Graph traversal depth")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_graph(target, db, program_id, asset_type, asset_value, depth, output):
+    """Show knowledge graph for a program."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if asset_value:
+        # Find asset by value
+        with database.session_factory() as session:
+            asset = session.query(IntelAsset).filter(
+                IntelAsset.program_id == pid,
+                IntelAsset.normalized_value == normalize_asset(asset_value),
+            ).first()
+            if not asset:
+                console.print(f"[red]Asset not found: {asset_value}[/red]")
+                database.close()
+                return
+            result = engine.graph.get_neighbors(asset.id, depth)
+    elif asset_type:
+        assets = engine.graph.get_assets_by_type(asset_type)
+        result = {"nodes": assets, "edges": []}
+    else:
+        # Full graph
+        with database.session_factory() as session:
+            rels = session.query(IntelRelationship).filter(
+                IntelRelationship.program_id == pid
+            ).all()
+            nodes = {}
+            edges = []
+            for r in rels:
+                for t, v in ((r.src_type, r.src_value), (r.dst_type, r.dst_value)):
+                    nodes.setdefault(v, {"id": v, "type": t})
+                edges.append({"source": r.src_value, "target": r.dst_value,
+                              "relation": r.relationship_type, "confidence": r.confidence})
+            result = {"nodes": list(nodes.values()), "edges": edges}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Graph saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("score")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--asset", default=None, help="Score specific asset value")
+@click.option("--limit", type=int, default=20, help="Number of top assets to show")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_score(target, db, program_id, asset, limit, output):
+    """Score assets by risk factors."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if asset:
+        with database.session_factory() as session:
+            a = session.query(IntelAsset).filter(
+                IntelAsset.program_id == pid,
+                IntelAsset.normalized_value == normalize_asset(asset),
+            ).first()
+            if not a:
+                console.print(f"[red]Asset not found: {asset}[/red]")
+                database.close()
+                return
+            result = engine.scorer.score_asset(a.id)
+    else:
+        scores = engine.scorer.score_all_assets()
+        result = {"top_assets": scores[:limit], "total_assets": len(scores)}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Scores saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("snapshot")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--name", default="", help="Snapshot name")
+@click.option("--scan-id", type=int, default=None, help="Associated scan ID")
+@click.option("--description", default="", help="Snapshot description")
+@click.option("--list", "list_snapshots", is_flag=True, help="List all snapshots")
+@click.option("--diff", type=int, default=None, help="Show changes for snapshot ID")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_snapshot(target, db, program_id, name, scan_id, description, list_snapshots, diff, output):
+    """Create and manage intelligence snapshots for historical comparison."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if list_snapshots:
+        result = engine.change_detector.list_snapshots()
+    elif diff:
+        result = {"changes": engine.change_detector.get_changes(diff)}
+    else:
+        snapshot_id = engine.change_detector.create_snapshot(name, scan_id, description)
+        result = {"snapshot_id": snapshot_id, "message": f"Created snapshot {snapshot_id}"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("correlate")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--list", "list_groups", is_flag=True, help="List correlation groups")
+@click.option("--finding", type=int, default=None, help="Correlate specific finding ID")
+@click.option("--validate", type=int, default=None, help="Mark finding as validated (1=confirmed, 0=false_positive)")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_correlate(target, db, program_id, list_groups, finding, validate, output):
+    """Manage finding correlations and deduplication."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if list_groups:
+        result = engine.correlator.get_correlation_groups()
+    elif finding is not None:
+        if validate is not None:
+            state = "confirmed" if validate else "false_positive"
+            engine.correlator.mark_validation(finding, state)
+            result = {"finding": finding, "state": state}
+        else:
+            result = {"message": "Use --validate to set validation state"}
+    else:
+        result = {"message": "Use --list or --finding"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("evidence")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--finding", type=int, default=None, help="Evidence for finding ID")
+@click.option("--asset", type=int, default=None, help="Evidence for asset ID")
+@click.option("--add", is_flag=True, help="Add new evidence")
+@click.option("--type", default="http_response", help="Evidence type")
+@click.option("--title", default="", help="Evidence title")
+@click.option("--description", default="", help="Evidence description")
+@click.option("--content", default="", help="Evidence content")
+@click.option("--source-module", default="", help="Source module")
+@click.option("--source-url", default="", help="Source URL")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_evidence(target, db, program_id, finding, asset, add, type, title, description, content, source_module, source_url, output):
+    """Manage evidence records linked to findings and assets."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if add:
+        evidence_id = engine.evidence.add_evidence(
+            evidence_type=type,
+            title=title,
+            description=description,
+            content=content,
+            asset_id=asset,
+            finding_id=finding,
+            source_module=source_module,
+            source_url=source_url,
+        )
+        result = {"evidence_id": evidence_id, "message": "Evidence added"}
+    elif finding:
+        result = {"evidence": engine.evidence.get_evidence_for_finding(finding)}
+    elif asset:
+        result = {"evidence": engine.evidence.get_evidence_for_asset(asset)}
+    else:
+        result = {"message": "Use --add, --finding, or --asset"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("reasoning")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--asset", type=int, default=None, help="Asset ID for reasoning")
+@click.option("--type", default="hypothesis", type=click.Choice(["hypothesis", "prioritization", "context"]))
+@click.option("--title", default="", help="Reasoning title")
+@click.option("--description", default="", help="Description")
+@click.option("--reasoning", default="", help="Reasoning text")
+@click.option("--confidence", type=int, default=50, help="Confidence (0-100)")
+@click.option("--priority", type=int, default=0, help="Priority score (0-100)")
+@click.option("--evidence-ids", default="", help="Comma-separated supporting evidence IDs")
+@click.option("--asset-ids", default="", help="Comma-separated related asset IDs")
+@click.option("--list", "list_reasoning", is_flag=True, help="List reasoning for asset")
+@click.option("--prioritized", is_flag=True, help="Get prioritized assets")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_reasoning(target, db, program_id, asset, type, title, description, reasoning, confidence, priority, evidence_ids, asset_ids, list_reasoning, prioritized, output):
+    """Create and manage AI reasoning records."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if prioritized:
+        result = {"prioritized": engine.reasoning.get_prioritized_assets()}
+    elif list_reasoning and asset:
+        result = {"reasoning": engine.reasoning.get_reasoning_for_asset(asset)}
+    elif asset and reasoning:
+        ev_ids = [int(x) for x in evidence_ids.split(",") if x] if evidence_ids else None
+        ast_ids = [int(x) for x in asset_ids.split(",") if x] if asset_ids else None
+
+        if type == "hypothesis":
+            rid = engine.reasoning.create_hypothesis(
+                title=title,
+                description=description,
+                reasoning=reasoning,
+                asset_id=asset,
+                confidence=confidence,
+                priority_score=priority,
+                supporting_evidence_ids=ev_ids,
+                related_asset_ids=ast_ids,
+            )
+            result = {"reasoning_id": rid, "type": "hypothesis"}
+        elif type == "prioritization":
+            rid = engine.reasoning.create_prioritization(
+                title=title,
+                asset_id=asset,
+                reasoning=reasoning,
+                priority_score=priority,
+                supporting_evidence_ids=ev_ids,
+            )
+            result = {"reasoning_id": rid, "type": "prioritization"}
+        elif type == "context":
+            rid = engine.reasoning.create_context_summary(
+                title=title,
+                asset_id=asset,
+                reasoning=reasoning,
+                related_asset_ids=ast_ids,
+            )
+            result = {"reasoning_id": rid, "type": "context"}
+    else:
+        result = {"message": "Use --prioritized, --list with --asset, or provide --asset with --reasoning"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("note")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--asset", type=int, default=None, help="Asset ID")
+@click.option("--finding", type=int, default=None, help="Finding ID")
+@click.option("--type", default="observation", type=click.Choice(["observation", "hypothesis", "investigation", "tagging", "status_update"]))
+@click.option("--title", default="", help="Note title")
+@click.option("--body", default="", help="Note body")
+@click.option("--tags", default="", help="Comma-separated tags")
+@click.option("--status", default="open", type=click.Choice(["open", "in_progress", "resolved", "archived"]))
+@click.option("--priority", default="medium", type=click.Choice(["low", "medium", "high", "critical"]))
+@click.option("--list", "list_notes", is_flag=True, help="List notes for asset")
+@click.option("--update-status", type=int, default=None, help="Update note status by ID")
+@click.option("--new-status", default="", type=click.Choice(["open", "in_progress", "resolved", "archived"]))
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_note(target, db, program_id, asset, finding, type, title, body, tags, status, priority, list_notes, update_status, new_status, output):
+    """Manage research notes and investigation workflow."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if update_status is not None:
+        engine.research.update_note_status(update_status, new_status)
+        result = {"note_id": update_status, "status": new_status}
+    elif list_notes and asset:
+        result = {"notes": engine.research.get_notes_for_asset(asset)}
+    elif asset and body:
+        tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else []
+        note_id = engine.research.add_note(
+            note_type=type,
+            title=title,
+            body=body,
+            asset_id=asset,
+            finding_id=finding,
+            tags=tag_list,
+            status=status,
+            priority=priority,
+        )
+        result = {"note_id": note_id, "message": "Note added"}
+    else:
+        result = {"message": "Use --list with --asset, --update-status, or provide --asset with --body"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("events")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--list", "list_events", is_flag=True, help="List unprocessed events")
+@click.option("--process", type=int, default=None, help="Mark event as processed by ID")
+@click.option("--emit", is_flag=True, help="Emit new event")
+@click.option("--type", default="new_asset_discovered", help="Event type")
+@click.option("--title", default="", help="Event title")
+@click.option("--description", default="", help="Event description")
+@click.option("--asset-id", type=int, default=None, help="Asset ID")
+@click.option("--source-module", default="", help="Source module")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_events(target, db, program_id, list_events, process, emit, type, title, description, asset_id, source_module, output):
+    """Manage intelligence events and correlation triggers."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if list_events:
+        result = {"events": engine.events.get_unprocessed_events()}
+    elif process is not None:
+        engine.events.mark_processed(process)
+        result = {"event_id": process, "status": "processed"}
+    elif emit:
+        event_id = engine.events.emit_event(
+            event_type=type,
+            title=title,
+            description=description,
+            asset_id=asset_id,
+            source_module=source_module,
+        )
+        result = {"event_id": event_id, "message": "Event emitted"}
+    else:
+        result = {"message": "Use --list, --process, or --emit"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("pipeline")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--create", is_flag=True, help="Create new pipeline")
+@click.option("--name", default="", help="Pipeline name")
+@click.option("--stages", default="discovery,understanding,context,reasoning", help="Comma-separated stages")
+@click.option("--start", type=int, default=None, help="Start pipeline by ID")
+@click.option("--advance", type=int, default=None, help="Advance pipeline stage by ID")
+@click.option("--pause", type=int, default=None, help="Pause pipeline by ID")
+@click.option("--status", type=int, default=None, help="Get pipeline status by ID")
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_pipeline(target, db, program_id, create, name, stages, start, advance, pause, status, output):
+    """Manage intelligence pipelines (pause/resume/partial execution)."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    if create:
+        stage_list = [s.strip() for s in stages.split(",") if s.strip()]
+        pipeline_id = engine.pipeline.create_pipeline(name or "Intelligence Pipeline", stage_list)
+        result = {"pipeline_id": pipeline_id, "stages": stage_list}
+    elif start is not None:
+        engine.pipeline.start_pipeline(start)
+        result = {"pipeline_id": start, "status": "started"}
+    elif advance is not None:
+        engine.pipeline.advance_stage(advance)
+        result = {"pipeline_id": advance, "status": "advanced"}
+    elif pause is not None:
+        engine.pipeline.pause_pipeline(pause)
+        result = {"pipeline_id": pause, "status": "paused"}
+    elif status is not None:
+        result = engine.pipeline.get_pipeline(status) or {"error": "Pipeline not found"}
+    else:
+        result = {"message": "Use --create, --start, --advance, --pause, or --status"}
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Result saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+@intel_cli.command("summary")
+@click.argument("target")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--output", default=None, help="Output file (JSON)")
+def intel_summary(target, db, program_id, output):
+    """Get comprehensive intelligence summary for a program."""
+    database = Database(db)
+    pid = program_id or database.create_program(target)
+    engine = IntelligenceEngine(database, pid)
+
+    result = engine.get_intelligence_summary()
+
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2))
+        console.print(f"[green]Summary saved to {output}[/green]")
+    else:
+        console.print(json.dumps(result, indent=2))
+    database.close()
+
+
+# Add imports needed for intel commands
+from .platform.intel.intelligence_engine import (
+    IntelligenceEngine, KnowledgeGraph, ModuleNormalizer, IntelligenceScorer,
+    ChangeDetector, FindingCorrelator, EvidenceManager, ReasoningEngine,
+    EntityResolver, ResearchWorkflow, EventSystem, PipelineManager,
+    IntelAsset, IntelRelationship, IntelResearchNote,
+)
+from .platform.intel.intelligence import normalize_asset
 
 
 @workflow.command("report")
@@ -3479,6 +4112,7 @@ scan.add_command(workflow_crawl, name="crawl")
 scan.add_command(workflow_intelligence, name="intelligence")
 scan.add_command(workflow_takeover, name="takeover")
 scan.add_command(security_cli, name="security")
+scan.add_command(intel_cli, name="intel")
 scan.add_command(workflow_report, name="report")
 
 # Merge automation workflow commands (spec 18) into the workflow group.
@@ -3507,6 +4141,8 @@ cli.add_command(claim)
 cli.add_command(fingerprints)
 cli.add_command(engagement)
 cli.add_command(program)
+cli.add_command(team)
+cli.add_command(tenant)
 cli.add_command(intelligence)
 cli.add_command(recon)
 cli.add_command(js)
@@ -3547,7 +4183,7 @@ if __name__ == "__main__":
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
-             "program", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
+             "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference"}
     if len(sys.argv) > 1 and sys.argv[1] in known:

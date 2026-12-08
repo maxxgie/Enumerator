@@ -2063,7 +2063,311 @@ class AttackPathEdge(Base):
     order: Mapped[int] = mapped_column(Integer, default=0)
 
 
-SCHEMA_VERSION = "33"
+# =====================================================================
+# INTELLIGENCE LAYER MODELS
+# =====================================================================
+
+class Application(Base):
+    """Top-level application entity representing a complete application."""
+    __tablename__ = "intel_applications"
+    __table_args__ = (Index("ix_intelapp_program", "program_id"),
+                      UniqueConstraint("program_id", "name", name="uq_intelapp_program_name"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    root_domain: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="active")  # active, archived, decommissioned
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelAsset(Base):
+    """Unified asset model for all discovered intelligence entities."""
+    __tablename__ = "intel_assets"
+    __table_args__ = (
+        Index("ix_intelasset_program", "program_id", "asset_type"),
+        Index("ix_intelasset_value", "program_id", "value"),
+        UniqueConstraint("program_id", "asset_type", "value", name="uq_intelasset_program_type_value"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    application_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_applications.id"), nullable=True)
+    asset_type: Mapped[str] = mapped_column(String, nullable=False)  # application, domain, subdomain, host, ip, service, page, route, api_endpoint, parameter, form, js_file, certificate, header, cookie, auth_mechanism, user_role, technology, finding, evidence
+    value: Mapped[str] = mapped_column(String, nullable=False)
+    normalized_value: Mapped[str] = mapped_column(String, nullable=False)
+    label: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    criticality: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String, default="active")  # active, changed, removed, historical
+    source_module: Mapped[str] = mapped_column(String, default="")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelRelationship(Base):
+    """Graph-based relationships between intelligence assets."""
+    __tablename__ = "intel_relationships"
+    __table_args__ = (
+        Index("ix_intelrel_program", "program_id"),
+        Index("ix_intelrel_src", "src_asset_id"),
+        Index("ix_intelrel_dst", "dst_asset_id"),
+        Index("ix_intelrel_type", "relationship_type"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    src_asset_id: Mapped[int] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=False)
+    dst_asset_id: Mapped[int] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=False)
+    relationship_type: Mapped[str] = mapped_column(String, nullable=False)  # contains, exposes, discovered_from, requires, influences, references, uses, communicates_with, changed_from, resolves_to, hosted_by, cname, related
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    source_module: Mapped[str] = mapped_column(String, default="")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelRecord(Base):
+    """Normalized module output records feeding the intelligence engine."""
+    __tablename__ = "intel_records"
+    __table_args__ = (
+        Index("ix_intelrec_program", "program_id"),
+        Index("ix_intelrec_module", "source_module"),
+        Index("ix_intelrec_asset", "asset_id"),
+        Index("ix_intelrec_type", "record_type"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    source_module: Mapped[str] = mapped_column(String, nullable=False)
+    record_type: Mapped[str] = mapped_column(String, nullable=False)  # discovery, analysis, evidence, finding, hypothesis
+    title: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    evidence_refs: Mapped[str] = mapped_column(Text, default="[]")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelSnapshot(Base):
+    """Historical snapshots for scan comparison and change tracking."""
+    __tablename__ = "intel_snapshots"
+    __table_args__ = (
+        Index("ix_intelsnap_program", "program_id"),
+        Index("ix_intelsnap_run", "scan_id"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    scan_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("scans.id"), nullable=True)
+    name: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    asset_count: Mapped[int] = mapped_column(Integer, default=0)
+    relationship_count: Mapped[int] = mapped_column(Integer, default=0)
+    finding_count: Mapped[int] = mapped_column(Integer, default=0)
+    data_hash: Mapped[str] = mapped_column(String, default="")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelChange(Base):
+    """Tracked changes between intelligence snapshots."""
+    __tablename__ = "intel_changes"
+    __table_args__ = (
+        Index("ix_intelchange_program", "program_id"),
+        Index("ix_intelchange_snapshot", "snapshot_id"),
+        Index("ix_intelchange_asset", "asset_id"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    snapshot_id: Mapped[int] = mapped_column(Integer, ForeignKey("intel_snapshots.id"), nullable=False)
+    previous_snapshot_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_snapshots.id"), nullable=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    change_type: Mapped[str] = mapped_column(String, nullable=False)  # new_asset, removed_asset, changed_asset, new_relationship, removed_relationship, new_finding, resolved_finding, changed_technology, changed_endpoint, changed_auth
+    asset_value: Mapped[str] = mapped_column(String, default="")
+    old_value: Mapped[str] = mapped_column(Text, default="")
+    new_value: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class FindingCorrelation(Base):
+    """Finding deduplication, grouping, and correlation."""
+    __table_args__ = (
+        Index("ix_findcorr_program", "program_id"),
+        Index("ix_findcorr_finding", "finding_id"),
+        Index("ix_findcorr_group", "correlation_group"),
+    )
+    __tablename__ = "finding_correlations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    finding_id: Mapped[int] = mapped_column(Integer, ForeignKey("findings.id"), nullable=False)
+    correlation_group: Mapped[str] = mapped_column(String, default="")
+    deduplication_key: Mapped[str] = mapped_column(String, default="")
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    related_finding_ids: Mapped[str] = mapped_column(Text, default="[]")
+    validation_state: Mapped[str] = mapped_column(String, default="pending")  # pending, confirmed, false_positive, duplicate
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EvidenceRecord(Base):
+    """Evidence management linked to assets, findings, and reasoning."""
+    __tablename__ = "evidence_records"
+    __table_args__ = (
+        Index("ix_evidrec_program", "program_id"),
+        Index("ix_evidrec_asset", "asset_id"),
+        Index("ix_evidrec_finding", "finding_id"),
+        Index("ix_evidrec_reasoning", "reasoning_id"),
+        Index("ix_evidrec_type", "evidence_type"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    finding_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("findings.id"), nullable=True)
+    reasoning_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("reasoning_records.id"), nullable=True)
+    evidence_type: Mapped[str] = mapped_column(String, nullable=False)  # http_response, header, metadata, screenshot, source_reference, discovery_timestamp, module_output
+    title: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    content: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String, default="")
+    source_module: Mapped[str] = mapped_column(String, default="")
+    source_url: Mapped[str] = mapped_column(String, default="")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ReasoningRecord(Base):
+    """AI reasoning, hypotheses, prioritization, and context building."""
+    __tablename__ = "reasoning_records"
+    __table_args__ = (
+        Index("ix_reason_program", "program_id"),
+        Index("ix_reason_type", "reasoning_type"),
+        Index("ix_reason_asset", "asset_id"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    reasoning_type: Mapped[str] = mapped_column(String, nullable=False)  # hypothesis, prioritization, context_summary, pattern_identification, investigation_priority, application_understanding
+    title: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    reasoning: Mapped[str] = mapped_column(Text, default="")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    priority_score: Mapped[int] = mapped_column(Integer, default=0)
+    supporting_evidence_ids: Mapped[str] = mapped_column(Text, default="[]")
+    related_asset_ids: Mapped[str] = mapped_column(Text, default="[]")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EntityResolution(Base):
+    """Normalized entity resolution for URLs, domains, paths, parameters, technologies."""
+    __tablename__ = "entity_resolutions"
+    __table_args__ = (
+        Index("ix_entity_program", "program_id"),
+        Index("ix_entity_type", "entity_type"),
+        Index("ix_entity_value", "normalized_value"),
+        UniqueConstraint("program_id", "entity_type", "normalized_value", name="uq_entity_program_type_value"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String, nullable=False)  # url, domain, path, parameter, technology, ip, header, cookie
+    original_value: Mapped[str] = mapped_column(String, nullable=False)
+    normalized_value: Mapped[str] = mapped_column(String, nullable=False)
+    canonical_asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    aliases: Mapped[str] = mapped_column(Text, default="[]")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelResearchNote(Base):
+    """Human researcher workflow support: notes, investigation history, custom tagging."""
+    __tablename__ = "intel_research_notes"
+    __table_args__ = (
+        Index("ix_resnote_program", "program_id"),
+        Index("ix_resnote_asset", "asset_id"),
+        Index("ix_resnote_finding", "finding_id"),
+        Index("ix_resnote_user", "user_id"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id"), nullable=True)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    finding_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("findings.id"), nullable=True)
+    reasoning_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("reasoning_records.id"), nullable=True)
+    note_type: Mapped[str] = mapped_column(String, default="observation")  # observation, hypothesis, investigation, tagging, status_update
+    title: Mapped[str] = mapped_column(String, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String, default="open")  # open, in_progress, resolved, archived
+    priority: Mapped[str] = mapped_column(String, default="medium")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelEvent(Base):
+    """Intelligence event system for correlation engine and workflow triggers."""
+    __tablename__ = "intel_events"
+    __table_args__ = (
+        Index("ix_intelev_program", "program_id"),
+        Index("ix_intelev_type", "event_type"),
+        Index("ix_intelev_asset", "asset_id"),
+        Index("ix_intelev_timestamp", "created_at"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    event_type: Mapped[str] = mapped_column(String, nullable=False)  # new_asset_discovered, asset_changed, technology_changed, new_endpoint, new_auth_boundary, new_relationship, finding_created, snapshot_completed, module_completed
+    title: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    source_module: Mapped[str] = mapped_column(String, default="")
+    related_asset_ids: Mapped[str] = mapped_column(Text, default="[]")
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    possible_impact: Mapped[str] = mapped_column(String, default="")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    processed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class IntelPipeline(Base):
+    """Unified intelligence pipeline state for pause/resume/partial execution."""
+    __tablename__ = "intel_pipelines"
+    __table_args__ = (Index("ix_intelpipe_program", "program_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="pending")  # pending, running, paused, completed, failed
+    current_stage: Mapped[str] = mapped_column(String, default="")  # discovery, understanding, context, reasoning
+    completed_stages: Mapped[str] = mapped_column(Text, default="[]")
+    pending_stages: Mapped[str] = mapped_column(Text, default="[]")
+    stage_data: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(Text, default="")
+    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+SCHEMA_VERSION = "34"
 
 
 class Database:

@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from ..core.db import Database
 from ..core.hostname import valid_hostname
 from ..platform.intel import IntelStore
+from ..platform.intel.intelligence_engine import IntelligenceEngine
 from .engine import ModuleSpec, WorkflowContext
 
 
@@ -34,7 +35,16 @@ async def recon(ctx: WorkflowContext) -> dict:
         raise ValueError("scope is required for reconnaissance")
     engine = ReconEngine(db=db, program_id=pid, scope=ctx.scope,
                          cfg=ctx.cfg_dict)
-    return await engine.run(root, ctx.cfg_dict.get("recon_mode", "passive"))
+    result = await engine.run(root, ctx.cfg_dict.get("recon_mode", "passive"))
+    
+    # Ingest recon results into intelligence engine
+    from ..platform.intel.intelligence_engine import IntelligenceEngine
+    intel = IntelligenceEngine(db, pid)
+    targets = _targets(db, pid)
+    for t in targets:
+        intel.normalizer.normalize_dns_discovery(t["value"], [], source="recon")
+    
+    return result
 
 
 async def crawl(ctx: WorkflowContext) -> dict:
@@ -54,6 +64,15 @@ async def crawl(ctx: WorkflowContext) -> dict:
         pages += res["pages"]
         js += res["js_files"]
         jobs += 1
+    
+    # Ingest crawl results into intelligence engine
+    from ..platform.intel.intelligence_engine import IntelligenceEngine
+    intel = IntelligenceEngine(db, pid)
+    for target in _targets(db, pid):
+        intel.normalizer.normalize_crawl_result(target["value"], {
+            "pages": pages, "js_files": js, "jobs": jobs
+        }, source="crawler")
+    
     return {"pages": pages, "js_files": js, "jobs": jobs,
             "urls": len(db.list_crawl_urls(pid))}
 
@@ -70,6 +89,16 @@ async def network(ctx: WorkflowContext) -> dict:
     for target in targets:
         await engine.collect(target["value"])
         collected += 1
+    
+    # Ingest network data into intelligence engine
+    from ..platform.intel.intelligence_engine import IntelligenceEngine
+    intel = IntelligenceEngine(db, pid)
+    for target in targets:
+        intel.normalizer.normalize_network_scan(target["value"], {
+            "assets": len(db.list_network_assets(pid)),
+            "ports": len(db.list_port_observations(pid))
+        }, source="network")
+    
     return {"assets": len(db.list_network_assets(pid)),
             "ports": len(db.list_port_observations(pid)),
             "collected": collected}
@@ -154,15 +183,30 @@ async def web(ctx: WorkflowContext) -> dict:
 
 async def intelligence(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
-    if db.list_scores(pid) and not ctx.force:
-        return {"skipped": True, "scores": len(db.list_scores(pid)),
-                "reason": "scores exist"}
-    store = IntelStore.for_program(db, pid)
+    engine = IntelligenceEngine(db, pid)
+    
+    # Ingest recon data into intelligence layer
     targets = _targets(db, pid)
     for t in targets:
-        store.score(t["value"])
-    return {"scored": len(targets), "graph": store.graph(),
-            "changes": store.diff_assets()}
+        engine.normalizer.normalize_dns_discovery(t["value"], [], source="recon")
+        engine.normalizer.normalize_http_response(t["value"], {}, source="http")
+        engine.normalizer.normalize_technology(t["value"], {}, source="tech_detector")
+    
+    # Score all assets
+    scores = engine.scorer.score_all_assets()
+    
+    # Create snapshot
+    snapshot_id = engine.change_detector.create_snapshot(
+        label=f"intelligence-run-{_now()}",
+        description="Intelligence workflow run"
+    )
+    
+    return {
+        "scored": len(scores),
+        "graph": engine.graph.export("json"),
+        "changes": engine.change_detector.get_changes(snapshot_id),
+        "summary": engine.get_intelligence_summary()
+    }
 
 
 def _record_from_target(db: Database, target: dict) -> dict:
@@ -322,6 +366,17 @@ async def api_discover(ctx: WorkflowContext) -> dict:
     from ..platform.vuln import ApiTestingEngine
     engine = ApiTestingEngine.for_program(db, pid, ctx.cfg_dict)
     out = engine.discover()
+    
+    # Ingest API endpoints into intelligence engine
+    from ..platform.intel.intelligence_engine import IntelligenceEngine
+    intel = IntelligenceEngine(db, pid)
+    if isinstance(out, dict) and "endpoints" in out:
+        for ep in out["endpoints"]:
+            intel.normalizer.normalize_api_endpoint(ep.get("host", ""), ep, source="api_discovery")
+    elif isinstance(out, list):
+        for ep in out:
+            intel.normalizer.normalize_api_endpoint(ep.get("host", ""), ep, source="api_discovery")
+    
     if isinstance(out, dict):
         return out
     return {"discovered": len(out or [])}
@@ -343,7 +398,15 @@ async def http_analyze(ctx: WorkflowContext) -> dict:
         return {"skipped": True, "reason": "no crawl jobs"}
     from ..platform.recon import HttpAnalysisEngine
     engine = HttpAnalysisEngine.for_program(db, pid, ctx.cfg_dict)
-    return engine.run(int(jobs[0]["id"]))
+    result = engine.run(int(jobs[0]["id"]))
+    
+    # Ingest HTTP observations into intelligence engine
+    from ..platform.intel.intelligence_engine import IntelligenceEngine
+    intel = IntelligenceEngine(db, pid)
+    for target in _targets(db, pid):
+        intel.normalizer.normalize_http_response(target["value"], result, source="http")
+    
+    return result
 
 
 async def js_analyze(ctx: WorkflowContext) -> dict:
@@ -354,7 +417,15 @@ async def js_analyze(ctx: WorkflowContext) -> dict:
         return {"skipped": True, "reason": "no crawl jobs"}
     from ..platform.intel import JsAnalyzer
     engine = JsAnalyzer.for_program(db, pid, ctx.cfg_dict)
-    return engine.run(int(jobs[0]["id"]))
+    result = engine.run(int(jobs[0]["id"]))
+    
+    # Ingest JS analysis into intelligence engine
+    from ..platform.intel.intelligence_engine import IntelligenceEngine
+    intel = IntelligenceEngine(db, pid)
+    for target in _targets(db, pid):
+        intel.normalizer.normalize_js_analysis(target["value"], result, source="js_analyzer")
+    
+    return result
 
 
 async def auth_analyze(ctx: WorkflowContext) -> dict:

@@ -15,6 +15,7 @@ from ...core.audit import AuditLog
 from ...core.crypto_store import load_key
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ..auth.session_manager import SessionManager
 from ..crawl.canonical import canonicalize, has_query, is_api
 from ..crawl.priority import priority_for
 from ..recon.web_intel import JS_ENDPOINT_RE, LIB_RE, SECRET_PATTERNS
@@ -59,6 +60,7 @@ class CrawlEngine:
     scope: ProgramScope
     cfg: dict = field(default_factory=dict)
     transport: httpx.AsyncBaseTransport | None = None
+    session_manager: SessionManager | None = field(default=None, repr=False)
 
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
@@ -66,6 +68,11 @@ class CrawlEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    scope=ProgramScope.from_rules(db.list_scope_rules(program_id)),
                    transport=transport)
+
+    def with_session_manager(self, session_manager: SessionManager) -> CrawlEngine:
+        """Attach a SessionManager for authenticated crawling."""
+        self.session_manager = session_manager
+        return self
 
     def _in_scope(self, url: str) -> bool:
         host = urlparse(url).hostname or ""
@@ -86,6 +93,7 @@ class CrawlEngine:
             return None
 
     async def crawl(self, seed: str, auth_profile: str | None = None,
+                    auth_profile_id: int | None = None,
                     job_id: int | None = None, max_pages: int | None = None,
                     max_depth: int | None = None,
                     respect_robots: bool | None = None,
@@ -106,16 +114,34 @@ class CrawlEngine:
         timeout = float(self.cfg.get("crawl_timeout", 15.0))
         concurrency = int(self.cfg.get("crawl_concurrency", 10))
         if job_id is None:
+            auth_info = auth_profile
+            if auth_profile_id is not None:
+                auth_info = f"robust:{auth_profile_id}"
             job_id = self.db.create_crawl_job(
                 self.program_id, seed_url,
                 {"max_pages": max_pages, "max_depth": max_depth,
                  "respect_robots": respect, "render_js": render,
-                 "auth_profile": auth_profile})
+                 "auth_profile": auth_info})
         self.db.update_crawl_job(job_id, "running")
 
         cookies: dict[str, str] = {}
         storage_state: dict | None = None
-        if auth_profile:
+        client: httpx.AsyncClient | None = None
+
+        # Use new SessionManager for robust auth profiles
+        if auth_profile_id is not None and self.session_manager is not None:
+            # Ensure valid session
+            valid = await self.session_manager.ensure_valid_session(auth_profile_id)
+            if not valid:
+                # Try to login
+                valid = await self.session_manager.login(auth_profile_id)
+            if not valid:
+                raise ValueError(f"Failed to establish session for auth profile {auth_profile_id}")
+
+            # Create authenticated client
+            client = await self.session_manager.create_client(auth_profile_id, timeout=timeout)
+        elif auth_profile:
+            # Legacy auth profile support
             session = self.db.get_crawl_session(self.program_id, auth_profile)
             if session is None:
                 raise ValueError(f"unknown crawl auth profile: {auth_profile}")
@@ -131,6 +157,12 @@ class CrawlEngine:
         robots = RobotsRules()
         sitemap_seeds: list[str] = []
         if respect:
+            if client is None:
+                client = httpx.AsyncClient(
+                    timeout=timeout, follow_redirects=True, cookies=cookies,
+                    headers={"User-Agent": self.cfg.get("user_agent",
+                                                    "takeover-scanner/0.5")},
+                    transport=self.transport)
             response = await self._get_raw_client(timeout, cookies, storage_state,
                                                   urljoin(seed_url, "/robots.txt"))
             if response is not None and response.status_code == 200:
@@ -168,11 +200,14 @@ class CrawlEngine:
         for sitemap in sitemap_seeds:
             for loc in await self._sitemap_urls(sitemap):
                 await enqueue(loc, 0, "sitemap")
-        client = httpx.AsyncClient(
-            timeout=timeout, follow_redirects=True, cookies=cookies,
-            headers={"User-Agent": self.cfg.get("user_agent",
+
+        if client is None:
+            client = httpx.AsyncClient(
+                timeout=timeout, follow_redirects=True, cookies=cookies,
+                headers={"User-Agent": self.cfg.get("user_agent",
                                                 "takeover-scanner/0.5")},
-            transport=self.transport)
+                transport=self.transport)
+
         semaphore = asyncio.Semaphore(concurrency)
 
         async def worker() -> None:

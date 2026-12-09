@@ -100,6 +100,26 @@ class FindingIn(BaseModel):
     validation: dict = Field(default_factory=dict)
 
 
+class AuthProfileIn(BaseModel):
+    name: str
+    auth_type: str = "cookie"
+    credentials: dict
+    refresh_url: str | None = None
+    refresh_method: str = "POST"
+    refresh_body: dict | None = None
+    refresh_headers: dict | None = None
+
+
+class AuthProfileUpdate(BaseModel):
+    name: str | None = None
+    credentials: dict | None = None
+    is_active: bool | None = None
+    refresh_url: str | None = None
+    refresh_method: str | None = None
+    refresh_body: dict | None = None
+    refresh_headers: dict | None = None
+
+
 class WorkflowRunIn(BaseModel):
     program_id: int
     root: str
@@ -1332,6 +1352,86 @@ def create_app(db: Database, auth, audit=None,
                        {"user_id": body.user_id, "role": body.role})
         return {"id": mid}
 
+    # ---- auth profile endpoints ----
+    @app.get("/auth/profiles")
+    def auth_profiles_list(program_id: int = Query(...), user=Depends(require_key)):
+        return {"profiles": db.list_auth_profiles(program_id)}
+
+    @app.get("/auth/profiles/{profile_id}")
+    def auth_profile_get(program_id: int, profile_id: int, user=Depends(require_key)):
+        profile = db.get_auth_profile(program_id, profile_id)
+        if not profile:
+            raise HTTPException(status_code=404, detail="Profile not found")
+        return profile
+
+    @app.post("/auth/profiles", status_code=201)
+    def auth_profile_create(program_id: int, body: AuthProfileIn,
+                            user=Depends(require_perm("scan:run"))):
+        import json
+        profile_id = db.create_auth_profile(
+            program_id=program_id,
+            name=body.name,
+            auth_type=body.auth_type,
+            credentials=body.credentials,
+            refresh_url=body.refresh_url,
+            refresh_method=body.refresh_method,
+            refresh_body=body.refresh_body,
+            refresh_headers=body.refresh_headers,
+        )
+        return {"id": profile_id}
+
+    @app.patch("/auth/profiles/{profile_id}")
+    def auth_profile_update(program_id: int, profile_id: int, body: AuthProfileUpdate,
+                            user=Depends(require_perm("scan:run"))):
+        updates = body.model_dump(exclude_unset=True)
+        if "credentials" in updates:
+            updates["credentials"] = updates["credentials"]
+        ok = db.update_auth_profile(program_id, profile_id, **updates)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Profile not found")
+        return {"updated": True}
+
+    @app.delete("/auth/profiles/{profile_id}")
+    def auth_profile_delete(program_id: int, profile_id: int,
+                            user=Depends(require_perm("scan:run"))):
+        ok = db.delete_auth_profile(program_id, profile_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Profile not found")
+        return {"deleted": True}
+
+    @app.post("/auth/test-login")
+    async def auth_test_login(program_id: int = Query(...),
+                              profile_id: int = Query(...),
+                              url: str = Query(...),
+                              user=Depends(require_perm("scan:run"))):
+        from ...platform.auth.session_manager import create_session_manager
+        session_mgr = create_session_manager(db, program_id)
+        result = await session_mgr.test_login(profile_id, url)
+        return result
+
+    @app.get("/auth/sessions")
+    def auth_sessions_list(program_id: int = Query(...), user=Depends(require_key)):
+        from ...platform.auth.session_manager import create_session_manager
+        session_mgr = create_session_manager(db, program_id)
+        return {"sessions": session_mgr.list_sessions()}
+
+    @app.post("/auth/sessions/{session_id}/refresh")
+    async def auth_session_refresh(program_id: int, session_id: int,
+                                   user=Depends(require_perm("scan:run"))):
+        from ...platform.auth.session_manager import create_session_manager
+        session_mgr = create_session_manager(db, program_id)
+        result = await session_mgr.refresh_session(session_id)
+        return result
+
+    @app.post("/auth/sessions/{session_id}/verify")
+    async def auth_session_verify(program_id: int, session_id: int,
+                                  user=Depends(require_perm("scan:run"))):
+        from ...platform.auth.session_manager import create_session_manager
+        session_mgr = create_session_manager(db, program_id)
+        result = await session_mgr.verify_session(session_id)
+        return result
+
+    # ---- intelligence endpoints ----
     @app.get("/intelligence/records")
     def intelligence_records(program_id: int = Query(...),
                              kind: str | None = Query(default=None),
@@ -1687,6 +1787,14 @@ def create_app(db: Database, auth, audit=None,
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
         return engine.memory.compare_with_previous(current_snapshot_id or 0, previous_snapshot_id)
+
+    @app.get("/intelligence/memory/compare-programs")
+    def intelligence_compare_programs(program_id: int = Query(...),
+                                       other_program_id: int = Query(...),
+                                       user=Depends(require_key)):
+        from ..intel.intelligence_engine import IntelligenceEngine
+        engine = IntelligenceEngine(db, program_id)
+        return engine.memory.compare_programs(other_program_id)
 
     @app.get("/intelligence/report")
     def intelligence_full_report(program_id: int = Query(...),

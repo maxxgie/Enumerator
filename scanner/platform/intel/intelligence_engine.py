@@ -2341,6 +2341,33 @@ class ReasoningEngine:
                 for r in records
             ]
 
+    def get_reasoning(self, finding_id: int | None = None, asset_id: int | None = None) -> list[dict]:
+        """Get all reasoning records, optionally filtered by asset."""
+        with self.db.session_factory() as session:
+            query = session.query(ReasoningRecord).filter(
+                ReasoningRecord.program_id == self.program_id
+            )
+            if asset_id is not None:
+                query = query.filter(ReasoningRecord.asset_id == asset_id)
+            records = query.all()
+            return [
+                {
+                    "id": r.id,
+                    "type": r.reasoning_type,
+                    "title": r.title,
+                    "description": r.description,
+                    "reasoning": r.reasoning,
+                    "confidence": r.confidence,
+                    "priority_score": r.priority_score,
+                    "supporting_evidence_ids": json.loads(r.supporting_evidence_ids) if r.supporting_evidence_ids else [],
+                    "related_asset_ids": json.loads(r.related_asset_ids) if r.related_asset_ids else [],
+                    "tags": json.loads(r.tags) if r.tags else [],
+                    "metadata": json.loads(r.metadata) if r.metadata else {},
+                    "created_at": r.created_at,
+                }
+                for r in records
+            ]
+
     def get_prioritized_assets(self, limit: int = 20) -> list[dict]:
         """Get assets prioritized by reasoning."""
         with self.db.session_factory() as session:
@@ -4612,6 +4639,90 @@ class IntelligenceMemory:
             "previous_snapshot_id": previous_snapshot_id,
             "current_snapshot_id": current_snapshot_id
         }
+
+    def compare_programs(self, other_program_id: int) -> dict:
+        """Compare intelligence data across two programs."""
+        with self.db.session_factory() as session:
+            # Get assets from both programs
+            my_assets = session.query(IntelAsset).filter(
+                IntelAsset.program_id == self.program_id
+            ).all()
+            
+            other_assets = session.query(IntelAsset).filter(
+                IntelAsset.program_id == other_program_id
+            ).all()
+            
+            my_normalized = {normalize_asset(a.value): a for a in my_assets}
+            other_normalized = {normalize_asset(a.value): a for a in other_assets}
+            
+            all_keys = set(my_normalized.keys()) | set(other_normalized.keys())
+            
+            common = []
+            only_in_self = []
+            only_in_other = []
+            
+            for key in all_keys:
+                in_self = key in my_normalized
+                in_other = key in other_normalized
+                if in_self and in_other:
+                    common.append({
+                        "normalized_value": key,
+                        "self_asset": my_normalized[key].asset_type,
+                        "other_asset": other_normalized[key].asset_type,
+                        "self_confidence": my_normalized[key].confidence,
+                        "other_confidence": other_normalized[key].confidence,
+                    })
+                elif in_self:
+                    only_in_self.append({
+                        "normalized_value": key,
+                        "asset_type": my_normalized[key].asset_type,
+                        "confidence": my_normalized[key].confidence,
+                    })
+                else:
+                    only_in_other.append({
+                        "normalized_value": key,
+                        "asset_type": other_normalized[key].asset_type,
+                        "confidence": other_normalized[key].confidence,
+                    })
+            
+            # Get findings comparison
+            from scanner.core.db import Finding
+            my_findings = session.query(Finding).filter(Finding.program_id == self.program_id).all()
+            other_findings = session.query(Finding).filter(Finding.program_id == other_program_id).all()
+            
+            return {
+                "program_a": self.program_id,
+                "program_b": other_program_id,
+                "assets": {
+                    "common_count": len(common),
+                    "only_in_a_count": len(only_in_self),
+                    "only_in_b_count": len(only_in_other),
+                    "common": common[:50],
+                    "only_in_a": only_in_self[:50],
+                    "only_in_b": only_in_other[:50],
+                },
+                "findings": {
+                    "program_a_count": len(my_findings),
+                    "program_b_count": len(other_findings),
+                    "program_a_severity": self._severity_counts(my_findings),
+                    "program_b_severity": self._severity_counts(other_findings),
+                },
+                "summary": {
+                    "overlap_percentage": round(len(common) / max(len(all_keys), 1) * 100, 1),
+                    "unique_to_a": len(only_in_self),
+                    "unique_to_b": len(only_in_other),
+                }
+            }
+
+    def _severity_counts(self, findings) -> dict:
+        counts = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        for f in findings:
+            sev = f.severity.lower() if f.severity else "info"
+            if sev in counts:
+                counts[sev] += 1
+            else:
+                counts["info"] += 1
+        return counts
     
     def _get_snapshot_changes(self, from_snapshot: int, to_snapshot: int) -> list[dict]:
         """Get changes between two snapshots."""
@@ -5317,3 +5428,105 @@ class IntelligenceEngine:
     def export(self, format: str = "json") -> dict:
         """Export intelligence data in specified format."""
         return self.graph.export(format)
+
+    def export_bundle(self, include_evidence: bool = True, include_reasoning: bool = True) -> dict:
+        """Export complete intelligence bundle for a program."""
+        summary = self.get_intelligence_summary()
+        graph = self.graph.export("json")
+        
+        bundle = {
+            "program_id": self.program_id,
+            "exported_at": _now(),
+            "version": "1.0",
+            "summary": summary,
+            "graph": graph,
+        }
+        
+        if include_evidence:
+            bundle["evidence"] = self.evidence.search_evidence(query="", limit=1000)
+            
+        if include_reasoning:
+            bundle["reasoning"] = self.reasoning.get_reasoning()
+            
+        # Include knowledge base entries
+        with self.db.session_factory() as session:
+            from scanner.core.db import IntelRecord
+            kb_entries = session.query(IntelRecord).filter(
+                IntelRecord.program_id == self.program_id
+            ).all()
+            bundle["knowledge_base"] = [
+                {
+                    "id": e.id,
+                    "category": e.category,
+                    "name": e.name,
+                    "description": e.description,
+                    "confidence": e.confidence,
+                    "source_module": e.source_module,
+                    "metadata": json.loads(e.metadata) if e.metadata else {},
+                    "created_at": e.created_at,
+                }
+                for e in kb_entries
+            ]
+            
+        # Include research notes
+        with self.db.session_factory() as session:
+            from scanner.core.db import IntelResearchNote
+            notes = session.query(IntelResearchNote).filter(
+                IntelResearchNote.program_id == self.program_id
+            ).all()
+            bundle["research_notes"] = [
+                {
+                    "id": n.id,
+                    "type": n.note_type,
+                    "title": n.title,
+                    "content": n.content,
+                    "status": n.status,
+                    "priority": n.priority,
+                    "evidence_ids": json.loads(n.evidence_ids) if n.evidence_ids else [],
+                    "reasoning_ids": json.loads(n.reasoning_ids) if n.reasoning_ids else [],
+                    "created_at": n.created_at,
+                }
+                for n in notes
+            ]
+            
+        return bundle
+
+    def import_bundle(self, bundle: dict) -> dict:
+        """Import intelligence bundle into program."""
+        imported = {"assets": 0, "relationships": 0, "evidence": 0, "reasoning": 0, "notes": 0}
+        
+        # Import graph
+        if "graph" in bundle:
+            for node in bundle["graph"].get("nodes", []):
+                self.graph.add_asset(
+                    asset_type=node.get("type", ""),
+                    value=node.get("value", ""),
+                    label=node.get("label", ""),
+                    criticality=node.get("criticality", 0),
+                    source_module="import",
+                    confidence=node.get("confidence", 50),
+                )
+                imported["assets"] += 1
+                
+            for edge in bundle["graph"].get("edges", []):
+                # Find assets by value
+                with self.db.session_factory() as session:
+                    src = session.query(IntelAsset).filter(
+                        IntelAsset.program_id == self.program_id,
+                        IntelAsset.normalized_value == normalize_asset(edge["source"])
+                    ).first()
+                    dst = session.query(IntelAsset).filter(
+                        IntelAsset.program_id == self.program_id,
+                        IntelAsset.normalized_value == normalize_asset(edge["target"])
+                    ).first()
+                    if src and dst:
+                        self.graph.add_relationship(
+                            src_asset_id=src.id,
+                            dst_asset_id=dst.id,
+                            relationship_type=edge.get("relation", "related"),
+                            confidence=edge.get("confidence", 50),
+                            source_module="import",
+                        )
+                        imported["relationships"] += 1
+                        
+        return imported

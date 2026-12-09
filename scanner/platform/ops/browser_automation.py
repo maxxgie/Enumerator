@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from ...core.audit import AuditLog
 from ...core.db import Database
@@ -99,15 +99,24 @@ class PlaywrightDriver(BrowserDriver):
     """Default driver backed by Playwright (lazy import; headless Chromium)."""
 
     def __init__(self, headless: bool = True, timeout_ms: int = 30000,
-                 slow_mo: int = 0):
+                 slow_mo: int = 0, storage_state: dict | None = None):
         from playwright.sync_api import sync_playwright
         self._pw = sync_playwright().start()
         self._browser = self._pw.chromium.launch(headless=headless,
                                                  slow_mo=slow_mo)
-        self._context = self._browser.new_context(ignore_https_errors=True)
+        ctx_kwargs: dict = {"ignore_https_errors": True}
+        if storage_state:
+            ctx_kwargs["storage_state"] = storage_state
+        self._context = self._browser.new_context(**ctx_kwargs)
         self._page = self._context.new_page()
         self._page.set_default_timeout(timeout_ms)
         self._last: dict = {}
+        self.requests: list[dict] = []
+        self._page.on("request", lambda r: self.requests.append(
+            {"url": r.url, "method": r.method,
+             "resource_type": r.resource_type,
+             "headers": {k: v for k, v in r.headers.items()
+                         if k.lower() not in ("cookie", "authorization")}}))
 
     def navigate(self, url: str) -> dict:
         resp = self._page.goto(url, wait_until="domcontentloaded")
@@ -239,11 +248,12 @@ class BrowserAutomationEngine:
 
     # ---- execution ---------------------------------------------------------
 
-    def _default_driver(self) -> BrowserDriver:
+    def _default_driver(self, storage_state: dict | None = None) -> BrowserDriver:
         return PlaywrightDriver(
             headless=bool(self._conf("headless", True)),
             timeout_ms=int(self._conf("timeout_ms", 30000)),
-            slow_mo=int(self._conf("slow_mo", 0)))
+            slow_mo=int(self._conf("slow_mo", 0)),
+            storage_state=storage_state)
 
     def _resolve_secret(self, handle: str, secrets: dict | None) -> str:
         if secrets and handle in secrets:
@@ -363,6 +373,87 @@ class BrowserAutomationEngine:
                 "events": len(events),
                 "screenshots": sum(1 for e in events
                                    if e["kind"] == "screenshot")}
+
+    def authenticated_crawl(self, seed_url: str, identity_name: str | None = None,
+                            profile_id: int | None = None, max_pages: int = 25,
+                            driver: BrowserDriver | None = None) -> dict:
+        """Crawl behind login: resolve identity (storage state + cookies),
+        follow same-host links, and persist every rendered XHR/fetch/WS/
+        GraphQL request as an endpoint so downstream engines can test the
+        authenticated surface. Returns crawl stats."""
+        from ...platform.auth.identity import IdentityPool
+
+        self._guard_url(seed_url)
+        pool = IdentityPool(self.db, self.program_id)
+        identity = None
+        if identity_name:
+            identity = pool.get(identity_name)
+            if identity is None:
+                raise ValueError(f"unknown identity: {identity_name}")
+        elif profile_id is not None:
+            identity = pool.get_by_id(int(profile_id))
+        storage_state = None
+        if identity is not None:
+            import asyncio as _asyncio
+            try:
+                _asyncio.run(pool.ensure_session(identity))
+            except RuntimeError:
+                pass  # already in an event loop; cookies/state still usable
+            storage_state = identity.storage_state_for_browser()
+        owns_driver = driver is None
+        driver = driver or self._default_driver(storage_state=storage_state)
+        run_id = self.db.create_browser_run(
+            int(self.new_session(profile_id)["id"]), None, "running")
+        seen: set[str] = set()
+        queue: list[str] = [seed_url]
+        pages = requests_seen = endpoints = 0
+        host = urlsplit(seed_url).hostname or ""
+        try:
+            while queue and pages < max_pages:
+                url = queue.pop(0)
+                if url in seen:
+                    continue
+                seen.add(url)
+                try:
+                    self._guard_url(url)
+                except Exception:
+                    continue
+                before = len(getattr(driver, "requests", []) or [])
+                try:
+                    driver.navigate(url)
+                except Exception:
+                    continue
+                pages += 1
+                reqs = (getattr(driver, "requests", []) or [])[before:]
+                requests_seen += len(reqs)
+                for req in reqs:
+                    rurl = req.get("url") or ""
+                    if not rurl or (urlsplit(rurl).hostname or "") != host:
+                        continue
+                    parsed = urlsplit(rurl)
+                    self.db.add_endpoint(
+                        self.program_id, req.get("method", "GET"), parsed.path,
+                        [], "unknown", [], "authenticated-browser-crawl", None)
+                    endpoints += 1
+                dom = ""
+                try:
+                    dom = driver.dom() or ""
+                except Exception:
+                    pass
+                for href in re.findall(r'href=["\']([^"\']+)["\']', dom)[:100]:
+                    nxt = urljoin(url, href)
+                    if nxt not in seen and (urlsplit(nxt).hostname or "") == host:
+                        queue.append(nxt)
+        finally:
+            if owns_driver:
+                try:
+                    driver.close()
+                except Exception:
+                    pass
+            self.db.finish_browser_run(run_id, "completed")
+        return {"run_id": run_id, "pages": pages, "requests": requests_seen,
+                "endpoints": endpoints,
+                "identity": identity.name if identity else None}
 
     def _save_screenshot(self, driver: BrowserDriver, shots_dir: Path,
                          index: int) -> dict | None:

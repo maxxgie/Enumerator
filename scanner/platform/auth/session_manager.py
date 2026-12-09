@@ -93,6 +93,7 @@ class SessionManager:
         profile_id: int,
         timeout: Optional[float] = None,
         extra_headers: Optional[dict[str, str]] = None,
+        transport=None,
     ) -> httpx.AsyncClient:
         """Create an httpx client with session authentication applied."""
         session = self.get_session(profile_id)
@@ -114,6 +115,7 @@ class SessionManager:
             follow_redirects=True,
             cookies=cookies,
             headers=headers,
+            transport=transport,
         )
 
     async def refresh_session(self, profile_id: int) -> bool:
@@ -300,16 +302,47 @@ class SessionManager:
         try:
             async with httpx.AsyncClient(timeout=self.default_timeout) as client:
                 if auth_type == "form":
-                    # Form-based login
+                    # Form-based login (field names configurable via metadata)
+                    meta = profile.get("metadata") or {}
                     username = profile.get("username", "")
                     password = profile.get("password", "")
+                    user_field = meta.get("username_field", "username")
+                    pass_field = meta.get("password_field", "password")
+                    extra_fields = dict(meta.get("login_fields") or {})
+                    csrf_name = meta.get("csrf_token_name", "")
+                    if csrf_name and meta.get("csrf_token_url"):
+                        try:
+                            page = await client.get(meta["csrf_token_url"])
+                            import re as _re
+                            m = _re.search(
+                                rf'name="{_re.escape(csrf_name)}"[^>]*value="([^"]+)"',
+                                page.text or "")
+                            if m:
+                                extra_fields[csrf_name] = m.group(1)
+                        except Exception:
+                            pass
                     response = await client.post(
                         login_url,
-                        data={"username": username, "password": password},
+                        data={user_field: username, pass_field: password,
+                              **extra_fields},
                         follow_redirects=True,
                     )
                     if response.status_code not in (200, 302):
                         return False
+
+                    # Optional TOTP second factor (mfa_config.totp_secret +
+                    # mfa_config.totp_url posted as configured form fields)
+                    mfa_cfg = profile.get("mfa_config") or {}
+                    if mfa_cfg.get("totp_secret") and mfa_cfg.get("totp_url"):
+                        from .identity import totp as _totp
+
+                        code = _totp(str(mfa_cfg["totp_secret"]))
+                        totp_field = mfa_cfg.get("totp_field", "totp")
+                        response = await client.post(
+                            mfa_cfg["totp_url"],
+                            data={totp_field: code}, follow_redirects=True)
+                        if response.status_code not in (200, 302):
+                            return False
 
                     # Extract cookies
                     session.cookies = dict(response.cookies)
@@ -346,12 +379,38 @@ class SessionManager:
                     session.cookies.update(cookies)
 
                 elif auth_type == "oauth":
-                    # OAuth flow - would need implementation
-                    pass
+                    # OAuth2 password-grant / token endpoint (metadata-driven:
+                    # token_url, client_id, client_secret, scope, grant_type)
+                    meta = profile.get("metadata") or {}
+                    token_url = meta.get("token_url") or login_url
+                    if not token_url:
+                        return False
+                    response = await client.post(token_url, data={
+                        "grant_type": meta.get("grant_type", "password"),
+                        "username": profile.get("username", ""),
+                        "password": profile.get("password", ""),
+                        "client_id": meta.get("client_id", ""),
+                        "client_secret": meta.get("client_secret", ""),
+                        "scope": meta.get("scope", ""),
+                    }, follow_redirects=True)
+                    if response.status_code != 200:
+                        return False
+                    try:
+                        data = response.json()
+                    except Exception:
+                        return False
+                    for key in ("access_token", "refresh_token", "id_token"):
+                        if key in data:
+                            session.tokens[key] = data[key]
+                    if "expires_in" in data:
+                        profile = dict(profile)
+                        profile["session_ttl"] = int(data["expires_in"])
+                    session.cookies = dict(response.cookies)
 
                 elif auth_type == "mfa":
-                    # MFA - would need TOTP implementation
-                    pass
+                    # Use auth_type="form" with mfa_config.totp_* for the
+                    # two-step form+TOTP flow; standalone MFA has no first factor.
+                    return False
 
                 # Calculate expiry
                 expires_at = None

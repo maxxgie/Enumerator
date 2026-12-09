@@ -1756,21 +1756,26 @@ class OAuthAttackChecks(_Base):
         body = r.text or ""
         body_lower = body.lower()
 
-        # Check for vulnerability indicators
+        # Strict oracle: a hit requires proof the forged parameter was
+        # honored — a redirect to the attacker URI, an authorization code,
+        # or an access token. A bare 200/302 (login page, generic error
+        # page) is inconclusive, NOT vulnerable; the old heuristic flagged
+        # any non-error response as a hit (mass false positives).
         hit = False
         if is_vuln:
-            # For vulnerability tests, check if the server accepts the malicious input
-            # Indicators: no error, redirect to our URI, token in response, etc.
-            if r.status_code in (200, 302, 301):
-                # Check for redirect to our malicious URI
-                location = r.headers.get("location", "")
-                if "evil.com" in location or test_info.get("redirect_uri", "") in location:
-                    hit = True
-                # Check for error messages indicating validation
-                elif any(err in body_lower for err in ["invalid", "error", "unauthorized", "forbidden", "mismatch"]):
-                    hit = False  # Server properly rejected
-                else:
-                    hit = True  # Server accepted without clear error
+            location = r.headers.get("location", "")
+            test_name = test_info.get("test", "")
+            if location and (location.startswith(test_info.get("redirect_uri", "\0"))
+                             or "evil.com" in location):
+                hit = True
+            elif "access_token=" in location:
+                hit = True
+            elif "code=" in location and "error=" not in location \
+                    and test_name in ("pkce_missing_challenge", "pkce_weak_method",
+                                      "state_missing", "state_predictable"):
+                hit = True
+            elif test_name == "client_creds_no_secret" and "access_token" in body_lower:
+                hit = True
 
         evidence.append(_ev(
             url, f"oauth test {test_info.get('test')}", body[:2000],

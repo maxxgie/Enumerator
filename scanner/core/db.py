@@ -6499,11 +6499,11 @@ class Database:
                                  verify_selector: str = "",
                                  metadata: dict | None = None) -> int:
         with self.session() as s:
-            row = s.execute(select(AuthProfile).where(
-                AuthProfile.program_id == program_id,
-                AuthProfile.name == name)).scalar_one_or_none()
+            row = s.execute(select(ScanAuthProfile).where(
+                ScanAuthProfile.program_id == program_id,
+                ScanAuthProfile.name == name)).scalar_one_or_none()
             if row is None:
-                row = AuthProfile(program_id=program_id, name=name)
+                row = ScanAuthProfile(program_id=program_id, name=name)
                 s.add(row)
             row.auth_type = auth_type
             row.login_url = login_url
@@ -6520,7 +6520,7 @@ class Database:
             row.auto_refresh = auto_refresh
             row.verify_url = verify_url
             row.verify_selector = verify_selector
-            row.metadata = json.dumps(metadata or {})
+            row.extra_data = json.dumps(metadata or {})
             row.updated_at = _now()
             s.commit()
             return row.id
@@ -6528,9 +6528,9 @@ class Database:
     def list_robust_auth_profiles(self, program_id: int,
                                   limit: int = 200) -> list[dict]:
         with self.session() as s:
-            rows = s.execute(select(AuthProfile).where(
-                AuthProfile.program_id == program_id)
-                .order_by(AuthProfile.id).limit(limit)).scalars().all()
+            rows = s.execute(select(ScanAuthProfile).where(
+                ScanAuthProfile.program_id == program_id)
+                .order_by(ScanAuthProfile.id).limit(limit)).scalars().all()
             return [{"id": r.id, "program_id": r.program_id, "name": r.name,
                      "auth_type": r.auth_type, "login_url": r.login_url,
                      "username": r.username, "has_password": bool(r.password),
@@ -6545,15 +6545,15 @@ class Database:
                      "auto_refresh": r.auto_refresh,
                      "verify_url": r.verify_url,
                      "verify_selector": r.verify_selector,
-                     "metadata": json.loads(r.metadata or "{}"),
+                     "metadata": json.loads(r.extra_data or "{}"),
                      "created_at": r.created_at, "updated_at": r.updated_at} for r in rows]
 
     def get_robust_auth_profile(self, program_id: int,
                                 profile_id: int) -> dict | None:
         with self.session() as s:
-            row = s.execute(select(AuthProfile).where(
-                AuthProfile.program_id == program_id,
-                AuthProfile.id == profile_id)).scalar_one_or_none()
+            row = s.execute(select(ScanAuthProfile).where(
+                ScanAuthProfile.program_id == program_id,
+                ScanAuthProfile.id == profile_id)).scalar_one_or_none()
             if row is None:
                 return None
             return {"id": row.id, "program_id": row.program_id, "name": row.name,
@@ -6570,15 +6570,15 @@ class Database:
                     "auto_refresh": row.auto_refresh,
                     "verify_url": row.verify_url,
                     "verify_selector": row.verify_selector,
-                    "metadata": json.loads(row.metadata or "{}"),
+                    "metadata": json.loads(row.extra_data or "{}"),
                     "created_at": row.created_at, "updated_at": row.updated_at}
 
     def get_robust_auth_profile_by_name(self, program_id: int,
                                         name: str) -> dict | None:
         with self.session() as s:
-            row = s.execute(select(AuthProfile).where(
-                AuthProfile.program_id == program_id,
-                AuthProfile.name == name)).scalar_one_or_none()
+            row = s.execute(select(ScanAuthProfile).where(
+                ScanAuthProfile.program_id == program_id,
+                ScanAuthProfile.name == name)).scalar_one_or_none()
             if row is None:
                 return None
             return {"id": row.id, "program_id": row.program_id, "name": row.name,
@@ -6595,14 +6595,14 @@ class Database:
                     "auto_refresh": row.auto_refresh,
                     "verify_url": row.verify_url,
                     "verify_selector": row.verify_selector,
-                    "metadata": json.loads(row.metadata or "{}"),
+                    "metadata": json.loads(row.extra_data or "{}"),
                     "created_at": row.created_at, "updated_at": row.updated_at}
 
     def delete_robust_auth_profile(self, program_id: int, profile_id: int) -> bool:
         with self.session() as s:
-            row = s.execute(select(AuthProfile).where(
-                AuthProfile.program_id == program_id,
-                AuthProfile.id == profile_id)).scalar_one_or_none()
+            row = s.execute(select(ScanAuthProfile).where(
+                ScanAuthProfile.program_id == program_id,
+                ScanAuthProfile.id == profile_id)).scalar_one_or_none()
             if row is None:
                 return False
             s.delete(row)
@@ -6628,7 +6628,7 @@ class Database:
             row.expires_at = expires_at
             row.last_used = _now()
             row.is_valid = is_valid
-            row.metadata = json.dumps(metadata or {})
+            row.extra_data = json.dumps(metadata or {})
             s.commit()
             return row.id
 
@@ -6645,7 +6645,7 @@ class Database:
                     "expires_at": row.expires_at,
                     "last_used": row.last_used,
                     "is_valid": row.is_valid,
-                    "metadata": json.loads(row.metadata or "{}")}
+                    "metadata": json.loads(row.extra_data or "{}")}
 
     def invalidate_session_state(self, profile_id: int) -> bool:
         with self.session() as s:
@@ -7809,7 +7809,7 @@ class Database:
                            score: float = 0.0, metadata: dict | None = None) -> int:
         with self.session() as s:
             path = AttackPath(program_id=program_id, name=name,
-                              score=score, metadata=json.dumps(metadata or {}))
+                              score=score, extra_data=json.dumps(metadata or {}))
             s.add(path)
             s.commit()
             return path.id
@@ -7821,7 +7821,7 @@ class Database:
                 return None
             return {"id": path.id, "program_id": path.program_id,
                     "name": path.name, "score": path.score,
-                    "metadata": json.loads(path.metadata or "{}"),
+                    "metadata": json.loads(path.extra_data or "{}"),
                     "created_at": path.created_at}
 
     def list_attack_paths(self, program_id: int, limit: int = 100,
@@ -7832,7 +7832,7 @@ class Database:
                 AttackPath.score.desc()).limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "program_id": r.program_id,
                      "name": r.name, "score": r.score,
-                     "metadata": json.loads(r.metadata or "{}"),
+                     "metadata": json.loads(r.extra_data or "{}"),
                      "created_at": r.created_at} for r in rows]
 
     def delete_attack_path(self, path_id: int) -> bool:
@@ -7872,7 +7872,7 @@ class Database:
                      "node_type": r.node_type, "asset_id": r.asset_id,
                      "finding_id": r.finding_id, "label": r.label,
                      "severity": r.severity,
-                     "metadata": json.loads(r.metadata or "{}"),
+                     "metadata": json.loads(r.extra_data or "{}"),
                      "order": r.order} for r in rows]
 
     def add_attack_path_edge(self, path_id: int, src_node_id: int,
@@ -7896,7 +7896,7 @@ class Database:
             return [{"id": r.id, "path_id": r.path_id,
                      "src_node_id": r.src_node_id, "dst_node_id": r.dst_node_id,
                      "relation": r.relation,
-                     "metadata": json.loads(r.metadata or "{}"),
+                     "metadata": json.loads(r.extra_data or "{}"),
                      "order": r.order} for r in rows]
 
     def get_attack_path_full(self, path_id: int) -> dict | None:

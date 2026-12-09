@@ -33,6 +33,7 @@ from .cli.operations import (
     monitor,
     oob,
     parameters,
+    protocol,
     quality,
     reports,
     storage,
@@ -4380,6 +4381,7 @@ cli.add_command(reports)
 cli.add_command(timeline)
 cli.add_command(attack_paths)
 cli.add_command(cloud)
+cli.add_command(protocol)
 cli.add_command(storage)
 cli.add_command(graphql)
 cli.add_command(historical)
@@ -4401,7 +4403,7 @@ if __name__ == "__main__":
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
-               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt"}
+               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

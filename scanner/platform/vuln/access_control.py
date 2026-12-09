@@ -35,6 +35,45 @@ DESTRUCTIVE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 ALLOWED_STATUSES = range(200, 400)
 DENIED_STATUSES = {401, 403}
 
+ROLE_RANK = {"superadmin": 100, "super_admin": 100, "admin": 90,
+             "administrator": 90, "manager": 70, "staff": 50,
+             "support": 40, "user": 20, "customer": 10, "guest": 0,
+             "anonymous": 0, "anon": 0}
+ADMIN_PATH_RE = re.compile(
+    r"(?i)(admin|manage|moderation|config|settings|users?|accounts?|"
+    r"audit|impersonate|privilege|permission|role|billing|delete)")
+
+
+def _role_rank(role: str) -> int:
+    return ROLE_RANK.get(str(role or "").strip().lower(), 20)
+
+
+def _harvest_ids(body: str, limit: int = 10) -> list[str]:
+    """Extract object ids (id/_id/uuid/*_id values) from a JSON body."""
+    data = _json(body, None)
+    found: list[str] = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                lk = str(key).lower()
+                if lk in ("id", "_id", "uuid") or lk.endswith("_id"):
+                    if value not in (None, "") and not isinstance(value, (dict, list)):
+                        found.append(str(value))
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    seen: list[str] = []
+    for value in found:
+        if value not in seen:
+            seen.append(value)
+        if len(seen) >= limit:
+            break
+    return seen
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
@@ -262,7 +301,15 @@ class AccessTestingEngine:
                 "has_cookies": bool(row["cookies_encrypted"]),
                 "has_storage_state": bool(row["storage_state_encrypted"])}
 
-    def _load_profile(self, profile: dict) -> tuple[dict, dict | None]:
+    def _load_profile(self, profile: dict) -> tuple[dict, dict | None, dict]:
+        # Pool-resolved profiles carry already-decrypted material.
+        if "_cookies" in profile or "_headers" in profile:
+            return (dict(profile.get("_cookies") or {}),
+                    profile.get("_storage_state"),
+                    dict(profile.get("_headers") or {}))
+        if profile.get("cookies") is not None and not profile.get("cookies_encrypted"):
+            return (dict(profile.get("cookies") or {}), None,
+                    dict(profile.get("headers") or {}))
         from cryptography.fernet import Fernet
 
         from ...core.crypto_store import load_key
@@ -277,7 +324,13 @@ class AccessTestingEngine:
                 profile["storage_state_encrypted"].encode()).decode())
         if not cookies and isinstance(storage_state, dict):
             cookies = storage_state.get("cookies") or {}
-        return cookies, storage_state
+        headers: dict = {}
+        if isinstance(storage_state, dict):
+            headers.update({str(k): str(v) for k, v in
+                            (storage_state.get("headers") or {}).items()})
+        if profile.get("authorization"):
+            headers.setdefault("Authorization", str(profile["authorization"]))
+        return cookies, storage_state, headers
 
     async def _request(self, client: httpx.AsyncClient, method: str, url: str,
                        profile: dict, object_id: str | None = None,
@@ -317,8 +370,8 @@ class AccessTestingEngine:
                                  "body_sha256": _sha(""), "body_size": 0},
                     "final_url": url, "error": f"egress guard blocked {host}",
                     "started_at": started, "elapsed_ms": 0}
-        cookies, _ = self._load_profile(profile)
-        request_headers = dict(headers or {})
+        cookies, _, profile_headers = self._load_profile(profile)
+        request_headers = {**profile_headers, **dict(headers or {})}
         try:
             client.cookies.clear()
             client.cookies.update(cookies)
@@ -389,19 +442,28 @@ class AccessTestingEngine:
     def _candidate(self, pairs: list[dict], kind: str) -> tuple[bool, str]:
         if len(pairs) < 2:
             return False, "two authorized profiles are required"
-        left = pairs[0].get("response_normalized") or pairs[0].get("response") or {}
-        right = pairs[1].get("response_normalized") or pairs[1].get("response") or {}
-        diff = _response_diff({"response": left}, {"response": right})
+        left_resp = pairs[0].get("response_normalized") or pairs[0].get("response") or {}
+        right_resp = pairs[1].get("response_normalized") or pairs[1].get("response") or {}
+        diff = _response_diff({"response": left_resp}, {"response": right_resp})
         material = (diff["body_changed"] or diff["fields_added"]
                     or diff["fields_removed"] or diff["fields_changed"])
-        left = int((pairs[0].get("response_normalized") or
-                    pairs[0].get("response") or {}).get("status") or 0)
-        right = int((pairs[1].get("response_normalized") or
-                     pairs[1].get("response") or {}).get("status") or 0)
+        left = int(left_resp.get("status") or 0)
+        right = int(right_resp.get("status") or 0)
         allowed_left, allowed_right = _status_allowed(left), _status_allowed(right)
         denied_left, denied_right = _status_denied(left), _status_denied(right)
         if not material:
-            return False, "no differential body evidence"
+            # Same body for two identities only counts for object-level kinds
+            # (both retrieved the same cross-user object). Vertical falls
+            # through so the admin-gate check can decide; horizontal generic
+            # endpoints with identical bodies are not a finding.
+            same_body = bool(left_resp.get("body_sha256")
+                             and left_resp.get("body_sha256") == right_resp.get("body_sha256")
+                             and left == right)
+            if kind == "vertical":
+                pass
+            elif not (same_body and allowed_left and allowed_right
+                      and kind in ("idor", "bola")):
+                return False, "no differential body evidence"
         if kind in ("horizontal", "idor", "bola"):
             if allowed_left and allowed_right:
                 return True, "two authorized sessions returned different object data"
@@ -409,11 +471,26 @@ class AccessTestingEngine:
                 return True, "one authorized session was denied while the other succeeded"
             return False, "no cross-profile object data difference or access enforced"
         if kind == "vertical":
-            if allowed_left and denied_right:
-                return True, "high-role profile succeeded while low-role profile was denied"
-            if allowed_right and denied_left:
-                return True, "high-role profile succeeded while low-role profile was denied"
-            return False, "no vertical privilege difference with differential evidence"
+            # Correct semantics: a finding is a LOW-privilege identity
+            # succeeding where a HIGH-privilege identity is denied, or a
+            # low-privilege identity reaching an admin-gated function.
+            # (High allowed + low denied is *correct* enforcement.)
+            role_left = (pairs[0].get("request") or {}).get("role", "")
+            role_right = (pairs[1].get("request") or {}).get("role", "")
+            rank_left, rank_right = _role_rank(role_left), _role_rank(role_right)
+            if rank_left == rank_right:
+                return False, "vertical test requires distinct privilege levels"
+            low_allowed = ((allowed_left and rank_left < rank_right)
+                           or (allowed_right and rank_right < rank_left))
+            high_denied = ((denied_left and rank_left > rank_right)
+                           or (denied_right and rank_right > rank_left))
+            urls = [str((p.get("request") or {}).get("url", "")) for p in pairs]
+            adminish = any(ADMIN_PATH_RE.search(u) for u in urls)
+            if low_allowed and high_denied:
+                return True, "low-privilege profile succeeded while high-privilege profile was denied"
+            if low_allowed and adminish:
+                return True, "low-privilege profile reached an admin-gated function (BFLA)"
+            return False, "low-privilege access was denied or function is not admin-gated"
         return False, "no access-control difference"
 
     def _candidate_multi(self, pairs: list[dict], kind: str) -> tuple[bool, str]:
@@ -441,38 +518,89 @@ class AccessTestingEngine:
         base = self._endpoint_url(endpoint)
         method = str(endpoint.get("method") or "GET")
         selected = profiles[:self._max_profiles()]
-        pairs = []
-        substitutions = []
+
+        async def _fetch(profile: dict, object_id: str | None) -> dict:
+            materialized = self._materialize(base, endpoint, method, object_id)
+            pair = await self._request(
+                client, materialized.get("method", method),
+                materialized["url"], profile, object_id,
+                headers=materialized.get("headers"),
+                body=materialized.get("body"))
+            pair["request"]["user_ref"] = profile.get("user_ref", "")
+            pair["_materialized_url"] = materialized["url"]
+            return pair
+
+        # Phase A — baseline: each identity requests its own/default object.
+        # Harvest real object ids each identity can see.
+        baseline_pairs: list[dict] = []
+        substitutions: list[dict] = []
+        harvested: dict[str, list[str]] = {}
         for index, profile in enumerate(selected):
-            object_id = None
             if kind in ("idor", "bola"):
                 object_id = str(index + 1)
             elif object_param:
                 object_id = "1"
-            materialized = self._materialize(base, endpoint, method, object_id)
-            req_method = materialized.get("method", method)
-            pair = await self._request(client, req_method, materialized["url"],
-                                       profile, object_id,
-                                       headers=materialized.get("headers"),
-                                       body=materialized.get("body"))
-            pair["request"]["user_ref"] = profile.get("user_ref", "")
-            pairs.append(pair)
+            else:
+                object_id = None
+            pair = await _fetch(profile, object_id)
+            baseline_pairs.append(pair)
+            ids = _harvest_ids((pair.get("response") or {}).get("body", ""))
+            harvested[str(profile.get("name"))] = ids
             substitutions.append({"profile": profile.get("name"),
                                   "role": profile.get("role"),
                                   "user_ref": profile.get("user_ref", ""),
                                   "object_id": object_id or "",
                                   "location": self._param_location(endpoint, object_param)
                                   if object_param else "query",
-                                  "url": _redact_text(materialized["url"])})
-        self._normalize_pair(pairs)
-        candidate, reason = self._candidate_multi(pairs, kind)
-        ownership = self._ownership(pairs, selected)
+                                  "url": _redact_text(pair["_materialized_url"])})
+
+        # Phase B — cross-object: every identity requests the SAME target
+        # object (harvested from the owner's baseline when possible). This is
+        # the request that actually proves BOLA/IDOR/BFLA.
+        if kind == "vertical":
+            owner_index = max(range(len(selected)),
+                              key=lambda i: _role_rank(selected[i].get("role", "")))
+        else:
+            owner_index = 0
+        owner_name = str(selected[owner_index].get("name"))
+        target_id = ""
+        if harvested.get(owner_name):
+            target_id = harvested[owner_name][0]
+        else:
+            for ids in harvested.values():
+                if ids:
+                    target_id = ids[0]
+                    break
+        if not target_id:
+            target_id = "1"
+        target_pairs: list[dict] = []
+        for profile in selected:
+            target_pairs.append(await _fetch(profile, target_id))
+
+        self._normalize_pair(baseline_pairs)
+        self._normalize_pair(target_pairs)
+        for pair in baseline_pairs + target_pairs:
+            pair.pop("_materialized_url", None)
+        candidate, reason = self._candidate_multi(target_pairs, kind)
+        if not candidate and kind in ("idor", "bola", "horizontal"):
+            base_candidate, base_reason = self._candidate_multi(
+                baseline_pairs, kind)
+            if base_candidate:
+                candidate, reason = True, f"baseline differential: {base_reason}"
+        ownership = self._ownership(target_pairs, selected)
+        if not ownership["violation"]:
+            base_ownership = self._ownership(baseline_pairs, selected)
+            if base_ownership["violation"]:
+                ownership = base_ownership
         if ownership["violation"] and kind in ("idor", "bola", "horizontal"):
             candidate = True
             reason = ownership["reason"]
-        matrix = self._matrix(pairs)
-        diff = (_response_diff(pairs[0], pairs[1]) if len(pairs) >= 2
-                else {"body_changed": False})
+        matrix = self._matrix(target_pairs)
+        diff = (_response_diff(target_pairs[0], target_pairs[1])
+                if len(target_pairs) >= 2 else {"body_changed": False})
+        baseline_diff = (_response_diff(baseline_pairs[0], baseline_pairs[1])
+                         if len(baseline_pairs) >= 2 else {"body_changed": False})
+        evidence_diff = diff if diff.get("body_changed") else baseline_diff
         return self._record(endpoint, kind, "candidate" if candidate else "negative", {
             "profiles": [{"name": p.get("name"), "role": p.get("role"),
                           "user_ref": p.get("user_ref", "")}
@@ -481,8 +609,14 @@ class AccessTestingEngine:
             "candidate_key": FindingCorrelation.candidate_key(
                 self.program_id, kind, base, object_param, method),
             "substitutions": substitutions,
-            "request_response": pairs,
-            "diff": diff,
+            "target_object_id": target_id,
+            "owner_profile": owner_name,
+            "harvested_ids": harvested,
+            "request_response": target_pairs,
+            "baseline_request_response": baseline_pairs,
+            "diff": evidence_diff,
+            "target_diff": diff,
+            "baseline_diff": baseline_diff,
             "ownership": ownership,
             "matrix": matrix,
             "reason": reason})
@@ -519,16 +653,44 @@ class AccessTestingEngine:
                     "reason": "explicit authorization is required",
                     "tests": []}
         names = profile_names or []
-        profiles = []
-        for name in names:
-            profile = self.db.get_auth_profile_by_name(self.program_id, name)
-            if profile is None:
-                raise ValueError(f"unknown access profile: {name}")
-            profiles.append(profile)
-        if not profiles:
-            profiles = self.db.list_auth_profiles(self.program_id)
-        profiles = [self.db.get_auth_profile(self.program_id, int(p["id"]))
-                    for p in profiles]
+        profiles_by_name: dict[str, dict] = {}
+        if names:
+            for name in names:
+                profile = self.db.get_auth_profile_by_name(self.program_id, name)
+                if profile is not None:
+                    profiles_by_name[str(profile.get("name"))] = (
+                        self.db.get_auth_profile(self.program_id, int(profile["id"]))
+                        or profile)
+        else:
+            for profile in self.db.list_auth_profiles(self.program_id):
+                profiles_by_name[str(profile.get("name"))] = (
+                    self.db.get_auth_profile(self.program_id, int(profile["id"]))
+                    or profile)
+        # Merge the unified identity pool (robust scan_auth_profiles included);
+        # pool material wins on name collisions.
+        try:
+            from ..auth.identity import IdentityPool
+
+            pool = IdentityPool(self.db, self.program_id)
+            for ident in pool.list_identities():
+                if names and ident.name not in names:
+                    continue
+                profiles_by_name[ident.name] = {
+                    "id": ident.profile_id or ident.legacy_id or 0,
+                    "name": ident.name, "role": ident.role or "user",
+                    "user_ref": ident.user_ref or ident.name,
+                    "_cookies": dict(ident.cookies),
+                    "_headers": dict(ident.auth_headers()),
+                    "_storage_state": ident.storage_state_for_browser(),
+                    "cookies_encrypted": "", "storage_state_encrypted": ""}
+        except Exception:
+            pass
+        if names:
+            missing = [n for n in names if n not in profiles_by_name]
+            if missing:
+                raise ValueError(f"unknown access profile: {missing[0]}")
+        profiles = [profiles_by_name[n] for n in names if n in profiles_by_name] \
+            if names else list(profiles_by_name.values())
         if self._conf("require_two_profiles", True) and len(profiles) < 2:
             return {"kind": kind, "status": "skipped",
                     "reason": "two authorized profiles are required",

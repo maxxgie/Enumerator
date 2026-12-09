@@ -856,33 +856,203 @@ class GraphqlDepthChecks(_Base):
                             evidence=evidence, findings=findings)
 
 
-class IdorScaleChecks(_Base):
-    """Two-identity IDOR/BOLA driver over stored auth profiles.
+class CsrfDeepChecks(_Base):
+    """CSRF analysis over crawled forms/endpoints + cookie posture.
 
-    Defers to the dedicated access/api engines when fewer than two authorized
-    identities exist; reports readiness so the operator knows what to add.
+    Runs offline analysis by default; when an authenticated identity is
+    available and ``csrf.state_changing`` is opted in, also performs the
+    tokenless cross-origin canary probe with read-back verification.
     """
 
     rules = []
 
     async def run(self, ctx, client):
-        profiles = ctx.db.list_auth_profiles(ctx.program_id, limit=50)
-        if len(profiles) < 2:
+        from ..platform.vuln.csrf import CsrfEngine
+
+        engine = CsrfEngine.for_program(
+            ctx.db, ctx.program_id,
+            {"csrf": {"state_changing": False}},
+            transport=getattr(ctx, "transport", None))
+        out = engine.analyze(limit=100, promote=False)
+        evidence = [_ev(ctx.asset, "CSRF analysis",
+                        json.dumps({"targets": out["targets"],
+                                    "candidates": out["candidates"],
+                                    "cookie_posture": out["cookie_posture"]},
+                                   default=str)[:2000],
+                        {"targets": out["targets"],
+                         "candidates": out["candidates"]}, "info", 60)]
+        findings = []
+        for idx, result in enumerate(out["results"]):
+            if result["status"] != "candidate":
+                continue
+            url = str(result["target"].get("url") or ctx.asset)
+            findings.append(_finding(
+                f"Potential CSRF at {url}",
+                "; ".join(result["reasons"]),
+                "medium", 50, url, "352",
+                "Require an unpredictable CSRF token on state-changing "
+                "requests and validate Origin/Referer; set SameSite=Lax/Strict.",
+                ["https://cwe.mitre.org/data/definitions/352.html"], idx))
+        return ModuleOutput(status="completed", score=10 if findings else 0,
+                            details={"targets": out["targets"],
+                                     "candidates": out["candidates"],
+                                     "cookie_posture": out["cookie_posture"]},
+                            evidence=evidence, findings=findings)
+
+
+class SamlOAuthDeepChecks(_Base):
+    """OIDC discovery review + strict-oracle OAuth authorize probes.
+
+    Opt-in (``ENUMERATOR_ENABLE_SAML_OAUTH=1``) because authorize probes
+    are interactive. Candidates require Location-header proof (code/token
+    issued despite missing PKCE/state, implicit token, attacker
+    redirect_uri); discovery-only weaknesses are reported as config
+    findings. SAML XSW probes live in
+    ``scanner.platform.vuln.saml_oauth.SamlProbeEngine`` and need a
+    captured legitimate SAMLResponse.
+    """
+
+    rules = []
+
+    async def run(self, ctx, client):
+        if not _risky_enabled("saml-oauth"):
+            return ModuleOutput(status="skipped", details={"reason": "disabled"})
+        from ..platform.vuln.saml_oauth import OAuthProbeEngine
+
+        engine = OAuthProbeEngine.for_program(
+            ctx.db, ctx.program_id, {},
+            transport=getattr(ctx, "transport", None))
+        evidence: list[dict] = []
+        findings: list[dict] = []
+        base = f"https://{ctx.asset}"
+        try:
+            config = await engine.fetch_discovery(base, client=client)
+        except Exception as exc:
+            return ModuleOutput(status="completed", score=0,
+                                details={"error": str(exc)[:200]},
+                                evidence=[_ev(ctx.asset, "OAuth discovery",
+                                              str(exc)[:500], {}, "info", 50)])
+        dfindings = config.get("_findings") or []
+        auth_ep = config.get("authorization_endpoint")
+        evidence.append(_ev(
+            base, "OIDC discovery",
+            json.dumps({"authorization_endpoint": auth_ep,
+                        "response_types_supported": config.get("response_types_supported"),
+                        "code_challenge_methods_supported":
+                            config.get("code_challenge_methods_supported"),
+                        "findings": dfindings}, default=str)[:2000],
+            {"findings": dfindings}, "info", 60))
+        for idx, f in enumerate(dfindings):
+            findings.append(_finding(
+                f"OAuth config: {f['type'].replace('_', ' ').title()}",
+                f['detail'], f.get("severity", "medium"), 60,
+                str(auth_ep or base), f.get("cwe", "287"),
+                "Restrict response types to code flow with S256 PKCE, "
+                "exact redirect_uri matching, and confidential clients.",
+                ["https://cwe.mitre.org/data/definitions/287.html"], idx))
+        details = {"discovery_findings": len(dfindings), "candidates": 0}
+        if auth_ep:
+            client_id = "enumerator-probe"
+            registered = f"https://{ctx.asset}/callback"
+            probe = await engine.probe_authorize(
+                auth_ep, client_id, registered, authorized=True)
+            details["candidates"] = len(probe.get("candidates") or [])
+            evidence.append(_ev(
+                auth_ep, "OAuth authorize probes",
+                json.dumps(probe.get("results"), default=str)[:2000],
+                {"results": probe.get("results")}, "info", 60))
+            for r in probe.get("candidates") or []:
+                findings.append(_finding(
+                    f"OAuth flaw: {r['test'].replace('_', ' ').title()}",
+                    r.get("reason", ""), "high", 85, auth_ep, "345",
+                    "Enforce S256 PKCE, unpredictable state, exact "
+                    "redirect_uri matching, and disable implicit flow.",
+                    ["https://cwe.mitre.org/data/definitions/345.html"],
+                    len(evidence) - 1))
+        return ModuleOutput(status="completed", score=10 if findings else 0,
+                            details=details, evidence=evidence,
+                            findings=findings)
+
+
+class IdorScaleChecks(_Base):
+    """Two-identity IDOR/BOLA/BFLA driver over the unified identity pool.
+
+    When at least two authorized identities are available (via
+    ``SecurityContext.identities`` or the stored auth stores), runs the real
+    cross-object access tests (harvest object ids per identity, then replay
+    one identity's object as another) plus vertical/BFLA checks, and emits
+    findings for promoted candidates. Otherwise reports readiness.
+    """
+
+    rules = []
+
+    async def run(self, ctx, client):
+        names = [getattr(i, "name", "") for i in (ctx.identities or [])]
+        if len(names) < 2:
+            try:
+                from ..platform.auth.identity import IdentityPool
+
+                pool = ctx.identity_pool or IdentityPool(ctx.db, ctx.program_id)
+                names = [i.name for i in pool.list_identities()]
+            except Exception:
+                names = [p.get("name", "") for p in
+                         ctx.db.list_auth_profiles(ctx.program_id, limit=50)]
+        if len(names) < 2:
             return ModuleOutput(
                 status="skipped", score=0,
                 details={"reason": "two authorized identities required",
-                         "profiles": len(profiles)},
+                         "profiles": len(names)},
                 evidence=[_ev(ctx.asset, "IDOR readiness",
                               "Add two authorized auth profiles to enable "
                               "automated cross-identity object testing.",
-                              {"profiles": len(profiles)}, "info", 50)])
+                              {"profiles": len(names)}, "info", 50)])
+        findings: list[dict] = []
+        evidence: list[dict] = []
+        summary: dict[str, dict] = {}
+        try:
+            from ..platform.vuln.access_control import AccessTestingEngine
+
+            engine = AccessTestingEngine.for_program(
+                ctx.db, ctx.program_id,
+                {"access": {"request_delay": 0, "max_profiles": len(names)}},
+                transport=getattr(ctx, "transport", None))
+            for kind in ("idor", "bola", "vertical"):
+                out = await engine.run_tests(
+                    kind, authorized=True, profile_names=list(names), limit=25)
+                summary[kind] = {"candidate": out.get("candidate", 0),
+                                 "negative": out.get("negative", 0),
+                                 "skipped": out.get("skipped", 0)}
+                for test in out.get("tests") or []:
+                    if test.get("status") != "candidate":
+                        continue
+                    ev = test.get("evidence") or {}
+                    idx = len(evidence)
+                    evidence.append(_ev(
+                        ctx.asset, f"{kind.upper()} candidate",
+                        json.dumps({"kind": kind, "reason": ev.get("reason"),
+                                    "target_object_id": ev.get("target_object_id"),
+                                    "ownership": ev.get("ownership")},
+                                   default=str)[:2000],
+                        {"kind": kind, "test_id": test.get("id"),
+                         "path": ev.get("path")}, "medium", 70))
+                    findings.append(_finding(
+                        f"{kind.upper()} at {ev.get('path') or ctx.asset}",
+                        str(ev.get("reason") or "cross-identity access succeeded."),
+                        "high" if kind in ("bola", "vertical") else "medium",
+                        70, str(ev.get("path") or ctx.asset), "639",
+                        "Enforce per-object/per-function authorization server-side; "
+                        "never rely on client-supplied object ids.",
+                        ["https://cwe.mitre.org/data/definitions/639.html"], idx))
+            promoted = engine.promote_candidates(limit=50)
+            summary["promoted"] = len(promoted.get("promoted") or [])
+        except Exception as exc:  # keep the check non-fatal
+            evidence.append(_ev(ctx.asset, "IDOR driver error", str(exc)[:500],
+                                {"error": str(exc)[:200]}, "info", 50))
         return ModuleOutput(
-            status="completed", score=0,
-            details={"profiles": len(profiles),
-                     "note": "run the access/api modules for full IDOR/BOLA testing"},
-            evidence=[_ev(ctx.asset, "IDOR readiness",
-                          "Two identities available; use access/api modules.",
-                          {"profiles": len(profiles)}, "info", 60)])
+            status="completed", score=10 if findings else 0,
+            details={"profiles": names, "results": summary,
+                     "candidates": len(findings)},
+            evidence=evidence, findings=findings)
 
 
 class RaceConditionChecks(_Base):
@@ -1164,6 +1334,10 @@ MODULES = [
                    GraphqlDepthChecks()),
     SecurityModule("idor-scale", "IDOR/BOLA readiness (two identities)", "1.0",
                    [], ["http"], "authorization", ["subdomain"], IdorScaleChecks()),
+    SecurityModule("csrf-deep", "CSRF token/SameSite analysis", "1.0",
+                   [], ["http"], "csrf", ["subdomain"], CsrfDeepChecks()),
+    SecurityModule("saml-oauth-deep", "OAuth discovery + flow probes (opt-in)", "1.0",
+                   [], ["http"], "saml-oauth", ["subdomain"], SamlOAuthDeepChecks()),
     SecurityModule("race", "Race condition probe (opt-in)", "1.0", [], ["http"],
                    "concurrency", ["subdomain"], RaceConditionChecks()),
     SecurityModule("smuggling", "Request smuggling probe (opt-in)", "1.0", [],

@@ -29,6 +29,37 @@ class SecurityContext:
     transport: object | None = None
     timeout: float = 15.0
     _response_cache: dict = field(default_factory=dict)
+    identities: list = field(default_factory=list)
+    identity_pool: object | None = None
+    primary_identity: object | None = None
+
+    async def client_for(self, identity, timeout: float | None = None,
+                         extra_headers: dict | None = None,
+                         follow_redirects: bool = True):
+        """Create a client carrying ``identity`` (None = anonymous)."""
+        if self.identity_pool is not None:
+            return await self.identity_pool.client_for(
+                identity, timeout=timeout or self.timeout,
+                transport=self.transport, extra_headers=extra_headers,
+                follow_redirects=follow_redirects)
+        import httpx
+
+        headers = dict(extra_headers or {})
+        cookies = {}
+        if identity is not None:
+            if hasattr(identity, "auth_headers"):
+                headers.update(identity.auth_headers(extra_headers))
+            cookies = dict(getattr(identity, "cookies", {}) or {})
+        return httpx.AsyncClient(timeout=timeout or self.timeout,
+                                 follow_redirects=follow_redirects,
+                                 headers=headers, cookies=cookies,
+                                 transport=self.transport)
+
+    def identity_by_name(self, name: str):
+        for ident in self.identities:
+            if getattr(ident, "name", None) == name:
+                return ident
+        return None
 
     def _existing_finding_titles(self, asset: str) -> set[str]:
         """Titles already reported for this asset/program (for dedup)."""
@@ -40,7 +71,7 @@ class SecurityContext:
                 titles.add(t)
         return titles
 
-    async def cached_get(self, client, url: str):
+    async def cached_get(self, client, url: str, identity_name: str = "anon"):
         """Fetch ``url`` once per scan, reusing stored crawl bodies.
 
         Returns an httpx.Response-like object with ``status_code``, ``text``,
@@ -48,24 +79,26 @@ class SecurityContext:
         in ``web_urls``/``crawl_urls`` with a body, and never re-fetches within
         the same scan.
         """
-        key = url
+        key = (identity_name, url)
         if key in self._response_cache:
             return self._response_cache[key]
-        # Reuse any previously persisted body for this exact URL.
-        for row in self.db.list_web_urls(self.program_id, limit=5000):
-            if row.get("url") == url and row.get("body"):
-                resp = _CachedResponse(
-                    int(row.get("status") or 200), row.get("body") or "",
-                    row.get("headers") or {})
-                self._response_cache[key] = resp
-                return resp
-        for row in self.db.list_crawl_urls(self.program_id, limit=5000):
-            if row.get("url") == url and row.get("body"):
-                resp = _CachedResponse(
-                    int(row.get("status") or 200), row.get("body") or "",
-                    row.get("response_headers") or {})
-                self._response_cache[key] = resp
-                return resp
+        # Reuse any previously persisted body for this exact URL (anon only;
+        # authenticated responses must never come from the crawl cache).
+        if identity_name == "anon":
+            for row in self.db.list_web_urls(self.program_id, limit=5000):
+                if row.get("url") == url and row.get("body"):
+                    resp = _CachedResponse(
+                        int(row.get("status") or 200), row.get("body") or "",
+                        row.get("headers") or {})
+                    self._response_cache[key] = resp
+                    return resp
+            for row in self.db.list_crawl_urls(self.program_id, limit=5000):
+                if row.get("url") == url and row.get("body"):
+                    resp = _CachedResponse(
+                        int(row.get("status") or 200), row.get("body") or "",
+                        row.get("response_headers") or {})
+                    self._response_cache[key] = resp
+                    return resp
         import httpx
         try:
             r = await client.get(url)
@@ -74,10 +107,11 @@ class SecurityContext:
             self._response_cache[key] = resp
             return resp
         try:
-            self.db.add_web_url(
-                self.program_id, url, "GET", r.status_code,
-                r.headers.get("content-type", ""), 0, [], [],
-                dict(r.headers), r.text or "", body=r.text or "")
+            if identity_name == "anon":
+                self.db.add_web_url(
+                    self.program_id, url, "GET", r.status_code,
+                    r.headers.get("content-type", ""), 0, [], [],
+                    dict(r.headers), r.text or "", body=r.text or "")
         except Exception:
             pass
         resp = _CachedResponse(r.status_code, r.text or "", dict(r.headers))
@@ -116,12 +150,45 @@ class SecurityModule:
 
 
 class SecurityEngine:
-    def __init__(self, db: Database, program_id: int, root: str):
+    def __init__(self, db: Database, program_id: int, root: str,
+                 identity_pool=None):
         self.db = db
         self.program_id = program_id
         self.root = root
+        self.identity_pool = identity_pool
+        self._identities: list = []
+        self._primary_identity = None
         self.modules = {m.name: m for m in self._default_modules()}
         self._register_defaults()
+
+    def _resolve_identities(self, auth_profile_id=None, identity_names=None):
+        if auth_profile_id is None and not identity_names:
+            return [], self.identity_pool, None
+        if self.identity_pool is None:
+            from ..platform.auth.identity import IdentityPool
+
+            self.identity_pool = IdentityPool(self.db, self.program_id)
+        pool = self.identity_pool
+        identities = pool.list_identities()
+        if identity_names:
+            wanted = set(identity_names)
+            identities = [i for i in identities if i.name in wanted]
+        if auth_profile_id is not None:
+            auth_profile_id = int(auth_profile_id)
+            matched = [i for i in identities
+                       if i.profile_id == auth_profile_id
+                       or i.legacy_id == auth_profile_id]
+            if matched:
+                identities = matched
+            # auth_profile_id selects the primary; keep other identities
+            # available for cross-identity checks (idor/csrf).
+        primary = identities[0] if identities else None
+        if auth_profile_id is not None and primary is not None:
+            for ident in identities:
+                if ident.profile_id == auth_profile_id or ident.legacy_id == auth_profile_id:
+                    primary = ident
+                    break
+        return identities, pool, primary
 
     def _default_modules(self) -> list[SecurityModule]:
         from .modules import MODULES
@@ -154,8 +221,17 @@ class SecurityEngine:
         return [t["value"] for t in rows]
 
     async def run(self, check_names: list[str], assets: list[str] | None = None,
-                  transport=None, force: bool = False) -> list[dict]:
+                  transport=None, force: bool = False,
+                  auth_profile_id: int | None = None,
+                  identity_names: list[str] | None = None) -> list[dict]:
         self.db.ensure_program_active(self.program_id)
+        self._identities, self.identity_pool, self._primary_identity = \
+            self._resolve_identities(auth_profile_id, identity_names)
+        if self._primary_identity is not None and self.identity_pool is not None:
+            try:
+                await self.identity_pool.ensure_session(self._primary_identity)
+            except Exception:
+                pass
         names = check_names or list(self.modules)
         selected_assets = assets or self._assets()
         if not selected_assets:
@@ -188,22 +264,20 @@ class SecurityEngine:
         run_id = self.db.create_security_run(module.name, self.program_id,
                                              self.root, asset)
         ctx = SecurityContext(self.db, self.program_id, self.root, asset,
-                              run_id, scan_id, transport)
+                              run_id, scan_id, transport,
+                              identities=list(self._identities),
+                              identity_pool=self.identity_pool,
+                              primary_identity=self._primary_identity)
         try:
             # Special handling for misconfig-lifecycle which uses Spec 37 lifecycle
             if module.name == "misconfig-lifecycle":
                 out = await self._run_misconfig_lifecycle(ctx, asset, transport)
-            elif transport is not None:
-                import httpx
-                async with httpx.AsyncClient(timeout=ctx.timeout,
-                                             follow_redirects=True,
-                                             transport=transport) as client:
-                    out = await module.runner.run(ctx, client)
             else:
-                import httpx
-                async with httpx.AsyncClient(timeout=ctx.timeout,
-                                             follow_redirects=True) as client:
+                client = await ctx.client_for(ctx.primary_identity)
+                try:
                     out = await module.runner.run(ctx, client)
+                finally:
+                    await client.aclose()
             evidence_ids = []
             for ev in out.evidence:
                 evidence_ids.append(self.db.add_security_evidence(
@@ -278,7 +352,11 @@ class SecurityEngine:
 def run_security_checks(db: Database, program_id: int, root: str,
                         checks: list[str] | None = None,
                         assets: list[str] | None = None,
-                        transport=None, force: bool = False) -> list[dict]:
+                        transport=None, force: bool = False,
+                        auth_profile_id: int | None = None,
+                        identity_names: list[str] | None = None) -> list[dict]:
     engine = SecurityEngine(db, program_id, root)
     return asyncio.run(engine.run(checks or list(engine.modules), assets,
-                                  transport, force))
+                                  transport, force,
+                                  auth_profile_id=auth_profile_id,
+                                  identity_names=identity_names))

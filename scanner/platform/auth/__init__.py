@@ -6,3 +6,4 @@ from .claim import *  # noqa: F403
 from .secrets import *  # noqa: F403
 from .sso import *  # noqa: F403
 from .session_manager import *  # noqa: F403
+from .identity import Identity, IdentityPool, totp  # noqa: F401

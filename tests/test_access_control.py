@@ -74,6 +74,7 @@ def test_horizontal_test_records_differential_evidence_and_matrix():
 
 
 def test_vertical_test_detects_low_denied_high_allowed():
+    # Correct enforcement (low denied, high allowed) is NOT a finding.
     db, pid = _db()
     os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
     endpoint_id = _endpoint(db, pid, path="https://example.com/api/admin")
@@ -89,10 +90,28 @@ def test_vertical_test_detects_low_denied_high_allowed():
     out = asyncio.run(engine.run_tests(
         "vertical", endpoint_ids=[endpoint_id], authorized=True))
     test = out["tests"][0]
-    assert test["status"] == "candidate"
+    assert test["status"] == "negative"
     assert test["evidence"]["matrix"][0]["status"] == 403
     assert test["evidence"]["matrix"][1]["status"] == 200
     assert db.list_permission_map(pid, endpoint_id=endpoint_id)
+    db.close()
+
+
+def test_vertical_detects_low_role_reaching_admin_function():
+    # BFLA: low-privilege identity succeeds on an admin-gated function.
+    db, pid = _db()
+    os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    endpoint_id = _endpoint(db, pid, path="https://example.com/api/admin/users")
+
+    engine = _engine(db, pid, lambda request: httpx.Response(
+        200, json={"users": ["a", "b"]}))
+    engine.add_profile("low", "user", "low", cookies={"sid": "low"})
+    engine.add_profile("high", "admin", "high", cookies={"sid": "high"})
+    out = asyncio.run(engine.run_tests(
+        "vertical", endpoint_ids=[endpoint_id], authorized=True))
+    test = out["tests"][0]
+    assert test["status"] == "candidate"
+    assert all(row["allowed"] for row in test["evidence"]["matrix"])
     db.close()
 
 

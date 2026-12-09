@@ -98,7 +98,8 @@ class CrawlEngine:
                     max_depth: int | None = None,
                     respect_robots: bool | None = None,
                     render_js: bool | None = None,
-                    extra_seeds: list[str] | None = None) -> dict:
+                    extra_seeds: list[str] | None = None,
+                    identity_name: str | None = None) -> dict:
         seed_url = self._guard(seed)
         max_pages = int(max_pages or self.cfg.get("crawl_max_pages", 100))
         max_depth = int(max_depth or self.cfg.get("crawl_max_depth", 3))
@@ -125,6 +126,7 @@ class CrawlEngine:
         self.db.update_crawl_job(job_id, "running")
 
         cookies: dict[str, str] = {}
+        headers: dict[str, str] = {}
         storage_state: dict | None = None
         client: httpx.AsyncClient | None = None
 
@@ -144,15 +146,38 @@ class CrawlEngine:
             # Legacy auth profile support
             session = self.db.get_crawl_session(self.program_id, auth_profile)
             if session is None:
-                raise ValueError(f"unknown crawl auth profile: {auth_profile}")
-            from cryptography.fernet import Fernet
-            token = session["cookies_encrypted"]
-            if token:
-                cookies = json.loads(Fernet(load_key()).decrypt(token.encode()).decode())
-            state_token = session["storage_state_encrypted"]
-            if state_token:
-                storage_state = json.loads(
-                    Fernet(load_key()).decrypt(state_token.encode()).decode())
+                # Fall back to the unified identity pool (auth_profiles /
+                # scan_auth_profiles) so crawl auth_profile names work
+                # regardless of which store the operator used.
+                from ..auth.identity import IdentityPool
+
+                ident = IdentityPool(self.db, self.program_id).get(auth_profile)
+                if ident is None:
+                    raise ValueError(f"unknown crawl auth profile: {auth_profile}")
+                cookies = dict(ident.cookies)
+                headers = dict(ident.auth_headers())
+                storage_state = ident.storage_state
+            else:
+                from cryptography.fernet import Fernet
+                token = session["cookies_encrypted"]
+                if token:
+                    cookies = json.loads(Fernet(load_key()).decrypt(token.encode()).decode())
+                state_token = session["storage_state_encrypted"]
+                if state_token:
+                    storage_state = json.loads(
+                        Fernet(load_key()).decrypt(state_token.encode()).decode())
+
+        if identity_name and client is None:
+            from ..auth.identity import IdentityPool
+
+            pool = IdentityPool(self.db, self.program_id)
+            ident = pool.get(identity_name)
+            if ident is None:
+                raise ValueError(f"unknown identity: {identity_name}")
+            await pool.ensure_session(ident)
+            cookies = dict(ident.cookies)
+            headers = dict(ident.auth_headers())
+            storage_state = ident.storage_state_for_browser() or storage_state
 
         robots = RobotsRules()
         sitemap_seeds: list[str] = []
@@ -161,10 +186,12 @@ class CrawlEngine:
                 client = httpx.AsyncClient(
                     timeout=timeout, follow_redirects=True, cookies=cookies,
                     headers={"User-Agent": self.cfg.get("user_agent",
-                                                    "takeover-scanner/0.5")},
+                                                    "takeover-scanner/0.5"),
+                             **headers},
                     transport=self.transport)
             response = await self._get_raw_client(timeout, cookies, storage_state,
-                                                  urljoin(seed_url, "/robots.txt"))
+                                                  urljoin(seed_url, "/robots.txt"),
+                                                  headers=headers)
             if response is not None and response.status_code == 200:
                 robots = RobotsRules.from_text(response.text)
                 for sitemap in robots.sitemaps:
@@ -205,7 +232,8 @@ class CrawlEngine:
             client = httpx.AsyncClient(
                 timeout=timeout, follow_redirects=True, cookies=cookies,
                 headers={"User-Agent": self.cfg.get("user_agent",
-                                                "takeover-scanner/0.5")},
+                                                "takeover-scanner/0.5"),
+                         **headers},
                 transport=self.transport)
 
         semaphore = asyncio.Semaphore(concurrency)
@@ -293,7 +321,7 @@ class CrawlEngine:
                         if self._in_scope(script_url):
                             js_files += await self._collect_js(client, script_url)
                     if render:
-                        await self._render(url, job_id)
+                        await self._render(url, job_id, storage_state)
                     if pages >= max_pages:
                         stop = True
                 finally:
@@ -316,9 +344,11 @@ class CrawlEngine:
         return {"job_id": job_id, **stats}
 
     async def _get_raw_client(self, timeout: float, cookies: dict,
-                              storage_state: dict | None, url: str):
+                              storage_state: dict | None, url: str,
+                              headers: dict | None = None):
         client = httpx.AsyncClient(timeout=timeout, follow_redirects=True,
-                                   cookies=cookies, transport=self.transport)
+                                   cookies=cookies, headers=headers or {},
+                                   transport=self.transport)
         try:
             return await client.get(url)
         except Exception:
@@ -367,21 +397,62 @@ class CrawlEngine:
             len(body), "", endpoints, secrets, libraries)
         return 1
 
-    async def _render(self, url: str, job_id: int) -> None:
+    async def _render(self, url: str, job_id: int,
+                      storage_state: dict | None = None) -> None:
         try:
             from playwright.async_api import async_playwright
         except Exception:
             return
+        captured: list[dict] = []
         try:
             async with async_playwright() as p:
                 browser = await p.chromium.launch()
-                page = await browser.new_page()
+                ctx_kwargs: dict = {}
+                if storage_state:
+                    ctx_kwargs["storage_state"] = storage_state
+                if hasattr(browser, "new_context"):
+                    context = await browser.new_context(**ctx_kwargs)
+                    page = await context.new_page()
+                else:  # minimal fakes / older drivers
+                    page = await browser.new_page()
+
+                def _on_request(req) -> None:
+                    try:
+                        if self._in_scope(req.url) and req.url != url:
+                            captured.append({"url": req.url,
+                                             "method": req.method,
+                                             "resource_type": req.resource_type})
+                    except Exception:
+                        pass
+
+                try:
+                    page.on("request", _on_request)
+                except Exception:
+                    pass  # request capture is best-effort
                 await page.goto(url, wait_until="networkidle")
                 dom = await page.content()
                 await browser.close()
             self.db.record_crawl_url(job_id, canonicalize(url), "GET", 200,
                                      "text/html", 0, priority_for(url),
                                      "render", dom_snapshot=dom[:200000])
+            for item in captured[:200]:
+                req_url = item["url"]
+                self.db.record_crawl_url(
+                    job_id, canonicalize(req_url), item["method"], 0,
+                    item.get("resource_type", ""), 0, priority_for(req_url),
+                    "render-request")
+                if is_api(req_url):
+                    parsed = urlparse(req_url)
+                    extra = {}
+                    try:
+                        # params harvested from rendered XHR/fetch calls
+                        extra = {"params": list(parse_qs(parsed.query))}
+                    except Exception:
+                        pass
+                    self.db.add_endpoint(
+                        self.program_id, item["method"], parsed.path,
+                        list(parse_qs(parsed.query)), "unknown", [],
+                        "rendered-crawl", None)
         except Exception:
             return
 

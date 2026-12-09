@@ -394,11 +394,29 @@ async def api_discover(ctx: WorkflowContext) -> dict:
 
 
 async def access_map(ctx: WorkflowContext) -> dict:
-    """Rebuild the observed role/endpoint permission matrix (offline)."""
+    """Run real cross-identity access tests when ≥2 identities exist,
+    then rebuild the role/endpoint permission matrix from results."""
     from ..platform.vuln import AccessTestingEngine
     engine = AccessTestingEngine.for_program(ctx.db, ctx.program_id,
                                              ctx.cfg_dict)
-    return engine.rebuild_permission_map()
+    results: dict = {}
+    try:
+        from ..platform.auth.identity import IdentityPool
+
+        names = [i.name for i in IdentityPool(ctx.db, ctx.program_id).list_identities()]
+    except Exception:
+        names = []
+    if len(names) >= 2:
+        for kind in ("idor", "bola", "vertical"):
+            out = await engine.run_tests(kind, authorized=True,
+                                         profile_names=names, limit=50)
+            results[kind] = {"candidate": out.get("candidate", 0),
+                             "negative": out.get("negative", 0),
+                             "skipped": out.get("skipped", 0)}
+        promoted = engine.promote_candidates(limit=100)
+        results["promoted"] = len(promoted.get("promoted") or [])
+    rebuilt = engine.rebuild_permission_map()
+    return {"tests": results, "profiles": names, **rebuilt}
 
 
 async def http_analyze(ctx: WorkflowContext) -> dict:

@@ -1247,6 +1247,126 @@ def cloud_list(program_id: int, db: str) -> None:
     _close(database)
 
 
+@cloud.command("audit-aws")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--access-key", default=None, help="AWS access key (default: $AWS_ACCESS_KEY_ID)")
+@click.option("--secret-key", default=None, help="AWS secret key (default: $AWS_SECRET_ACCESS_KEY)")
+@click.option("--region", default="us-east-1")
+@click.option("--session-token", default=None, help="AWS session token (default: $AWS_SESSION_TOKEN)")
+def cloud_audit_aws(db: str, program_id: int, access_key: str | None,
+                    secret_key: str | None, region: str,
+                    session_token: str | None) -> None:
+    """Credentialed read-only AWS IAM audit (GetAccountAuthorizationDetails)."""
+    import asyncio
+    import os
+
+    from ..platform.vuln.cloud_audit import CloudIamAuditEngine
+
+    access_key = access_key or os.environ.get("AWS_ACCESS_KEY_ID", "")
+    secret_key = secret_key or os.environ.get("AWS_SECRET_ACCESS_KEY", "")
+    session_token = session_token or os.environ.get("AWS_SESSION_TOKEN")
+    if not access_key or not secret_key:
+        raise click.ClickException(
+            "AWS credentials required (--access-key/--secret-key or env vars)")
+    database = _database(db)
+    try:
+        engine = CloudIamAuditEngine.for_program(database, program_id, {})
+        out = asyncio.run(engine.collect_aws(access_key, secret_key, region,
+                                             session_token))
+        if out.get("error"):
+            console.print(f"[red]{out['error']}[/red]")
+            return
+        promoted = engine.promote(out.get("findings") or [], "cloud-iam-aws")
+        console.print(f"Principals analyzed: {out.get('principals', 0)}")
+        console.print(f"Findings: {len(out.get('findings') or [])} "
+                      f"(promoted: {promoted['count']})")
+        for f in out.get("findings") or []:
+            console.print(f"  [{f['severity']}] {f['title']}")
+    finally:
+        _close(database)
+
+
+@cloud.command("audit-k8s")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--api-url", required=True, help="Kubernetes API base URL")
+@click.option("--token", default=None, help="Bearer token (default: $K8S_TOKEN)")
+def cloud_audit_k8s(db: str, program_id: int, api_url: str,
+                    token: str | None) -> None:
+    """Credentialed read-only Kubernetes RBAC audit (roles + bindings)."""
+    import asyncio
+    import os
+
+    from ..platform.vuln.cloud_audit import CloudIamAuditEngine
+
+    token = token or os.environ.get("K8S_TOKEN", "")
+    if not token:
+        raise click.ClickException("K8s bearer token required (--token or $K8S_TOKEN)")
+    database = _database(db)
+    try:
+        engine = CloudIamAuditEngine.for_program(database, program_id, {})
+        out = asyncio.run(engine.collect_k8s(api_url, token))
+        if out.get("error") and not out.get("findings"):
+            console.print(f"[red]{out['error']}[/red]")
+            return
+        promoted = engine.promote(out.get("findings") or [], "k8s-rbac")
+        console.print(f"Roles analyzed: {out.get('roles', 0)} "
+                      f"cluster roles: {out.get('cluster_roles', 0)}")
+        console.print(f"Findings: {len(out.get('findings') or [])} "
+                      f"(promoted: {promoted['count']})")
+        for f in out.get("findings") or []:
+            console.print(f"  [{f['severity']}] {f['title']}")
+    finally:
+        _close(database)
+
+
+@cloud.command("audit-file")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", type=click.Choice(["aws", "gcp", "azure", "k8s"]),
+              required=True)
+@click.option("--file", "path", required=True, type=click.Path(exists=True),
+              help="Exported IAM/RBAC data (AWS XML, GCP/Azure/K8s JSON)")
+def cloud_audit_file(db: str, program_id: int, kind: str, path: str) -> None:
+    """Offline audit of an exported cloud IAM / K8s RBAC file."""
+    from ..platform.vuln.cloud_audit import (
+        CloudIamAuditEngine,
+        analyze_aws_authorization_details,
+        analyze_azure_assignments,
+        analyze_gcp_bindings,
+        analyze_k8s_rbac,
+    )
+
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    if kind == "aws":
+        out = analyze_aws_authorization_details(text)
+    elif kind == "gcp":
+        out = analyze_gcp_bindings(json.loads(text))
+    elif kind == "azure":
+        out = analyze_azure_assignments(json.loads(text))
+    else:
+        doc = json.loads(text)
+        items = doc.get("items") or []
+        roles = [i for i in items if i.get("rules")]
+        bindings = [i for i in items if i.get("roleRef")]
+        crb = [b for b in bindings if b.get("kind") == "ClusterRoleBinding"]
+        rb = [b for b in bindings if b.get("kind") != "ClusterRoleBinding"]
+        cr = [r for r in roles if r.get("kind") == "ClusterRole"]
+        r_only = [r for r in roles if r.get("kind") != "ClusterRole"]
+        out = analyze_k8s_rbac(r_only, cr, rb, crb)
+    database = _database(db)
+    try:
+        engine = CloudIamAuditEngine.for_program(database, program_id, {})
+        promoted = engine.promote(out.get("findings") or [], f"cloud-{kind}-file")
+        console.print(f"Findings: {len(out.get('findings') or [])} "
+                      f"(promoted: {promoted['count']})")
+        for f in out.get("findings") or []:
+            console.print(f"  [{f['severity']}] {f['title']}")
+    finally:
+        _close(database)
+
+
 @click.group()
 def storage() -> None:
     """Storage and object-store assets."""
@@ -2012,10 +2132,15 @@ def oob_generate(db: str, program_id: int, domain: str, port: int,
 @click.option("--start-server/--no-start-server", default=True)
 @click.option("--server-host", default="0.0.0.0")
 @click.option("--server-port", type=int, default=8080)
+@click.option("--dns-port", type=int, default=None,
+              help="Also listen for DNS callbacks on this UDP port")
+@click.option("--smtp-port", type=int, default=None,
+              help="Also listen for SMTP callbacks on this TCP port")
 @click.option("--duration", type=int, default=60, help="Seconds to wait for callbacks")
 def oob_inject(db: str, program_id: int, domain: str, port: int,
                target_url: str, parameter: str, types: str,
                start_server: bool, server_host: str, server_port: int,
+               dns_port: int | None, smtp_port: int | None,
                duration: int) -> None:
     """Inject blind payloads and wait for callbacks."""
     from ..platform.oob.engine import OOBManager
@@ -2024,7 +2149,8 @@ def oob_inject(db: str, program_id: int, domain: str, port: int,
         manager = OOBManager(database, program_id, domain, port)
 
         if start_server:
-            manager.start_server(server_host, server_port)
+            manager.start_server(server_host, server_port,
+                                 dns_port=dns_port, smtp_port=smtp_port)
 
         payload_types = [t.strip() for t in types.split(",")] if types != "all" else None
         injected = manager.inject_payloads_for_target(target_url, parameter, payload_types)
@@ -2090,6 +2216,144 @@ def oob_check(db: str, program_id: int, domain: str, port: int, payload_id: str 
 
     finally:
         _close(database)
+
+
+@oob.command("doctor")
+@click.option("--host", default="127.0.0.1",
+              help="Bind host for the loopback self-test")
+def oob_doctor(host: str) -> None:
+    """Loopback self-test of HTTP/DNS/SMTP callback listeners."""
+    from ..platform.oob.engine import oob_doctor as _doctor
+
+    result = _doctor(host)
+    for check in result["checks"]:
+        mark = "[green]OK[/green]" if check["ok"] else "[red]FAIL[/red]"
+        console.print(f"{mark} {check['channel']}: {check.get('hint') or 'passed'}")
+    console.print(result["hint"])
+    if not result["ok"]:
+        raise click.ClickException("OOB doctor found channel failures")
+
+
+@findings.command("import")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--file", "path", required=True, type=click.Path(exists=True),
+              help="Findings JSON, JSONL, or SARIF file from another tool")
+def findings_import(db: str, program_id: int, path: str) -> None:
+    """Import external findings (JSON/JSONL/SARIF) into the program."""
+    from ..platform.ops.plugins import import_findings
+
+    database = _database(db)
+    try:
+        out = import_findings(database, program_id, path)
+        console.print(f"Imported {out['count']} finding(s) from {path}")
+        for item in out["imported"]:
+            console.print(f"  [{item['severity']}] #{item['finding_id']} "
+                          f"{item['title']}")
+    finally:
+        _close(database)
+
+
+@click.group("protocol")
+def protocol() -> None:
+    """SAML/OAuth protocol analysis and probes (strict-oracle)."""
+
+
+@protocol.command("saml-analyze")
+@click.option("--file", "path", required=True, type=click.Path(exists=True),
+              help="SAMLResponse file (XML or base64)")
+def protocol_saml_analyze(path: str) -> None:
+    """Offline static analysis of a captured SAMLResponse."""
+    from ..platform.vuln.saml_oauth import SamlProbeEngine, analyze_saml_response
+
+    text = Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    xml = SamlProbeEngine._coerce_xml(text) or text
+    console.print_json(json.dumps(analyze_saml_response(xml), default=str))
+
+
+@protocol.command("saml-probe")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--acs-url", required=True, help="SAML ACS endpoint URL")
+@click.option("--legit-file", required=True, type=click.Path(exists=True),
+              help="Captured legitimate SAMLResponse (XML or base64)")
+@click.option("--attacker-nameid", default="attacker@evil.test")
+@click.option("--yes-authorized", is_flag=True,
+              help="Confirm authorization to send forged SAMLResponses")
+def protocol_saml_probe(db: str, program_id: int, acs_url: str,
+                        legit_file: str, attacker_nameid: str,
+                        yes_authorized: bool) -> None:
+    """Send XSW/tamper variants to an ACS endpoint (authorized targets only)."""
+    import asyncio
+
+    from ..platform.vuln.saml_oauth import SamlProbeEngine
+
+    legit = Path(legit_file).read_text(encoding="utf-8", errors="replace")
+    database = _database(db)
+    try:
+        engine = SamlProbeEngine.for_program(database, program_id, {})
+        out = asyncio.run(engine.probe_variants(
+            acs_url, legit, attacker_nameid=attacker_nameid,
+            authorized=yes_authorized))
+        console.print_json(json.dumps(out, default=str))
+        if out.get("status") == "completed":
+            promoted = engine.promote_candidates(out)
+            console.print(f"Promoted candidates: {promoted['count']}")
+    finally:
+        _close(database)
+
+
+@protocol.command("oauth-discovery")
+@click.option("--issuer", required=True, help="OIDC issuer/base URL")
+def protocol_oauth_discovery(issuer: str) -> None:
+    """Fetch OIDC discovery document and report config weaknesses."""
+    import asyncio
+
+    from ..platform.vuln.saml_oauth import OAuthProbeEngine
+
+    engine = OAuthProbeEngine()
+    config = asyncio.run(engine.fetch_discovery(issuer))
+    console.print_json(json.dumps(config, default=str))
+
+
+@protocol.command("oauth-probe")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--auth-endpoint", required=True)
+@click.option("--client-id", required=True)
+@click.option("--redirect-uri", required=True,
+              help="Registered redirect_uri for the client")
+@click.option("--yes-authorized", is_flag=True,
+              help="Confirm authorization to run flow-abuse probes")
+def protocol_oauth_probe(db: str, program_id: int, auth_endpoint: str,
+                         client_id: str, redirect_uri: str,
+                         yes_authorized: bool) -> None:
+    """redirect_uri/PKCE/state/implicit probes with Location-header oracles."""
+    import asyncio
+
+    from ..platform.vuln.saml_oauth import OAuthProbeEngine
+
+    database = _database(db)
+    try:
+        engine = OAuthProbeEngine.for_program(database, program_id, {})
+        out = asyncio.run(engine.probe_authorize(
+            auth_endpoint, client_id, redirect_uri,
+            authorized=yes_authorized))
+        console.print_json(json.dumps(out, default=str))
+        if out.get("status") == "completed":
+            promoted = engine.promote_candidates(out)
+            console.print(f"Promoted candidates: {promoted['count']}")
+    finally:
+        _close(database)
+
+
+@protocol.command("token-analyze")
+@click.argument("token")
+def protocol_token_analyze(token: str) -> None:
+    """Offline JWT/id_token review (alg, kid, claims)."""
+    from ..platform.vuln.saml_oauth import analyze_id_token
+
+    console.print_json(json.dumps(analyze_id_token(token), default=str))
 
 
 @click.group("evasion")

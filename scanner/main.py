@@ -16,19 +16,30 @@ from rich.table import Table
 from .cli.operations import (
     analytics,
     attack_paths,
+    api_test,
+    auth_profile,
+    baseline,
+    business_logic,
     cloud,
+    clientside,
     dashboard,
+    evasion,
     evidence,
     findings,
     graphql,
     historical,
+    hunt,
     kb,
+    monitor,
+    oob,
     parameters,
     quality,
     reports,
     storage,
+    supplychain,
     tech,
     timeline,
+    vuln_chain,
 )
 from .core.audit import AuditLog
 from .core.config import load_config
@@ -1839,7 +1850,7 @@ def api_discover(program_id: int, job_id: int | None, limit: int, config: str,
 @click.option("--db", default="scanner.db")
 @click.option("--authorize", is_flag=True,
               help="Assert explicit authorization for the in-scope API.")
-def api_test(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
+def api_test_cmd(kind: str, program_id: int, endpoint_ids: tuple[int, ...],
              identities: tuple[str, ...], limit: int, config: str, db: str,
              authorize: bool) -> None:
     """Run bounded, evidence-producing API assistance checks."""
@@ -3006,6 +3017,48 @@ def intelligence_diff(program_id: int, db: str) -> None:
     database = Database(db)
     out = IntelStore.for_program(database, program_id).diff_assets()
     console.print(f"[green]targets={out['targets']} changes={len(out['changes'])}[/green]")
+    database.close()
+
+
+@intelligence.command("export")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--out", required=True, help="Output file path")
+@click.option("--format", type=click.Choice(["json", "graphml"]), default="json")
+@click.option("--db", default="scanner.db")
+def intelligence_export(program_id: int, out: str, format: str, db: str) -> None:
+    """Export intelligence bundle in JSON or GraphML format."""
+    from .platform.intel.intelligence_engine import IntelligenceEngine
+    database = Database(db)
+    engine = IntelligenceEngine(db=database, program_id=program_id)
+    
+    if format == "graphml":
+        result = engine.graph.export("graphml")
+        with open(out, "w") as f:
+            f.write(result["graphml"])
+    else:
+        result = engine.export_bundle()
+        with open(out, "w") as f:
+            json.dump(result, f, indent=2, default=str)
+    
+    console.print(f"[green]Intelligence bundle exported to {out}[/green]")
+    database.close()
+
+
+@intelligence.command("import")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--file", "import_file", required=True, help="Import file path")
+@click.option("--db", default="scanner.db")
+def intelligence_import(program_id: int, import_file: str, db: str) -> None:
+    """Import intelligence bundle from JSON file."""
+    from .platform.intel.intelligence_engine import IntelligenceEngine
+    database = Database(db)
+    engine = IntelligenceEngine(db=database, program_id=program_id)
+    
+    with open(import_file, "r") as f:
+        bundle = json.load(f)
+    
+    result = engine.import_bundle(bundle)
+    console.print(f"[green]Imported: {result}[/green]")
     database.close()
 
 
@@ -4302,6 +4355,12 @@ cli.add_command(api)
 cli.add_command(access)
 cli.add_command(auth)
 cli.add_command(vuln)
+cli.add_command(vuln_chain)
+cli.add_command(auth_profile)
+cli.add_command(baseline)
+cli.add_command(oob)
+cli.add_command(evasion)
+cli.add_command(api_test)
 cli.add_command(browser)
 cli.add_command(tech)
 cli.add_command(kb)
@@ -4329,6 +4388,11 @@ cli.add_command(assess)
 cli.add_command(schedule)
 cli.add_command(apikey)
 cli.add_command(queue)
+cli.add_command(clientside)
+cli.add_command(supplychain)
+cli.add_command(business_logic)
+cli.add_command(monitor)
+cli.add_command(hunt)
 
 
 if __name__ == "__main__":
@@ -4337,7 +4401,7 @@ if __name__ == "__main__":
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
-              "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference"}
+               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

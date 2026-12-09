@@ -25,6 +25,14 @@ def _targets(db: Database, program_id: int) -> list[dict]:
     return [t for t in db.list_targets(program_id) if t["type"] == "subdomain"]
 
 
+def _targets_in_scope(db: Database, program_id: int, scope) -> list[dict]:
+    """Return only in-scope subdomain targets."""
+    if scope is None:
+        return _targets(db, program_id)
+    targets = _targets(db, program_id)
+    return [t for t in targets if scope.is_in_scope(t["value"])]
+
+
 async def recon(ctx: WorkflowContext) -> dict:
     db, pid, root = ctx.db, ctx.program_id, ctx.root
     existing = _targets(db, pid)
@@ -59,7 +67,7 @@ async def crawl(ctx: WorkflowContext) -> dict:
                          cfg=ctx.cfg_dict)
     pages = js = 0
     jobs = 0
-    for target in _targets(db, pid):
+    for target in _targets_in_scope(db, pid, ctx.scope):
         res = await engine.crawl(f"https://{target['value']}/")
         pages += res["pages"]
         js += res["js_files"]
@@ -68,7 +76,7 @@ async def crawl(ctx: WorkflowContext) -> dict:
     # Ingest crawl results into intelligence engine
     from ..platform.intel.intelligence_engine import IntelligenceEngine
     intel = IntelligenceEngine(db, pid)
-    for target in _targets(db, pid):
+    for target in _targets_in_scope(db, pid, ctx.scope):
         intel.normalizer.normalize_crawl_result(target["value"], {
             "pages": pages, "js_files": js, "jobs": jobs
         }, source="crawler")
@@ -84,7 +92,7 @@ async def network(ctx: WorkflowContext) -> dict:
                 "reason": "network assets exist"}
     from ..platform.recon import NetworkEngine
     engine = NetworkEngine.for_program(db, pid, ctx.cfg_dict)
-    targets = _targets(db, pid)
+    targets = _targets_in_scope(db, pid, ctx.scope)
     collected = 0
     for target in targets:
         await engine.collect(target["value"])
@@ -125,6 +133,10 @@ async def email(ctx: WorkflowContext) -> dict:
     # Drop crawled asset filenames / URLs that were ingested as "subdomains".
     all_candidates = {c for c in all_candidates if valid_hostname(c)}
     all_candidates.add(root)
+
+    # Filter by scope if available
+    if ctx.scope is not None:
+        all_candidates = {c for c in all_candidates if ctx.scope.is_in_scope(c)}
 
     if cfg.get("email_collect_subdomains", False):
         candidates = set(all_candidates)
@@ -169,7 +181,7 @@ async def web(ctx: WorkflowContext) -> dict:
                 "reason": "web content facts exist"}
     from ..platform.recon import WebContentIntelligenceEngine
     engine = WebContentIntelligenceEngine.for_program(db, pid, ctx.cfg_dict)
-    targets = _targets(db, pid)
+    targets = _targets_in_scope(db, pid, ctx.scope)
     collected = 0
     for target in targets:
         await engine.collect(target["value"])
@@ -186,7 +198,7 @@ async def intelligence(ctx: WorkflowContext) -> dict:
     engine = IntelligenceEngine(db, pid)
     
     # Ingest recon data into intelligence layer
-    targets = _targets(db, pid)
+    targets = _targets_in_scope(db, pid, ctx.scope)
     for t in targets:
         engine.normalizer.normalize_dns_discovery(t["value"], [], source="recon")
         engine.normalizer.normalize_http_response(t["value"], {}, source="http")
@@ -197,7 +209,7 @@ async def intelligence(ctx: WorkflowContext) -> dict:
     
     # Create snapshot
     snapshot_id = engine.change_detector.create_snapshot(
-        label=f"intelligence-run-{_now()}",
+        name=f"intelligence-run-{_now()}",
         description="Intelligence workflow run"
     )
     
@@ -348,13 +360,13 @@ async def parameters(ctx: WorkflowContext) -> dict:
 
 
 async def security(ctx: WorkflowContext) -> dict:
-    from ..security import run_security_checks
+    from ..security.engine import SecurityEngine
     db, pid = ctx.db, ctx.program_id
     if db.list_security_runs(pid, ctx.root) and not ctx.force:
         return {"skipped": True, "reason": "security runs exist"}
     checks = ctx.checks or None
-    results = run_security_checks(db, pid, ctx.root, checks,
-                                  force=ctx.force)
+    engine = SecurityEngine(db, pid, ctx.root)
+    results = await engine.run(checks or list(engine.modules), None, None, ctx.force)
     return {"runs": len(results), "checks": checks or "all",
             "findings": len(db.list_security_findings()),
             "evidence": len(db.list_security_evidence())}
@@ -370,11 +382,10 @@ async def api_discover(ctx: WorkflowContext) -> dict:
     # Ingest API endpoints into intelligence engine
     from ..platform.intel.intelligence_engine import IntelligenceEngine
     intel = IntelligenceEngine(db, pid)
+    # The discover method returns a dict with counts, we need to fetch actual endpoints
     if isinstance(out, dict) and "endpoints" in out:
-        for ep in out["endpoints"]:
-            intel.normalizer.normalize_api_endpoint(ep.get("host", ""), ep, source="api_discovery")
-    elif isinstance(out, list):
-        for ep in out:
+        endpoints = engine.db.list_api_endpoints(pid, limit=5000)
+        for ep in endpoints:
             intel.normalizer.normalize_api_endpoint(ep.get("host", ""), ep, source="api_discovery")
     
     if isinstance(out, dict):
@@ -403,7 +414,7 @@ async def http_analyze(ctx: WorkflowContext) -> dict:
     # Ingest HTTP observations into intelligence engine
     from ..platform.intel.intelligence_engine import IntelligenceEngine
     intel = IntelligenceEngine(db, pid)
-    for target in _targets(db, pid):
+    for target in _targets_in_scope(db, pid, ctx.scope):
         intel.normalizer.normalize_http_response(target["value"], result, source="http")
     
     return result
@@ -422,7 +433,7 @@ async def js_analyze(ctx: WorkflowContext) -> dict:
     # Ingest JS analysis into intelligence engine
     from ..platform.intel.intelligence_engine import IntelligenceEngine
     intel = IntelligenceEngine(db, pid)
-    for target in _targets(db, pid):
+    for target in _targets_in_scope(db, pid, ctx.scope):
         intel.normalizer.normalize_js_analysis(target["value"], result, source="js_analyzer")
     
     return result

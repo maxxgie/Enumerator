@@ -119,6 +119,10 @@ class Finding(Base):
         Index("ix_finding_status", "status"),
         Index("ix_finding_severity", "severity"),
         Index("ix_finding_service", "service"),
+        Index("ix_finding_program_severity", "program_id", "severity"),
+        Index("ix_finding_program_status", "program_id", "status"),
+        Index("ix_finding_program_class", "program_id", "class"),
+        Index("ix_finding_program_created", "program_id", "created_at"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scan_id: Mapped[int] = mapped_column(ForeignKey("scans.id"))
@@ -1967,6 +1971,49 @@ class Workflow(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class HuntSession(Base):
+    """Guided hunt orchestration session with phase tracking and command assistance."""
+    __tablename__ = "hunt_sessions"
+    __table_args__ = (
+        Index("ix_hunt_session_program", "program_id"),
+        Index("ix_hunt_session_status", "program_id", "status"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, default="")
+    root_domain: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="active")  # active, paused, completed, failed
+    current_phase: Mapped[str] = mapped_column(String, default="recon")  # recon, map, intel, test, validate, report
+    completed_phases: Mapped[str] = mapped_column(Text, default="[]")
+    phase_data: Mapped[str] = mapped_column(Text, default="{}")
+    config: Mapped[str] = mapped_column(Text, default="{}")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class HuntPhase(Base):
+    """Individual phase execution record within a hunt session."""
+    __tablename__ = "hunt_phases"
+    __table_args__ = (
+        Index("ix_hunt_phase_session", "session_id"),
+        Index("ix_hunt_phase_name", "session_id", "name"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[int] = mapped_column(Integer, ForeignKey("hunt_sessions.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="pending")  # pending, running, completed, failed, skipped
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str | None] = mapped_column(String, nullable=True)
+    command_hint: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class Validation(Base):
     __tablename__ = "validations"
     __table_args__ = (Index("ix_validation_candidate", "candidate_id"),
@@ -2021,12 +2068,15 @@ class TechSignature(Base):
 
 class AttackPath(Base):
     __tablename__ = "attack_paths"
-    __table_args__ = (Index("ix_attackpath_program", "program_id"),)
+    __table_args__ = (
+        Index("ix_attackpath_program", "program_id"),
+        Index("ix_attackpath_score", "program_id", "score"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(String, nullable=False)
     score: Mapped[float] = mapped_column(Float, default=0.0)
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -2042,7 +2092,7 @@ class AttackPathNode(Base):
     finding_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     label: Mapped[str] = mapped_column(String, nullable=False)
     severity: Mapped[str] = mapped_column(String, default="info")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     order: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -2059,7 +2109,7 @@ class AttackPathEdge(Base):
     dst_node_id: Mapped[int] = mapped_column(ForeignKey("attack_path_nodes.id"),
                                              nullable=False)
     relation: Mapped[str] = mapped_column(String, nullable=False)  # chains_into, exploits, accesses, lateral_moves_to
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     order: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -2078,7 +2128,7 @@ class Application(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     root_domain: Mapped[str] = mapped_column(String, default="")
     status: Mapped[str] = mapped_column(String, default="active")  # active, archived, decommissioned
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2089,6 +2139,10 @@ class IntelAsset(Base):
     __table_args__ = (
         Index("ix_intelasset_program", "program_id", "asset_type"),
         Index("ix_intelasset_value", "program_id", "value"),
+        Index("ix_intelasset_status", "program_id", "status"),
+        Index("ix_intelasset_criticality", "program_id", "criticality"),
+        Index("ix_intelasset_source", "program_id", "source_module"),
+        Index("ix_intelasset_seen", "program_id", "last_seen"),
         UniqueConstraint("program_id", "asset_type", "value", name="uq_intelasset_program_type_value"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -2103,7 +2157,7 @@ class IntelAsset(Base):
     status: Mapped[str] = mapped_column(String, default="active")  # active, changed, removed, historical
     source_module: Mapped[str] = mapped_column(String, default="")
     confidence: Mapped[int] = mapped_column(Integer, default=50)
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     first_seen: Mapped[str] = mapped_column(String, default=_now)
     last_seen: Mapped[str] = mapped_column(String, default=_now)
     created_at: Mapped[str] = mapped_column(String, default=_now)
@@ -2127,7 +2181,7 @@ class IntelRelationship(Base):
     confidence: Mapped[int] = mapped_column(Integer, default=50)
     evidence: Mapped[str] = mapped_column(Text, default="{}")
     source_module: Mapped[str] = mapped_column(String, default="")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2163,6 +2217,7 @@ class IntelSnapshot(Base):
     __table_args__ = (
         Index("ix_intelsnap_program", "program_id"),
         Index("ix_intelsnap_run", "scan_id"),
+        Index("ix_intelsnap_created", "program_id", "created_at"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
@@ -2173,7 +2228,7 @@ class IntelSnapshot(Base):
     relationship_count: Mapped[int] = mapped_column(Integer, default=0)
     finding_count: Mapped[int] = mapped_column(Integer, default=0)
     data_hash: Mapped[str] = mapped_column(String, default="")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -2184,6 +2239,9 @@ class IntelChange(Base):
         Index("ix_intelchange_program", "program_id"),
         Index("ix_intelchange_snapshot", "snapshot_id"),
         Index("ix_intelchange_asset", "asset_id"),
+        Index("ix_intelchange_type", "program_id", "change_type"),
+        Index("ix_intelchange_severity", "program_id", "severity"),
+        Index("ix_intelchange_created", "program_id", "created_at"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
@@ -2195,7 +2253,7 @@ class IntelChange(Base):
     old_value: Mapped[str] = mapped_column(Text, default="")
     new_value: Mapped[str] = mapped_column(Text, default="")
     severity: Mapped[str] = mapped_column(String, default="informational")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
@@ -2205,6 +2263,8 @@ class FindingCorrelation(Base):
         Index("ix_findcorr_program", "program_id"),
         Index("ix_findcorr_finding", "finding_id"),
         Index("ix_findcorr_group", "correlation_group"),
+        Index("ix_findcorr_validation", "program_id", "validation_state"),
+        Index("ix_findcorr_primary", "program_id", "is_primary"),
     )
     __tablename__ = "finding_correlations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -2216,7 +2276,7 @@ class FindingCorrelation(Base):
     related_finding_ids: Mapped[str] = mapped_column(Text, default="[]")
     validation_state: Mapped[str] = mapped_column(String, default="pending")  # pending, confirmed, false_positive, duplicate
     confidence: Mapped[int] = mapped_column(Integer, default=50)
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2230,6 +2290,8 @@ class EvidenceRecord(Base):
         Index("ix_evidrec_finding", "finding_id"),
         Index("ix_evidrec_reasoning", "reasoning_id"),
         Index("ix_evidrec_type", "evidence_type"),
+        Index("ix_evidrec_hash", "content_hash"),
+        Index("ix_evidrec_source", "program_id", "source_module"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
@@ -2244,7 +2306,7 @@ class EvidenceRecord(Base):
     source_module: Mapped[str] = mapped_column(String, default="")
     source_url: Mapped[str] = mapped_column(String, default="")
     tags: Mapped[str] = mapped_column(Text, default="[]")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2256,6 +2318,8 @@ class ReasoningRecord(Base):
         Index("ix_reason_program", "program_id"),
         Index("ix_reason_type", "reasoning_type"),
         Index("ix_reason_asset", "asset_id"),
+        Index("ix_reason_priority", "program_id", "priority_score"),
+        Index("ix_reason_type_program", "program_id", "reasoning_type"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
@@ -2269,7 +2333,7 @@ class ReasoningRecord(Base):
     supporting_evidence_ids: Mapped[str] = mapped_column(Text, default="[]")
     related_asset_ids: Mapped[str] = mapped_column(Text, default="[]")
     tags: Mapped[str] = mapped_column(Text, default="[]")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2281,6 +2345,7 @@ class EntityResolution(Base):
         Index("ix_entity_program", "program_id"),
         Index("ix_entity_type", "entity_type"),
         Index("ix_entity_value", "normalized_value"),
+        Index("ix_entity_canonical", "canonical_asset_id"),
         UniqueConstraint("program_id", "entity_type", "normalized_value", name="uq_entity_program_type_value"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -2291,7 +2356,7 @@ class EntityResolution(Base):
     canonical_asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
     aliases: Mapped[str] = mapped_column(Text, default="[]")
     confidence: Mapped[int] = mapped_column(Integer, default=50)
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2304,6 +2369,8 @@ class IntelResearchNote(Base):
         Index("ix_resnote_asset", "asset_id"),
         Index("ix_resnote_finding", "finding_id"),
         Index("ix_resnote_user", "user_id"),
+        Index("ix_resnote_status", "program_id", "status"),
+        Index("ix_resnote_priority", "program_id", "priority"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
@@ -2319,7 +2386,7 @@ class IntelResearchNote(Base):
     reasoning_ids: Mapped[str] = mapped_column(Text, default="[]")
     status: Mapped[str] = mapped_column(String, default="open")  # open, in_progress, resolved, archived
     priority: Mapped[str] = mapped_column(String, default="medium")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2332,6 +2399,8 @@ class IntelEvent(Base):
         Index("ix_intelev_type", "event_type"),
         Index("ix_intelev_asset", "asset_id"),
         Index("ix_intelev_timestamp", "created_at"),
+        Index("ix_intelev_processed", "program_id", "processed"),
+        Index("ix_intelev_type_program", "program_id", "event_type"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
@@ -2344,7 +2413,7 @@ class IntelEvent(Base):
     evidence: Mapped[str] = mapped_column(Text, default="{}")
     confidence: Mapped[int] = mapped_column(Integer, default=50)
     possible_impact: Mapped[str] = mapped_column(String, default="")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     processed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
@@ -2352,7 +2421,10 @@ class IntelEvent(Base):
 class IntelPipeline(Base):
     """Unified intelligence pipeline state for pause/resume/partial execution."""
     __tablename__ = "intel_pipelines"
-    __table_args__ = (Index("ix_intelpipe_program", "program_id"),)
+    __table_args__ = (
+        Index("ix_intelpipe_program", "program_id"),
+        Index("ix_intelpipe_status", "program_id", "status"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
     name: Mapped[str] = mapped_column(String, default="")
@@ -2362,14 +2434,246 @@ class IntelPipeline(Base):
     pending_stages: Mapped[str] = mapped_column(Text, default="[]")
     stage_data: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str] = mapped_column(Text, default="")
-    metadata: Mapped[str] = mapped_column(Text, default="{}")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     updated_at: Mapped[str] = mapped_column(String, default=_now)
     started_at: Mapped[str | None] = mapped_column(String, nullable=True)
     finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
-SCHEMA_VERSION = "34"
+class ScanAuthProfile(Base):
+    """Authentication profile for authenticated scanning."""
+    __tablename__ = "scan_auth_profiles"
+    __table_args__ = (Index("ix_scan_auth_profile_program", "program_id"), {"extend_existing": True})
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    auth_type: Mapped[str] = mapped_column(String, default="form")  # form, header, bearer, cookie, oauth, mfa
+    login_url: Mapped[str] = mapped_column(String, default="")
+    username: Mapped[str] = mapped_column(String, default="")
+    password: Mapped[str] = mapped_column(String, default="")  # encrypted at rest
+    headers: Mapped[str] = mapped_column(Text, default="{}")  # additional headers
+    cookies: Mapped[str] = mapped_column(Text, default="{}")  # initial cookies
+    token_selector: Mapped[str] = mapped_column(String, default="")  # CSS/JSONPath to extract token
+    refresh_url: Mapped[str] = mapped_column(String, default="")
+    refresh_method: Mapped[str] = mapped_column(String, default="POST")
+    refresh_body: Mapped[str] = mapped_column(Text, default="{}")
+    mfa_config: Mapped[str] = mapped_column(Text, default="{}")  # TOTP secret, backup codes
+    session_ttl: Mapped[int] = mapped_column(Integer, default=3600)  # seconds
+    auto_refresh: Mapped[bool] = mapped_column(default=True)
+    verify_url: Mapped[str] = mapped_column(String, default="")  # URL to verify session validity
+    verify_selector: Mapped[str] = mapped_column(String, default="")  # selector to check logged-in state
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SessionState(Base):
+    """Persisted session state for auth profiles."""
+    __tablename__ = "session_states"
+    __table_args__ = (Index("ix_session_profile", "profile_id"), {"extend_existing": True})
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(Integer, ForeignKey("scan_auth_profiles.id"), nullable=False)
+    cookies: Mapped[str] = mapped_column(Text, default="{}")
+    headers: Mapped[str] = mapped_column(Text, default="{}")
+    tokens: Mapped[str] = mapped_column(Text, default="{}")
+    expires_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    last_used: Mapped[str] = mapped_column(String, default=_now)
+    is_valid: Mapped[bool] = mapped_column(default=True)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class BaselineCapture(Base):
+    """Baseline endpoint behavior for differential analysis."""
+    __tablename__ = "baseline_captures"
+    __table_args__ = (
+        Index("ix_baseline_program", "program_id"),
+        Index("ix_baseline_asset", "asset_id"),
+        Index("ix_baseline_url", "program_id", "url"),
+        Index("ix_baseline_auth_role", "program_id", "auth_role"),
+        Index("ix_baseline_captured", "program_id", "captured_at"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    asset_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("intel_assets.id"), nullable=True)
+    url: Mapped[str] = mapped_column(String, nullable=False)
+    method: Mapped[str] = mapped_column(String, default="GET")
+    params: Mapped[str] = mapped_column(Text, default="{}")
+    headers: Mapped[str] = mapped_column(Text, default="{}")
+    status_code: Mapped[int] = mapped_column(Integer)
+    response_headers: Mapped[str] = mapped_column(Text, default="{}")
+    body_hash: Mapped[str] = mapped_column(String, nullable=False)  # SHA256
+    body_length: Mapped[int] = mapped_column(Integer)
+    response_time_ms: Mapped[int] = mapped_column(Integer)
+    auth_profile_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("scan_auth_profiles.id"), nullable=True)
+    auth_role: Mapped[str] = mapped_column(String, default="anon")  # anon, user, admin, custom
+    captured_at: Mapped[str] = mapped_column(String, default=_now)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class OOBServer(Base):
+    """Out-of-band callback server for blind vulnerability detection."""
+    __tablename__ = "oob_servers"
+    __table_args__ = (Index("ix_oob_program", "program_id"), {"extend_existing": True})
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    domain: Mapped[str] = mapped_column(String, nullable=False)  # unique subdomain
+    dns_port: Mapped[int] = mapped_column(Integer, default=53)
+    http_port: Mapped[int] = mapped_column(Integer, default=80)
+    https_port: Mapped[int] = mapped_column(Integer, default=443)
+    status: Mapped[str] = mapped_column(String, default="stopped")  # stopped, starting, running, error
+    pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    callbacks_received: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    stopped_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class OOBCallback(Base):
+    """Received out-of-band callback."""
+    __tablename__ = "oob_callbacks"
+    __table_args__ = (
+        Index("ix_oob_callback_server", "server_id"),
+        Index("ix_oob_callback_time", "received_at"),
+        Index("ix_oob_callback_subdomain", "subdomain"),
+        Index("ix_oob_callback_protocol", "protocol"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    server_id: Mapped[int] = mapped_column(Integer, ForeignKey("oob_servers.id"), nullable=False)
+    protocol: Mapped[str] = mapped_column(String, nullable=False)  # dns, http, https
+    subdomain: Mapped[str] = mapped_column(String, nullable=False)  # unique per injection
+    source_ip: Mapped[str] = mapped_column(String, default="")
+    headers: Mapped[str] = mapped_column(Text, default="{}")
+    body: Mapped[str] = mapped_column(Text, default="")
+    query_params: Mapped[str] = mapped_column(Text, default="{}")
+    received_at: Mapped[str] = mapped_column(String, default=_now)
+    matched_injection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class EvasionProfile(Base):
+    """WAF evasion profile with mutation rules."""
+    __tablename__ = "evasion_profiles"
+    __table_args__ = (Index("ix_evasion_name", "name"), {"extend_existing": True})
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False, unique=True)  # cloudflare, modsecurity, akamai, imperva, aws
+    description: Mapped[str] = mapped_column(Text, default="")
+    rules: Mapped[str] = mapped_column(Text, default="[]")  # JSON array of mutation rules
+    payload_types: Mapped[str] = mapped_column(Text, default="[]")  # sqli, xss, ssrf, rce, etc.
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    is_builtin: Mapped[bool] = mapped_column(default=False)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class VulnChain(Base):
+    """Vulnerability exploit chain."""
+    __tablename__ = "vuln_chains"
+    __table_args__ = (
+        Index("ix_vulnchain_program", "program_id"),
+        Index("ix_vulnchain_status", "program_id", "status"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    finding_ids: Mapped[str] = mapped_column(Text, default="[]")  # ordered finding IDs in chain
+    preconditions: Mapped[str] = mapped_column(Text, default="[]")  # required state before chain
+    postconditions: Mapped[str] = mapped_column(Text, default="[]")  # state after successful chain
+    cvss_aggregate: Mapped[str] = mapped_column(Text, default="{}")  # combined CVSS
+    blast_radius: Mapped[str] = mapped_column(Text, default="{}")  # affected assets
+    status: Mapped[str] = mapped_column(String, default="discovered")  # discovered, validated, exploited, false_positive
+    validated_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    evidence_ids: Mapped[str] = mapped_column(Text, default="[]")  # supporting evidence
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class VulnChainStep(Base):
+    """Individual step in a vulnerability chain."""
+    __tablename__ = "vuln_chain_steps"
+    __table_args__ = (
+        Index("ix_vulnchainstep_chain", "chain_id"),
+        Index("ix_vulnchainstep_finding", "finding_id"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chain_id: Mapped[int] = mapped_column(Integer, ForeignKey("vuln_chains.id"), nullable=False)
+    finding_id: Mapped[int] = mapped_column(Integer, ForeignKey("findings.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    preconditions: Mapped[str] = mapped_column(Text, default="[]")
+    postconditions: Mapped[str] = mapped_column(Text, default="[]")
+    cvss_vector: Mapped[str] = mapped_column(String, default="")
+    cvss_score: Mapped[float] = mapped_column(default=0.0)
+    evidence_ids: Mapped[str] = mapped_column(Text, default="[]")
+    order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ScanSchedule(Base):
+    """Scheduled scan configuration for continuous monitoring."""
+    __tablename__ = "scan_schedules"
+    __table_args__ = (
+        Index("ix_scanschedule_program", "program_id"),
+        Index("ix_scanschedule_active", "program_id", "is_active"),
+        Index("ix_scanschedule_next_run", "next_run"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    cron_expression: Mapped[str] = mapped_column(String, nullable=False)  # standard cron
+    modules: Mapped[str] = mapped_column(Text, default="[]")  # which modules to run
+    diff_only: Mapped[bool] = mapped_column(default=True)  # only report changes
+    webhook_url: Mapped[str] = mapped_column(String, default="")
+    notification_channels: Mapped[str] = mapped_column(Text, default="[]")  # email, slack, teams, webhook
+    severity_threshold: Mapped[str] = mapped_column(String, default="medium")  # min severity to notify
+    is_active: Mapped[bool] = mapped_column(default=True)
+    last_run: Mapped[str | None] = mapped_column(String, nullable=True)
+    next_run: Mapped[str | None] = mapped_column(String, nullable=True)
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class NotificationRecord(Base):
+    """Sent notifications for findings."""
+    __tablename__ = "notification_records"
+    __table_args__ = (
+        Index("ix_notif_program", "program_id"),
+        Index("ix_notif_finding", "finding_id"),
+        Index("ix_notif_channel", "channel"),
+        Index("ix_notif_status", "status"),
+        Index("ix_notif_sent", "sent_at"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    finding_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("findings.id"), nullable=True)
+    channel: Mapped[str] = mapped_column(String, nullable=False)  # email, slack, teams, webhook
+    recipient: Mapped[str] = mapped_column(String, default="")
+    subject: Mapped[str] = mapped_column(String, default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String, default="pending")  # pending, sent, failed
+    error: Mapped[str] = mapped_column(Text, default="")
+    sent_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+SCHEMA_VERSION = "35"
 
 
 class Database:
@@ -2653,6 +2957,215 @@ class Database:
                                  "module": parts[3]})
                     out.append(item)
         return out
+
+    # ---- Hunt Session methods ----
+
+    def create_hunt_session(self, program_id: int, root_domain: str,
+                            name: str = "", config: dict | None = None) -> int:
+        """Create a new guided hunt session."""
+        with self.session() as s:
+            session = HuntSession(
+                program_id=program_id,
+                root_domain=root_domain,
+                name=name,
+                status="active",
+                current_phase="recon",
+                completed_phases="[]",
+                phase_data="{}",
+                config=json.dumps(config or {}),
+                created_at=_now(),
+                updated_at=_now()
+            )
+            s.add(session)
+            s.commit()
+            
+            # Create default phases
+            phases = [
+                ("recon", 0, "Collect DNS, certificates, assets, infrastructure and technology.",
+                 "enumerator hunt recon --session <id>"),
+                ("map", 1, "Build an application map from recon assets (crawl, API, access).",
+                 "enumerator hunt map --session <id>"),
+                ("intel", 2, "Correlate assets and rank risk with intelligence engine.",
+                 "enumerator hunt intel --session <id>"),
+                ("test", 3, "Run security checks and vulnerability detection.",
+                 "enumerator hunt test --session <id>"),
+                ("validate", 4, "Aggregate validation state for stored candidates.",
+                 "enumerator hunt validate --session <id>"),
+                ("report", 5, "Render reports from the database.",
+                 "enumerator hunt report --session <id>"),
+            ]
+            for phase_name, order, desc, hint in phases:
+                phase = HuntPhase(
+                    session_id=session.id,
+                    name=phase_name,
+                    status="pending",
+                    description=desc,
+                    command_hint=hint,
+                    order=order,
+                    created_at=_now()
+                )
+                s.add(phase)
+            s.commit()
+            return session.id
+
+    def get_hunt_session(self, session_id: int) -> dict | None:
+        """Get hunt session by ID."""
+        with self.session() as s:
+            session = s.get(HuntSession, session_id)
+            if not session:
+                return None
+            return {
+                "id": session.id,
+                "program_id": session.program_id,
+                "name": session.name,
+                "root_domain": session.root_domain,
+                "status": session.status,
+                "current_phase": session.current_phase,
+                "completed_phases": json.loads(session.completed_phases or "[]"),
+                "phase_data": json.loads(session.phase_data or "{}"),
+                "config": json.loads(session.config or "{}"),
+                "notes": session.notes,
+                "created_at": session.created_at,
+                "updated_at": session.updated_at,
+                "finished_at": session.finished_at,
+            }
+
+    def list_hunt_sessions(self, program_id: int | None = None,
+                           status: str | None = None) -> list[dict]:
+        """List hunt sessions."""
+        with self.session() as s:
+            stmt = select(HuntSession)
+            if program_id is not None:
+                stmt = stmt.where(HuntSession.program_id == program_id)
+            if status:
+                stmt = stmt.where(HuntSession.status == status)
+            rows = s.execute(stmt.order_by(HuntSession.id.desc())).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "name": r.name,
+                     "root_domain": r.root_domain, "status": r.status,
+                     "current_phase": r.current_phase,
+                     "completed_phases": json.loads(r.completed_phases or "[]"),
+                     "created_at": r.created_at, "updated_at": r.updated_at}
+                    for r in rows]
+
+    def update_hunt_session(self, session_id: int, **kwargs) -> bool:
+        """Update hunt session fields."""
+        with self.session() as s:
+            session = s.get(HuntSession, session_id)
+            if not session:
+                return False
+            for key, value in kwargs.items():
+                if hasattr(session, key):
+                    if key in ("completed_phases", "phase_data", "config"):
+                        value = json.dumps(value, default=str)
+                    setattr(session, key, value)
+            session.updated_at = _now()
+            s.commit()
+            return True
+
+    def get_hunt_phases(self, session_id: int) -> list[dict]:
+        """Get all phases for a hunt session."""
+        with self.session() as s:
+            rows = s.execute(select(HuntPhase).where(
+                HuntPhase.session_id == session_id).order_by(
+                HuntPhase.order)).scalars().all()
+            return [{"id": r.id, "session_id": r.session_id, "name": r.name,
+                     "status": r.status, "started_at": r.started_at,
+                     "finished_at": r.finished_at, "result": json.loads(r.result or "{}"),
+                     "error": r.error, "command_hint": r.command_hint,
+                     "description": r.description, "order": r.order}
+                    for r in rows]
+
+    def start_hunt_phase(self, session_id: int, phase_name: str) -> bool:
+        """Mark a phase as running."""
+        with self.session() as s:
+            phase = s.execute(select(HuntPhase).where(
+                HuntPhase.session_id == session_id,
+                HuntPhase.name == phase_name)).scalar_one_or_none()
+            if not phase:
+                return False
+            phase.status = "running"
+            phase.started_at = _now()
+            s.commit()
+            
+            # Update session current phase
+            session = s.get(HuntSession, session_id)
+            if session:
+                session.current_phase = phase_name
+                session.updated_at = _now()
+                s.commit()
+            return True
+
+    def complete_hunt_phase(self, session_id: int, phase_name: str,
+                            result: dict | None = None) -> bool:
+        """Mark a phase as completed."""
+        with self.session() as s:
+            phase = s.execute(select(HuntPhase).where(
+                HuntPhase.session_id == session_id,
+                HuntPhase.name == phase_name)).scalar_one_or_none()
+            if not phase:
+                return False
+            phase.status = "completed"
+            phase.finished_at = _now()
+            phase.result = json.dumps(result or {}, default=str)
+            s.commit()
+            
+            # Update session
+            session = s.get(HuntSession, session_id)
+            if session:
+                completed = json.loads(session.completed_phases or "[]")
+                if phase_name not in completed:
+                    completed.append(phase_name)
+                session.completed_phases = json.dumps(completed)
+                
+                # Move to next phase
+                phases = ["recon", "map", "intel", "test", "validate", "report"]
+                try:
+                    idx = phases.index(phase_name)
+                    if idx + 1 < len(phases):
+                        session.current_phase = phases[idx + 1]
+                except ValueError:
+                    pass
+                
+                session.updated_at = _now()
+                s.commit()
+            return True
+
+    def fail_hunt_phase(self, session_id: int, phase_name: str, error: str) -> bool:
+        """Mark a phase as failed."""
+        with self.session() as s:
+            phase = s.execute(select(HuntPhase).where(
+                HuntPhase.session_id == session_id,
+                HuntPhase.name == phase_name)).scalar_one_or_none()
+            if not phase:
+                return False
+            phase.status = "failed"
+            phase.finished_at = _now()
+            phase.error = error[:4000]
+            s.commit()
+            return True
+
+    def skip_hunt_phase(self, session_id: int, phase_name: str) -> bool:
+        """Mark a phase as skipped."""
+        with self.session() as s:
+            phase = s.execute(select(HuntPhase).where(
+                HuntPhase.session_id == session_id,
+                HuntPhase.name == phase_name)).scalar_one_or_none()
+            if not phase:
+                return False
+            phase.status = "skipped"
+            phase.finished_at = _now()
+            s.commit()
+            
+            # Update session
+            session = s.get(HuntSession, session_id)
+            if session:
+                completed = json.loads(session.completed_phases or "[]")
+                if phase_name not in completed:
+                    completed.append(phase_name)
+                session.completed_phases = json.dumps(completed)
+                session.updated_at = _now()
+                s.commit()
+            return True
 
     def register_security_check(self, name: str, description: str = "",
                                 version: str = "1.0",
@@ -5963,10 +6476,186 @@ class Database:
             rows = s.execute(stmt.order_by(AuthObservation.id.desc())
                              .limit(limit)).scalars().all()
             return [{"id": r.id, "program_id": r.program_id,
-                     "flow_id": r.flow_id, "rule": r.rule,
-                     "severity": r.severity,
-                     "evidence": json.loads(r.evidence or "{}"),
-                     "created_at": r.created_at} for r in rows]
+                      "flow_id": r.flow_id, "rule": r.rule,
+                      "severity": r.severity,
+                      "evidence": json.loads(r.evidence or "{}"),
+                      "created_at": r.created_at} for r in rows]
+
+    def add_robust_auth_profile(self, program_id: int, name: str,
+                                 auth_type: str = "form",
+                                 login_url: str = "",
+                                 username: str = "",
+                                 password: str = "",
+                                 headers: dict | None = None,
+                                 cookies: dict | None = None,
+                                 token_selector: str = "",
+                                 refresh_url: str = "",
+                                 refresh_method: str = "POST",
+                                 refresh_body: dict | None = None,
+                                 mfa_config: dict | None = None,
+                                 session_ttl: int = 3600,
+                                 auto_refresh: bool = True,
+                                 verify_url: str = "",
+                                 verify_selector: str = "",
+                                 metadata: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.name == name)).scalar_one_or_none()
+            if row is None:
+                row = AuthProfile(program_id=program_id, name=name)
+                s.add(row)
+            row.auth_type = auth_type
+            row.login_url = login_url
+            row.username = username
+            row.password = password
+            row.headers = json.dumps(headers or {})
+            row.cookies = json.dumps(cookies or {})
+            row.token_selector = token_selector
+            row.refresh_url = refresh_url
+            row.refresh_method = refresh_method
+            row.refresh_body = json.dumps(refresh_body or {})
+            row.mfa_config = json.dumps(mfa_config or {})
+            row.session_ttl = session_ttl
+            row.auto_refresh = auto_refresh
+            row.verify_url = verify_url
+            row.verify_selector = verify_selector
+            row.metadata = json.dumps(metadata or {})
+            row.updated_at = _now()
+            s.commit()
+            return row.id
+
+    def list_robust_auth_profiles(self, program_id: int,
+                                  limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            rows = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id)
+                .order_by(AuthProfile.id).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "name": r.name,
+                     "auth_type": r.auth_type, "login_url": r.login_url,
+                     "username": r.username, "has_password": bool(r.password),
+                     "headers": json.loads(r.headers or "{}"),
+                     "cookies": json.loads(r.cookies or "{}"),
+                     "token_selector": r.token_selector,
+                     "refresh_url": r.refresh_url,
+                     "refresh_method": r.refresh_method,
+                     "refresh_body": json.loads(r.refresh_body or "{}"),
+                     "mfa_config": json.loads(r.mfa_config or "{}"),
+                     "session_ttl": r.session_ttl,
+                     "auto_refresh": r.auto_refresh,
+                     "verify_url": r.verify_url,
+                     "verify_selector": r.verify_selector,
+                     "metadata": json.loads(r.metadata or "{}"),
+                     "created_at": r.created_at, "updated_at": r.updated_at} for r in rows]
+
+    def get_robust_auth_profile(self, program_id: int,
+                                profile_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "program_id": row.program_id, "name": row.name,
+                    "auth_type": row.auth_type, "login_url": row.login_url,
+                    "username": row.username, "password": row.password,
+                    "headers": json.loads(row.headers or "{}"),
+                    "cookies": json.loads(row.cookies or "{}"),
+                    "token_selector": row.token_selector,
+                    "refresh_url": row.refresh_url,
+                    "refresh_method": row.refresh_method,
+                    "refresh_body": json.loads(row.refresh_body or "{}"),
+                    "mfa_config": json.loads(row.mfa_config or "{}"),
+                    "session_ttl": row.session_ttl,
+                    "auto_refresh": row.auto_refresh,
+                    "verify_url": row.verify_url,
+                    "verify_selector": row.verify_selector,
+                    "metadata": json.loads(row.metadata or "{}"),
+                    "created_at": row.created_at, "updated_at": row.updated_at}
+
+    def get_robust_auth_profile_by_name(self, program_id: int,
+                                        name: str) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.name == name)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "program_id": row.program_id, "name": row.name,
+                    "auth_type": row.auth_type, "login_url": row.login_url,
+                    "username": row.username, "password": row.password,
+                    "headers": json.loads(row.headers or "{}"),
+                    "cookies": json.loads(row.cookies or "{}"),
+                    "token_selector": row.token_selector,
+                    "refresh_url": row.refresh_url,
+                    "refresh_method": row.refresh_method,
+                    "refresh_body": json.loads(row.refresh_body or "{}"),
+                    "mfa_config": json.loads(row.mfa_config or "{}"),
+                    "session_ttl": row.session_ttl,
+                    "auto_refresh": row.auto_refresh,
+                    "verify_url": row.verify_url,
+                    "verify_selector": row.verify_selector,
+                    "metadata": json.loads(row.metadata or "{}"),
+                    "created_at": row.created_at, "updated_at": row.updated_at}
+
+    def delete_robust_auth_profile(self, program_id: int, profile_id: int) -> bool:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return False
+            s.delete(row)
+            s.commit()
+            return True
+
+    def save_session_state(self, profile_id: int,
+                           cookies: dict | None = None,
+                           headers: dict | None = None,
+                           tokens: dict | None = None,
+                           expires_at: str | None = None,
+                           is_valid: bool = True,
+                           metadata: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(SessionState).where(
+                SessionState.profile_id == profile_id)).scalar_one_or_none()
+            if row is None:
+                row = SessionState(profile_id=profile_id)
+                s.add(row)
+            row.cookies = json.dumps(cookies or {})
+            row.headers = json.dumps(headers or {})
+            row.tokens = json.dumps(tokens or {})
+            row.expires_at = expires_at
+            row.last_used = _now()
+            row.is_valid = is_valid
+            row.metadata = json.dumps(metadata or {})
+            s.commit()
+            return row.id
+
+    def get_session_state(self, profile_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(SessionState).where(
+                SessionState.profile_id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return {"id": row.id, "profile_id": row.profile_id,
+                    "cookies": json.loads(row.cookies or "{}"),
+                    "headers": json.loads(row.headers or "{}"),
+                    "tokens": json.loads(row.tokens or "{}"),
+                    "expires_at": row.expires_at,
+                    "last_used": row.last_used,
+                    "is_valid": row.is_valid,
+                    "metadata": json.loads(row.metadata or "{}")}
+
+    def invalidate_session_state(self, profile_id: int) -> bool:
+        with self.session() as s:
+            row = s.execute(select(SessionState).where(
+                SessionState.profile_id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return False
+            row.is_valid = False
+            s.commit()
+            return True
 
     def record_jwt_analysis(self, token_hash: str, alg: str,
                             claims: dict | None = None,
@@ -8310,9 +8999,135 @@ class Database:
             if not row:
                 return None
             return {"id": row.id, "program_id": row.program_id,
-                    "name": row.name,
-                    "steps": json.loads(row.steps or "[]"),
-                    "created_at": row.created_at}
+                     "name": row.name,
+                     "steps": json.loads(row.steps or "[]"),
+                     "created_at": row.created_at}
+
+    # ---- vulnerability chains -------------------------------------------------
+
+    def create_vuln_chain(self, program_id: int, name: str, description: str = "",
+                          finding_ids: list = None, preconditions: list = None,
+                          postconditions: list = None, metadata: dict = None) -> int:
+        with self.session() as s:
+            row = VulnChain(
+                program_id=program_id, name=name, description=description,
+                finding_ids=json.dumps(finding_ids or []),
+                preconditions=json.dumps(preconditions or []),
+                postconditions=json.dumps(postconditions or []),
+                cvss_aggregate="{}", blast_radius="{}", status="discovered",
+                evidence_ids="[]", metadata=json.dumps(metadata or {}),
+                created_at=_now(), updated_at=_now()
+            )
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def add_vuln_chain_step(self, chain_id: int, finding_id: int, name: str,
+                            description: str = "", preconditions: list = None,
+                            postconditions: list = None, cvss_vector: str = "",
+                            cvss_score: float = 0.0, evidence_ids: list = None,
+                            order: int = None) -> int:
+        with self.session() as s:
+            if order is None:
+                max_order = s.execute(select(func.max(VulnChainStep.order)).where(
+                    VulnChainStep.chain_id == chain_id)).scalar() or 0
+                order = max_order + 1
+
+            row = VulnChainStep(
+                chain_id=chain_id, finding_id=finding_id, name=name,
+                description=description,
+                preconditions=json.dumps(preconditions or []),
+                postconditions=json.dumps(postconditions or []),
+                cvss_vector=cvss_vector, cvss_score=cvss_score,
+                evidence_ids=json.dumps(evidence_ids or []), order=order
+            )
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def get_vuln_chain(self, program_id: int, chain_id: int) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(VulnChain).where(
+                VulnChain.program_id == program_id,
+                VulnChain.id == chain_id)).scalar_one_or_none()
+            if not row:
+                return None
+            steps = s.execute(select(VulnChainStep).where(
+                VulnChainStep.chain_id == chain_id).order_by(VulnChainStep.order)).scalars().all()
+            return {
+                "id": row.id, "program_id": row.program_id, "name": row.name,
+                "description": row.description,
+                "finding_ids": json.loads(row.finding_ids or "[]"),
+                "preconditions": json.loads(row.preconditions or "[]"),
+                "postconditions": json.loads(row.postconditions or "[]"),
+                "cvss_aggregate": json.loads(row.cvss_aggregate or "{}"),
+                "blast_radius": json.loads(row.blast_radius or "{}"),
+                "status": row.status, "validated_at": row.validated_at,
+                "evidence_ids": json.loads(row.evidence_ids or "[]"),
+                "metadata": json.loads(row.metadata or "{}"),
+                "created_at": row.created_at, "updated_at": row.updated_at,
+                "steps": [{
+                    "id": st.id, "finding_id": st.finding_id, "name": st.name,
+                    "description": st.description,
+                    "preconditions": json.loads(st.preconditions or "[]"),
+                    "postconditions": json.loads(st.postconditions or "[]"),
+                    "cvss_vector": st.cvss_vector, "cvss_score": st.cvss_score,
+                    "evidence_ids": json.loads(st.evidence_ids or "[]"),
+                    "order": st.order,
+                } for st in steps]
+            }
+
+    def list_vuln_chains(self, program_id: int, status: str = None,
+                         limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(VulnChain).where(VulnChain.program_id == program_id)
+            if status:
+                stmt = stmt.where(VulnChain.status == status)
+            rows = s.execute(stmt.order_by(VulnChain.id.desc()).limit(limit)).scalars().all()
+            return [{
+                "id": r.id, "program_id": r.program_id, "name": r.name,
+                "description": r.description, "status": r.status,
+                "finding_ids": json.loads(r.finding_ids or "[]"),
+                "cvss_aggregate": json.loads(r.cvss_aggregate or "{}"),
+                "created_at": r.created_at, "updated_at": r.updated_at,
+            } for r in rows]
+
+    def update_vuln_chain(self, program_id: int, chain_id: int,
+                          status: str = None, cvss_aggregate: dict = None,
+                          blast_radius: dict = None, metadata: dict = None) -> bool:
+        with self.session() as s:
+            row = s.execute(select(VulnChain).where(
+                VulnChain.program_id == program_id,
+                VulnChain.id == chain_id)).scalar_one_or_none()
+            if not row:
+                return False
+            if status is not None:
+                row.status = status
+            if cvss_aggregate is not None:
+                row.cvss_aggregate = json.dumps(cvss_aggregate)
+            if blast_radius is not None:
+                row.blast_radius = json.dumps(blast_radius)
+            if metadata is not None:
+                row.metadata = json.dumps(metadata)
+            row.updated_at = _now()
+            if status == "validated":
+                row.validated_at = _now()
+            s.commit()
+            return True
+
+    def delete_vuln_chain(self, program_id: int, chain_id: int) -> bool:
+        with self.session() as s:
+            # Delete steps first
+            s.execute(delete(VulnChainStep).where(VulnChainStep.chain_id == chain_id))
+            # Delete chain
+            row = s.execute(select(VulnChain).where(
+                VulnChain.program_id == program_id,
+                VulnChain.id == chain_id)).scalar_one_or_none()
+            if not row:
+                return False
+            s.delete(row)
+            s.commit()
+            return True
 
 
 class _ConnShim:

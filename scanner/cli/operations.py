@@ -7,11 +7,12 @@ from pathlib import Path
 import click
 from rich.console import Console
 
-from ..core.db import Database
+from ..core.db import Database, _now
 from ..platform.intel import IntelStore
 from ..reporting.report import Report
 from ..reporting.reporting import ReportPlatform
 from ..risk.findings import FindingWorkflow, WorkflowError
+from ..workflow.engine import run_modules
 
 console = Console()
 
@@ -1595,3 +1596,2179 @@ def parameters_export(program_id: int, out_dir: str | None, db: str) -> None:
         console.print_json(json.dumps(paths, default=str))
     finally:
         _close(database)
+
+
+@click.group("auth-profile")
+def auth_profile() -> None:
+    """Authentication profile management and testing."""
+
+
+@auth_profile.command("create")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--name", required=True)
+@click.option("--type", "auth_type", type=click.Choice(["cookie", "header", "bearer", "form", "oauth", "mfa"]), default="cookie")
+@click.option("--value", required=True, help="JSON string with auth data (cookies, headers, tokens, etc.)")
+@click.option("--refresh-url", default=None)
+@click.option("--refresh-method", default="POST")
+@click.option("--refresh-body", default=None)
+@click.option("--refresh-headers", default=None)
+def auth_profile_create(db: str, program_id: int, name: str, auth_type: str,
+                value: str, refresh_url: str | None, refresh_method: str,
+                refresh_body: str | None, refresh_headers: str | None) -> None:
+    """Create an authentication profile."""
+    import json
+    database = _database(db)
+    try:
+        profile_id = database.create_auth_profile(
+            program_id=program_id,
+            name=name,
+            auth_type=auth_type,
+            credentials=json.loads(value),
+            refresh_url=refresh_url,
+            refresh_method=refresh_method,
+            refresh_body=json.loads(refresh_body) if refresh_body else None,
+            refresh_headers=json.loads(refresh_headers) if refresh_headers else None,
+        )
+        console.print(f"Created auth profile {profile_id}: {name}")
+    except json.JSONDecodeError as e:
+        console.print(f"[red]Invalid JSON: {e}[/red]")
+    finally:
+        _close(database)
+
+
+@auth_profile.command("list")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+def auth_profile_list(db: str, program_id: int) -> None:
+    """List authentication profiles for a program."""
+    database = _database(db)
+    try:
+        rows = database.list_auth_profiles(program_id)
+        for r in rows:
+            console.print(f"{r['id']:<5} {r['name']:<20} {r['auth_type']:<10} active={r['is_active']}")
+    finally:
+        _close(database)
+
+
+@auth_profile.command("get")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "profile_id", type=int, required=True)
+def auth_profile_get(db: str, program_id: int, profile_id: int) -> None:
+    """Get authentication profile details."""
+    database = _database(db)
+    try:
+        row = database.get_auth_profile(program_id, profile_id)
+        if row:
+            console.print_json(json.dumps(row, default=str))
+        else:
+            console.print("[red]Profile not found[/red]")
+    finally:
+        _close(database)
+
+
+@auth_profile.command("update")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "profile_id", type=int, required=True)
+@click.option("--name", default=None)
+@click.option("--value", default=None)
+@click.option("--active", type=bool, default=None)
+@click.option("--refresh-url", default=None)
+@click.option("--refresh-method", default=None)
+@click.option("--refresh-body", default=None)
+@click.option("--refresh-headers", default=None)
+def auth_profile_update(db: str, program_id: int, profile_id: int, name: str | None,
+                value: str | None, active: bool | None, refresh_url: str | None,
+                refresh_method: str | None, refresh_body: str | None,
+                refresh_headers: str | None) -> None:
+    """Update an authentication profile."""
+    import json
+    database = _database(db)
+    try:
+        updates = {}
+        if name is not None:
+            updates["name"] = name
+        if value is not None:
+            updates["credentials"] = json.loads(value)
+        if active is not None:
+            updates["is_active"] = active
+        if refresh_url is not None:
+            updates["refresh_url"] = refresh_url
+        if refresh_method is not None:
+            updates["refresh_method"] = refresh_method
+        if refresh_body is not None:
+            updates["refresh_body"] = json.loads(refresh_body)
+        if refresh_headers is not None:
+            updates["refresh_headers"] = json.loads(refresh_headers)
+
+        ok = database.update_auth_profile(program_id, profile_id, **updates)
+        console.print("Updated" if ok else "Not found")
+    except json.JSONDecodeError as e:
+        console.print(f"[red]Invalid JSON: {e}[/red]")
+    finally:
+        _close(database)
+
+
+@auth_profile.command("delete")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "profile_id", type=int, required=True)
+def auth_profile_delete(db: str, program_id: int, profile_id: int) -> None:
+    """Delete an authentication profile."""
+    database = _database(db)
+    try:
+        ok = database.delete_auth_profile(program_id, profile_id)
+        console.print("Deleted" if ok else "Not found")
+    finally:
+        _close(database)
+
+
+@click.group()
+def baseline() -> None:
+    """Baseline capture and differential analysis."""
+
+
+@baseline.command("capture")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--auth-profile", "auth_profile_id", type=int, default=None)
+@click.option("--url", multiple=True, help="URLs to capture (can be repeated)")
+@click.option("--crawl", is_flag=True, help="Capture from crawl engine")
+@click.option("--max-urls", type=int, default=100)
+def baseline_capture(db: str, program_id: int, auth_profile_id: int | None,
+                     url: tuple[str], crawl: bool, max_urls: int) -> None:
+    """Capture baseline responses for endpoints."""
+    from ..platform.differential.engine import BaselineCapture as BaselineEngine
+    from ..platform.crawl.engine import CrawlEngine
+
+    database = _database(db)
+    try:
+        engine = BaselineEngine(database, program_id, auth_profile_id)
+
+        if crawl:
+            crawl_engine = CrawlEngine(database, program_id)
+            import asyncio
+            baselines = asyncio.run(engine.capture_crawl(crawl_engine, max_urls))
+        elif url:
+            import asyncio
+            baselines = []
+            for u in url:
+                try:
+                    bl = asyncio.run(engine.capture_endpoint(u))
+                    baselines.append(bl)
+                except Exception as e:
+                    console.print(f"[red]Failed {u}: {e}[/red]")
+        else:
+            console.print("[red]Either --url or --crawl required[/red]")
+            return
+
+        console.print(f"Captured {len(baselines)} baselines")
+        for b in baselines:
+            console.print(f"  {b.method} {b.url} -> {b.status_code} ({b.body_size}B, {b.response_time_ms:.0f}ms)")
+
+    finally:
+        _close(database)
+
+
+@baseline.command("diff")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--auth-profile", "auth_profile_id", type=int, default=None)
+@click.option("--since", default=None, help="ISO timestamp to compare against")
+@click.option("--url", multiple=True, help="Specific URLs to diff")
+def baseline_diff(db: str, program_id: int, auth_profile_id: int | None,
+                  since: str | None, url: tuple[str]) -> None:
+    """Compare current responses against stored baselines."""
+    from ..platform.differential.engine import (
+        BaselineCapture as BaselineEngine, DiffEngine
+    )
+
+    database = _database(db)
+    try:
+        diff_engine = DiffEngine(database, program_id)
+        capture_engine = BaselineEngine(database, program_id, auth_profile_id)
+
+        baselines = diff_engine.load_baselines(auth_profile_id, since)
+
+        if url:
+            baselines = [b for b in baselines if b.url in url]
+
+        if not baselines:
+            console.print("[yellow]No baselines found[/yellow]")
+            return
+
+        import asyncio
+        current = []
+        for b in baselines:
+            try:
+                c = asyncio.run(capture_engine.capture_endpoint(
+                    b.url, b.method, headers=b.request_headers, body=b.request_body))
+                current.append(c)
+            except Exception as e:
+                console.print(f"[red]Failed to capture {b.url}: {e}[/red]")
+
+        results = diff_engine.compare_all(baselines, current)
+
+        changed = [r for r in results if r.changed]
+        console.print(f"Compared {len(results)} endpoints, {len(changed)} changed")
+
+        for r in changed:
+            severity_color = {
+                "critical": "red", "high": "red", "medium": "yellow", "low": "blue"
+            }.get(r.severity, "white")
+            console.print(f"  [{severity_color}]{r.severity.upper()}[/{severity_color}] "
+                          f"{r.method} {r.url}")
+            for change_type, details in r.changes.items():
+                console.print(f"    {change_type}: {details}")
+
+    finally:
+        _close(database)
+
+
+@baseline.command("drift")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--auth-profile", "auth_profile_id", type=int, default=None)
+@click.option("--timing-threshold", type=float, default=3.0)
+def baseline_drift(db: str, program_id: int, auth_profile_id: int | None,
+                   timing_threshold: float) -> None:
+    """Detect behavioral drift in baseline data."""
+    from ..platform.differential.engine import (
+        DiffEngine, BehavioralDriftDetector
+    )
+
+    database = _database(db)
+    try:
+        diff_engine = DiffEngine(database, program_id)
+        drift = BehavioralDriftDetector(database, program_id)
+
+        baselines = diff_engine.load_baselines(auth_profile_id)
+
+        console.print(f"Analyzing {len(baselines)} baselines for drift...")
+
+        timing_anomalies = drift.analyze_timing(baselines, timing_threshold)
+        status_anomalies = drift.analyze_status_codes(baselines)
+        body_anomalies = drift.analyze_body_changes(baselines)
+
+        if timing_anomalies:
+            console.print(f"[red]Timing anomalies: {len(timing_anomalies)}[/red]")
+            for a in timing_anomalies[:10]:
+                console.print(f"  {a['method']} {a['url']} z={a['z_score']:.2f} "
+                              f"(value={a['value']:.0f}ms, mean={a['mean']:.0f}ms)")
+
+        if status_anomalies:
+            console.print(f"[yellow]Status anomalies: {len(status_anomalies)}[/yellow]")
+            for a in status_anomalies[:10]:
+                console.print(f"  {a['method']} {a['url']} status={a['status']} "
+                              f"rate={a['rate']:.2%}")
+
+        if body_anomalies:
+            console.print(f"[blue]Body variations: {len(body_anomalies)}[/blue]")
+            for a in body_anomalies[:10]:
+                console.print(f"  {a['method']} {a['url']} "
+                              f"unique_hashes={a['unique_hashes']}")
+
+        if not (timing_anomalies or status_anomalies or body_anomalies):
+            console.print("[green]No drift detected[/green]")
+
+    finally:
+        _close(database)
+
+
+@baseline.command("regression")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--auth-profile", "auth_profile_id", type=int, default=None)
+@click.option("--finding-ids", default="", help="Comma-separated finding IDs")
+@click.option("--since", default=None, help="Only regress findings since ISO timestamp")
+def baseline_regression(db: str, program_id: int, auth_profile_id: int | None,
+                        finding_ids: str, since: str | None) -> None:
+    """Run regression tests against stored findings."""
+    from ..platform.differential.engine import (
+        BaselineCapture as BaselineEngine, DiffEngine, RegressionTestRunner
+    )
+
+    database = _database(db)
+    try:
+        fid_list = [int(x) for x in finding_ids.split(",") if x.strip()] if finding_ids else None
+
+        diff_engine = DiffEngine(database, program_id)
+        regression = RegressionTestRunner(database, program_id)
+
+        baselines = diff_engine.load_baselines(auth_profile_id)
+        payloads = regression.get_finding_payloads(fid_list)
+
+        if since:
+            payloads = [p for p in payloads if p.get("created_at", "") >= since]
+
+        import asyncio
+        results = asyncio.run(regression.run_regression(baselines, payloads))
+
+        regressed = [r for r in results if r.get("regressed")]
+        console.print(f"Tested {len(results)} findings, {len(regressed)} regressed")
+
+        for r in regressed:
+            severity_color = {
+                "critical": "red", "high": "red", "medium": "yellow", "low": "blue"
+            }.get(r.get("severity", "none"), "white")
+            console.print(f"  [{severity_color}]{r.get('severity', '?').upper()}[/{severity_color}] "
+                          f"Finding {r['finding_id']}: {r['target']}")
+
+    finally:
+        _close(database)
+
+
+@click.group("oob")
+def oob() -> None:
+    """Out-of-band (OOB) detection for blind vulnerabilities."""
+
+
+@oob.command("server")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", required=True, help="Callback domain (e.g., oob.example.com)")
+@click.option("--port", type=int, default=80, help="Callback port")
+@click.option("--host", default="0.0.0.0", help="Server bind host")
+@click.option("--server-port", type=int, default=8080, help="Server listen port")
+@click.option("--duration", type=int, default=0, help="Run duration in seconds (0 = infinite)")
+def oob_server(db: str, program_id: int, domain: str, port: int,
+               host: str, server_port: int, duration: int) -> None:
+    """Start OOB callback server."""
+    from ..platform.oob.engine import OOBManager
+    database = _database(db)
+    try:
+        manager = OOBManager(database, program_id, domain, port)
+        manager.start_server(host, server_port)
+        console.print(f"[green]OOB server started on {host}:{server_port}[/green]")
+        console.print(f"Callback URL: http://{domain}:{port}")
+        console.print("Press Ctrl+C to stop...")
+
+        import time
+        if duration > 0:
+            time.sleep(duration)
+        else:
+            try:
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                pass
+
+        results = manager.get_results()
+        console.print(f"\n[bold]Results:[/bold]")
+        console.print(f"  Total interactions: {results['total_interactions']}")
+        console.print(f"  Matched callbacks: {results['matched_callbacks']}")
+        console.print(f"  Vulnerable payloads: {results['vulnerable_payloads']}")
+
+        manager.stop_server()
+        console.print("[yellow]Server stopped[/yellow]")
+
+    finally:
+        _close(database)
+
+
+@oob.command("generate")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", required=True, help="Callback domain")
+@click.option("--port", type=int, default=80, help="Callback port")
+@click.option("--type", "payload_type", default="all", help="Payload type (ssti, ssrf, xxe, rce, xss, sqli, deserialization, all)")
+@click.option("--target-url", help="Target URL for context")
+@click.option("--parameter", help="Parameter name for context")
+@click.option("--output", type=click.Path(), help="Output file (JSON)")
+def oob_generate(db: str, program_id: int, domain: str, port: int,
+                 payload_type: str, target_url: str | None, parameter: str | None,
+                 output: str | None) -> None:
+    """Generate blind payloads with OOB callbacks."""
+    from ..platform.oob.engine import BlindPayloadGenerator
+    generator = BlindPayloadGenerator(domain, port)
+
+    types = [payload_type] if payload_type != "all" else [
+        "ssti", "ssrf", "xxe", "rce", "xss", "sqli", "deserialization"
+    ]
+
+    all_payloads = {}
+    for ptype in types:
+        method = getattr(generator, f"generate_{ptype}_payloads", None)
+        if method:
+            all_payloads[ptype] = method(_random_id())
+
+    console.print_json(json.dumps(all_payloads, indent=2))
+
+    if output:
+        Path(output).write_text(json.dumps(all_payloads, indent=2))
+        console.print(f"[green]Saved to {output}[/green]")
+
+
+@oob.command("inject")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", required=True, help="Callback domain")
+@click.option("--port", type=int, default=80, help="Callback port")
+@click.option("--url", "target_url", required=True, help="Target URL")
+@click.option("--param", "parameter", required=True, help="Parameter to inject")
+@click.option("--types", default="all", help="Comma-separated payload types")
+@click.option("--start-server/--no-start-server", default=True)
+@click.option("--server-host", default="0.0.0.0")
+@click.option("--server-port", type=int, default=8080)
+@click.option("--duration", type=int, default=60, help="Seconds to wait for callbacks")
+def oob_inject(db: str, program_id: int, domain: str, port: int,
+               target_url: str, parameter: str, types: str,
+               start_server: bool, server_host: str, server_port: int,
+               duration: int) -> None:
+    """Inject blind payloads and wait for callbacks."""
+    from ..platform.oob.engine import OOBManager
+    database = _database(db)
+    try:
+        manager = OOBManager(database, program_id, domain, port)
+
+        if start_server:
+            manager.start_server(server_host, server_port)
+
+        payload_types = [t.strip() for t in types.split(",")] if types != "all" else None
+        injected = manager.inject_payloads_for_target(target_url, parameter, payload_types)
+
+        console.print(f"Injected {len(injected)} payloads")
+        for p in injected:
+            console.print(f"  [{p.payload_type}] {p.context.get('name', 'unknown')}: {p.payload[:80]}...")
+
+        if start_server:
+            console.print(f"Waiting {duration}s for callbacks...")
+            import time
+            time.sleep(duration)
+
+            results = manager.get_results()
+            console.print(f"\n[bold]Results:[/bold]")
+            console.print(f"  Total interactions: {results['total_interactions']}")
+            console.print(f"  Matched callbacks: {results['matched_callbacks']}")
+            console.print(f"  Vulnerable payloads: {results['vulnerable_payloads']}")
+
+            for detail in results['details']:
+                if detail['matched']:
+                    p = detail['payload']
+                    c = detail['correlation']
+                    console.print(f"  [green]VULNERABLE[/green] {p.payload_type} on {c['target']} param={c['parameter']} (latency: {c['latency_seconds']:.1f}s)")
+
+            manager.stop_server()
+        else:
+            console.print("[yellow]Server not started. Use 'oob server' to listen for callbacks.[/yellow]")
+
+    finally:
+        _close(database)
+
+
+@oob.command("check")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--domain", required=True, help="Callback domain")
+@click.option("--port", type=int, default=80, help="Callback port")
+@click.option("--payload-id", help="Specific payload ID to check")
+def oob_check(db: str, program_id: int, domain: str, port: int, payload_id: str | None) -> None:
+    """Check for OOB callbacks."""
+    from ..platform.oob.engine import OOBManager
+    database = _database(db)
+    try:
+        manager = OOBManager(database, program_id, domain, port)
+        results = manager.check_callbacks(payload_id)
+
+        for r in results:
+            if r['matched']:
+                p = r['payload']
+                c = r['correlation']
+                console.print(f"[green]MATCHED[/green] {p.payload_type} id={p.id}")
+                console.print(f"  Target: {c['target']}")
+                console.print(f"  Parameter: {c['parameter']}")
+                console.print(f"  Injected: {c['injected_at']}")
+                console.print(f"  Received: {c['received_at']}")
+                console.print(f"  Latency: {c['latency_seconds']:.1f}s")
+            else:
+                i = r['interaction']
+                console.print(f"[yellow]UNMATCHED[/yellow] {i.interaction_type} from {i.source_ip} id={i.id}")
+                console.print(f"  Payload ID: {i.payload_id or 'none'}")
+                console.print(f"  Reason: {r['reason']}")
+
+    finally:
+        _close(database)
+
+
+@click.group("evasion")
+def evasion() -> None:
+    """WAF evasion testing framework."""
+
+
+@evasion.command("profiles")
+def evasion_profiles() -> None:
+    """List built-in evasion profiles."""
+    from ..platform.evasion.engine import BUILTIN_EVASION_PROFILES
+    for name, profile in BUILTIN_EVASION_PROFILES.items():
+        console.print(f"[bold]{name}[/bold]: {profile.description}")
+        console.print(f"  Target WAFs: {[w.value for w in profile.target_wafs]}")
+        console.print(f"  Mutations: {[m.value for m in profile.mutations]}")
+        console.print(f"  Max attempts: {profile.max_attempts}")
+        console.print(f"  Delay: {profile.delay_ms}ms")
+        console.print()
+
+
+@evasion.command("mutate")
+@click.option("--payload", required=True, help="Base payload to mutate")
+@click.option("--types", default="all", help="Comma-separated mutation types")
+@click.option("--max-per-type", type=int, default=3)
+@click.option("--iterative/--no-iterative", default=False)
+@click.option("--depth", type=int, default=2)
+def evasion_mutate(payload: str, types: str, max_per_type: int,
+                   iterative: bool, depth: int) -> None:
+    """Generate payload mutations."""
+    from ..platform.evasion.engine import PayloadMutator, MutationType
+
+    mutator = PayloadMutator()
+    mutation_types = [MutationType[t.strip().upper()] for t in types.split(",")] if types != "all" else list(MutationType)
+
+    if iterative:
+        results = mutator.mutate_iterative(payload, mutation_types, depth)
+    else:
+        results = mutator.mutate(payload, mutation_types, max_per_type)
+
+    console.print(f"Generated {len(results)} mutations for: {payload}")
+    for r in results:
+        console.print(f"  [{r.mutation_type.value}] {r.description}: {r.mutated[:100]}")
+
+
+@evasion.command("detect")
+@click.option("--db", default="scanner.db")
+@click.option("--url", required=True, help="Target URL")
+@click.option("--active/--passive", default=True)
+def evasion_detect(db: str, url: str, active: bool) -> None:
+    """Detect WAF on target."""
+    from ..platform.evasion.engine import EvasionEngine
+    database = _database(db)
+    try:
+        engine = EvasionEngine(database)
+        result = engine.detect_waf(url, active=active)
+
+        if result.detected:
+            console.print(f"[green]WAF Detected:[/green] {result.waf_type.value}")
+            console.print(f"Confidence: {result.confidence:.0%}")
+        else:
+            console.print("[yellow]No WAF detected[/yellow]")
+
+        if result.evidence:
+            console.print("Evidence:")
+            for e in result.evidence:
+                console.print(f"  - {e}")
+
+    finally:
+        _close(database)
+
+
+@evasion.command("test")
+@click.option("--db", default="scanner.db")
+@click.option("--url", required=True, help="Target URL")
+@click.option("--param", "parameter", required=True, help="Parameter to test")
+@click.option("--payload", required=True, help="Base payload")
+@click.option("--profile", default="generic", help="Evasion profile")
+@click.option("--method", default="GET", help="HTTP method")
+@click.option("--header", "headers", multiple=True, help="Custom headers (key:value)")
+@click.option("--cookie", "cookies", multiple=True, help="Custom cookies (key:value)")
+def evasion_test(db: str, url: str, parameter: str, payload: str,
+                 profile: str, method: str, headers: tuple[str], cookies: tuple[str]) -> None:
+    """Test a single payload with mutations."""
+    from ..platform.evasion.engine import EvasionEngine
+    database = _database(db)
+    try:
+        engine = EvasionEngine(database)
+
+        h = {}
+        for hv in headers:
+            if ":" in hv:
+                k, v = hv.split(":", 1)
+                h[k.strip()] = v.strip()
+
+        c = {}
+        for cv in cookies:
+            if ":" in cv:
+                k, v = cv.split(":", 1)
+                c[k.strip()] = v.strip()
+
+        result = engine.run_evasion(url, parameter, payload, profile, method, h, c)
+
+        waf = result["waf_detection"]
+        if waf.detected:
+            console.print(f"[green]WAF:[/green] {waf.waf_type.value} ({waf.confidence:.0%})")
+        else:
+            console.print("[yellow]No WAF detected[/yellow]")
+
+        console.print(f"Tested {result['tested']} mutations, bypassed: {result['bypassed']}")
+
+        for r in result["results"]:
+            if r.get("success"):
+                console.print(f"[green]SUCCESS[/green] {r['mutation'].description}: {r['mutation'].mutated[:80]}")
+                console.print(f"  Status: {r['status_code']}, Length: {r['response_length']}")
+                break
+        else:
+            console.print("[red]No successful bypass found[/red]")
+            for r in result["results"][:5]:
+                console.print(f"  Status: {r['status_code']}, Blocked: {r['blocked']}, WAF: {r['waf_detected']}")
+
+    finally:
+        _close(database)
+
+
+@click.group()
+def api_test() -> None:
+    """API schema-driven testing."""
+
+
+@api_test.command("load")
+@click.option("--schema", required=True, help="Schema file or URL")
+@click.option("--url", required=True, help="Base API URL")
+@click.option("--auth", help="Auth header (Bearer token)")
+@click.option("--header", "headers", multiple=True, help="Custom headers (key:value)")
+@click.option("--strategies", default="valid,invalid,boundary,security", help="Test strategies")
+@click.option("--delay", type=float, default=0.1, help="Delay between requests")
+@click.option("--output", type=click.Path(), help="Output results file")
+def api_test_load(schema: str, url: str, auth: str | None, headers: tuple[str],
+                  strategies: str, delay: float, output: str | None) -> None:
+    """Load schema and run API tests."""
+    from ..platform.api_testing.engine import APISchemaTester
+
+    h = {}
+    for hv in headers:
+        if ":" in hv:
+            k, v = hv.split(":", 1)
+            h[k.strip()] = v.strip()
+
+    auth_dict = {"Authorization": f"Bearer {auth}"} if auth else None
+
+    tester = APISchemaTester(url, schema, auth_dict, h)
+
+    strat_list = [s.strip() for s in strategies.split(",")]
+    console.print(f"Generating tests with strategies: {strat_list}")
+    results = tester.run_tests(strategies=strat_list, delay=delay)
+
+    summary = tester.get_summary(results)
+    console.print(f"\n[bold]Test Summary:[/bold]")
+    console.print(f"  Total: {summary['total']}")
+    console.print(f"  Passed: {summary['passed']} ({summary['pass_rate']:.1%})")
+    console.print(f"  Failed: {summary['failed']}")
+    console.print(f"  Avg Response Time: {summary['avg_response_time_ms']:.0f}ms")
+
+    for cat, stats in summary["by_category"].items():
+        console.print(f"  {cat}: {stats['passed']}/{stats['total']} passed")
+
+    if output:
+        output_data = {
+            "summary": summary,
+            "results": [
+                {
+                    "test": r.test_case.name,
+                    "endpoint": f"{r.test_case.endpoint.method} {r.test_case.endpoint.path}",
+                    "category": r.test_case.category,
+                    "passed": r.passed,
+                    "status_code": r.status_code,
+                    "response_time_ms": r.response_time_ms,
+                    "errors": r.errors,
+                    "assertions": r.assertions,
+                }
+                for r in results
+            ],
+        }
+        Path(output).write_text(json.dumps(output_data, indent=2))
+        console.print(f"[green]Results saved to {output}[/green]")
+
+
+@api_test.command("generate")
+@click.option("--schema", required=True, help="Schema file or URL")
+@click.option("--strategies", default="valid,invalid,boundary,security", help="Test strategies")
+@click.option("--output", type=click.Path(), help="Output test cases file")
+def api_test_generate(schema: str, strategies: str, output: str | None) -> None:
+    """Generate test cases from schema without executing."""
+    from ..platform.api_testing.engine import SchemaParser, PayloadGenerator, TestCaseGenerator
+
+    parser = SchemaParser().load_file(schema)
+    payload_gen = PayloadGenerator()
+    test_gen = TestCaseGenerator(parser, payload_gen)
+
+    strat_list = [s.strip() for s in strategies.split(",")]
+    test_cases = test_gen.generate_all(strat_list)
+
+    console.print(f"Generated {len(test_cases)} test cases")
+
+    for tc in test_cases[:20]:
+        console.print(f"  [{tc.category}] {tc.name}")
+
+    if len(test_cases) > 20:
+        console.print(f"  ... and {len(test_cases) - 20} more")
+
+    if output:
+        output_data = [
+            {
+                "name": tc.name,
+                "description": tc.description,
+                "endpoint": f"{tc.endpoint.method} {tc.endpoint.path}",
+                "category": tc.category,
+                "inputs": tc.inputs,
+                "expected_status": tc.expected_status,
+            }
+            for tc in test_cases
+        ]
+        Path(output).write_text(json.dumps(output_data, indent=2))
+        console.print(f"[green]Test cases saved to {output}[/green]")
+
+
+@api_test.command("endpoints")
+@click.option("--schema", required=True, help="Schema file or URL")
+def api_test_endpoints(schema: str) -> None:
+    """List endpoints from schema."""
+    from ..platform.api_testing.engine import SchemaParser
+
+    parser = SchemaParser().load_file(schema)
+    console.print(f"Found {len(parser.endpoints)} endpoints in {parser.schema_type.value} schema")
+
+    for ep in parser.endpoints:
+        params = ", ".join(f"{p.name}({p.location})" for p in ep.parameters)
+        console.print(f"  {ep.method} {ep.path}")
+        if ep.summary:
+            console.print(f"    {ep.summary}")
+        if params:
+            console.print(f"    Params: {params}")
+        if ep.tags:
+            console.print(f"    Tags: {', '.join(ep.tags)}")
+
+
+@api_test.command("mutate")
+@click.option("--schema", required=True, help="Schema file")
+@click.option("--endpoint", help="Specific endpoint (method path)")
+@click.option("--param", help="Parameter name to mutate")
+@click.option("--strategy", default="invalid", help="Mutation strategy (valid, invalid)")
+def api_test_mutate(schema: str, endpoint: str | None, param: str | None, strategy: str) -> None:
+    """Generate mutated payloads for endpoint parameters."""
+    from ..platform.api_testing.engine import SchemaParser, PayloadGenerator
+
+    parser = SchemaParser().load_file(schema)
+    payload_gen = PayloadGenerator()
+
+    for ep in parser.endpoints:
+        if endpoint and f"{ep.method} {ep.path}" != endpoint:
+            continue
+
+        console.print(f"\n[bold]{ep.method} {ep.path}[/bold]")
+
+        # Parameters
+        for p in ep.parameters:
+            if param and p.name != param:
+                continue
+            value = payload_gen.generate(p.schema, strategy)
+            console.print(f"  {p.location}:{p.name} ({p.schema.get('type', 'string')}) = {value}")
+
+        # Request body
+        if ep.request_body:
+            body_schema = ep.request_body.get("content", {}).get("application/json", {}).get("schema", {})
+            if body_schema:
+                console.print(f"  body ({body_schema.get('type', 'object')}) = {payload_gen.generate(body_schema, strategy)}")
+
+
+def _random_id(length: int = 12) -> str:
+    import secrets
+    import string
+    alphabet = string.ascii_lowercase + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "profile_id", type=int, required=True)
+@click.option("--url", required=True, help="Login URL to test")
+def auth_profile_test_login(db: str, program_id: int, profile_id: int, url: str) -> None:
+    """Test login with an authentication profile."""
+    from ..platform.auth.session_manager import create_session_manager
+    database = _database(db)
+    try:
+        session_mgr = create_session_manager(database, program_id)
+        import asyncio
+        result = asyncio.run(session_mgr.test_login(profile_id, url))
+        console.print_json(json.dumps(result, default=str))
+    finally:
+        _close(database)
+
+
+@click.group("vuln-chain")
+def vuln_chain() -> None:
+    """Vulnerability exploit chain management."""
+
+
+@vuln_chain.command("create")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--name", required=True)
+@click.option("--description", default="")
+@click.option("--finding-ids", default="", help="Comma-separated finding IDs")
+@click.option("--preconditions", default="", help="JSON array of preconditions")
+@click.option("--postconditions", default="", help="JSON array of postconditions")
+def vuln_chain_create(db: str, program_id: int, name: str, description: str,
+                      finding_ids: str, preconditions: str, postconditions: str) -> None:
+    """Create a vulnerability chain."""
+    import json
+    database = _database(db)
+    try:
+        fid_list = [int(x) for x in finding_ids.split(",") if x.strip()] if finding_ids else []
+        pre_list = json.loads(preconditions) if preconditions else []
+        post_list = json.loads(postconditions) if postconditions else []
+
+        chain_id = database.create_vuln_chain(
+            program_id=program_id,
+            name=name,
+            description=description,
+            finding_ids=fid_list,
+            preconditions=pre_list,
+            postconditions=post_list,
+        )
+        console.print(f"Created vuln chain {chain_id}: {name}")
+    except json.JSONDecodeError as e:
+        console.print(f"[red]Invalid JSON: {e}[/red]")
+    finally:
+        _close(database)
+
+
+@vuln_chain.command("add-step")
+@click.option("--db", default="scanner.db")
+@click.option("--chain-id", type=int, required=True)
+@click.option("--finding-id", type=int, required=True)
+@click.option("--name", required=True)
+@click.option("--description", default="")
+@click.option("--preconditions", default="", help="JSON array")
+@click.option("--postconditions", default="", help="JSON array")
+@click.option("--cvss-vector", default="")
+@click.option("--cvss-score", type=float, default=0.0)
+@click.option("--evidence-ids", default="", help="JSON array")
+@click.option("--order", type=int, default=None)
+def vuln_chain_add_step(db: str, chain_id: int, finding_id: int, name: str,
+                        description: str, preconditions: str, postconditions: str,
+                        cvss_vector: str, cvss_score: float, evidence_ids: str,
+                        order: int | None) -> None:
+    """Add a step to a vulnerability chain."""
+    import json
+    database = _database(db)
+    try:
+        pre_list = json.loads(preconditions) if preconditions else []
+        post_list = json.loads(postconditions) if postconditions else []
+        evidence_list = json.loads(evidence_ids) if evidence_ids else []
+
+        step_id = database.add_vuln_chain_step(
+            chain_id=chain_id,
+            finding_id=finding_id,
+            name=name,
+            description=description,
+            preconditions=pre_list,
+            postconditions=post_list,
+            cvss_vector=cvss_vector,
+            cvss_score=cvss_score,
+            evidence_ids=evidence_list,
+            order=order,
+        )
+        console.print(f"Added step {step_id} to chain {chain_id}")
+    except json.JSONDecodeError as e:
+        console.print(f"[red]Invalid JSON: {e}[/red]")
+    finally:
+        _close(database)
+
+
+@vuln_chain.command("get")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "chain_id", type=int, required=True)
+def vuln_chain_get(db: str, program_id: int, chain_id: int) -> None:
+    """Get vulnerability chain details."""
+    database = _database(db)
+    try:
+        chain = database.get_vuln_chain(program_id, chain_id)
+        if chain:
+            console.print_json(json.dumps(chain, default=str))
+        else:
+            console.print("[red]Chain not found[/red]")
+    finally:
+        _close(database)
+
+
+@vuln_chain.command("list")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--status", default=None)
+def vuln_chain_list(db: str, program_id: int, status: str | None) -> None:
+    """List vulnerability chains."""
+    database = _database(db)
+    try:
+        chains = database.list_vuln_chains(program_id, status=status)
+        for c in chains:
+            console.print(f"{c['id']:<5} {c['name']:<30} {c['status']:<15} findings={len(c['finding_ids'])}")
+    finally:
+        _close(database)
+
+
+@vuln_chain.command("update")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "chain_id", type=int, required=True)
+@click.option("--status", type=click.Choice(["discovered", "validated", "exploited", "false_positive"]), default=None)
+@click.option("--cvss-aggregate", default=None, help="JSON object")
+@click.option("--blast-radius", default=None, help="JSON object")
+def vuln_chain_update(db: str, program_id: int, chain_id: int, status: str | None,
+                      cvss_aggregate: str | None, blast_radius: str | None) -> None:
+    """Update vulnerability chain status/metrics."""
+    import json
+    database = _database(db)
+    try:
+        cvss = json.loads(cvss_aggregate) if cvss_aggregate else None
+        blast = json.loads(blast_radius) if blast_radius else None
+
+        ok = database.update_vuln_chain(program_id, chain_id,
+                                        status=status, cvss_aggregate=cvss,
+                                        blast_radius=blast)
+        console.print("Updated" if ok else "Not found")
+    except json.JSONDecodeError as e:
+        console.print(f"[red]Invalid JSON: {e}[/red]")
+    finally:
+        _close(database)
+
+
+# =============================================================================
+# Client-side vulnerability detection CLI
+# =============================================================================
+
+@click.group()
+def clientside() -> None:
+    """Client-side vulnerability detection."""
+
+
+@clientside.command("scan")
+@click.argument("url")
+@click.option("--headless/--headed", default=True)
+@click.option("--output", type=click.Path(), help="Output results file")
+@click.option("--scan-types", default="dom_xss,prototype_pollution,post_message,taint,spa", help="Comma-separated scan types")
+def clientside_scan(url: str, headless: bool, output: str | None, scan_types: str) -> None:
+    """Scan a URL for client-side vulnerabilities."""
+    import asyncio
+    from scanner.platform.clientside import ClientSideEngine
+
+    scan_types_list = [s.strip() for s in scan_types.split(",")]
+
+    async def run():
+        engine = ClientSideEngine(headless=headless)
+        await engine.start()
+        try:
+            result = await engine.scan_url(url, scan_types_list)
+            if output:
+                import json
+                with open(output, 'w') as f:
+                    json.dump(result.__dict__, f, indent=2, default=str)
+            else:
+                console.print(f"[bold]Scan ID:[/bold] {result.scan_id}")
+                console.print(f"[bold]URL:[/bold] {result.url}")
+                console.print(f"[bold]DOM XSS:[/bold] {len(result.dom_xss_findings)}")
+                console.print(f"[bold]Prototype Pollution:[/bold] {len(result.prototype_pollution_findings)}")
+                console.print(f"[bold]PostMessage:[/bold] {len(result.post_message_findings)}")
+                console.print(f"[bold]Taint Flows:[/bold] {len(result.taint_flows)}")
+                console.print(f"[bold]Routes:[/bold] {len(result.routes_discovered)}")
+        finally:
+            await engine.stop()
+
+    asyncio.run(run())
+
+
+@clientside.command("spa-crawl")
+@click.argument("url")
+@click.option("--headless/--headed", default=True)
+@click.option("--output", type=click.Path(), help="Output routes file")
+def clientside_spa_crawl(url: str, headless: bool, output: str | None) -> None:
+    """Discover routes in a Single Page Application."""
+    import asyncio
+    import json
+    from scanner.platform.clientside import ClientSideEngine
+
+    async def run():
+        engine = ClientSideEngine(headless=headless)
+        await engine.start()
+        try:
+            routes = await engine.spa_crawler.discover_routes(url)
+            if output:
+                with open(output, 'w') as f:
+                    json.dump(routes, f, indent=2)
+            else:
+                for route in routes:
+                    console.print(route)
+        finally:
+            await engine.stop()
+
+    asyncio.run(run())
+
+
+# =============================================================================
+# Supply chain analysis CLI
+# =============================================================================
+
+@click.group()
+def supplychain() -> None:
+    """Supply chain / dependency analysis."""
+
+
+@supplychain.command("sbom")
+@click.argument("path", type=click.Path(exists=True))
+@click.option("--name", help="Project name")
+@click.option("--version", default="1.0.0", help="Project version")
+@click.option("--format", "fmt", type=click.Choice(["spdx", "cyclonedx", "json"]), default="spdx")
+@click.option("--output", type=click.Path(), help="Output file")
+def supplychain_sbom(path: str, name: str | None, version: str, fmt: str, output: str | None) -> None:
+    """Generate SBOM from project directory."""
+    import asyncio
+    import json
+    from scanner.platform.supplychain import SBOMGenerator
+
+    async def run():
+        generator = SBOMGenerator()
+        sbom = await generator.generate(Path(path), name, version)
+
+        if fmt == "spdx":
+            data = sbom.to_spdx_json()
+        elif fmt == "cyclonedx":
+            data = sbom.to_cyclonedx_json()
+        else:
+            data = sbom.__dict__
+
+        if output:
+            with open(output, 'w') as f:
+                json.dump(data, f, indent=2, default=str)
+        else:
+            console.print(json.dumps(data, indent=2, default=str))
+
+    asyncio.run(run())
+
+
+@supplychain.command("scan")
+@click.argument("path", type=click.Path(exists=True))
+@click.option("--name", help="Project name")
+@click.option("--version", default="1.0.0", help="Project version")
+@click.option("--github-token", envvar="GITHUB_TOKEN", help="GitHub API token")
+@click.option("--nvd-api-key", envvar="NVD_API_KEY", help="NVD API key")
+@click.option("--output", type=click.Path(), help="Output results file")
+def supplychain_scan(path: str, name: str | None, version: str, github_token: str | None, nvd_api_key: str | None, output: str | None) -> None:
+    """Scan project for supply chain vulnerabilities."""
+    import asyncio
+    from scanner.platform.supplychain import SupplyChainEngine
+
+    api_keys = {}
+    if github_token:
+        api_keys["github"] = github_token
+    if nvd_api_key:
+        api_keys["nvd"] = nvd_api_key
+
+    async def run():
+        engine = SupplyChainEngine(api_keys=api_keys)
+        try:
+            result = await engine.scan_project(Path(path), name, version)
+            if output:
+                with open(output, 'w') as f:
+                    json.dump(result.__dict__, f, indent=2, default=str)
+            else:
+                console.print(f"[bold]Scan ID:[/bold] {result.scan_id}")
+                console.print(f"[bold]Project:[/bold] {result.project_path}")
+                console.print(f"[bold]Dependencies:[/bold] {result.summary.get('total_dependencies', 0)}")
+                console.print(f"[bold]CVEs:[/bold] {result.summary.get('cve_count', 0)} (Critical: {result.summary.get('critical_cves', 0)}, High: {result.summary.get('high_cves', 0)})")
+                console.print(f"[bold]License Violations:[/bold] {result.summary.get('license_violations', 0)}")
+                console.print(f"[bold]Malicious Packages:[/bold] {result.summary.get('malicious_packages', 0)}")
+        finally:
+            await engine.close()
+
+    asyncio.run(run())
+
+
+@supplychain.command("cve-check")
+@click.argument("lock_file", type=click.Path(exists=True))
+@click.option("--ecosystem", type=click.Choice(["npm", "pypi", "cargo", "go", "maven", "composer", "nuget"]), required=True)
+@click.option("--github-token", envvar="GITHUB_TOKEN", help="GitHub API token")
+@click.option("--nvd-api-key", envvar="NVD_API_KEY", help="NVD API key")
+@click.option("--output", type=click.Path(), help="Output results file")
+def supplychain_cve_check(lock_file: str, ecosystem: str, github_token: str | None, nvd_api_key: str | None, output: str | None) -> None:
+    """Check a lock file for CVEs."""
+    import asyncio
+    from scanner.platform.supplychain import SupplyChainEngine
+
+    api_keys = {}
+    if github_token:
+        api_keys["github"] = github_token
+    if nvd_api_key:
+        api_keys["nvd"] = nvd_api_key
+
+    async def run():
+        engine = SupplyChainEngine(api_keys=api_keys)
+        try:
+            result = await engine.scan_lock_file(Path(lock_file), ecosystem)
+            if output:
+                with open(output, 'w') as f:
+                    json.dump(result.__dict__, f, indent=2, default=str)
+            else:
+                console.print(f"[bold]Scan ID:[/bold] {result.scan_id}")
+                console.print(f"[bold]Lock File:[/bold] {result.project_path}")
+                console.print(f"[bold]Ecosystem:[/bold] {result.summary.get('ecosystem', ecosystem)}")
+                console.print(f"[bold]Dependencies:[/bold] {result.summary.get('total_dependencies', 0)}")
+                console.print(f"[bold]CVEs:[/bold] {result.summary.get('cve_count', 0)} (Critical: {result.summary.get('critical_cves', 0)}, High: {result.summary.get('high_cves', 0)})")
+        finally:
+            await engine.close()
+
+    asyncio.run(run())
+
+
+@supplychain.command("license-check")
+@click.argument("lock_file", type=click.Path(exists=True))
+@click.option("--ecosystem", type=click.Choice(["npm", "pypi", "cargo", "go", "maven", "composer", "nuget"]), required=True)
+@click.option("--policy", type=click.Path(exists=True), help="License policy JSON file")
+@click.option("--output", type=click.Path(), help="Output results file")
+def supplychain_license_check(lock_file: str, ecosystem: str, policy: str | None, output: str | None) -> None:
+    """Check a lock file for license compliance."""
+    import asyncio
+    import json
+    from scanner.platform.supplychain import SBOMGenerator, LicenseScanner
+
+    policy_dict = None
+    if policy:
+        with open(policy) as f:
+            policy_dict = json.load(f)
+
+    async def run():
+        generator = SBOMGenerator()
+        deps = await generator.parsers[ecosystem](Path(lock_file))
+
+        scanner = LicenseScanner(policy_dict)
+        findings = scanner.scan(deps)
+
+        if output:
+            with open(output, 'w') as f:
+                json.dump([f.__dict__ for f in findings], f, indent=2, default=str)
+        else:
+            for f in findings:
+                console.print(f"{f.dependency.name}@{f.dependency.version}: {f.license} - {f.category} ({f.severity})")
+
+    asyncio.run(run())
+
+
+# =============================================================================
+# Business Logic Testing CLI
+# =============================================================================
+
+@click.group()
+def business_logic() -> None:
+    """Business logic vulnerability testing."""
+
+
+@business_logic.command("scan")
+@click.argument("url")
+@click.option("--spec", type=click.Path(exists=True), help="OpenAPI/GraphQL spec file")
+@click.option("--auth-header", "auth_headers", multiple=True, help="Auth header (key:value)")
+@click.option("--base-param", "base_params", multiple=True, help="Base parameter (key=value)")
+@click.option("--max-concurrent", default=10, help="Max concurrent requests")
+@click.option("--timeout", default=30.0, help="Request timeout")
+@click.option("--output", type=click.Path(), help="Output results file")
+def business_logic_scan(url: str, spec: str | None, auth_headers: tuple, base_params: tuple,
+                        max_concurrent: int, timeout: float, output: str | None) -> None:
+    """Scan endpoints for business logic vulnerabilities."""
+    import asyncio
+    from scanner.platform.business_logic import BusinessLogicEngine, Endpoint, Parameter, ParamType
+
+    auth_dict = {}
+    for h in auth_headers:
+        if ":" in h:
+            k, v = h.split(":", 1)
+            auth_dict[k.strip()] = v.strip()
+
+    params_dict = {}
+    for p in base_params:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            params_dict[k.strip()] = v.strip()
+
+    endpoints = []
+    if spec:
+        import json
+        with open(spec) as f:
+            spec_data = json.load(f)
+        endpoints = _parse_spec_to_endpoints(spec_data)
+    else:
+        endpoints = [
+            Endpoint(path="/api/test", method="POST", parameters=[
+                Parameter(name="id", param_type=ParamType.INTEGER, required=True),
+                Parameter(name="quantity", param_type=ParamType.INTEGER),
+                Parameter(name="price", param_type=ParamType.FLOAT),
+                Parameter(name="coupon", param_type=ParamType.STRING),
+                Parameter(name="user_id", param_type=ParamType.INTEGER),
+            ]),
+        ]
+
+    async def run():
+        engine = BusinessLogicEngine(url, auth_dict, max_concurrent, timeout)
+        await engine.start()
+        try:
+            result = await engine.scan_endpoints(endpoints, params_dict)
+            if output:
+                with open(output, 'w') as f:
+                    json.dump(result.__dict__, f, indent=2, default=str)
+            else:
+                console.print(f"[bold]Scan ID:[/bold] {result.scan_id}")
+                console.print(f"[bold]Target:[/bold] {result.target_url}")
+                console.print(f"[bold]Endpoints:[/bold] {result.endpoints_tested}")
+                console.print(f"[bold]Mutations:[/bold] {result.summary.get('total_mutations', 0)}")
+                console.print(f"[bold]Successful:[/bold] {result.summary.get('successful_mutations', 0)}")
+                console.print(f"[bold]Patterns:[/bold] {result.summary.get('pattern_matches', 0)}")
+                console.print(f"[bold]  Critical:[/bold] {result.summary.get('critical_patterns', 0)}")
+                console.print(f"[bold]  High:[/bold] {result.summary.get('high_patterns', 0)}")
+                console.print(f"[bold]Race Conditions:[/bold] {result.summary.get('race_conditions_tested', 0)}")
+                console.print(f"[bold]  Vulnerable:[/bold] {result.summary.get('race_vulnerabilities', 0)}")
+        finally:
+            await engine.stop()
+
+    asyncio.run(run())
+
+
+@business_logic.command("idor")
+@click.argument("url")
+@click.argument("endpoint")
+@click.argument("param")
+@click.argument("original_value")
+@click.option("--test-values", help="Comma-separated test values")
+@click.option("--auth-header", "auth_headers", multiple=True, help="Auth header (key:value)")
+@click.option("--method", default="GET", help="HTTP method")
+@click.option("--output", type=click.Path(), help="Output results file")
+def business_logic_idor(url: str, endpoint: str, param: str, original_value: str,
+                       test_values: str | None, auth_headers: tuple, method: str, output: str | None) -> None:
+    """Test for IDOR on a specific parameter."""
+    import asyncio
+    import httpx
+    from scanner.platform.business_logic import IDORFinder, Endpoint, Parameter, ParamType
+
+    auth_dict = {}
+    for h in auth_headers:
+        if ":" in h:
+            k, v = h.split(":", 1)
+            auth_dict[k.strip()] = v.strip()
+
+    test_vals = [v.strip() for v in test_values.split(",")] if test_values else [
+        str(int(original_value) + i) for i in range(-5, 6) if i != 0
+    ]
+
+    ep = Endpoint(path=endpoint, method=method, parameters=[
+        Parameter(name=param, param_type=ParamType.INTEGER)
+    ])
+
+    async def run():
+        async with httpx.AsyncClient(base_url=url, headers=auth_dict) as client:
+            finder = IDORFinder(client)
+            results = await finder.test_idor(ep, param, original_value, test_vals)
+
+            if output:
+                with open(output, 'w') as f:
+                    json.dump([r.__dict__ for r in results], f, indent=2, default=str)
+            else:
+                for r in results:
+                    status = "[green]ACCESSIBLE[/green]" if r.accessible else "[red]DENIED[/red]"
+                    console.print(f"{r.tested_value}: {status} (HTTP {r.response_status})")
+
+    asyncio.run(run())
+
+
+@business_logic.command("race")
+@click.argument("url")
+@click.argument("endpoint")
+@click.option("--method", default="POST", help="HTTP method")
+@click.option("--param", "params", multiple=True, help="Parameter (key=value)")
+@click.option("--requests", default=10, help="Number of concurrent requests")
+@click.option("--auth-header", "auth_headers", multiple=True, help="Auth header (key:value)")
+@click.option("--output", type=click.Path(), help="Output results file")
+def business_logic_race(url: str, endpoint: str, method: str, params: tuple,
+                       requests: int, auth_headers: tuple, output: str | None) -> None:
+    """Test for race conditions on an endpoint."""
+    import asyncio
+    import httpx
+    from scanner.platform.business_logic import RaceConditionTester, Endpoint, Parameter, ParamType
+
+    auth_dict = {}
+    for h in auth_headers:
+        if ":" in h:
+            k, v = h.split(":", 1)
+            auth_dict[k.strip()] = v.strip()
+
+    params_dict = {}
+    for p in params:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            params_dict[k.strip()] = v.strip()
+
+    ep = Endpoint(path=endpoint, method=method, parameters=[
+        Parameter(name=k, param_type=ParamType.STRING) for k in params_dict.keys()
+    ])
+
+    async def run():
+        async with httpx.AsyncClient(base_url=url, headers=auth_dict) as client:
+            tester = RaceConditionTester()
+            result = await tester.test_endpoint(client, ep, params_dict, requests)
+
+            if output:
+                with open(output, 'w') as f:
+                    json.dump(result.__dict__, f, indent=2, default=str)
+            else:
+                console.print(f"[bold]Endpoint:[/bold] {result.endpoint}")
+                console.print(f"[bold]Requests:[/bold] {result.concurrent_requests}")
+                console.print(f"[bold]Successful:[/bold] {len([r for r in result.responses if 'status' in r])}")
+                console.print(f"[bold]Vulnerable:[/bold] {'YES' if result.vulnerability_found else 'NO'}")
+                for change in result.state_changes:
+                    console.print(f"  [yellow]{change['type']}[/yellow]: {change}")
+
+    asyncio.run(run())
+
+
+def _parse_spec_to_endpoints(spec_data: dict) -> list:
+    from scanner.platform.business_logic import Endpoint, Parameter, ParamType
+    endpoints = []
+
+    if "paths" in spec_data:
+        for path, methods in spec_data["paths"].items():
+            for method, details in methods.items():
+                if method.upper() not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+                    continue
+                params = []
+                for p in details.get("parameters", []):
+                    param_type = _map_openapi_type(p.get("schema", {}).get("type", "string"))
+                    params.append(Parameter(
+                        name=p["name"],
+                        param_type=param_type,
+                        required=p.get("required", False),
+                        location=p.get("in", "query"),
+                    ))
+                endpoints.append(Endpoint(
+                    path=path,
+                    method=method.upper(),
+                    parameters=params,
+                ))
+    return endpoints
+
+
+def _map_openapi_type(t: str) -> "ParamType":
+    from scanner.platform.business_logic import ParamType
+    mapping = {
+        "integer": ParamType.INTEGER,
+        "number": ParamType.FLOAT,
+        "string": ParamType.STRING,
+        "boolean": ParamType.BOOLEAN,
+        "array": ParamType.ARRAY,
+        "object": ParamType.OBJECT,
+    }
+    return mapping.get(t, ParamType.STRING)
+
+
+# =============================================================================
+# Continuous Monitoring CLI
+# =============================================================================
+
+@click.group()
+def monitor() -> None:
+    """Continuous monitoring and regression tracking."""
+
+
+@monitor.command("schedule")
+@click.option("--name", required=True, help="Schedule name")
+@click.option("--url", required=True, help="Target URL")
+@click.option("--cron", help="Cron expression (e.g., '0 2 * * *')")
+@click.option("--interval", type=int, help="Interval in seconds")
+@click.option("--scan-config", type=click.Path(exists=True), help="Scan config JSON file")
+@click.option("--enabled/--disabled", default=True)
+@click.option("--db", default="scanner.db")
+def monitor_schedule(name: str, url: str, cron: str | None, interval: int | None,
+                    scan_config: str | None, enabled: bool, db: str) -> None:
+    """Create a scheduled scan."""
+    import json
+    import hashlib
+    import time
+    from scanner.platform.monitoring import MonitoringEngine, ScanSchedule, ScheduleType
+
+    config = {}
+    if scan_config:
+        with open(scan_config) as f:
+            config = json.load(f)
+
+    schedule_id = hashlib.md5(f"{name}{url}{time.time()}".encode()).hexdigest()[:12]
+
+    if cron:
+        sched_type = ScheduleType.CRON
+    elif interval:
+        sched_type = ScheduleType.INTERVAL
+    else:
+        console.print("[red]Either --cron or --interval required[/red]")
+        return
+
+    schedule = ScanSchedule(
+        schedule_id=schedule_id,
+        name=name,
+        schedule_type=sched_type,
+        cron_expression=cron,
+        interval_seconds=interval,
+        target_url=url,
+        scan_config=config,
+        enabled=enabled,
+    )
+
+    database = _database(db)
+    try:
+        database.save_scan_schedule(schedule)
+        console.print(f"[green]Schedule created:[/green] {schedule_id}")
+    finally:
+        _close(database)
+
+
+@monitor.command("list-schedules")
+@click.option("--db", default="scanner.db")
+def monitor_list_schedules(db: str) -> None:
+    """List all scheduled scans."""
+    database = _database(db)
+    try:
+        schedules = database.get_scan_schedules()
+        for s in schedules:
+            status = "[green]enabled[/green]" if s.enabled else "[red]disabled[/red]"
+            next_run = f"next: {time.ctime(s.next_run)}" if s.next_run else "never"
+            console.print(f"{s.schedule_id} | {s.name} | {status} | {s.schedule_type.value} | {next_run}")
+    finally:
+        _close(database)
+
+
+@monitor.command("run-schedule")
+@click.option("--db", default="scanner.db")
+@click.argument("schedule_id")
+def monitor_run_schedule(db: str, schedule_id: str) -> None:
+    """Manually trigger a scheduled scan."""
+    import asyncio
+    from scanner.platform.monitoring import MonitoringEngine
+
+    database = _database(db)
+    try:
+        schedule = database.get_scan_schedule(schedule_id)
+        if not schedule:
+            console.print("[red]Schedule not found[/red]")
+            return
+
+        async def run():
+            engine = MonitoringEngine(db)
+            result = await engine.run_scheduled_scan(schedule)
+            console.print(f"[green]Scan completed:[/green] {result['scan_id']}")
+            console.print(f"Findings: {result['summary'].get('total', 0)}")
+
+        asyncio.run(run())
+    finally:
+        _close(database)
+
+
+# =====================================================================
+# HUNT ORCHESTRATION SYSTEM
+# =====================================================================
+
+HUNT_PHASES = [
+    ("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
+     "enumerator hunt recon --session <id>"),
+    ("map", "Build an application map from recon assets (crawl, API, access).",
+     "enumerator hunt map --session <id>"),
+    ("intel", "Correlate assets and rank risk with intelligence engine.",
+     "enumerator hunt intel --session <id>"),
+    ("test", "Run security checks and vulnerability detection.",
+     "enumerator hunt test --session <id>"),
+    ("validate", "Aggregate validation state for stored candidates.",
+     "enumerator hunt validate --session <id>"),
+    ("report", "Render reports from the database.",
+     "enumerator hunt report --session <id>"),
+]
+
+PHASE_COMMANDS = {
+    "recon": ["recon"],
+    "map": ["crawl", "api", "access"],
+    "intel": ["intelligence"],
+    "test": ["security", "parameters", "auth", "active_confirm"],
+    "validate": ["validate"],
+    "report": ["report"],
+}
+
+
+@click.group()
+def hunt() -> None:
+    """Guided hunt orchestration: session management, phase execution, and command assistance."""
+
+
+@hunt.command("init")
+@click.option("--program", "program_id", type=int, required=True, help="Program ID")
+@click.option("--target", required=True, help="Root domain to hunt")
+@click.option("--name", default="", help="Session name")
+@click.option("--webhook", help="Webhook URL for notifications")
+@click.option("--db", default="scanner.db")
+def hunt_init(program_id: int, target: str, name: str, webhook: str | None, db: str) -> None:
+    """Create a new guided hunt session."""
+    database = _database(db)
+    try:
+        database.ensure_program_active(program_id)
+        config = {"target": target}
+        if webhook:
+            config["webhook_url"] = webhook
+        session_id = database.create_hunt_session(
+            program_id=program_id,
+            root_domain=target,
+            name=name or f"hunt-{target}",
+            config=config
+        )
+        console.print(f"[green]Hunt session {session_id} created for {target}[/green]")
+        if webhook:
+            console.print(f"[dim]Webhook notifications enabled: {webhook}[/dim]")
+        console.print("[dim]Phases:[/dim]")
+        for phase_name, desc, hint in HUNT_PHASES:
+            console.print(f"  {phase_name}: {desc}")
+        console.print(f"\n[bold]Start with:[/bold] enumerator hunt recon --session {session_id}")
+    finally:
+        _close(database)
+
+
+@hunt.command("list")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--status", default=None)
+@click.option("--db", default="scanner.db")
+def hunt_list(program_id: int | None, status: str | None, db: str) -> None:
+    """List hunt sessions."""
+    database = _database(db)
+    try:
+        sessions = database.list_hunt_sessions(program_id, status)
+        if not sessions:
+            console.print("[dim]No hunt sessions found[/dim]")
+            return
+        for s in sessions:
+            completed = len(s["completed_phases"])
+            total = len(HUNT_PHASES)
+            console.print(
+                f"{s['id']:<4} {s['status']:<10} {s['current_phase']:<8} "
+                f"{completed}/{total}  {s['root_domain']}  {s['name']}"
+            )
+    finally:
+        _close(database)
+
+
+@hunt.command("show")
+@click.argument("session_id", type=int)
+@click.option("--db", default="scanner.db")
+def hunt_show(session_id: int, db: str) -> None:
+    """Show hunt session details with phase status."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        console.print(f"[bold]Hunt Session {session['id']}[/bold]")
+        console.print(f"  Name: {session['name']}")
+        console.print(f"  Program: {session['program_id']}")
+        console.print(f"  Target: {session['root_domain']}")
+        console.print(f"  Status: {session['status']}")
+        console.print(f"  Current Phase: {session['current_phase']}")
+        console.print(f"  Created: {session['created_at']}")
+        console.print(f"  Updated: {session['updated_at']}")
+        if session['finished_at']:
+            console.print(f"  Finished: {session['finished_at']}")
+        
+        phases = database.get_hunt_phases(session_id)
+        console.print("\n[bold]Phases:[/bold]")
+        for p in phases:
+            status_color = {
+                "pending": "dim", "running": "yellow", "completed": "green",
+                "failed": "red", "skipped": "blue"
+            }.get(p["status"], "white")
+            console.print(
+                f"  [{status_color}]{p['name']:<10}[/{status_color}] "
+                f"[{status_color}]{p['status']:<10}[/{status_color}] "
+                f"({p['description']})"
+            )
+            if p["command_hint"]:
+                console.print(f"    Command: {p['command_hint']}")
+            if p["error"]:
+                console.print(f"    [red]Error: {p['error']}[/red]")
+    finally:
+        _close(database)
+
+
+@hunt.command("next")
+@click.argument("session_id", type=int)
+@click.option("--db", default="scanner.db")
+def hunt_next(session_id: int, db: str) -> None:
+    """Show the next recommended command for the hunt session."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        phases = database.get_hunt_phases(session_id)
+        
+        # Find first non-completed phase
+        for p in phases:
+            if p["status"] in ("pending", "running"):
+                console.print(f"[bold]Next step:[/bold]")
+                console.print(f"  Phase: {p['name']}")
+                console.print(f"  Description: {p['description']}")
+                console.print(f"  Command: {p['command_hint'].replace('<id>', str(session_id))}")
+                return
+        
+        console.print("[green]All phases completed![/green]")
+    finally:
+        _close(database)
+
+
+@hunt.command("explain")
+@click.argument("session_id", type=int)
+@click.option("--phase", default=None, help="Explain a specific phase")
+@click.option("--db", default="scanner.db")
+def hunt_explain(session_id: int, phase: str | None, db: str) -> None:
+    """Explain what a phase does and what commands it runs."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        phases = database.get_hunt_phases(session_id)
+        
+        if phase:
+            target_phases = [p for p in phases if p["name"] == phase]
+        else:
+            # Explain current phase
+            target_phases = [p for p in phases if p["name"] == session["current_phase"]]
+        
+        for p in target_phases:
+            console.print(f"[bold]{p['name'].upper()} Phase[/bold]")
+            console.print(f"  {p['description']}")
+            console.print(f"  Command: {p['command_hint'].replace('<id>', str(session_id))}")
+            
+            if p["name"] in PHASE_COMMANDS:
+                console.print("  Workflow modules:")
+                for mod in PHASE_COMMANDS[p["name"]]:
+                    console.print(f"    - {mod}")
+    finally:
+        _close(database)
+
+
+def _send_hunt_notification(session: dict, phase_name: str, status: str, 
+                            webhook_url: str | None = None) -> None:
+    """Send notification on hunt phase completion/failure."""
+    if not webhook_url:
+        # Check for webhook in session config
+        config = session.get("config", {})
+        webhook_url = config.get("webhook_url")
+    
+    if webhook_url:
+        try:
+            import httpx
+            import json as json_lib
+            payload = {
+                "event": "hunt_phase_" + status,
+                "session_id": session["id"],
+                "session_name": session["name"],
+                "target": session["root_domain"],
+                "phase": phase_name,
+                "status": status,
+                "program_id": session["program_id"],
+                "timestamp": _now(),
+            }
+            httpx.post(webhook_url, json=payload, timeout=10)
+        except Exception:
+            pass  # Silently fail notifications
+
+
+def _create_findings_from_test(database, session: dict, results: list) -> int:
+    """Create findings from test phase security results."""
+    count = 0
+    program_id = session["program_id"]
+    
+    # Get security findings created by the security module
+    security_findings = database.list_security_findings()
+    for f in security_findings:
+        try:
+            # Check if this is a new finding related to this hunt
+            # Create a finding in the main findings table if confirmed
+            if f.get("status") in ("confirmed", "vulnerable"):
+                finding_id = database.create_finding(
+                    program_id=program_id,
+                    subdomain=f.get("asset", ""),
+                    service=f.get("check_name", ""),
+                    target=f.get("url", ""),
+                    status="open",
+                    severity=f.get("severity", "medium"),
+                    confidence=f.get("confidence", 50),
+                    notes=f"Hunt session {session['id']}: {f.get('description', '')}",
+                )
+                if finding_id:
+                    count += 1
+        except Exception:
+            continue
+    
+    return count
+
+
+def _run_hunt_phase(session_id: int, phase_name: str, db: str, force: bool = False,
+                    checks: list[str] | None = None, mode: str | None = None) -> None:
+    """Run a hunt phase by executing its workflow modules."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        if phase_name not in PHASE_COMMANDS:
+            raise click.ClickException(f"unknown phase: {phase_name}")
+        
+        # Check if phase already completed and not forced
+        phases = database.get_hunt_phases(session_id)
+        phase = next((p for p in phases if p["name"] == phase_name), None)
+        if phase and phase["status"] == "completed" and not force:
+            console.print(f"[yellow]Phase {phase_name} already completed. Use --force to re-run.[/yellow]")
+            return
+        
+        database.start_hunt_phase(session_id, phase_name)
+        console.print(f"[bold]Running {phase_name} phase...[/bold]")
+        
+        modules = PHASE_COMMANDS[phase_name]
+        from scanner.workflow.engine import run_modules
+        from scanner.core.db import Database as CoreDatabase
+        from scanner.core.config import load_config
+        from scanner.core.scope import ProgramScope
+        from scanner.core.audit import AuditLog
+        from scanner.core.metrics import Metrics
+        from scanner.verify.fingerprints import FingerprintDB
+        
+        # Get config
+        cfg = load_config("scanner/config.yaml")
+        cfg_dict = cfg.model_dump()
+        
+        # Apply mode config if provided
+        if mode:
+            cfg_dict["recon_mode"] = mode
+        
+        scope = ProgramScope.from_rules(database.list_scope_rules(session["program_id"]))
+        fpdb = FingerprintDB.from_config(cfg_dict)
+        audit = AuditLog(cfg.settings.audit_log)
+        metrics = Metrics()
+        
+        # Run workflow modules
+        results = run_modules(
+            db=database,
+            program_id=session["program_id"],
+            root=session["root_domain"],
+            modules=modules,
+            cfg_dict=cfg_dict,
+            scope=scope,
+            audit=audit,
+            metrics=metrics,
+            fpdb=fpdb,
+            force=force,
+            checks=checks
+        )
+        
+        # Check results
+        failed = [r for r in results if r["status"] == "failed"]
+        if failed:
+            error = "; ".join(f"{r['module']}: {r.get('error', 'unknown')}" for r in failed)
+            database.fail_hunt_phase(session_id, phase_name, error)
+            console.print(f"[red]Phase {phase_name} failed:[/red] {error}")
+            _send_hunt_notification(session, phase_name, "failed")
+        else:
+            # Integration: create findings from test phase
+            findings_created = 0
+            if phase_name == "test":
+                findings_created = _create_findings_from_test(database, session, results)
+                if findings_created:
+                    console.print(f"[green]Created {findings_created} finding(s) from test results[/green]")
+            
+            database.complete_hunt_phase(session_id, phase_name, {"modules": results, "findings_created": findings_created})
+            console.print(f"[green]Phase {phase_name} completed successfully[/green]")
+            _send_hunt_notification(session, phase_name, "completed")
+            
+            # Show next step
+            session = database.get_hunt_session(session_id)
+            if session and session["current_phase"] != phase_name:
+                console.print(f"\n[bold]Next phase:[/bold] {session['current_phase']}")
+                console.print(f"  Command: enumerator hunt {session['current_phase']} --session {session_id}")
+    except Exception as e:
+        database.fail_hunt_phase(session_id, phase_name, str(e))
+        _send_hunt_notification(session, phase_name, "failed")
+        raise
+    finally:
+        _close(database)
+
+
+@hunt.command("recon")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--force", is_flag=True, help="Re-run even if completed")
+@click.option("--mode", type=click.Choice(["passive", "active", "aggressive"]), help="Recon mode")
+@click.option("--db", default="scanner.db")
+def hunt_recon(session_id: int, force: bool, mode: str | None, db: str) -> None:
+    """Run reconnaissance phase."""
+    _run_hunt_phase(session_id, "recon", db, force, mode=mode)
+
+
+@hunt.command("map")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--force", is_flag=True, help="Re-run even if completed")
+@click.option("--db", default="scanner.db")
+def hunt_map(session_id: int, force: bool, db: str) -> None:
+    """Run application mapping phase."""
+    _run_hunt_phase(session_id, "map", db, force)
+
+
+@hunt.command("intel")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--force", is_flag=True, help="Re-run even if completed")
+@click.option("--db", default="scanner.db")
+def hunt_intel(session_id: int, force: bool, db: str) -> None:
+    """Run intelligence correlation phase."""
+    _run_hunt_phase(session_id, "intel", db, force)
+
+
+@hunt.command("test")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--force", is_flag=True, help="Re-run even if completed")
+@click.option("--checks", help="Comma-separated list of checks (e.g., sqli,xss,ssrf)")
+@click.option("--db", default="scanner.db")
+def hunt_test(session_id: int, force: bool, checks: str | None, db: str) -> None:
+    """Run security testing phase."""
+    check_list = [c.strip() for c in checks.split(",")] if checks else None
+    _run_hunt_phase(session_id, "test", db, force, checks=check_list)
+
+
+@hunt.command("validate")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--force", is_flag=True, help="Re-run even if completed")
+@click.option("--db", default="scanner.db")
+def hunt_validate(session_id: int, force: bool, db: str) -> None:
+    """Run validation phase."""
+    _run_hunt_phase(session_id, "validate", db, force)
+
+
+@hunt.command("report")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--force", is_flag=True, help="Re-run even if completed")
+@click.option("--db", default="scanner.db")
+def hunt_report(session_id: int, force: bool, db: str) -> None:
+    """Run reporting phase."""
+    _run_hunt_phase(session_id, "report", db, force)
+
+
+@hunt.command("resume")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def hunt_resume(session_id: int, db: str) -> None:
+    """Resume hunt from the current phase."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        current = session["current_phase"]
+        console.print(f"[bold]Resuming from {current} phase...[/bold]")
+        _run_hunt_phase(session_id, current, db)
+    finally:
+        _close(database)
+
+
+@hunt.command("pause")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def hunt_pause(session_id: int, db: str) -> None:
+    """Pause a hunt session."""
+    database = _database(db)
+    try:
+        ok = database.update_hunt_session(session_id, status="paused")
+        console.print(f"[yellow]Session {session_id} paused[/yellow]" if ok
+                      else f"[red]Session {session_id} not found[/red]")
+    finally:
+        _close(database)
+
+
+@hunt.command("complete")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def hunt_complete(session_id: int, db: str) -> None:
+    """Mark a hunt session as completed."""
+    database = _database(db)
+    try:
+        ok = database.update_hunt_session(session_id, status="completed", finished_at=_now())
+        console.print(f"[green]Session {session_id} completed[/green]" if ok
+                      else f"[red]Session {session_id} not found[/red]")
+    finally:
+        _close(database)
+
+
+@hunt.command("notes")
+@click.option("--session", "session_id", type=int, required=True)
+@click.argument("note_text")
+@click.option("--phase", help="Associate note with a specific phase")
+@click.option("--db", default="scanner.db")
+def hunt_notes(session_id: int, note_text: str, phase: str | None, db: str) -> None:
+    """Add a note to the hunt session."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        # Get existing notes
+        notes = session.get("notes") or ""
+        timestamp = _now()
+        new_note = f"[{timestamp}] {note_text}\n"
+        if phase:
+            new_note = f"[{timestamp}] [{phase}] {note_text}\n"
+        
+        updated_notes = notes + new_note
+        ok = database.update_hunt_session(session_id, notes=updated_notes)
+        console.print(f"[green]Note added to session {session_id}[/green]" if ok
+                      else f"[red]Failed to add note[/red]")
+    finally:
+        _close(database)
+
+
+@hunt.command("export")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--format", "output_format", type=click.Choice(["json", "markdown"]), default="json")
+@click.option("--output", help="Output file path (default: stdout)")
+@click.option("--db", default="scanner.db")
+def hunt_export(session_id: int, output_format: str, output: str | None, db: str) -> None:
+    """Export hunt session summary."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        phases = database.get_hunt_phases(session_id)
+        
+        if output_format == "json":
+            import json
+            data = {
+                "session": session,
+                "phases": phases,
+                "exported_at": _now(),
+            }
+            content = json.dumps(data, indent=2, default=str)
+        else:  # markdown
+            content = f"# Hunt Session {session['id']}\n\n"
+            content += f"**Name:** {session['name']}\n"
+            content += f"**Program ID:** {session['program_id']}\n"
+            content += f"**Target:** {session['root_domain']}\n"
+            content += f"**Status:** {session['status']}\n"
+            content += f"**Current Phase:** {session['current_phase']}\n"
+            content += f"**Created:** {session['created_at']}\n"
+            content += f"**Updated:** {session['updated_at']}\n"
+            if session.get('finished_at'):
+                content += f"**Finished:** {session['finished_at']}\n"
+            content += "\n## Phases\n\n"
+            for p in phases:
+                content += f"### {p['name'].title()} ({p['status']})\n"
+                content += f"{p['description']}\n\n"
+                if p.get('command_hint'):
+                    content += f"**Command:** `{p['command_hint']}`\n\n"
+                if p.get('result'):
+                    content += f"**Result:** {p['result']}\n\n"
+                if p.get('error'):
+                    content += f"**Error:** {p['error']}\n\n"
+            if session.get('notes'):
+                content += "## Notes\n\n"
+                content += session['notes'] + "\n"
+        
+        if output:
+            with open(output, 'w', encoding='utf-8') as f:
+                f.write(content)
+            console.print(f"[green]Exported to {output}[/green]")
+        else:
+            console.print(content)
+    finally:
+        _close(database)
+
+
+@hunt.command("graph")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def hunt_graph(session_id: int, db: str) -> None:
+    """Show phase dependencies as a text graph."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        phases = database.get_hunt_phases(session_id)
+        
+        console.print("[bold]Hunt Session Phase Graph[/bold]\n")
+        
+        # Build a visual representation
+        for i, p in enumerate(phases):
+            status_icon = {
+                "completed": "[green]*[/green]",
+                "running": "[yellow]~[/yellow]",
+                "failed": "[red]X[/red]",
+                "pending": "[dim]o[/dim]",
+                "skipped": "[blue]-[/blue]"
+            }.get(p["status"], "?")
+            
+            console.print(f"{status_icon} {p['name']:<10} ({p['status']})")
+            if i < len(phases) - 1:
+                console.print("  |")
+        
+        console.print("\n[dim]Phase Dependencies:[/dim]")
+        console.print("  recon -> map -> intel -> test -> validate -> report")
+        console.print("\n[dim]Module Dependencies:[/dim]")
+        for phase_name, modules in PHASE_COMMANDS.items():
+            console.print(f"  {phase_name}: {' '.join(modules)}")
+    finally:
+        _close(database)
+
+
+@hunt.command("tui")
+@click.option("--session", "session_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def hunt_tui(session_id: int, db: str) -> None:
+    """Interactive TUI for hunt session navigation."""
+    database = _database(db)
+    try:
+        session = database.get_hunt_session(session_id)
+        if not session:
+            raise click.ClickException(f"hunt session {session_id} not found")
+        
+        from rich.panel import Panel
+        from rich.table import Table
+        
+        def show_status():
+            phases = database.get_hunt_phases(session_id)
+            table = Table(title=f"Hunt Session {session_id} - {session['name']}")
+            table.add_column("Phase", style="cyan")
+            table.add_column("Status", style="yellow")
+            table.add_column("Description")
+            
+            for p in phases:
+                style = {"completed": "green", "running": "yellow", "failed": "red", 
+                         "pending": "dim", "skipped": "blue"}.get(p["status"], "white")
+                table.add_row(p["name"], f"[{style}]{p['status']}[/{style}]", p["description"])
+            
+            console.print(table)
+            console.print(f"\nTarget: {session['root_domain']}")
+            console.print(f"Current Phase: {session['current_phase']}")
+            console.print("\n[dim]Commands: [r]un phase, [n]ext, [s]tatus, [q]uit[/dim]")
+        
+        console.print(Panel("Interactive Hunt Session Manager", title="Hunt TUI"))
+        show_status()
+        
+        while True:
+            try:
+                cmd = input("\n> ").strip().lower()
+                if cmd == 'q':
+                    break
+                elif cmd == 's':
+                    session = database.get_hunt_session(session_id)
+                    show_status()
+                elif cmd == 'n':
+                    phases = database.get_hunt_phases(session_id)
+                    for p in phases:
+                        if p["status"] in ("pending", "running"):
+                            console.print(f"Next: {p['name']} - {p['description']}")
+                            console.print(f"Command: {p['command_hint']}")
+                            break
+                    else:
+                        console.print("[green]All phases completed![/green]")
+                elif cmd == 'r':
+                    session = database.get_hunt_session(session_id)
+                    current = session["current_phase"]
+                    console.print(f"Running {current} phase...")
+                    database.close()
+                    _run_hunt_phase(session_id, current, db)
+                    database = _database(db)
+                    session = database.get_hunt_session(session_id)
+                else:
+                    console.print("[red]Unknown command. Use r/n/s/q[/red]")
+            except EOFError:
+                break
+            except KeyboardInterrupt:
+                break
+    finally:
+        _close(database)
+
+
+@vuln_chain.command("delete")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--id", "chain_id", type=int, required=True)
+def vuln_chain_delete(db: str, program_id: int, chain_id: int) -> None:
+    """Delete a vulnerability chain."""
+    database = _database(db)
+    try:
+        ok = database.delete_vuln_chain(program_id, chain_id)
+        console.print("Deleted" if ok else "Not found")
+    finally:
+        _close(database)
+
+
+@monitor.command("delta")
+@click.option("--db", default="scanner.db")
+@click.argument("scan_id")
+def monitor_delta(db: str, scan_id: str) -> None:
+    """Show delta report for a scan."""
+    from scanner.platform.monitoring import MonitoringEngine
+
+    engine = MonitoringEngine(db)
+    report = engine.get_delta_report(scan_id)
+    if report:
+        console.print(report)
+    else:
+        console.print("[red]Scan not found or no previous scan to compare[/red]")
+
+
+@monitor.command("regressions")
+@click.option("--db", default="scanner.db")
+@click.option("--since", type=float, help="Timestamp to filter from")
+@click.option("--limit", default=50, help="Max results")
+def monitor_regressions(db: str, since: float | None, limit: int) -> None:
+    """List finding regressions."""
+    from scanner.platform.monitoring import MonitoringEngine
+
+    engine = MonitoringEngine(db)
+    regressions = engine.regression_tracker.get_regressions(since)
+    for r in regressions[:limit]:
+        console.print(f"{r.finding_hash} | {r.finding_id} | occurrences: {r.occurrences} | "
+                      f"first: {time.ctime(r.first_seen)} | last: {time.ctime(r.last_seen)}")
+
+
+@monitor.command("notify")
+@click.option("--channel", type=click.Choice(["console", "email", "webhook", "slack", "teams"]), required=True)
+@click.option("--title", required=True)
+@click.option("--message", required=True)
+@click.option("--severity", type=click.Choice(["critical", "high", "medium", "low", "info"]), default="info")
+@click.option("--config", type=click.Path(exists=True), help="Channel config JSON file")
+@click.option("--db", default="scanner.db")
+def monitor_notify(channel: str, title: str, message: str, severity: str, config: str | None, db: str) -> None:
+    """Send a test notification."""
+    import asyncio
+    import json
+    from scanner.platform.monitoring import NotificationEngine, NotificationConfig, NotificationChannel, Severity
+
+    channel_enum = NotificationChannel(channel)
+    severity_enum = Severity(severity)
+
+    channel_config = {}
+    if config:
+        with open(config) as f:
+            channel_config = json.load(f)
+
+    async def run():
+        engine = NotificationEngine()
+        engine.add_channel(NotificationConfig(
+            channel=channel_enum,
+            config=channel_config,
+            severity_filter=[severity_enum],
+        ))
+        results = await engine.send_notification(title, message, severity_enum)
+        for r in results:
+            status = "[green]OK[/green]" if r["success"] else "[red]FAILED[/red]"
+            console.print(f"{r['channel']}: {status} - {r.get('result', r.get('error'))}")
+
+    asyncio.run(run())

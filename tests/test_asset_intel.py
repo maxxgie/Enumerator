@@ -28,7 +28,7 @@ def _seed(db, pid):
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "33"
+    assert SCHEMA_VERSION == "35"
 
 
 def test_asset_enrichment_criticality_cloud_and_relations():

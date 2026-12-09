@@ -27,7 +27,7 @@ def _seed(db, pid):
 
 
 def test_schema_unchanged():
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"
 
 
 def test_pages_registry_complete():

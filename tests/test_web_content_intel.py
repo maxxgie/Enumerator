@@ -70,7 +70,7 @@ def _engine(db, pid):
 
 
 def test_schema_version_is_14():
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"
 
 
 def test_web_collect_persists_all_fact_types():

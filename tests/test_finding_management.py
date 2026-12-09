@@ -32,7 +32,7 @@ def _finding(db, pid, **over):
 
 
 def test_schema_version_is_23():
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"
 
 
 def test_cvss31_known_vector():

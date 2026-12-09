@@ -52,7 +52,7 @@ def _transport():
 
 
 def test_schema_version_is_18():
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"
 
 
 def test_canonicalization_and_priority():

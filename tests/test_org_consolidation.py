@@ -29,4 +29,4 @@ def test_create_org_visible_via_organizations() -> None:
 
 def test_schema_version_is_32() -> None:
     from scanner.core.db import SCHEMA_VERSION
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"

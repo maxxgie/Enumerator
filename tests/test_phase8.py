@@ -275,4 +275,4 @@ def test_api_metrics_and_sso_routes():
 
 
 def test_schema_version_is_14():
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"

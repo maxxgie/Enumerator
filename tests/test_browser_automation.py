@@ -58,7 +58,7 @@ def _engine(db, pid, **cfg):
 
 
 def test_schema_version_is_21():
-    assert SCHEMA_VERSION == "34"
+    assert SCHEMA_VERSION == "35"
 
 
 def test_record_and_replay_produces_evidence():

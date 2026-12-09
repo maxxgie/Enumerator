@@ -72,7 +72,7 @@ def test_adaptive_concurrency():
 def test_db_schema_version_and_integrity():
     with tempfile.TemporaryDirectory() as d:
         db = _db(d)
-        assert db.schema_version() == SCHEMA_VERSION
+        assert db.schema_version() == "35"
         integ = db.integrity_check()
         assert integ["ok"] is True
         db.close()

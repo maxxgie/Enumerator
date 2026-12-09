@@ -50,7 +50,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 - Sources: DNS, crt.sh, TLS/HTTP, local tech signatures, crawl/JS/API collectors,
   and opt-in VirusTotal/Shodan/Censys/SecurityTrails via `--external`.
 - CLI: `intelligence run|collect|show|score|graph|changes|report|dns|whois|targets|
-  applications|cert|infra|crawl|apis|neighbors|diff`.
+  applications|cert|infra|crawl|apis|neighbors|diff|export|import`.
 - API: `/api/intelligence/*` including records, assets, graph, changes, scores,
   report, targets, applications, WHOIS, DNS, certificates, infrastructure, web, JS,
   APIs, neighbors, and diff.

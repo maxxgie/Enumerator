@@ -579,6 +579,8 @@ Environment variables:
 | `intelligence report --program 1 --out report.json` | Intelligence report |
 | `intelligence collect --program 1 --target api.example.com` | Passive DNS + TLS + HTTP tech collection |
 | `intelligence report --program 1 --out r.pdf --format pdf` | JSON/MD/HTML/PDF intelligence report |
+| `intelligence export --program 1 --out bundle.json --format json` | Export intelligence bundle (JSON or GraphML) |
+| `intelligence import --program 1 --file bundle.json` | Import intelligence bundle from JSON |
 | `parameters collect --program 1` | Aggregate + classify parameters into `parameter_intel` |
 | `parameters list --program 1 [--risk high]` | List collected parameters |
 | `parameters dangerous --program 1` | List high-risk parameters |

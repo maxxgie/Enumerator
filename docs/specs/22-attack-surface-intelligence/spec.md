@@ -22,8 +22,8 @@ Out: active exploitation; out-of-scope collection; external SaaS dependency.
 Existing `assets`/`subdomains`/`domains` remain the canonical inventory; intelligence tables enrich them.
 
 ## 4. Interfaces
-CLI: `intelligence run --program --target`, `intelligence show --asset`, `intelligence graph --out`, `intelligence changes --since`, `intelligence score`, `intelligence report`.
-API: `/api/intelligence/records`, `/api/intelligence/assets/{value}`, `/api/intelligence/graph`, `/api/intelligence/changes`, `/api/intelligence/scores`.
+CLI: `intelligence run --program --target`, `intelligence show --asset`, `intelligence graph --out`, `intelligence changes --since`, `intelligence score`, `intelligence report`, `intelligence export --format json|graphml`, `intelligence import --file`.
+API: `/api/intelligence/records`, `/api/intelligence/assets/{value}`, `/api/intelligence/graph`, `/api/intelligence/changes`, `/api/intelligence/scores`, `/api/intelligence/report`, `/api/intelligence/memory/compare`, `/api/intelligence/memory/compare-programs`.
 Dashboard: Target Intelligence pages (overview, assets, domains, DNS, certificates, technologies, applications, APIs, JS findings, graph, timeline, risk ranking).
 
 ## 5. Collection workflow
@@ -52,12 +52,23 @@ Total = weighted(exposure, tech_risk, business importance, auth presence, data s
 Snapshot diff by kind+value: added/removed/changed. Timeline records first/last seen, provider/NS changes, cert changes, tech changes, endpoint changes. `intelligence changes --since` returns diff.
 
 ## 10. Graph
-Nodes typed; edges typed (cname/ip/cert/tech/hosts/depends_on). Export JSON/CSV; dashboard renders. No external graph DB.
+Nodes typed; edges typed (cname/ip/cert/tech/hosts/depends_on). Export JSON/CSV/GraphML; dashboard renders. No external graph DB.
 
 ## 11. Evidence & reporting
 Intelligence report includes overview, inventory, tech, infra, risk ranking, changes, relationships; exports md/html/pdf/json via existing reporting.
 
-## 12. Performance
+## 12. Intelligence Bundle Export/Import
+Full intelligence state export/import for program portability and cross-assessment comparison.
+- `intelligence export --format json` — Complete bundle: graph, evidence, reasoning, knowledge base, research notes.
+- `intelligence export --format graphml` — GraphML for external graph analysis tools.
+- `intelligence import --file` — Restore bundle into a program.
+
+## 13. Multi-Program Comparison
+Cross-program intelligence comparison via API and memory engine.
+- `/api/intelligence/memory/compare-programs?program_id=X&other_program_id=Y` — Compare assets, findings, severity distributions, and overlap percentage between two programs.
+- `IntelligenceMemory.compare_programs(other_program_id)` — Python API for programmatic comparison.
+
+## 14. Performance
 Async collection, queue/worker reuse, per-source caching, dedupe, incremental updates, indexes on (program_id, kind, asset), bounded result sets.
 
 ## 13. Security

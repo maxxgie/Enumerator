@@ -332,13 +332,109 @@ Regression coverage: `tests/test_hunt_crash_regressions.py` (24 tests) +
 `tests/test_crawler_hardening.py` (6) = **30 passed**; no new ruff errors
 vs HEAD in any edited file.
 
+## 12. Direct-CLI diagnosis: why real bugs were missed, and fixes
+
+After Rerun 6 the hunt pipeline reaches the app and authenticates, but
+direct CLI scans still missed real bugs. A fresh direct-CLI baseline
+(`direct1`, pre-fix) established the failure modes with the tool alone:
+
+- `crawl run --seed .../start --ignore-robots` reaches the instance
+  (6 pages, `saveprofile` + `login` GET forms) and `parameters collect`
+  flags hidden `is_author` as high/auth — discovery itself works.
+- `vuln scan --class xss --param uid` on `snippets.gtl` returned
+  `needs_manual`/low with `negative_control_triggered=true`, even though
+  a manual probe showed `uid=<i>kiloTest</i>` reflected **unescaped**
+  (real reflected XSS). `traversal` behaved the same way.
+- `vuln scan --class sqli --param uid` triggered **both** boolean
+  payloads (false positive): each differed from the no-parameter
+  baseline simply because the parameter is echoed.
+
+Root causes, all in `scanner/platform/vuln/vuln_research.py`:
+
+1. **Marker-only oracle + benign-marker negative control.**
+   `_negative_control()` sends the bare marker for `xss`/`sqli`/
+   `traversal`/…, and `_evaluate()` received no payload value — it fired
+   on `marker_seen` + any body/length/status differential. On an echoing
+   parameter the attack *and* the control both reflect the marker, so
+   `ValidationStandard.classify()` downgraded every real syntax-class
+   hit on echoing params to `needs_manual`. Payload syntax was never
+   checked.
+2. **`INJECTION_CLASSES` excluded `xss` and `traversal`**, so
+   `audit_discovered()` (the hunt `active_confirm` path and the GUI
+   injection path) never even tried the two classes Gruyere is most
+   famous for.
+3. **SQLi boolean probes were judged only against baseline**, never
+   against each other, so echo-only differentials fired both.
+4. `detect_context()` required the HTML text node to be at end-of-body,
+   so full HTML pages (`…</html>`) classified as `unknown` instead of
+   `html` (validation replay then used a different payload context than
+   the original scan).
+
+Fixes applied:
+
+- **Payload-aware syntax classes** (`SYNTAX_CLASSES = {xss, traversal,
+  command}`): `_evaluate(..., payload_value=...)` now requires the
+  attack payload to appear **verbatim** in the body/`Location`
+  (URL-decoded variants accepted, e.g. `..%2f…<marker>` vs reflected
+  `../../../<marker>`); bare-marker reflection no longer triggers.
+  `syntax_seen` is recorded in evidence and scan results. Callers that
+  pass no payload keep the legacy marker behaviour.
+- **Syntax-aware negative control**: for syntax classes the control
+  fires only if an *attack* payload's syntax appears even though only
+  the benign marker was sent. Benign marker echo is expected on echoing
+  parameters and no longer downgrades. `ValidationEngine._reproduce`
+  uses the same evaluation, and a control that genuinely produces the
+  attack syntax still blocks promotion (`needs_manual`).
+- **SQLi boolean-pair adjudication** in `scan()` (and validation
+  replay): TRUE/FALSE bodies are compared after masking the normalized
+  payload/marker echo (raw, decoded and URL-encoded forms). Identical
+  masked bodies clear both probes (`boolean_pair_identical`); differing
+  masked bodies signal via the TRUE payload only.
+- **`INJECTION_CLASSES` now includes `xss` and `traversal`** (also the
+  GUI detect-run default), so `active_confirm`/`audit_discovered` try
+  them. `detect_context` HTML branch no longer anchors at end-of-body.
+
+Regression coverage: updated `test_negative_control_downgrades_to_needs_manual`
+(control must now produce attack syntax), `test_sqli_boolean_differential`
+(FALSE suppressed), `test_api_routes` (probe must match the context
+payload); new `test_echoing_param_xss_not_downgraded_by_benign_reflection`
+(the live `uid` case), `test_xss_marker_only_reflection_not_triggered`,
+`test_traversal_reflected_syntax_candidate_and_marker_only_clear`,
+`test_sqli_boolean_pair_identical_masked_bodies_clears_both`.
+`tests/test_vuln_research.py` + `tests/test_validation_engine.py`:
+**28 passed**; ruff clean on changed files.
+
+Live direct re-verification (`direct2`, fresh DB, instance
+`619405561846409183509402584397847206528`, target `snippets.gtl?uid=`):
+
+| Scan | Before fix | After fix |
+|---|---|---|
+| `xss` | `needs_manual`/low, `negative_control_triggered=true` | **candidate/medium**, `negative_control_triggered=false`, `payload_syntax_reflected`, `syntax_seen=true` |
+| `sqli` | both boolean payloads triggered (FP) | `clear`, both `boolean_pair_identical` |
+| `traversal` | `needs_manual`/low | candidate/medium, `payload_syntax_reflected` (see limitation below) |
+| `ssti` | clear | clear (correct negative) |
+
+Remaining gaps (not fixed here, recorded honestly):
+
+- The traversal oracle is reflection-based: it proves the `../`
+  sequence is reflected verbatim, not that a file was read. Treat
+  traversal candidates as "sequence reflected", not confirmed LFI.
+- There is still no classic reflected-XSS module among the 55
+  `scan security` modules (`dom-xss`/`upload-xss` exist); reflected XSS
+  is covered by `vuln scan` and now by `active_confirm`.
+- No direct CLI wrapper exists for disposable-identity creation or
+  `active_confirm` (hunt `test` phase / GUI only); direct-CLI users
+  must crawl with `--ignore-robots --seed /start` themselves.
+
 ## Appendix — artifacts
 
 - Throwaway DB/log/export files were kept outside the repo under the
   operator temp dir (`blind_gruyere.db`, `blind_*.log`,
   `blind_hunt_export.json/.md`; re-run: `rerun2_gruyere.db`,
   `rerun2_*.log`, `rerun2_hunt_export.json/.md`; entry-discovery
-  re-runs: `rerun3_gruyere.db` … `rerun6_gruyere.db`, `rerun6_*.log`)
+  re-runs: `rerun3_gruyere.db` … `rerun6_gruyere.db`, `rerun6_*.log`;
+  direct-CLI: `direct1_gruyere.db`, `direct2_gruyere.db`,
+  `direct2_inspect.py`)
   and are not committed.
 - No requests were sent to Google/App Engine infrastructure itself;
   all tool traffic targeted `google-gruyere.appspot.com` only, per

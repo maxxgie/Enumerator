@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote_plus, unquote, urlencode, urlsplit, urlunsplit
 
 from ...core.audit import AuditLog
 from ...core.db import Database
@@ -38,9 +38,15 @@ from ..vuln.vuln_lifecycle import (
 CLI_CLASSES = {"xss", "sqli", "nosql", "ssti", "ldap", "ssrf", "redirect",
                "upload", "traversal"}
 SUPPORTED_CLASSES = CLI_CLASSES | {"command", "xxe"}
-INJECTION_CLASSES = ("sqli", "nosql", "command", "ssti", "ldap", "xxe")
+INJECTION_CLASSES = ("sqli", "nosql", "command", "ssti", "ldap", "xxe",
+                     "xss", "traversal")
 PAYLOAD_LEVELS = {"safe", "balanced"}
 CONTEXTS = {"html", "attr", "js", "url", "unknown"}
+# Classes whose detection requires the attack payload's own syntax (not just
+# the benign marker) to appear verbatim in the response. An echoing parameter
+# reflects the marker for both the attack payload and the negative control;
+# only the attack additionally reflects its syntax (tags, quotes, ../, ...).
+SYNTAX_CLASSES = {"xss", "traversal", "command"}
 
 SQL_ERROR_RE = re.compile(
     r"(?i)(sql syntax|mysql|postgres|sqlite|ora-\d{5}|syntax error|"
@@ -113,13 +119,42 @@ def detect_context(body: str, location: str = "") -> str:
         return "url"
     if re.search(r"(?i)value\s*=\s*['\"][^'\"]*$", sample):
         return "attr"
-    if re.search(r"(?i)<[a-z][^>]*>[^<]*$", sample):
+    if re.search(r"(?i)<[a-z][^>]*>[^<]", sample):
         return "html"
     return "unknown"
 
 
 def _marker_in(value: str, marker: str) -> bool:
     return bool(marker) and marker in (value or "")
+
+
+def _syntax_seen(body: str, payload_value, marker: str) -> bool:
+    """True when an attack payload appears verbatim in ``body``.
+
+    ``payload_value`` may be a single payload string or an iterable of them.
+    A payload equal to the bare marker carries no syntax and never matches.
+    URL-decoded variants are also accepted, so a traversal payload sent as
+    ``..%2f..%2f<marker>`` still matches a response reflecting ``../../<marker>``.
+    """
+    if not body or not marker:
+        return False
+    values = payload_value if isinstance(
+        payload_value, (list, tuple, set)) else [payload_value]
+    for value in values:
+        text = str(value or "")
+        if not text or text == marker or marker not in text:
+            continue
+        variants = [text]
+        decoded = unquote(text)
+        if decoded not in variants:
+            variants.append(decoded)
+        decoded2 = unquote(decoded)
+        if decoded2 not in variants:
+            variants.append(decoded2)
+        for variant in variants:
+            if variant and marker in variant and variant in body:
+                return True
+    return False
 
 
 @dataclass
@@ -372,13 +407,24 @@ class VulnResearchEngine:
     # ---- analysis ----------------------------------------------------------
 
     def _evaluate(self, vuln_class: str, baseline: dict, marker: str,
-                  probe_id: str, probe: dict) -> dict:
+                  probe_id: str, probe: dict, payload_value=None) -> dict:
         baseline = self.normalizer.normalize(baseline)
         probe = self.normalizer.normalize(probe)
         diff = _diff(baseline, probe)
         body = _body(probe)
         marker_seen = _marker_in(body, marker) or _marker_in(
             _header(probe, "location"), marker)
+        syntax_seen = False
+        if vuln_class in SYNTAX_CLASSES:
+            if payload_value is None:
+                # Legacy direct callers that do not supply the payload keep
+                # the old marker-only behaviour; scan()/validation pass it.
+                syntax_seen = marker_seen
+            else:
+                syntax_seen = (
+                    _syntax_seen(body, payload_value, marker)
+                    or _syntax_seen(_header(probe, "location"),
+                                    payload_value, marker))
         triggered = False
         reason = ""
         if vuln_class == "sqli":
@@ -395,6 +441,11 @@ class VulnResearchEngine:
                 if (probe_ms - base_ms >= self._time_threshold() * 1000.0
                         and reproducible):
                     triggered, reason = True, "time_based_blind"
+        elif vuln_class in SYNTAX_CLASSES:
+            if syntax_seen and (diff["body_changed"] or
+                                diff["length_changed"] or
+                                diff["status_changed"]):
+                triggered, reason = True, "payload_syntax_reflected"
         elif vuln_class == "ssti":
             if "49" in body and "49" not in _body(baseline):
                 triggered, reason = True, "template_eval_marker"
@@ -407,13 +458,58 @@ class VulnResearchEngine:
                                 diff["length_changed"]):
                 triggered, reason = True, "upload_metadata_reflected"
         else:
-            # xss, command, xxe, ssrf, traversal: marker reflection + diff
+            # xxe, ssrf: marker reflection + diff
             if marker_seen and (diff["body_changed"] or
                                 diff["length_changed"] or
                                 diff["status_changed"]):
                 triggered, reason = True, "marker_reflected_differential"
         return {"payload_id": probe_id, "triggered": triggered,
-                "reason": reason, "marker_seen": marker_seen, "diff": diff}
+                "reason": reason, "marker_seen": marker_seen,
+                "syntax_seen": syntax_seen, "diff": diff}
+
+    def _masked_pair_body(self, probe: dict, payload_value: str,
+                          marker: str) -> str:
+        """Normalized probe body with the payload/marker echo masked out."""
+        body = _body(self.normalizer.normalize(probe))
+        raw = str(payload_value or "")
+        tokens = {raw, unquote(raw), quote_plus(raw, safe=""),
+                  quote_plus(unquote(raw), safe=""), marker}
+        for token in sorted((t for t in tokens if t), key=len, reverse=True):
+            body = body.replace(token, "<<PAYLOAD>>")
+        return body
+
+    def _adjudicate_sqli_boolean_pair(self, results: list[dict],
+                                      probes_by_id: dict,
+                                      payloads_by_id: dict,
+                                      marker: str) -> list[dict]:
+        """Adjudicate the SQLi TRUE/FALSE boolean pair against each other.
+
+        Each probe alone differing from baseline is not evidence: an echoing
+        parameter changes the body for both payloads. Only when the masked
+        TRUE and FALSE bodies differ from *each other* is there a boolean
+        signal, and it is attributed to the TRUE payload.
+        """
+        by_id = {r.get("payload_id"): r for r in results}
+        true_r = by_id.get("sqli_bool_true")
+        false_r = by_id.get("sqli_bool_false")
+        if true_r is None or false_r is None:
+            return results
+        true_body = self._masked_pair_body(
+            probes_by_id.get("sqli_bool_true") or {},
+            payloads_by_id.get("sqli_bool_true", ""), marker)
+        false_body = self._masked_pair_body(
+            probes_by_id.get("sqli_bool_false") or {},
+            payloads_by_id.get("sqli_bool_false", ""), marker)
+        if true_body == false_body:
+            for r in (true_r, false_r):
+                r["triggered"] = False
+                r["reason"] = "boolean_pair_identical"
+        else:
+            true_r["triggered"] = True
+            true_r["reason"] = "boolean_differential"
+            false_r["triggered"] = False
+            false_r["reason"] = "boolean_pair_suppressed"
+        return results
 
     def scan(self, vuln_class: str, location: str, *, param: str | None = None,
              method: str = "GET", body: str | None = None,
@@ -442,6 +538,8 @@ class VulnResearchEngine:
             baseline = requester(method, location, body or "", {})
         baseline = baseline or {}
         results: list[dict] = []
+        probes_by_id: dict = {}
+        payloads_by_id: dict = {}
         requests_sent = 0
         for payload in payloads:
             if requests_sent >= maximum:
@@ -460,9 +558,15 @@ class VulnResearchEngine:
                     probe = self._repeat_timing(
                         requester, method, location, param, body,
                         str(payload["value"]), input_location, probe)
+            probes_by_id[payload["id"]] = probe
+            payloads_by_id[payload["id"]] = str(payload["value"])
             results.append(self._evaluate(vuln_class, baseline, marker,
-                                          payload["id"], probe))
+                                          payload["id"], probe,
+                                          payload_value=str(payload["value"])))
             results[-1]["payload"] = payload
+        if vuln_class == "sqli":
+            results = self._adjudicate_sqli_boolean_pair(
+                results, probes_by_id, payloads_by_id, marker)
         # negative control (never counts toward max_requests budget)
         neg_probe = None
         if probes is not None:
@@ -472,8 +576,17 @@ class VulnResearchEngine:
                 location, param, method, body, str(negative["value"]),
                 input_location)
             neg_probe = requester(method, url, new_body, headers)
+        # For syntax classes the negative control fires only if an *attack*
+        # payload's syntax appears even though only the benign marker was
+        # sent; benign marker reflection alone is expected when the parameter
+        # echoes its value and must not downgrade a real syntax reflection.
+        if vuln_class in SYNTAX_CLASSES:
+            neg_payload_value = [str(p["value"]) for p in payloads]
+        else:
+            neg_payload_value = str(negative["value"])
         neg_result = self._evaluate(vuln_class, baseline, marker,
-                                    "negative_control", neg_probe or {})
+                                    "negative_control", neg_probe or {},
+                                    payload_value=neg_payload_value)
         triggered = [r for r in results if r["triggered"]]
         candidate_id: int | None = None
         verdict = self.validation.classify(
@@ -497,7 +610,9 @@ class VulnResearchEngine:
                                      "result": neg_result},
                 "probes": [{"payload": r["payload"], "result": {
                     "triggered": r["triggered"], "reason": r["reason"],
-                    "marker_seen": r["marker_seen"], "diff": r["diff"]}}
+                    "marker_seen": r["marker_seen"],
+                    "syntax_seen": r.get("syntax_seen", False),
+                    "diff": r["diff"]}}
                     for r in results],
                 "timestamp": _now(),
             }
@@ -524,7 +639,9 @@ class VulnResearchEngine:
                 "negative_control_triggered": neg_result["triggered"],
                 "results": [{"payload_id": r["payload_id"],
                              "triggered": r["triggered"],
-                             "reason": r["reason"]} for r in results]}
+                             "reason": r["reason"],
+                             "syntax_seen": r.get("syntax_seen", False)}
+                            for r in results]}
 
 
     def audit(self, location: str, *, param: str | None = None,

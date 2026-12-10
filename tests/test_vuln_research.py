@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from scanner.core.db import SCHEMA_VERSION, Database
 from scanner.platform.vuln.vuln_research import (
+    INJECTION_CLASSES,
     PAYLOAD_LEVELS,
     SUPPORTED_CLASSES,
     VulnResearchEngine,
@@ -31,6 +32,9 @@ def test_supported_classes_and_levels():
     assert {"xss", "sqli", "ssti", "ssrf", "redirect", "upload",
             "traversal"} <= SUPPORTED_CLASSES
     assert {"safe", "balanced"} == PAYLOAD_LEVELS
+    # audit_discovered (active_confirm) must also try the syntax classes,
+    # not only classic injection classes.
+    assert "xss" in INJECTION_CLASSES and "traversal" in INJECTION_CLASSES
 
 
 def test_detect_context_variants():
@@ -69,6 +73,7 @@ def test_xss_reflected_candidate_with_evidence():
     assert out["candidate_id"] is not None
     assert out["status"] == "candidate"
     assert out["triggered"] >= 1
+    assert any(r["syntax_seen"] for r in out["results"])
     cand = db.get_vuln_candidate(pid, out["candidate_id"])
     assert cand["class"] == "xss" and cand["rule"].startswith("vuln.xss")
     assert db.list_vuln_payloads(out["candidate_id"])
@@ -79,13 +84,15 @@ def test_xss_reflected_candidate_with_evidence():
 def test_negative_control_downgrades_to_needs_manual():
     db, pid = _db()
     engine = _engine(db, pid)
-    baseline = {"status": 200, "body": "home", "body_size": 4}
-    # both the payload and the benign control reflect the marker → inconclusive
+    baseline = {"status": 200, "body": "<div>home</div>", "body_size": 15}
+    # The benign control also yields the full attack syntax (<b>marker</b>),
+    # e.g. the app wraps the reflected value in those tags itself, so the
+    # differential is inconclusive.
     probes = {
-        "xss_ctx": {"status": 200, "body": "<b>kiloTest</b>",
-                    "body_size": 15},
-        "negative_control": {"status": 200, "body": "kiloTest",
-                             "body_size": 8},
+        "xss_ctx": {"status": 200, "body": "<div><b>kiloTest</b></div>",
+                    "body_size": 27},
+        "negative_control": {"status": 200, "body": "<div><b>kiloTest</b></div>",
+                             "body_size": 27},
     }
     out = engine.scan("xss", "https://example.com/q", param="q",
                       baseline=baseline, probes=probes, marker="kiloTest")
@@ -93,6 +100,81 @@ def test_negative_control_downgrades_to_needs_manual():
     assert out["status"] == "needs_manual"
     assert out["confidence"] == "low"
     assert out["negative_control_triggered"] is True
+    db.close()
+
+
+def test_echoing_param_xss_not_downgraded_by_benign_reflection():
+    # Gruyere regression: uid is echoed verbatim for both the attack payload
+    # and the benign marker. Only the attack reflects its syntax, so this is
+    # a real reflected XSS and must not be downgraded to needs_manual.
+    db, pid = _db()
+    engine = _engine(db, pid)
+    baseline = {"status": 200, "body": "<div>home</div>", "body_size": 15}
+    probes = {
+        "xss_ctx": {"status": 200,
+                    "body": "<h2><b>kiloTest</b></h2><div>kiloTest</div>",
+                    "body_size": 42},
+        "negative_control": {"status": 200,
+                             "body": "<h2>kiloTest</h2><div>kiloTest</div>",
+                             "body_size": 35},
+    }
+    out = engine.scan("xss", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is not None
+    assert out["status"] == "candidate"
+    assert out["negative_control_triggered"] is False
+    assert out["triggered"] >= 1
+    assert any(r["syntax_seen"] for r in out["results"])
+    db.close()
+
+
+def test_xss_marker_only_reflection_not_triggered():
+    # Tags stripped/escaped: only the bare marker reflects. That is not XSS.
+    db, pid = _db()
+    engine = _engine(db, pid)
+    baseline = {"status": 200, "body": "<div>home</div>", "body_size": 15}
+    probes = {
+        "xss_ctx": {"status": 200, "body": "<div>kiloTest</div>",
+                    "body_size": 20},
+        "negative_control": {"status": 200, "body": "<div>kiloTest</div>",
+                             "body_size": 20},
+    }
+    out = engine.scan("xss", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is None
+    assert out["status"] == "clear"
+    assert out["triggered"] == 0
+    db.close()
+
+
+def test_traversal_reflected_syntax_candidate_and_marker_only_clear():
+    db, pid = _db()
+    engine = _engine(db, pid)
+    baseline = {"status": 200, "body": "home", "body_size": 4}
+    payload = "..%2f..%2f..%2f" + "kiloTest"
+    probes = {
+        "traversal_marker": {"status": 200,
+                             "body": f"result: {payload} done",
+                             "body_size": 9 + len(payload) + 5},
+        "negative_control": {"status": 200, "body": "result: kiloTest done",
+                             "body_size": 21},
+    }
+    out = engine.scan("traversal", "https://example.com/f", param="f",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is not None
+    assert out["status"] == "candidate"
+    assert out["negative_control_triggered"] is False
+    # Marker alone (no ../ sequence) must not fire.
+    probes2 = {
+        "traversal_marker": {"status": 200, "body": "result: kiloTest done",
+                             "body_size": 21},
+        "negative_control": {"status": 200, "body": "result: kiloTest done",
+                             "body_size": 21},
+    }
+    out2 = engine.scan("traversal", "https://example.com/f", param="f",
+                       baseline=baseline, probes=probes2, marker="kiloTest")
+    assert out2["candidate_id"] is None
+    assert out2["status"] == "clear"
     db.close()
 
 
@@ -114,6 +196,39 @@ def test_sqli_boolean_differential():
     assert out["candidate_id"] is not None
     assert any(r["payload_id"] == "sqli_bool_true" and r["triggered"]
                for r in out["results"])
+    # the pair differential is attributed to TRUE only
+    assert not any(r["payload_id"] == "sqli_bool_false" and r["triggered"]
+                   for r in out["results"])
+    db.close()
+
+
+def test_sqli_boolean_pair_identical_masked_bodies_clears_both():
+    # Gruyere regression: an echoing parameter changes the body for both
+    # boolean payloads vs baseline, but TRUE and FALSE are identical once
+    # the echoed payload is masked out -> no boolean signal.
+    db, pid = _db()
+    engine = _engine(db, pid)
+    baseline = {"status": 200, "body": "welcome", "body_size": 7}
+    true_body = "you searched for kiloTest' AND '1'='1 welcome"
+    false_body = "you searched for kiloTest' AND '1'='2 welcome"
+    probes = {
+        "sqli_quote": {"status": 200, "body": "welcome", "body_size": 7},
+        "sqli_bool_true": {"status": 200, "body": true_body,
+                           "body_size": len(true_body)},
+        "sqli_bool_false": {"status": 200, "body": false_body,
+                            "body_size": len(false_body)},
+        "negative_control": {"status": 200,
+                             "body": "you searched for kiloTest welcome",
+                             "body_size": 33},
+    }
+    out = engine.scan("sqli", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker="kiloTest")
+    assert out["candidate_id"] is None
+    assert out["status"] == "clear"
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["sqli_bool_true"]["triggered"] is False
+    assert by_id["sqli_bool_false"]["triggered"] is False
+    assert by_id["sqli_bool_true"]["reason"] == "boolean_pair_identical"
     db.close()
 
 
@@ -150,7 +265,7 @@ def test_api_routes():
         {"program_id": pid, "class": "xss", "location": "https://example.com/q",
          "param": "q", "marker": "kiloTest",
          "baseline": {"status": 200, "body": "home", "body_size": 4},
-         "probes": {"xss_ctx": {"status": 200, "body": "<b>kiloTest</b>",
+         "probes": {"xss_ctx": {"status": 200, "body": "<i>kiloTest</i>",
                                 "body_size": 15},
                     "negative_control": {"status": 200, "body": "kiloTest",
                                          "body_size": 8}}})

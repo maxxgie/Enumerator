@@ -20,6 +20,7 @@ from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
 from ..vuln.vuln_lifecycle import _sha
 from ..vuln.vuln_research import (
+    SYNTAX_CLASSES,
     VulnResearchEngine,
     _body,
     _safe_response,
@@ -96,6 +97,8 @@ class ValidationEngine:
         results: list[dict] = []
         sent = 0
         request_records: list[dict] = []
+        probes_by_id: dict = {}
+        payloads_by_id: dict = {}
         for payload in payloads:
             if sent >= maximum:
                 break
@@ -110,7 +113,10 @@ class ValidationEngine:
                 probe = requester("GET", url, body_out, headers)
                 sent += 1
             evaluation = v._evaluate(vuln_class, baseline, marker,
-                                     payload["id"], probe)
+                                     payload["id"], probe,
+                                     payload_value=str(payload["value"]))
+            probes_by_id[payload["id"]] = probe
+            payloads_by_id[payload["id"]] = str(payload["value"])
             results.append(evaluation)
             request_records.append({
                 "payload_id": payload["id"], "value": payload["value"],
@@ -124,8 +130,16 @@ class ValidationEngine:
             url, body_out, headers = v._build_request(
                 location, None, "GET", None, str(negative["value"]))
             neg_probe = requester("GET", url, body_out, headers)
+        if vuln_class == "sqli":
+            results = v._adjudicate_sqli_boolean_pair(
+                results, probes_by_id, payloads_by_id, marker)
+        if vuln_class in SYNTAX_CLASSES:
+            neg_payload_value = [str(p["value"]) for p in payloads]
+        else:
+            neg_payload_value = str(negative["value"])
         neg_result = v._evaluate(vuln_class, baseline, marker,
-                                 "negative_control", neg_probe or {})
+                                 "negative_control", neg_probe or {},
+                                 payload_value=neg_payload_value)
         triggered = [r for r in results if r["triggered"]]
         negative_triggered = bool(neg_result["triggered"])
         reproduced = bool(triggered) and not negative_triggered
@@ -139,6 +153,7 @@ class ValidationEngine:
             "requests": request_records,
             "results": [{"payload_id": r["payload_id"],
                          "triggered": r["triggered"], "reason": r["reason"],
+                         "syntax_seen": r.get("syntax_seen", False),
                          "diff": r["diff"]} for r in results],
             "timestamp": _now(),
         }

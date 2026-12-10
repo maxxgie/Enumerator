@@ -1119,7 +1119,7 @@ def create_gui_app(
         try:
             if engine_name == "vuln":
                 engine = VulnResearchEngine.for_program(database, int(pid))
-                classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe"))
+                classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe", "xss", "traversal"))
                 if body.get("location"):
                     result = await _call(engine.audit, str(body["location"]), param=body.get("param"), classes=classes)
                 else:

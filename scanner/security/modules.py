@@ -1185,6 +1185,310 @@ class UploadXssChecks(_Base):
                             findings=findings)
 
 
+class StoredXssChecks(_Base):
+    rules = []
+    _MAX_FORMS = 8
+    _MAX_FIELDS = 3
+    _MAX_PAGES = 12
+    _MAX_READBACK = 8
+    _PAGE_TOKENS = ("snippet", "profile", "post", "comment", "message",
+                    "compose", "edit", "entry", "note", "review", "newpost")
+    _ACTION_SKIP = ("login", "signin", "sign-in", "register", "signup",
+                    "sign-up", "logout", "resetbutton")
+    _SKIP_SUBSTR = ("password", "oldpw", "passwd", "secret", "token",
+                    "csrf", "authenticity")
+    _SKIP_TYPES = ("password", "file", "submit", "button", "checkbox",
+                   "radio", "hidden")
+
+    async def run(self, ctx, client):
+        from ..platform.auth.identity import _FormParser, _is_credential_change_form
+
+        if not _risky_enabled("stored-xss"):
+            return ModuleOutput(status="skipped", details={"reason": "disabled"})
+
+        ident = ctx.primary_identity
+        if ident is None and ctx.identity_pool is not None:
+            try:
+                pool_identities = list(ctx.identity_pool.list_identities())
+            except Exception:
+                pool_identities = []
+            pool_identities.sort(
+                key=lambda i: 0 if getattr(i, "source", "") == "robust" else 1)
+            ident = next((i for i in pool_identities
+                          if getattr(i, "cookies", None)
+                          or getattr(i, "headers", None)
+                          or getattr(i, "tokens", None)), None)
+        if ident is None:
+            return ModuleOutput(status="completed", score=0, details={
+                "probed": 0, "reason": "no authenticated identity available"})
+        if ctx.identity_pool is not None:
+            try:
+                await ctx.identity_pool.ensure_session(ident)
+            except Exception:
+                pass
+        if not (getattr(ident, "cookies", None) or getattr(ident, "headers", None)
+                or getattr(ident, "tokens", None)):
+            return ModuleOutput(status="completed", score=0, details={
+                "probed": 0,
+                "reason": "identity has no auth material after session ensure"})
+
+        own_client = None
+        if ctx.primary_identity is ident:
+            auth_client = client
+        else:
+            auth_client = await ctx.client_for(ident)
+            own_client = auth_client
+
+        evidence: list[dict] = []
+        findings: list[dict] = []
+        errors: list[dict] = []
+        probed = 0
+        attempted_fields = 0
+        persisted_fields = 0
+        asset_host = (ctx.asset or "").lower()
+        try:
+            crawl_urls: list[str] = []
+            url_by_id: dict = {}
+            try:
+                for row in ctx.db.list_crawl_urls(ctx.program_id, limit=2000):
+                    u = row.get("url") or ""
+                    if (urlparse(u).hostname or "").lower() != asset_host:
+                        continue
+                    crawl_urls.append(u)
+                    url_by_id[row.get("id")] = u
+            except Exception:
+                pass
+
+            forms: list[dict] = []
+            seen_forms: set = set()
+
+            def _add_form(page_url, action, method, fields):
+                if not page_url:
+                    return
+                action_url = urljoin(page_url, action) if action else page_url
+                if (urlparse(action_url).hostname or "").lower() != asset_host:
+                    return
+                apath = urlparse(action_url).path.lower()
+                if any(t in apath for t in self._ACTION_SKIP):
+                    return
+                flds = [f for f in (fields or []) if isinstance(f, dict)]
+                has_pw = any((f.get("type") or "").lower() == "password"
+                             for f in flds)
+                form_like = {"action": action or "", "method": method or "GET",
+                             "fields": flds}
+                if has_pw and not _is_credential_change_form(form_like):
+                    return
+                key = (action_url.split("?")[0], (method or "GET").upper(),
+                       tuple(f.get("name") for f in flds))
+                if key in seen_forms:
+                    return
+                seen_forms.add(key)
+                forms.append({"page_url": page_url, "action_url": action_url,
+                              "method": (method or "GET").upper(),
+                              "fields": flds})
+
+            try:
+                for f in ctx.db.list_crawl_forms(ctx.program_id, limit=500):
+                    _add_form(url_by_id.get(f.get("url_id")),
+                              f.get("action") or "", f.get("method") or "GET",
+                              f.get("fields") or [])
+            except Exception:
+                pass
+
+            live_pages = [u for u in crawl_urls
+                          if any(t in urlparse(u).path.lower()
+                                 for t in self._PAGE_TOKENS)]
+            # Fetch token-matching pages and follow one hop of links to
+            # form pages (e.g. a snippets list linking to the compose
+            # form, or navigation linking to the profile editor): crawl
+            # records alone often never reached the actual form page.
+            queue = list(live_pages)
+            visited: set[str] = set()
+            fetched = 0
+            while queue and fetched < self._MAX_PAGES:
+                page_url = queue.pop(0)
+                if page_url in visited:
+                    continue
+                visited.add(page_url)
+                try:
+                    resp = await auth_client.get(page_url)
+                except Exception:
+                    continue
+                if resp.status_code >= 400:
+                    continue
+                fetched += 1
+                parser = _FormParser()
+                try:
+                    parser.feed(resp.text or "")
+                except Exception:
+                    continue
+                for pf in parser.forms:
+                    _add_form(str(resp.url) or page_url, pf.get("action") or "",
+                              pf.get("method") or "GET", pf.get("fields") or [])
+                for href in parser.links:
+                    nxt = urljoin(str(resp.url) or page_url, href).split("#", 1)[0]
+                    if nxt in visited or nxt in queue:
+                        continue
+                    if (urlparse(nxt).hostname or "").lower() != asset_host:
+                        continue
+                    if any(t in urlparse(nxt).path.lower()
+                           for t in self._PAGE_TOKENS):
+                        queue.append(nxt)
+
+            username = getattr(ident, "user_ref", "") or ""
+            readback_urls: list[str] = []
+            for u in crawl_urls:
+                if (username and username in u) or \
+                        "snippet" in urlparse(u).path.lower():
+                    readback_urls.append(u)
+            readback_urls = readback_urls[:self._MAX_READBACK]
+
+            def _candidate_fields(form):
+                out = []
+                for f in form["fields"]:
+                    name = f.get("name") or ""
+                    lname = name.lower()
+                    ftype = (f.get("type") or "text").lower()
+                    if ftype in self._SKIP_TYPES:
+                        continue
+                    if any(s in lname for s in self._SKIP_SUBSTR):
+                        continue
+                    if ftype in ("text", "textarea", "email", "search", "url", ""):
+                        out.append(name)
+                    if len(out) >= self._MAX_FIELDS:
+                        break
+                return out
+
+            # Credential-change (profile edit) forms require the account's
+            # current password before any field update is accepted; fill
+            # password fields with the identity's own password (a no-op
+            # for new-password fields) so such forms are probed too.
+            profile_password = ""
+            if getattr(ident, "profile_id", None):
+                try:
+                    row = ctx.db.get_robust_auth_profile(
+                        ctx.program_id, ident.profile_id)
+                    profile_password = str((row or {}).get("password") or "")
+                except Exception:
+                    profile_password = ""
+
+            async def _submit(form, fname, value):
+                data = {}
+                cred_change = _is_credential_change_form(form)
+                for f in form["fields"]:
+                    n = f.get("name") or ""
+                    if not n:
+                        continue
+                    if n == fname:
+                        data[n] = value
+                    elif (f.get("value") or ""):
+                        data[n] = f.get("value") or ""
+                    elif cred_change and profile_password \
+                            and (f.get("type") or "").lower() == "password":
+                        data[n] = profile_password
+                    else:
+                        data[n] = ""
+                if form["method"] == "GET":
+                    return await auth_client.get(form["action_url"], params=data)
+                return await auth_client.post(form["action_url"], data=data)
+
+            async def _find_value(value, urls):
+                seen = set()
+                for u in urls:
+                    if not u or u in seen:
+                        continue
+                    seen.add(u)
+                    try:
+                        r = await auth_client.get(u)
+                    except Exception:
+                        continue
+                    if value in (r.text or ""):
+                        return u
+                return None
+
+            payload_templates = (
+                ("script", lambda m: f"<script>{m}</script>"),
+                ("img_onerror", lambda m: f"<img src=x onerror=alert('{m}')>"),
+                ("attr_onerror", lambda m: f"z' onerror='alert('{m}')"),
+                ("svg_onload", lambda m: f'"><svg onload=alert(\'{m}\')>'),
+            )
+
+            for form in forms[:self._MAX_FORMS]:
+                for fname in _candidate_fields(form):
+                    attempted_fields += 1
+                    try:
+                        benign = f"enumcanary{secrets.token_hex(6)}"
+                        resp = await _submit(form, fname, benign)
+                        probed += 1
+                        hit = None
+                        if benign in (resp.text or ""):
+                            hit = str(resp.url)
+                        if not hit:
+                            hit = await _find_value(
+                                benign,
+                                [form["page_url"], str(resp.url), *readback_urls])
+                        if not hit:
+                            continue
+                        persisted_fields += 1
+                        for kind, make in payload_templates:
+                            marker = "kilo" + secrets.token_hex(4)
+                            payload = make(marker)
+                            try:
+                                resp2 = await _submit(form, fname, payload)
+                                probed += 1
+                            except Exception as exc:
+                                errors.append({"field": fname, "kind": kind,
+                                               "error": str(exc)[:200]})
+                                continue
+                            hit2 = None
+                            if payload in (resp2.text or ""):
+                                hit2 = str(resp2.url)
+                            if not hit2:
+                                hit2 = await _find_value(
+                                    payload,
+                                    [hit, form["page_url"], str(resp2.url),
+                                     *readback_urls])
+                            if not hit2:
+                                continue
+                            evidence.append(_ev(
+                                hit2,
+                                f"Stored '{kind}' payload via {fname} rendered verbatim",
+                                payload,
+                                {"field": fname, "action": form["action_url"],
+                                 "payload_kind": kind,
+                                 "identity": getattr(ident, "name", "")},
+                                "high", 75))
+                            findings.append(_finding(
+                                f"Stored XSS via {fname} at {form['action_url']}",
+                                "Authenticated stored payload is rendered "
+                                "verbatim on a victim-viewable page.",
+                                "high", 75, hit2, "79",
+                                "Encode stored output per output context "
+                                "(HTML, attribute, script) on every render.",
+                                ["https://cwe.mitre.org/data/definitions/79.html"],
+                                len(evidence) - 1,
+                                "5.4/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N"))
+                            break
+                    except Exception as exc:
+                        errors.append({"field": fname,
+                                       "action": form["action_url"],
+                                       "error": str(exc)[:200]})
+        finally:
+            if own_client is not None:
+                try:
+                    await own_client.aclose()
+                except Exception:
+                    pass
+        return ModuleOutput(
+            status="completed", score=30 if findings else 0,
+            details={"probed": probed, "forms": len(forms),
+                     "fields_attempted": attempted_fields,
+                     "fields_persisted": persisted_fields,
+                     "identity": getattr(ident, "name", ""),
+                     "errors": errors[:10]},
+            evidence=evidence, findings=findings)
+
+
 class ReflectedXssChecks(_Base):
     """Classic reflected XSS over discovered GET parameters.
 
@@ -1488,6 +1792,8 @@ MODULES = [
                    "injection", ["subdomain"], UploadXssChecks()),
     SecurityModule("reflected-xss", "Reflected XSS probe (discovered GET parameters)", "1.0",
                    [], ["http"], "injection", ["subdomain"], ReflectedXssChecks()),
+    SecurityModule("stored-xss", "Authenticated stored-XSS probe (opt-in)", "1.0",
+                   [], ["http"], "injection", ["subdomain"], StoredXssChecks()),
     SecurityModule("ns-takeover", "NS delegation takeover detection", "1.0", [], ["dns"],
                    "takeover", ["subdomain"], NSTakeoverChecks()),
 ]

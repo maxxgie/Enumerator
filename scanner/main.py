@@ -3715,7 +3715,7 @@ def _security_command(name: str):
 
 
 for _name in ("auth", "authz", "misconfig", "misconfig-lifecycle", "disclosure", "headers", "tls",
-              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "email-takeover", "dnssec", "fastflux-dga", "cname-chain", "ssti", "prototype-pollution", "mass-assignment", "saml-sso", "websocket-security", "dom-xss", "reflected-xss", "executive-reporting", "ssrf-metadata", "all"):
+              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "email-takeover", "dnssec", "fastflux-dga", "cname-chain", "ssti", "prototype-pollution", "mass-assignment", "saml-sso", "websocket-security", "dom-xss", "reflected-xss", "stored-xss", "executive-reporting", "ssrf-metadata", "all"):
     security_cli.add_command(_security_command(_name), name=_name)
 
 

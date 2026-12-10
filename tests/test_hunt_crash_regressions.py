@@ -811,3 +811,498 @@ def test_cli_exposes_disposable_identity_and_active_confirm():
     result = runner.invoke(cli, ["auth-profile", "--help"])
     assert result.exit_code == 0, result.output
     assert "create-disposable" in result.output
+
+
+# ---- Rerun 7 fix regressions: session honesty / CSRF GET / stored XSS ------
+
+def _robust_profile(db, pid, name="disposable-test", **kw):
+    kw.setdefault("auth_type", "form")
+    kw.setdefault("login_url", "https://example.com/99123/login")
+    kw.setdefault("username", "enumuser")
+    kw.setdefault("password", "pw123456")
+    kw.setdefault("metadata", {"username_field": "uid",
+                                "password_field": "pw",
+                                "login_method": "GET"})
+    return db.add_robust_auth_profile(pid, name, **kw)
+
+
+def test_session_manager_login_captures_cookie_set_on_redirect():
+    # Auth cookie arrives on the 302 that login follows; the final
+    # response carries no Set-Cookie, so the session must come from the
+    # client jar (the Rerun 7 silent-unauthenticated defect).
+    from scanner.platform.auth.session_manager import SessionManager
+
+    db, pid = _db()
+    profile_id = _robust_profile(db, pid)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/99123/login":
+            q = request.url.params
+            if q.get("uid") == "enumuser" and q.get("pw") == "pw123456":
+                return httpx.Response(
+                    302, headers={"location": "https://example.com/99123/home",
+                                  "set-cookie": "sid=jarok; Path=/"})
+            return httpx.Response(200, text="denied")
+        if request.url.path == "/99123/home":
+            return httpx.Response(200, text="authed")
+        return httpx.Response(404, text="nope")
+
+    manager = SessionManager(db, pid,
+                             transport=httpx.MockTransport(handler))
+    assert asyncio.run(manager.login(profile_id)) is True
+    session = manager.get_session(profile_id)
+    assert session is not None
+    assert session.cookies.get("sid") == "jarok"
+    state = db.get_session_state(profile_id)
+    assert state and state["cookies"].get("sid") == "jarok"
+    db.close()
+
+
+def test_session_manager_login_without_cookie_change_is_not_a_session():
+    # A 200 that re-renders the login page (no cookie set/changed) must
+    # not be reported as a successful login.
+    from scanner.platform.auth.session_manager import SessionManager
+
+    db, pid = _db()
+    profile_id = _robust_profile(db, pid)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="login failed")
+
+    manager = SessionManager(db, pid,
+                             transport=httpx.MockTransport(handler))
+    assert asyncio.run(manager.login(profile_id)) is False
+    state = db.get_session_state(profile_id)
+    assert not state or not state["cookies"]
+    db.close()
+
+
+def test_load_profile_session_treats_empty_valid_session_as_absent():
+    from scanner.platform.auth.session_manager import SessionManager
+
+    db, pid = _db()
+    profile_id = _robust_profile(db, pid)
+    db.save_session_state(profile_id, cookies={}, headers={}, tokens={},
+                          is_valid=True)
+    manager = SessionManager(db, pid)
+    assert manager.load_profile_session(profile_id) is None
+    assert manager.get_session(profile_id) is None
+    db.close()
+
+
+def test_refresh_one_never_wipes_cookies_with_empty_session():
+    from scanner.platform.auth.identity import Identity
+    from scanner.platform.auth.session_manager import AuthSessionData
+
+    db, pid = _db()
+    pool = IdentityPool(db, pid)
+    ident = Identity(name="x", source="robust", profile_id=1,
+                     cookies={"sid": "keep"})
+
+    class _FakeManager:
+        def __init__(self, session):
+            self._session = session
+
+        def get_session(self, profile_id):
+            return self._session
+
+    empty = AuthSessionData(profile_id=1, cookies={}, headers={}, tokens={},
+                            expires_at=None, is_valid=True, last_refresh=0.0)
+    pool._refresh_one(ident, _FakeManager(empty))
+    assert ident.cookies == {"sid": "keep"}
+
+    fresh = AuthSessionData(profile_id=1, cookies={"sid": "new"},
+                            headers={}, tokens={},
+                            expires_at=None, is_valid=True, last_refresh=0.0)
+    pool._refresh_one(ident, _FakeManager(fresh))
+    assert ident.cookies == {"sid": "new"}
+    db.close()
+
+
+def test_ensure_session_requires_actual_auth_material():
+    from scanner.platform.auth.identity import Identity
+
+    db, pid = _db()
+    empty_id = _robust_profile(db, pid, name="empty-test", login_url="",
+                               cookies={})
+    db.save_session_state(empty_id, cookies={}, headers={}, tokens={},
+                          is_valid=True)
+    pool = IdentityPool(db, pid)
+    ident = Identity(name="empty-test", source="robust",
+                     profile_id=empty_id, cookies={})
+    assert asyncio.run(pool.ensure_session(ident)) is False
+
+    ok_id = _robust_profile(db, pid, name="ok-test", login_url="",
+                            cookies={"sid": "ok"})
+    db.save_session_state(ok_id, cookies={"sid": "ok"}, headers={},
+                          tokens={}, is_valid=True)
+    ident2 = Identity(name="ok-test", source="robust", profile_id=ok_id,
+                      cookies={})
+    assert asyncio.run(pool.ensure_session(ident2)) is True
+    assert ident2.cookies.get("sid") == "ok"
+
+    # Stale loaded cookies must not mask a failed re-login: with an
+    # empty stored session and no working login, ensure is False even
+    # though the in-memory identity still carries (stale) cookies.
+    stale_id = _robust_profile(db, pid, name="stale-test", login_url="",
+                               cookies={"sid": "stale"})
+    db.save_session_state(stale_id, cookies={}, headers={}, tokens={},
+                          is_valid=True)
+    ident3 = Identity(name="stale-test", source="robust",
+                      profile_id=stale_id, cookies={"sid": "stale"})
+    assert asyncio.run(pool.ensure_session(ident3)) is False
+    assert ident3.cookies.get("sid") == "stale"
+    db.close()
+
+
+def test_auth_form_skips_credential_change_forms():
+    from scanner.platform.auth.identity import _auth_form
+
+    db, pid = _db()
+    edit_html = (
+        '<form method="get" action="/99123/saveprofile">'
+        '<input type="hidden" name="action" value="update">'
+        '<input type="password" name="oldpw">'
+        '<input type="password" name="pw">'
+        '<input type="text" name="icon">'
+        '</form>')
+    # The editprofile form alone must not be accepted as a login form.
+    assert _auth_form(edit_html, "https://example.com/99123/editprofile.gtl") is None
+
+    mixed = edit_html + (
+        '<form method="get" action="/99123/login">'
+        '<input type="text" name="uid">'
+        '<input type="password" name="pw">'
+        '</form>')
+    form = _auth_form(mixed, "https://example.com/99123/editprofile.gtl")
+    assert form is not None
+    assert form["url"].endswith("/99123/login")
+    assert [f["name"] for f in form["fields"]] == ["uid", "pw"]
+    db.close()
+
+
+def test_ensure_disposable_identity_sibling_login_after_register():
+    # Registering establishes a session, so authenticated pages stop
+    # linking to login and instead expose an editprofile form. The
+    # persisted login metadata must describe the real sibling login
+    # form (uid/pw @ /login), never the credential-change form.
+    db, pid = _db()
+    created: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        q = request.url.params
+        if path == "/start" and request.method == "GET":
+            return httpx.Response(200, text='<A HREF="/99123">Agree</A>')
+        if path == "/99123" and request.method == "GET":
+            return httpx.Response(200, text=(
+                '<a href="/99123/editprofile.gtl">Profile</a>'
+                '<a href="/99123/newaccount.gtl">Create account</a>'))
+        if path == "/99123/editprofile.gtl" and request.method == "GET":
+            return httpx.Response(200, text=(
+                '<form method="get" action="/99123/saveprofile">'
+                '<input type="hidden" name="action" value="update">'
+                '<input type="password" name="oldpw">'
+                '<input type="password" name="pw">'
+                '<input type="text" name="icon">'
+                '<textarea name="private_snippet"></textarea>'
+                '</form>'))
+        if path == "/99123/newaccount.gtl" and request.method == "GET":
+            return httpx.Response(200, text=(
+                '<form method="get" action="/99123/saveprofile">'
+                '<input type="hidden" name="action" value="new">'
+                '<input type="text" name="uid" maxlength="16">'
+                '<input type="password" name="pw">'
+                '<input type="hidden" name="is_author" value="True">'
+                '</form>'))
+        if path == "/99123/saveprofile" and request.method == "GET":
+            if q.get("action") == "new" and "@" not in q.get("uid", "") \
+                    and len(q.get("uid", "")) <= 16:
+                created["uid"] = q.get("uid", "")
+                created["pw"] = q.get("pw", "")
+                return httpx.Response(
+                    200, text="ok", headers={"set-cookie": "sid=regok; Path=/"})
+            return httpx.Response(200, text="denied")
+        if path == "/99123/login" and request.method == "GET" and not q:
+            return httpx.Response(200, text=(
+                '<form method="get" action="/99123/login">'
+                '<input type="text" name="uid">'
+                '<input type="password" name="pw">'
+                '</form>'))
+        if path == "/99123/login" and request.method == "GET":
+            if q.get("uid") == created.get("uid") \
+                    and q.get("pw") == created.get("pw"):
+                return httpx.Response(
+                    200, text="ok", headers={"set-cookie": "sid=regok; Path=/"})
+            return httpx.Response(200, text="denied")
+        return httpx.Response(404, text="nope")
+
+    pool = IdentityPool(db, pid)
+    ident = asyncio.run(pool.ensure_disposable_identity(
+        "https://example.com/", scope=_Scope(),
+        transport=httpx.MockTransport(handler),
+        entry_candidates=["https://example.com/start"]))
+    assert ident is not None
+    assert ident.cookies.get("sid") == "regok"
+    profiles = db.list_robust_auth_profiles(pid)
+    assert profiles
+    meta = profiles[0]["metadata"]
+    assert profiles[0]["login_url"].endswith("/99123/login"), profiles[0]
+    assert meta["username_field"] == "uid"
+    assert meta["password_field"] == "pw"
+    assert meta["login_method"] == "GET"
+    db.close()
+
+
+def test_csrf_probe_exploit_honors_get_form_method():
+    # Legacy apps declare state-changing forms as GET: the probe must
+    # submit via GET (honoring form method/defaults), not blind POST.
+    from scanner.platform.vuln.csrf import CsrfEngine
+
+    db, pid = _db()
+    db.add_scope_rule(pid, "allow", "domain", "example.com")
+    store: list[str] = []
+    action_methods: list[str] = []
+
+    def render():
+        items = "".join(f"<p>{v}</p>" for v in store)
+        return ('<form method="get" action="/99123/newsnippet2.gtl">'
+                '<input name="name" type="text">'
+                '<textarea name="body"></textarea></form>' + items)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/99123/newsnippet.gtl" and request.method == "GET":
+            return httpx.Response(200, text=render())
+        if path == "/99123/newsnippet2.gtl":
+            action_methods.append(request.method)
+            if request.method != "GET":
+                return httpx.Response(405, text="post ignored")
+            store.append(request.url.params.get("name", ""))
+            return httpx.Response(
+                302, headers={"location": "https://example.com/99123/newsnippet.gtl"})
+        return httpx.Response(404, text="nope")
+
+    engine = CsrfEngine.for_program(
+        db, pid, {"csrf": {"state_changing": True}},
+        transport=httpx.MockTransport(handler))
+    out = asyncio.run(engine.probe_exploit(
+        "https://example.com/99123/newsnippet.gtl",
+        "https://example.com/99123/newsnippet2.gtl",
+        authorized=True,
+        readback_url="https://example.com/99123/newsnippet.gtl"))
+    assert out["status"] == "candidate", out
+    assert out["method"] == "GET"
+    assert out["persisted"] is True
+    assert action_methods == ["GET"]
+    assert store and store[0].startswith("enumerator-csrf-")
+    db.close()
+
+
+def test_csrf_analyze_flags_tokenless_get_form_with_weak_cookie():
+    from scanner.platform.vuln.csrf import CsrfEngine
+
+    db, pid = _db()
+    db.add_scope_rule(pid, "allow", "domain", "example.com")
+    db.add_web_url(pid, "https://example.com/", headers={
+        "set-cookie": "session=abc123; Path=/"})  # no SameSite -> missing
+    job = db.create_crawl_job(pid, "https://example.com/")
+    url_id = db.record_crawl_url(
+        job, "https://example.com/99123/newsnippet2.gtl")
+    db.record_crawl_form(
+        url_id, "https://example.com/99123/newsnippet3.gtl", "GET",
+        [{"name": "body", "type": "textarea", "value": ""}])
+    engine = CsrfEngine.for_program(db, pid, {"csrf": {"state_changing": True}})
+    out = engine.analyze(promote=True)
+    assert out["cookie_posture"], out
+    by_url = {r["target"]["url"]: r for r in out["results"]}
+    result = by_url["https://example.com/99123/newsnippet3.gtl"]
+    assert result["status"] == "candidate", result
+    assert any("tokenless GET" in r for r in result["reasons"])
+    db.close()
+
+
+def _run_stored_xss(monkeypatch, *, render_escape=False, enabled=True):
+    import html as _html
+
+    if enabled:
+        monkeypatch.setenv("ENUMERATOR_ENABLE_STORED_XSS", "1")
+    else:
+        monkeypatch.delenv("ENUMERATOR_ENABLE_STORED_XSS", raising=False)
+    db, pid = _db()
+    db.upsert_target(pid, "example.com", "subdomain")
+    profile_id = _robust_profile(db, pid, username="enumtest1",
+                                 cookies={"sid": "ok"})
+    db.save_session_state(profile_id, cookies={"sid": "ok"}, headers={},
+                          tokens={}, is_valid=True)
+    job = db.create_crawl_job(pid, "https://example.com/")
+    db.record_crawl_url(job, "https://example.com/99123/newsnippet2.gtl")
+    db.record_crawl_url(
+        job, "https://example.com/99123/snippets.gtl?uid=enumtest1")
+    store: list[str] = []
+
+    def render_values():
+        vals = store[-5:]
+        if render_escape:
+            vals = [_html.escape(v) for v in vals]
+        return "".join(f"<div>{v}</div>" for v in vals)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/99123/newsnippet2.gtl" and request.method == "GET":
+            return httpx.Response(200, text=(
+                '<form method="get" action="/99123/newsnippet3.gtl">'
+                '<input name="name" type="text">'
+                '<textarea name="body"></textarea></form>' + render_values()))
+        if path == "/99123/newsnippet3.gtl" and request.method == "GET":
+            for key in ("name", "body"):
+                value = request.url.params.get(key, "")
+                if value:
+                    store.append(value)
+            return httpx.Response(200, text=render_values())
+        if path == "/99123/snippets.gtl" and request.method == "GET":
+            return httpx.Response(200, text=render_values())
+        return httpx.Response(404, text="nope")
+
+    engine = SecurityEngine(db, pid, "example.com")
+    results = asyncio.run(engine.run(
+        ["stored-xss"], assets=["example.com"],
+        transport=httpx.MockTransport(handler), force=True,
+        identity_names=["disposable-test"]))
+    return db, pid, results, store
+
+
+def test_stored_xss_module_detects_verbatim_persisted_payload(monkeypatch):
+    db, pid, results, store = _run_stored_xss(monkeypatch)
+    assert results[0]["status"] == "completed", results
+    assert results[0]["details"]["fields_persisted"] >= 1
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "stored-xss"]
+    assert findings, db.list_findings(program_id=pid)
+    assert "Stored XSS" in findings[0]["title"]
+    assert findings[0]["severity"] == "high"
+    db.close()
+
+
+def test_stored_xss_module_escaped_render_is_not_a_finding(monkeypatch):
+    db, pid, results, store = _run_stored_xss(monkeypatch, render_escape=True)
+    assert results[0]["status"] == "completed", results
+    # Benign canaries persist (escaped), so the module really probed;
+    # escaped payloads must not become findings.
+    assert results[0]["details"]["fields_persisted"] >= 1
+    assert store
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "stored-xss"]
+    assert findings == []
+    db.close()
+
+
+def test_stored_xss_module_skipped_when_disabled(monkeypatch):
+    db, pid, results, store = _run_stored_xss(monkeypatch, enabled=False)
+    assert results[0]["details"].get("reason") == "disabled", results
+    assert store == []
+    db.close()
+
+
+def test_stored_xss_module_fills_password_for_credential_change_form(monkeypatch):
+    # Profile-edit forms reject updates submitted without the current
+    # password; the module must replay the identity's own password
+    # (keeping the new-password field unchanged) to reach the fields.
+    monkeypatch.setenv("ENUMERATOR_ENABLE_STORED_XSS", "1")
+    db, pid = _db()
+    db.upsert_target(pid, "example.com", "subdomain")
+    profile_id = _robust_profile(db, pid, username="enumtest1",
+                                 cookies={"sid": "ok"})
+    db.save_session_state(profile_id, cookies={"sid": "ok"}, headers={},
+                          tokens={}, is_valid=True)
+    job = db.create_crawl_job(pid, "https://example.com/")
+    db.record_crawl_url(job, "https://example.com/99123/editprofile.gtl")
+    store: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/99123/editprofile.gtl" and request.method == "GET":
+            return httpx.Response(200, text=(
+                '<form method="get" action="/99123/saveprofile">'
+                '<input type="hidden" name="action" value="update">'
+                '<input type="password" name="oldpw">'
+                '<input type="password" name="pw">'
+                '<input type="text" name="icon">'
+                '</form>'))
+        if path == "/99123/saveprofile" and request.method == "GET":
+            q = request.url.params
+            if q.get("oldpw") != "pw123456":
+                return httpx.Response(200, text="incorrect password")
+            icon = q.get("icon", "")
+            if icon:
+                store.append(icon)
+            return httpx.Response(200, text=f"<img src='{icon}'>")
+        return httpx.Response(404, text="nope")
+
+    engine = SecurityEngine(db, pid, "example.com")
+    results = asyncio.run(engine.run(
+        ["stored-xss"], assets=["example.com"],
+        transport=httpx.MockTransport(handler), force=True,
+        identity_names=["disposable-test"]))
+    assert results[0]["status"] == "completed", results
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "stored-xss"]
+    assert findings, results
+    assert "icon" in findings[0]["title"]
+    db.close()
+
+
+def test_stored_xss_module_follows_links_to_form_page(monkeypatch):
+    # Crawl only reached the snippets *list*; the compose form is one
+    # link hop away ("New Snippet"). The module must follow it.
+    monkeypatch.setenv("ENUMERATOR_ENABLE_STORED_XSS", "1")
+    db, pid = _db()
+    db.upsert_target(pid, "example.com", "subdomain")
+    profile_id = _robust_profile(db, pid, username="enumtest1",
+                                 cookies={"sid": "ok"})
+    db.save_session_state(profile_id, cookies={"sid": "ok"}, headers={},
+                          tokens={}, is_valid=True)
+    job = db.create_crawl_job(pid, "https://example.com/")
+    db.record_crawl_url(
+        job, "https://example.com/99123/snippets.gtl?uid=enumtest1")
+    store: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/99123/snippets.gtl" and request.method == "GET":
+            items = "".join(f"<div>{v}</div>" for v in store[-5:])
+            return httpx.Response(200, text=(
+                '<a href="/99123/newsnippet2.gtl">New Snippet</a>' + items))
+        if path == "/99123/newsnippet2.gtl" and request.method == "GET":
+            return httpx.Response(200, text=(
+                '<form method="get" action="/99123/newsnippet3.gtl">'
+                '<textarea name="snippet"></textarea></form>'))
+        if path == "/99123/newsnippet3.gtl" and request.method == "GET":
+            value = request.url.params.get("snippet", "")
+            if value:
+                store.append(value)
+            items = "".join(f"<div>{v}</div>" for v in store[-5:])
+            return httpx.Response(200, text=items)
+        return httpx.Response(404, text="nope")
+
+    engine = SecurityEngine(db, pid, "example.com")
+    results = asyncio.run(engine.run(
+        ["stored-xss"], assets=["example.com"],
+        transport=httpx.MockTransport(handler), force=True,
+        identity_names=["disposable-test"]))
+    assert results[0]["status"] == "completed", results
+    assert results[0]["details"]["forms"] >= 1
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "stored-xss"]
+    assert findings, results
+    db.close()
+
+
+def test_cli_exposes_stored_xss_security_command():
+    from click.testing import CliRunner
+
+    from scanner.main import cli
+
+    result = CliRunner().invoke(cli, ["scan", "security", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "stored-xss" in result.output

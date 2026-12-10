@@ -30,6 +30,7 @@ class _PageParser(HTMLParser):
         self.scripts: list[str] = []
         self.forms: list[dict] = []
         self._form: dict | None = None
+        self._textarea: dict | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {k.lower(): (v or "") for k, v in attrs}
@@ -48,10 +49,22 @@ class _PageParser(HTMLParser):
                 self._form["fields"].append({
                     "name": name, "type": values.get("type", "text"),
                     "value": values.get("value", "")})
+        elif tag.lower() == "textarea" and self._form is not None:
+            name = values.get("name", "")
+            if name:
+                self._textarea = {"name": name, "type": "textarea", "value": ""}
+                self._form["fields"].append(self._textarea)
+
+    def handle_data(self, data: str) -> None:
+        if self._textarea is not None:
+            self._textarea["value"] += data
 
     def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "textarea":
+            self._textarea = None
         if tag.lower() == "form":
             self._form = None
+            self._textarea = None
 
 
 _ENTRY_WORDS = {

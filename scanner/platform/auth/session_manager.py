@@ -37,11 +37,13 @@ class SessionManager:
         program_id: int,
         default_timeout: float = 30.0,
         max_concurrent_refresh: int = 3,
+        transport=None,
     ):
         self.db = db
         self.program_id = program_id
         self.default_timeout = default_timeout
         self.max_concurrent_refresh = max_concurrent_refresh
+        self.transport = transport
         self._sessions: dict[int, AuthSessionData] = {}
         self._refresh_semaphore = asyncio.Semaphore(max_concurrent_refresh)
         self._refresh_tasks: dict[int, asyncio.Task] = {}
@@ -58,6 +60,12 @@ class SessionManager:
         cookies = row.get("cookies", {})
         headers = row.get("headers", {})
         tokens = row.get("tokens", {})
+        if not cookies and not headers and not tokens:
+            # A stored "valid" session with no auth material at all is a
+            # poisoned record (e.g. an earlier login that saved an empty
+            # jar): treat it as absent so callers attempt a real login
+            # instead of silently continuing unauthenticated.
+            return None
         expires_at = row.get("expires_at")
         expires_dt = None
         if expires_at:
@@ -115,7 +123,7 @@ class SessionManager:
             follow_redirects=True,
             cookies=cookies,
             headers=headers,
-            transport=transport,
+            transport=transport or self.transport,
         )
 
     async def refresh_session(self, profile_id: int) -> bool:
@@ -137,7 +145,8 @@ class SessionManager:
                 return False
 
             try:
-                async with httpx.AsyncClient(timeout=self.default_timeout) as client:
+                async with httpx.AsyncClient(timeout=self.default_timeout,
+                                             transport=self.transport) as client:
                     method = profile.get("refresh_method", "POST")
                     body = profile.get("refresh_body", {})
                     headers = dict(session.headers)
@@ -222,7 +231,8 @@ class SessionManager:
             return False
 
         try:
-            async with httpx.AsyncClient(timeout=self.default_timeout) as client:
+            async with httpx.AsyncClient(timeout=self.default_timeout,
+                                         transport=self.transport) as client:
                 headers = dict(session.headers)
                 cookies = dict(session.cookies)
                 if "access_token" in session.tokens:
@@ -300,7 +310,8 @@ class SessionManager:
         )
 
         try:
-            async with httpx.AsyncClient(timeout=self.default_timeout) as client:
+            async with httpx.AsyncClient(timeout=self.default_timeout,
+                                         transport=self.transport) as client:
                 if auth_type == "form":
                     # Form-based login (field names configurable via metadata)
                     meta = profile.get("metadata") or {}
@@ -323,6 +334,7 @@ class SessionManager:
                             pass
                     login_data = {user_field: username, pass_field: password,
                                   **extra_fields}
+                    before_jar = dict(client.cookies)
                     if str(meta.get("login_method") or "POST").upper() == "GET":
                         response = await client.get(
                             login_url, params=login_data,
@@ -348,8 +360,16 @@ class SessionManager:
                         if response.status_code not in (200, 302):
                             return False
 
-                    # Extract cookies
-                    session.cookies = dict(response.cookies)
+                    # Cookies live in the client jar, not the final
+                    # response: auth cookies are commonly set on a 302
+                    # that is then followed, so response.cookies is
+                    # usually empty here. A submission that changes no
+                    # cookie almost certainly re-rendered the login page
+                    # (failed credentials / wrong form) — not a session.
+                    session.cookies = dict(client.cookies)
+                    if not any(session.cookies.get(k) != before_jar.get(k)
+                               for k in session.cookies):
+                        return False
 
                     # Extract token if token_selector configured
                     token_selector = profile.get("token_selector", "")
@@ -409,7 +429,7 @@ class SessionManager:
                     if "expires_in" in data:
                         profile = dict(profile)
                         profile["session_ttl"] = int(data["expires_in"])
-                    session.cookies = dict(response.cookies)
+                    session.cookies = dict(client.cookies) or dict(response.cookies)
 
                 elif auth_type == "mfa":
                     # Use auth_type="form" with mfa_config.totp_* for the

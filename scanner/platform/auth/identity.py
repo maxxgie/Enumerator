@@ -130,6 +130,7 @@ class _FormParser(HTMLParser):
         self.forms: list[dict] = []
         self.links: list[str] = []
         self._current: dict | None = None
+        self._textarea: dict | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = {k.lower(): (v or "") for k, v in attrs}
@@ -144,11 +145,23 @@ class _FormParser(HTMLParser):
                 {"name": attr["name"], "type": (attr.get("type") or "text").lower(),
                  "value": attr.get("value", ""),
                  "maxlength": attr.get("maxlength", "")})
+        elif (tag.lower() == "textarea" and self._current is not None
+              and attr.get("name")):
+            self._textarea = {"name": attr["name"], "type": "textarea",
+                              "value": "", "maxlength": attr.get("maxlength", "")}
+            self._current["fields"].append(self._textarea)
+
+    def handle_data(self, data: str) -> None:
+        if self._textarea is not None:
+            self._textarea["value"] += data
 
     def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "textarea":
+            self._textarea = None
         if tag.lower() == "form" and self._current is not None:
             self.forms.append(self._current)
             self._current = None
+            self._textarea = None
 
 
 def _extract_links(html: str) -> list[str]:
@@ -162,6 +175,27 @@ def _extract_links(html: str) -> list[str]:
     return parser.links
 
 
+_CRED_CHANGE_FIELDS = {"oldpw", "old_pw", "oldpassword", "old_password",
+                       "current_password", "currentpassword", "current_pw",
+                       "password_old"}
+
+
+def _is_credential_change_form(form: dict) -> bool:
+    """True for change-password forms (oldpw + new pw fields).
+
+    Such forms carry password fields but are neither login nor register
+    forms; accepting one as the login form (its page is linked from
+    authenticated home pages) poisons the stored profile metadata
+    (login_url/field names point at profile editing), which then makes
+    every later re-login silently unauthenticated.
+    """
+    for f in form.get("fields") or []:
+        lname = str(f.get("name") or "").lower().replace("-", "_")
+        if lname in _CRED_CHANGE_FIELDS or "oldpw" in lname:
+            return True
+    return False
+
+
 def _auth_form(html: str, page_url: str) -> dict | None:
     """Return the first form containing a password field, or None."""
     parser = _FormParser()
@@ -170,6 +204,8 @@ def _auth_form(html: str, page_url: str) -> dict | None:
     except Exception:
         return None
     for form in parser.forms:
+        if _is_credential_change_form(form):
+            continue
         if any(f["type"] == "password" for f in form["fields"]):
             form["url"] = urljoin(page_url, form["action"]) if form["action"] else page_url
             return form
@@ -304,19 +340,32 @@ class IdentityPool:
         return [i for i in self.list_identities() if i.role == role]
 
     async def ensure_session(self, identity: Identity) -> bool:
-        """(Re)login a robust identity when needed; legacy needs no login."""
+        """(Re)login a robust identity when needed; legacy needs no login.
+
+        Returns True only when the stored session validated or a fresh
+        login succeeded *and* actual auth material is present. A stored
+        session flag or stale loaded cookies alone must never read as
+        authenticated: engines build clients from this identity, so a
+        silent False positive here turns every later probe into an
+        anonymous request. (Callers that ignore the result still send
+        whatever cookies the identity carries.)
+        """
         if identity.source != "robust" or identity.profile_id is None:
             return identity.has_auth
         from .session_manager import SessionManager
 
+        def _material() -> bool:
+            return bool(identity.cookies or identity.headers or identity.tokens)
+
         manager = SessionManager(self.db, self.program_id)
         if await manager.ensure_valid_session(identity.profile_id):
             self._refresh_one(identity, manager)
-            return True
+            if _material():
+                return True
         if await manager.login(identity.profile_id):
             self._refresh_one(identity, manager)
-            return True
-        return identity.has_auth
+            return _material()
+        return False
 
     async def ensure_disposable_identity(
             self, base_url: str, *, scope=None, transport=None,
@@ -521,7 +570,22 @@ class IdentityPool:
                         username = effective
 
                 if not login_url:
-                    found_login = await _probe(login_candidates, "login")
+                    found_login = None
+                    if found_register is not None and cookies:
+                        # Registration already established a session, so
+                        # authenticated pages no longer link to a login
+                        # form (and credential-change forms on them must
+                        # not be mistaken for one). Discover the login
+                        # form sibling to the register form instead, so
+                        # the persisted profile metadata (login_url and
+                        # field names) describes a real re-login.
+                        reg_url = found_register.get("url") or ""
+                        if reg_url:
+                            sibling = [urljoin(reg_url, p) for p in
+                                       ("login", "signin", "sign-in")]
+                            found_login = await _probe(sibling, "login")
+                    if found_login is None:
+                        found_login = await _probe(login_candidates, "login")
                 elif _in_scope(login_url):
                     try:
                         resp = await client.get(login_url)
@@ -586,9 +650,15 @@ class IdentityPool:
     def _refresh_one(self, identity: Identity, manager) -> None:
         session = manager.get_session(identity.profile_id)  # type: ignore[arg-type]
         if session:
-            identity.cookies = dict(session.cookies)
-            identity.headers = dict(session.headers)
-            identity.tokens = dict(session.tokens)
+            # Never wipe existing material with an empty session field:
+            # a poisoned/empty stored session must not displace the
+            # cookies the identity was loaded with.
+            if session.cookies:
+                identity.cookies = dict(session.cookies)
+            if session.headers:
+                identity.headers = dict(session.headers)
+            if session.tokens:
+                identity.tokens = dict(session.tokens)
 
     async def client_for(self, identity: Identity | None, *,
                          timeout: float = 15.0, transport=None,

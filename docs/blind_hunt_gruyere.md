@@ -563,6 +563,64 @@ Verdict:
 | IDOR/BOLA access candidates | False positives (personalized nav) |
 | SQLi boolean pair | Clear (fixed oracle; live-verified in §12) |
 
+## 14. Tool-defect fixes from Rerun 7
+
+Three tool defects caused the gaps above. Fixes, with regression tests in
+`tests/test_hunt_crash_regressions.py`:
+
+1. **Silent unauthenticated sessions** (`SessionManager`/`IdentityPool`).
+   Root causes: form login read cookies from the final response instead of
+   the client jar (auth cookies set on a followed 302 were lost), treated
+   any 200/302 as success, `load_profile_session` accepted a stored
+   "valid" session with no cookies/headers/tokens, `_refresh_one` could
+   wipe loaded cookies with an empty session, and identity discovery
+   accepted the editprofile credential-change form (`oldpw`) as the login
+   form, poisoning profile metadata (`login_url=…/saveprofile`,
+   `user_field=name`, `pass_field=oldpw`). Fixes: capture the jar and
+   require a cookie change for login success; empty stored sessions load
+   as absent; refresh never overwrites existing material with empty
+   fields; `ensure_session` returns True only when the stored session
+   validated or a fresh login succeeded (stale loaded cookies alone no
+   longer mask a failed re-login); credential-change forms are skipped by
+   `_auth_form` and, after registration establishes a session, the login
+   form is discovered as a sibling of the register form.
+2. **CSRF probe method blindness** (`CsrfEngine.probe_exploit`). The probe
+   always POSTed `{canary_field: canary}`, so GET-declared state-changing
+   forms (Gruyere snippet creation) were inconclusive. It now locates the
+   matching form on the fetched page and honors its method and default
+   fields (skipping token fields), falling back to the legacy POST only
+   when no form matches. `analyze()` also flags tokenless GET forms under
+   weak/missing cookie posture; that path required `list_web_urls` to
+   actually return stored headers (it previously omitted them, which also
+   starved the security-context response cache of headers).
+3. **No built-in stored-XSS coverage**: new opt-in `stored-xss` security
+   module (`ENUMERATOR_ENABLE_STORED_XSS=1`) that submits benign canaries
+   through authenticated snippet/profile-style forms, confirms persistence
+   via read-back, then tries event-handler payloads and reports only
+   verbatim renders (escaped renders are not findings). Discovery uses
+   crawl forms plus live fetches of token-matching pages, following
+   one-hop links to compose/edit form pages crawl never reached;
+   credential-change forms are probed by replaying the identity's own
+   password. `crawl`/`_FormParser` now also capture `<textarea>` fields.
+
+Live verification (Rerun 7 DB, instances as noted):
+- Poisoned `disposable-test` profile: `ensure_session` now honestly
+  returns `False` (its metadata still points at `saveprofile`/`oldpw`).
+- Fresh `fixcheck1`: metadata correctly `login_url=…/login`,
+  `username_field=uid`, `password_field=pw`, `login_method=GET`;
+  blank-cookie re-login succeeds and the home page is authenticated.
+- CSRF probe on `newsnippet2`: `method=GET`, `persisted=True`,
+  candidate finding (id 25).
+- `stored-xss` module: `forms=2`, 1 persisted field, finding id 26 —
+  “Stored XSS via snippet …/newsnippet2” (high) on the snippet list,
+  matching the supplement-confirmed bug; the profile-`icon` vector is
+  covered by the credential-change filler (unit-tested; live cross-
+  instance password mismatch prevented the old-instance probe).
+
+Targeted tests: 13 new Rerun 7 regression tests plus `test_phase2_engines`
+(7, incl. legacy POST CSRF compatibility), integration CSRF read-back and
+crawler hardening (7), all passing; no new ruff findings in edited code.
+
 ## Appendix — artifacts
 
 - Throwaway DB/log/export files were kept outside the repo under the
@@ -574,7 +632,9 @@ Verdict:
   `direct2_inspect.py`, `direct3_config.yaml`, `direct3_*.log`,
   `direct3_seed_target.py`, `direct3_inspect.py`; active rescan:
   `rerun7_gruyere.db`, `rerun7_*.log`, `rerun7_hunt_export.json/.md`,
-  `rerun7_supplement*.py/.json`, `rerun7_inspect_*.py`)
+  `rerun7_supplement*.py/.json`, `rerun7_inspect_*.py`,
+  `fixcheck_live.py/.log`, `fixcheck2_live.py/.log`,
+  `fixcheck_inspect_crawl.py`)
   and are not committed.
 - No requests were sent to Google/App Engine infrastructure itself;
   all tool traffic targeted `google-gruyere.appspot.com` only, per

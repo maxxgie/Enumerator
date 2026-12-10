@@ -176,9 +176,16 @@ class CsrfEngine:
             severity = "medium"
             if unsafe and not token:
                 reasons.append("state-changing request has no CSRF token field")
-            if method == "GET" and target["kind"] == "form":
-                # GET forms are reported informationally only.
-                pass
+            posture_weak = [p for p in posture
+                            if p["verdict"] in ("weak", "missing")]
+            if method == "GET" and target["kind"] == "form" and not token \
+                    and posture_weak:
+                # Tokenless GET forms are state-changing by query string
+                # alone; with a cookie that lacks SameSite protection a
+                # cross-site GET is enough to trigger them.
+                reasons.append("tokenless GET form submission relies only "
+                               "on session cookie posture: "
+                               + "; ".join(p["reason"] for p in posture_weak))
             session_weak = [p for p in posture if p["verdict"] in ("weak", "missing")
                             and unsafe and not token]
             if session_weak:
@@ -268,7 +275,36 @@ class CsrfEngine:
             # 1) fetch the form page (learns whether a token field exists)
             page = await client.get(page_url)
             body = page.text or ""
+            # Locate the form for action_url on the page and honor its
+            # method + default fields: many state-changing forms are GET
+            # (legacy apps declare parameters in the query string and
+            # ignore POST bodies), so always POSTing made this probe
+            # inconclusive against them. Without a matching form, fall
+            # back to the legacy POST {canary_field: canary} submission.
+            from urllib.parse import urljoin as _urljoin
+
+            from ..auth.identity import _FormParser
+            parser = _FormParser()
+            try:
+                parser.feed(body)
+            except Exception:
+                parser.forms = []
+            base_url = str(page.url) or page_url
+
+            def _norm(u: str) -> str:
+                return (u or "").split("#")[0].rstrip("/")
+
+            matched = None
+            for _f in parser.forms:
+                _furl = (_urljoin(base_url, _f.get("action") or "")
+                         if _f.get("action") else base_url)
+                if _norm(_furl) == _norm(action_url):
+                    matched = _f
+                    break
+            method = ((matched or {}).get("method") or "POST").upper()
             token_name = token_field or ""
+            if not token_name and matched:
+                token_name = self._token_field(matched.get("fields") or [])
             if not token_name:
                 import re as _re
                 m = _re.search(r'name=["\']([^"\']*(?:csrf|xsrf|_token)[^"\']*)["\']',
@@ -276,7 +312,17 @@ class CsrfEngine:
                 token_name = m.group(1) if m else ""
             # 2) submit canary WITHOUT the token, foreign Origin, no Referer
             data = {canary_field: canary}
-            resp = await client.post(action_url, data=data)
+            if matched:
+                for _fld in matched.get("fields") or []:
+                    _fname = _fld.get("name") or ""
+                    if not _fname or _fname in (canary_field, token_name) \
+                            or CSRF_FIELD_RE.search(_fname):
+                        continue
+                    data[_fname] = _fld.get("value") or ""
+            if method == "GET":
+                resp = await client.get(action_url, params=data)
+            else:
+                resp = await client.post(action_url, data=data)
             # 3) read-back oracle
             readback = readback_url or page_url
             back = await client.get(readback)
@@ -284,6 +330,7 @@ class CsrfEngine:
             accepted = resp.status_code in range(200, 400)
         result = {"status": "candidate" if (accepted and persisted) else "negative",
                   "canary": canary, "token_field": token_name,
+                  "method": method,
                   "accepted": accepted, "persisted": persisted,
                   "submit_status": resp.status_code,
                   "reason": ("CSRF confirmed: tokenless cross-origin submission "
@@ -292,7 +339,7 @@ class CsrfEngine:
                              "no persisted read-back evidence of tokenless submission")}
         if result["status"] == "candidate":
             result["finding"] = self._promote(
-                {"target": {"url": action_url, "method": "POST"},
+                {"target": {"url": action_url, "method": method},
                  "reasons": [result["reason"]]}, "high", "high")
         self.db.add_history(self.program_id, "csrf_probe_run", "cli",
                             {"url": action_url, "status": result["status"]})

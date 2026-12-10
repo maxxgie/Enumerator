@@ -9,7 +9,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 
-from scanner.core.db import Base, Database
+from scanner.core.db import SCHEMA_VERSION, Base, Database
 
 VERSIONS = Path(__file__).resolve().parent.parent / "migrations" / "versions"
 
@@ -55,7 +55,7 @@ def test_existing_db_upgrade_path(tmp_path) -> None:
     command.upgrade(cfg, "head")
 
     db = Database(str(db_path))
-    assert db.get_meta("schema_version") == "33"
+    assert db.get_meta("schema_version") == SCHEMA_VERSION
     names = [p["name"] for p in db.list_programs()]
     assert "keep" in names, "existing data must survive the upgrade"
     db.close()
@@ -68,7 +68,7 @@ def test_fresh_db_upgrade_to_head(tmp_path) -> None:
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "head")
     db = Database(str(db_path))
-    assert db.get_meta("schema_version") == "33"
+    assert db.get_meta("schema_version") == SCHEMA_VERSION
     # orgs consolidated into organizations
     assert _org_table_exists(db) is False
     db.close()

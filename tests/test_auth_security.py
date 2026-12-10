@@ -24,7 +24,7 @@ def _flow(kind="login", url="https://example.com/login", steps=None):
 
 
 def test_schema_version_is_19():
-    assert SCHEMA_VERSION == "35"
+    assert SCHEMA_VERSION == "36"
 
 
 def test_jwt_none_alg_and_claims_redaction():

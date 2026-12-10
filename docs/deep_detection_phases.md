@@ -120,3 +120,16 @@ Seeded vulnerable-app fixture: `tests/test_integration_hunt_fixture.py`
 Engine tests: `tests/test_phase2_engines.py`, `tests/test_oob_listeners.py`,
 `tests/test_saml_oauth.py`, `tests/test_cloud_k8s_audit.py`,
 `tests/test_access_control.py`.
+
+## Vulnerability research layer
+
+On top of the detection phases, the research layer
+(`docs/vulnerability_research_engine.md`) profiles applications from
+stored crawl/API data, generates security hypotheses and business-logic
+reasoning, plans tests against the engines above, executes controlled
+request mutations with differential oracles, and scores finding
+confidence from evidence and learned outcomes. CLI:
+`enumerator endpoint profile|reasoning`, `enumerator research
+build|hypotheses|recommendations|plan|mutations|auth|learn`,
+`enumerator findings explain|validate`, `enumerator attack-paths chain`.
+Tests: `tests/test_research_engine.py`.

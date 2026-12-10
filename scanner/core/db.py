@@ -28,6 +28,7 @@ from sqlalchemy import (
     create_engine,
     delete,
     func,
+    or_,
     select,
     text,
     update,
@@ -2114,6 +2115,110 @@ class AttackPathEdge(Base):
 
 
 # =====================================================================
+# VULNERABILITY RESEARCH LAYER MODELS
+# =====================================================================
+
+class EndpointProfile(Base):
+    """Understood endpoint: classification, auth/authz expectations,
+    understood parameters, sensitive-data and risk assessment."""
+    __tablename__ = "endpoint_profiles"
+    __table_args__ = (
+        UniqueConstraint("program_id", "url", "method",
+                         name="uq_endpointprofile_program_url_method"),
+        Index("ix_endpointprofile_program", "program_id", "risk"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url: Mapped[str] = mapped_column(String, nullable=False)
+    method: Mapped[str] = mapped_column(String, default="GET")
+    classifications: Mapped[str] = mapped_column(Text, default="[]")
+    auth_required: Mapped[str] = mapped_column(String, default="unknown")
+    authorization_expected: Mapped[bool] = mapped_column(Boolean, default=False)
+    sensitive_data: Mapped[str] = mapped_column(String, default="unknown")
+    params: Mapped[str] = mapped_column(Text, default="[]")
+    returns_hint: Mapped[str] = mapped_column(String, default="")
+    risk: Mapped[str] = mapped_column(String, default="low")
+    confidence: Mapped[int] = mapped_column(Integer, default=0)
+    rationale: Mapped[str] = mapped_column(Text, default="[]")
+    source: Mapped[str] = mapped_column(String, default="crawl")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class SecurityHypothesis(Base):
+    """A testable security hypothesis generated from endpoint/profile
+    reasoning (not a hardcoded scanner name)."""
+    __tablename__ = "security_hypotheses"
+    __table_args__ = (
+        Index("ix_hypothesis_program_status", "program_id", "status"),
+        Index("ix_hypothesis_program_url", "program_id", "url"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("endpoint_profiles.id"), nullable=True)
+    url: Mapped[str] = mapped_column(String, default="")
+    category: Mapped[str] = mapped_column(String, default="")
+    statement: Mapped[str] = mapped_column(Text, default="")
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    suggested_validation: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    status: Mapped[str] = mapped_column(String, default="open")
+    signals: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class RequestMutation(Base):
+    """Record of a controlled request mutation and its observed effect."""
+    __tablename__ = "request_mutations"
+    __table_args__ = (Index("ix_mutation_program_url", "program_id", "url"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    url: Mapped[str] = mapped_column(String, default="")
+    kind: Mapped[str] = mapped_column(String, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    request_summary: Mapped[str] = mapped_column(Text, default="{}")
+    response_summary: Mapped[str] = mapped_column(Text, default="{}")
+    diff_summary: Mapped[str] = mapped_column(Text, default="{}")
+    behavior_changed: Mapped[bool] = mapped_column(Boolean, default=False)
+    evidence_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ResearchRecommendation(Base):
+    """Research-assistant recommendation with its rationale."""
+    __tablename__ = "research_recommendations"
+    __table_args__ = (
+        Index("ix_recommendation_program_status", "program_id", "status"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    subject_kind: Mapped[str] = mapped_column(String, default="endpoint")
+    subject_ref: Mapped[str] = mapped_column(String, default="")
+    recommendation: Mapped[str] = mapped_column(Text, default="")
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    status: Mapped[str] = mapped_column(String, default="open")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class LearningRecord(Base):
+    """Learning-system outcome: confirmed findings, false positives,
+    researcher notes and confidence adjustments per subject."""
+    __tablename__ = "learning_records"
+    __table_args__ = (Index("ix_learning_program_subject", "program_id", "subject"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    subject: Mapped[str] = mapped_column(String, default="")
+    outcome: Mapped[str] = mapped_column(String, default="note")
+    delta: Mapped[int] = mapped_column(Integer, default=0)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    actor: Mapped[str] = mapped_column(String, default="system")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+# =====================================================================
 # INTELLIGENCE LAYER MODELS
 # =====================================================================
 
@@ -2673,7 +2778,7 @@ class NotificationRecord(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "35"
+SCHEMA_VERSION = "36"
 
 
 class Database:
@@ -7871,7 +7976,7 @@ class Database:
             node = AttackPathNode(path_id=path_id, node_type=node_type,
                                   asset_id=asset_id, finding_id=finding_id,
                                   label=label, severity=severity,
-                                  metadata=json.dumps(metadata or {}),
+                                  extra_data=json.dumps(metadata or {}),
                                   order=order)
             s.add(node)
             s.commit()
@@ -7896,7 +8001,7 @@ class Database:
         with self.session() as s:
             edge = AttackPathEdge(path_id=path_id, src_node_id=src_node_id,
                                   dst_node_id=dst_node_id, relation=relation,
-                                  metadata=json.dumps(metadata or {}),
+                                  extra_data=json.dumps(metadata or {}),
                                   order=order)
             s.add(edge)
             s.commit()
@@ -7921,6 +8026,274 @@ class Database:
         path["nodes"] = self.list_attack_path_nodes(path_id)
         path["edges"] = self.list_attack_path_edges(path_id)
         return path
+
+    # ---- Vulnerability research layer ----
+
+    @staticmethod
+    def _endpoint_profile_row(r: EndpointProfile) -> dict:
+        return {"id": r.id, "program_id": r.program_id, "url": r.url,
+                "method": r.method,
+                "classifications": json.loads(r.classifications or "[]"),
+                "auth_required": r.auth_required,
+                "authorization_expected": bool(r.authorization_expected),
+                "sensitive_data": r.sensitive_data,
+                "params": json.loads(r.params or "[]"),
+                "returns_hint": r.returns_hint, "risk": r.risk,
+                "confidence": r.confidence,
+                "rationale": json.loads(r.rationale or "[]"),
+                "source": r.source, "created_at": r.created_at,
+                "updated_at": r.updated_at}
+
+    def upsert_endpoint_profile(self, program_id: int, url: str,
+                                method: str, profile: dict) -> int:
+        method = (method or "GET").upper()
+        with self.session() as s:
+            row = s.execute(select(EndpointProfile).where(
+                EndpointProfile.program_id == program_id,
+                EndpointProfile.url == url,
+                EndpointProfile.method == method)).scalar_one_or_none()
+            if row is None:
+                row = EndpointProfile(program_id=program_id, url=url,
+                                      method=method)
+                s.add(row)
+            row.classifications = json.dumps(
+                profile.get("classifications") or [])
+            row.auth_required = profile.get("auth_required") or "unknown"
+            row.authorization_expected = bool(
+                profile.get("authorization_expected"))
+            row.sensitive_data = profile.get("sensitive_data") or "unknown"
+            row.params = json.dumps(profile.get("params") or [])
+            row.returns_hint = profile.get("returns_hint") or ""
+            row.risk = profile.get("risk") or "low"
+            row.confidence = int(profile.get("confidence") or 0)
+            row.rationale = json.dumps(profile.get("rationale") or [])
+            row.source = profile.get("source") or "crawl"
+            row.updated_at = _now()
+            s.commit()
+            return row.id
+
+    def get_endpoint_profile(self, program_id: int, url: str,
+                             method: str | None = None) -> dict | None:
+        with self.session() as s:
+            stmt = select(EndpointProfile).where(
+                EndpointProfile.program_id == program_id,
+                EndpointProfile.url == url)
+            if method:
+                stmt = stmt.where(EndpointProfile.method == method.upper())
+            row = s.execute(stmt.order_by(
+                EndpointProfile.id.desc()).limit(1)).scalar_one_or_none()
+            return self._endpoint_profile_row(row) if row else None
+
+    def list_endpoint_profiles(self, program_id: int, risk: str | None = None,
+                               classification: str | None = None,
+                               limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(EndpointProfile).where(
+                EndpointProfile.program_id == program_id)
+            if risk:
+                stmt = stmt.where(EndpointProfile.risk == risk)
+            rows = s.execute(stmt.order_by(EndpointProfile.id.desc())
+                             .limit(limit)).scalars().all()
+            out = [self._endpoint_profile_row(r) for r in rows]
+        if classification:
+            out = [p for p in out
+                   if classification in (p.get("classifications") or [])]
+        return out
+
+    @staticmethod
+    def _hypothesis_row(r: SecurityHypothesis) -> dict:
+        return {"id": r.id, "program_id": r.program_id,
+                "profile_id": r.profile_id, "url": r.url,
+                "category": r.category, "statement": r.statement,
+                "rationale": r.rationale,
+                "suggested_validation": r.suggested_validation,
+                "priority": r.priority, "status": r.status,
+                "signals": json.loads(r.signals or "[]"),
+                "created_at": r.created_at, "updated_at": r.updated_at}
+
+    def add_hypothesis(self, program_id: int, url: str, category: str,
+                       statement: str, rationale: str = "",
+                       suggested_validation: str = "", priority: int = 50,
+                       signals: list | None = None,
+                       profile_id: int | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(SecurityHypothesis).where(
+                SecurityHypothesis.program_id == program_id,
+                SecurityHypothesis.url == url,
+                SecurityHypothesis.category == category)).scalar_one_or_none()
+            if row is None:
+                row = SecurityHypothesis(program_id=program_id, url=url,
+                                         category=category,
+                                         statement=statement)
+                s.add(row)
+            row.statement = statement or row.statement
+            row.rationale = rationale or row.rationale
+            row.suggested_validation = (
+                suggested_validation or row.suggested_validation)
+            row.priority = int(priority)
+            row.signals = json.dumps(signals or [])
+            if profile_id is not None:
+                row.profile_id = profile_id
+            row.updated_at = _now()
+            s.commit()
+            return row.id
+
+    def list_hypotheses(self, program_id: int, status: str | None = None,
+                        url: str | None = None,
+                        category: str | None = None,
+                        limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = select(SecurityHypothesis).where(
+                SecurityHypothesis.program_id == program_id)
+            if status:
+                stmt = stmt.where(SecurityHypothesis.status == status)
+            if url:
+                stmt = stmt.where(SecurityHypothesis.url == url)
+            if category:
+                stmt = stmt.where(SecurityHypothesis.category == category)
+            rows = s.execute(stmt.order_by(SecurityHypothesis.priority.desc(),
+                                           SecurityHypothesis.id.desc())
+                             .limit(limit)).scalars().all()
+            return [self._hypothesis_row(r) for r in rows]
+
+    def set_hypothesis_status(self, hypothesis_id: int, status: str) -> bool:
+        with self.session() as s:
+            row = s.get(SecurityHypothesis, hypothesis_id)
+            if row is None:
+                return False
+            row.status = status
+            row.updated_at = _now()
+            s.commit()
+            return True
+
+    def record_mutation(self, program_id: int, url: str, kind: str,
+                        description: str = "",
+                        request_summary: dict | None = None,
+                        response_summary: dict | None = None,
+                        diff_summary: dict | None = None,
+                        behavior_changed: bool = False,
+                        evidence_id: int | None = None) -> int:
+        with self.session() as s:
+            row = RequestMutation(
+                program_id=program_id, url=url, kind=kind,
+                description=description,
+                request_summary=json.dumps(request_summary or {}),
+                response_summary=json.dumps(response_summary or {}),
+                diff_summary=json.dumps(diff_summary or {}),
+                behavior_changed=bool(behavior_changed),
+                evidence_id=evidence_id)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_mutations(self, program_id: int, url: str | None = None,
+                       behavior_changed: bool | None = None,
+                       limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(RequestMutation).where(
+                RequestMutation.program_id == program_id)
+            if url:
+                stmt = stmt.where(RequestMutation.url == url)
+            if behavior_changed is not None:
+                stmt = stmt.where(
+                    RequestMutation.behavior_changed == bool(behavior_changed))
+            rows = s.execute(stmt.order_by(RequestMutation.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "url": r.url,
+                     "kind": r.kind, "description": r.description,
+                     "request_summary": json.loads(r.request_summary or "{}"),
+                     "response_summary": json.loads(r.response_summary or "{}"),
+                     "diff_summary": json.loads(r.diff_summary or "{}"),
+                     "behavior_changed": bool(r.behavior_changed),
+                     "evidence_id": r.evidence_id,
+                     "created_at": r.created_at} for r in rows]
+
+    def add_recommendation(self, program_id: int, subject_kind: str,
+                           subject_ref: str, recommendation: str,
+                           rationale: str = "", priority: int = 50) -> int:
+        with self.session() as s:
+            row = s.execute(select(ResearchRecommendation).where(
+                ResearchRecommendation.program_id == program_id,
+                ResearchRecommendation.subject_kind == subject_kind,
+                ResearchRecommendation.subject_ref == subject_ref,
+                ResearchRecommendation.recommendation == recommendation,
+                ResearchRecommendation.status == "open")
+            ).scalar_one_or_none()
+            if row is None:
+                row = ResearchRecommendation(
+                    program_id=program_id, subject_kind=subject_kind,
+                    subject_ref=subject_ref, recommendation=recommendation)
+                s.add(row)
+            row.rationale = rationale or row.rationale
+            row.priority = max(int(priority), int(row.priority or 0)) \
+                if row.id else int(priority)
+            row.updated_at = _now()
+            s.commit()
+            return row.id
+
+    def list_recommendations(self, program_id: int,
+                             status: str | None = "open",
+                             limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ResearchRecommendation).where(
+                ResearchRecommendation.program_id == program_id)
+            if status:
+                stmt = stmt.where(ResearchRecommendation.status == status)
+            rows = s.execute(stmt.order_by(
+                ResearchRecommendation.priority.desc(),
+                ResearchRecommendation.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "subject_kind": r.subject_kind,
+                     "subject_ref": r.subject_ref,
+                     "recommendation": r.recommendation,
+                     "rationale": r.rationale, "priority": r.priority,
+                     "status": r.status, "created_at": r.created_at,
+                     "updated_at": r.updated_at} for r in rows]
+
+    def set_recommendation_status(self, recommendation_id: int,
+                                  status: str) -> bool:
+        with self.session() as s:
+            row = s.get(ResearchRecommendation, recommendation_id)
+            if row is None:
+                return False
+            row.status = status
+            row.updated_at = _now()
+            s.commit()
+            return True
+
+    def record_learning(self, program_id: int | None, subject: str,
+                        outcome: str, delta: int = 0, detail: str = "",
+                        actor: str = "system") -> int:
+        with self.session() as s:
+            row = LearningRecord(program_id=program_id, subject=subject,
+                                 outcome=outcome, delta=int(delta),
+                                 detail=detail, actor=actor)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_learning(self, program_id: int | None = None,
+                      limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(LearningRecord)
+            if program_id is not None:
+                stmt = stmt.where(or_(LearningRecord.program_id == program_id,
+                                      LearningRecord.program_id.is_(None)))
+            rows = s.execute(stmt.order_by(LearningRecord.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "subject": r.subject, "outcome": r.outcome,
+                     "delta": r.delta, "detail": r.detail, "actor": r.actor,
+                     "created_at": r.created_at} for r in rows]
+
+    def learning_adjustments(self, program_id: int | None = None,
+                             clamp: int = 40) -> dict[str, int]:
+        """Summed per-subject confidence/priority deltas, clamped."""
+        totals: dict[str, int] = {}
+        for rec in self.list_learning(program_id, limit=5000):
+            totals[rec["subject"]] = totals.get(rec["subject"], 0) + \
+                int(rec.get("delta") or 0)
+        return {k: max(-clamp, min(clamp, v)) for k, v in totals.items()}
 
     def get_job(self, job_id: int) -> dict | None:
         with self.session() as s:

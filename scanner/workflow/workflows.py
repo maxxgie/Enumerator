@@ -641,6 +641,25 @@ async def active_confirm(ctx: WorkflowContext) -> dict:
             "candidates": len(candidates), "confirmed": confirmed}
 
 
+async def research(ctx: WorkflowContext) -> dict:
+    """Build endpoint profiles, hypotheses, plans and recommendations.
+
+    Offline reasoning over stored crawl/API/parameter data: classifies
+    endpoints, generates security hypotheses, persistence-checks them
+    as planned steps against the existing engines, and records
+    prioritised recommendations. Sends no requests.
+    """
+    from ..platform.vuln import ResearchAssistant
+    engine = ResearchAssistant.for_program(ctx.db, ctx.program_id,
+                                           ctx.cfg_dict)
+    out = engine.build_all()
+    return {"profiles_built": out.get("profiles_built", 0),
+            "hypotheses": out.get("hypotheses", 0),
+            "recommendations": out.get("recommendations", 0),
+            "auth_gaps": out.get("auth_gaps", []),
+            "by_risk": out.get("by_risk", {})}
+
+
 MODULES = [
     ModuleSpec("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
                [], recon),
@@ -666,6 +685,9 @@ MODULES = [
                ["recon"], security),
     ModuleSpec("parameters", "Classify and prioritise parameters from stored data.",
                ["recon"], parameters),
+    ModuleSpec("research", "Profile applications, generate hypotheses and "
+               "research recommendations from stored data.",
+               ["parameters"], research),
     ModuleSpec("auth", "Analyze captured authentication flows for weaknesses.",
                ["crawl"], auth_analyze),
     ModuleSpec("validate", "Aggregate validation state for stored candidates.",

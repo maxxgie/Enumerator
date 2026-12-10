@@ -13,7 +13,7 @@ def _db():
 
 
 def test_schema_version_is_26():
-    assert SCHEMA_VERSION == "35"
+    assert SCHEMA_VERSION == "36"
 
 
 def test_detect_framework_and_version():

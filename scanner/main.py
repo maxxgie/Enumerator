@@ -4381,6 +4381,14 @@ from .cli.operations import automation as _automation_cli
 for _ac_name, _ac_cmd in _automation_cli.commands.items():
     workflow.add_command(_ac_cmd, name=_ac_name)
 
+# Research platform commands (endpoint/research groups; findings explain/
+# validate and attack-paths chain attach inside research_cli).
+from .cli.research_cli import endpoint as _endpoint_cli
+from .cli.research_cli import research as _research_cli
+
+cli.add_command(_endpoint_cli)
+cli.add_command(_research_cli)
+
 cli.add_command(scan)
 cli.add_command(workflow)
 cli.add_command(platform)
@@ -4457,7 +4465,7 @@ if __name__ == "__main__":
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
-               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt"}
+               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "endpoint", "research"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

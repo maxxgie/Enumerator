@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Optional
 
 from ...core.db import Database
 
@@ -37,7 +36,7 @@ class VulnChain:
     cvss_aggregate: dict = field(default_factory=dict)
     blast_radius: dict = field(default_factory=dict)
     status: str = "discovered"
-    validated_at: Optional[str] = None
+    validated_at: str | None = None
     evidence_ids: list[int] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -69,10 +68,10 @@ class ChainBuilder:
         program_id: int,
         name: str,
         description: str = "",
-        finding_ids: list[int] = None,
-        preconditions: list[str] = None,
-        postconditions: list[str] = None,
-        metadata: dict = None,
+        finding_ids: list[int] | None = None,
+        preconditions: list[str] | None = None,
+        postconditions: list[str] | None = None,
+        metadata: dict | None = None,
     ) -> int:
         """Create a new vulnerability chain."""
         chain_id = self.db.execute_sql("""
@@ -102,12 +101,12 @@ class ChainBuilder:
         finding_id: int,
         name: str,
         description: str = "",
-        preconditions: list[str] = None,
-        postconditions: list[str] = None,
+        preconditions: list[str] | None = None,
+        postconditions: list[str] | None = None,
         cvss_vector: str = "",
         cvss_score: float = 0.0,
-        evidence_ids: list[int] = None,
-        order: int = None,
+        evidence_ids: list[int] | None = None,
+        order: int | None = None,
     ) -> int:
         """Add a step to an existing chain."""
         if order is None:
@@ -184,7 +183,7 @@ class ChainBuilder:
             updated_at=row[13],
         )
 
-    def list_chains(self, program_id: int, status: str = None) -> list[VulnChain]:
+    def list_chains(self, program_id: int, status: str | None = None) -> list[VulnChain]:
         """List all chains for a program."""
         sql = "SELECT id FROM vuln_chains WHERE program_id = ?"
         params = [program_id]
@@ -378,10 +377,7 @@ class ChainBuilder:
     def _steps_connect(self, current: ChainStep, next_step: ChainStep) -> bool:
         """Check if two steps can connect."""
         # Check if postconditions of current match preconditions of next
-        for pc in next_step.preconditions:
-            if pc not in current.postconditions:
-                return False
-        return True
+        return all(pc in current.postconditions for pc in next_step.preconditions)
 
     def export_chain(self, program_id: int, chain_id: int, format: str = "json") -> str:
         """Export chain in various formats."""

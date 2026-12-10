@@ -544,12 +544,6 @@ class CrawlEngine:
                     "render-request")
                 if is_api(req_url):
                     parsed = urlparse(req_url)
-                    extra = {}
-                    try:
-                        # params harvested from rendered XHR/fetch calls
-                        extra = {"params": list(parse_qs(parsed.query))}
-                    except Exception:
-                        pass
                     self.db.add_endpoint(
                         self.program_id, item["method"], parsed.path,
                         list(parse_qs(parsed.query)), "unknown", [],

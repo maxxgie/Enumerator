@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import random
-import re
 import string
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -91,19 +89,19 @@ class SchemaParser:
         self.base_url: str = ""
         self.endpoints: list[APIEndpoint] = []
 
-    def load_file(self, path: str) -> "SchemaParser":
+    def load_file(self, path: str) -> SchemaParser:
         """Load schema from file."""
         content = Path(path).read_text(encoding="utf-8")
         return self.load_string(content)
 
-    def load_string(self, content: str) -> "SchemaParser":
+    def load_string(self, content: str) -> SchemaParser:
         """Load schema from string."""
         self.schema = json.loads(content)
         self._detect_type()
         self._parse()
         return self
 
-    def load_url(self, url: str) -> "SchemaParser":
+    def load_url(self, url: str) -> SchemaParser:
         """Load schema from URL."""
         resp = requests.get(url, timeout=30)
         resp.raise_for_status()
@@ -211,7 +209,6 @@ class SchemaParser:
 
     def _parse_graphql(self):
         """Parse GraphQL schema (introspection)."""
-        schema_data = self.schema.get("data", {}).__schema or self.schema
         # GraphQL parsing is more complex - would need to parse types, queries, mutations
         # For now, create a generic endpoint for GraphQL
         self.endpoints.append(APIEndpoint(
@@ -242,7 +239,6 @@ class SchemaParser:
 
             method = req.get("method", "GET").upper()
             body = req.get("body", {})
-            headers = req.get("header", [])
 
             endpoint = APIEndpoint(
                 path=path,
@@ -262,13 +258,15 @@ class SchemaParser:
         if not body:
             return None
         mode = body.get("mode", "")
-        if mode == "raw":
-            return {"content": {"application/json": {"schema": {"type": "object"}}}}
-        elif mode == "formdata":
-            return {"content": {"multipart/form-data": {"schema": {"type": "object"}}}}
-        elif mode == "urlencoded":
-            return {"content": {"application/x-www-form-urlencoded": {"schema": {"type": "object"}}}}
-        return None
+        content_types = {
+            "raw": "application/json",
+            "formdata": "multipart/form-data",
+            "urlencoded": "application/x-www-form-urlencoded",
+        }
+        content_type = content_types.get(mode)
+        if content_type is None:
+            return None
+        return {"content": {content_type: {"schema": {"type": "object"}}}}
 
     def _parse_postman_params(self, url: dict) -> list[SchemaParameter]:
         """Parse Postman URL parameters."""
@@ -409,9 +407,7 @@ class PayloadGenerator:
                 "\x00",  # null byte
             ]
             return random.choice(invalid_strings)
-        elif schema_type == "integer":
-            return "not_a_number"
-        elif schema_type == "number":
+        elif schema_type == "integer" or schema_type == "number":
             return "not_a_number"
         elif schema_type == "boolean":
             return "not_a_boolean"
@@ -471,10 +467,8 @@ class TestCaseGenerator:
 
         # Happy path
         inputs = {}
-        for key, param in params.items():
-            if param.required:
-                inputs[param.name] = self.payload_gen.generate(param.schema, "valid")
-            elif random.random() > 0.5:
+        for param in params.values():
+            if param.required or random.random() > 0.5:
                 inputs[param.name] = self.payload_gen.generate(param.schema, "valid")
 
         # Request body
@@ -495,7 +489,7 @@ class TestCaseGenerator:
         # Optional parameters only
         if any(not p.required for p in params.values()):
             inputs = {}
-            for key, param in params.items():
+            for param in params.values():
                 if not param.required and random.random() > 0.3:
                     inputs[param.name] = self.payload_gen.generate(param.schema, "valid")
             if inputs:
@@ -572,7 +566,7 @@ class TestCaseGenerator:
         """Generate boundary test cases."""
         cases = []
 
-        for key, param in params.items():
+        for param in params.values():
             schema = param.schema
             schema_type = schema.get("type", "string")
 
@@ -581,7 +575,7 @@ class TestCaseGenerator:
                 for bound in ["minimum", "maximum"]:
                     if bound in schema:
                         inputs = {}
-                        for k, p in params.items():
+                        for p in params.values():
                             if p.required:
                                 inputs[p.name] = self.payload_gen.generate(p.schema, "valid")
                         inputs[param.name] = schema[bound]
@@ -611,7 +605,7 @@ class TestCaseGenerator:
                 for bound in ["minLength", "maxLength"]:
                     if bound in schema:
                         inputs = {}
-                        for k, p in params.items():
+                        for p in params.values():
                             if p.required:
                                 inputs[p.name] = self.payload_gen.generate(p.schema, "valid")
                         length = schema[bound]
@@ -700,7 +694,7 @@ class APITestRunner:
         try:
             resp = self.session.request(
                 method, url,
-                params=params if params else None,
+                params=params or None,
                 data=data,
                 json=json_data,
                 headers=headers,
@@ -800,7 +794,7 @@ class APITestRunner:
         # JSON schema validation (if response is JSON and schema available)
         if "application/json" in content_type:
             try:
-                json_data = resp.json()
+                resp.json()
                 assertions["valid_json"] = {"passed": True}
             except json.JSONDecodeError:
                 assertions["valid_json"] = {"passed": False, "error": "Invalid JSON"}
@@ -824,7 +818,7 @@ class APISchemaTester:
 
     def load_schema(self, path: str):
         """Load API schema."""
-        if path.startswith("http://") or path.startswith("https://"):
+        if path.startswith(("http://", "https://")):
             self.parser.load_url(path)
         else:
             self.parser.load_file(path)

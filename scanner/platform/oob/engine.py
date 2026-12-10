@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import random
 import re
 import secrets
 import socket
@@ -17,8 +16,6 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
-from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from scanner.core.db import Database
@@ -123,7 +120,7 @@ class DNSListener:
 
     @staticmethod
     def _parse_question(data: bytes):
-        tid, _flags, qdcount = struct.unpack(">HHH", data[:6])
+        tid, _flags, _qdcount = struct.unpack(">HHH", data[:6])
         offset = 12
         labels: list[str] = []
         while offset < len(data):

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
-import re
 
 
 @dataclass
@@ -433,7 +433,6 @@ def list_all_providers() -> list[dict[str, str]]:
 
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
-from ...core.hostname import valid_hostname
 
 
 class EmailIntelligenceEngine:
@@ -450,7 +449,7 @@ class EmailIntelligenceEngine:
     
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
-                    dns=None, domain=None) -> "EmailIntelligenceEngine":
+                    dns=None, domain=None) -> EmailIntelligenceEngine:
         return cls(db, program_id, cfg, dns, domain)
     
     def _guard(self, asset: str) -> str:

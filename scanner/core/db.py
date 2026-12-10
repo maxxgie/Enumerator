@@ -9020,8 +9020,8 @@ class Database:
     # ---- vulnerability chains -------------------------------------------------
 
     def create_vuln_chain(self, program_id: int, name: str, description: str = "",
-                          finding_ids: list = None, preconditions: list = None,
-                          postconditions: list = None, metadata: dict = None) -> int:
+                          finding_ids: list | None = None, preconditions: list | None = None,
+                          postconditions: list | None = None, metadata: dict | None = None) -> int:
         with self.session() as s:
             row = VulnChain(
                 program_id=program_id, name=name, description=description,
@@ -9037,10 +9037,10 @@ class Database:
             return row.id
 
     def add_vuln_chain_step(self, chain_id: int, finding_id: int, name: str,
-                            description: str = "", preconditions: list = None,
-                            postconditions: list = None, cvss_vector: str = "",
-                            cvss_score: float = 0.0, evidence_ids: list = None,
-                            order: int = None) -> int:
+                            description: str = "", preconditions: list | None = None,
+                            postconditions: list | None = None, cvss_vector: str = "",
+                            cvss_score: float = 0.0, evidence_ids: list | None = None,
+                            order: int | None = None) -> int:
         with self.session() as s:
             if order is None:
                 max_order = s.execute(select(func.max(VulnChainStep.order)).where(
@@ -9091,7 +9091,7 @@ class Database:
                 } for st in steps]
             }
 
-    def list_vuln_chains(self, program_id: int, status: str = None,
+    def list_vuln_chains(self, program_id: int, status: str | None = None,
                          limit: int = 200) -> list[dict]:
         with self.session() as s:
             stmt = select(VulnChain).where(VulnChain.program_id == program_id)
@@ -9107,8 +9107,8 @@ class Database:
             } for r in rows]
 
     def update_vuln_chain(self, program_id: int, chain_id: int,
-                          status: str = None, cvss_aggregate: dict = None,
-                          blast_radius: dict = None, metadata: dict = None) -> bool:
+                          status: str | None = None, cvss_aggregate: dict | None = None,
+                          blast_radius: dict | None = None, metadata: dict | None = None) -> bool:
         with self.session() as s:
             row = s.execute(select(VulnChain).where(
                 VulnChain.program_id == program_id,

@@ -341,7 +341,7 @@ def analyze_aws_authorization_details(xml_text: str) -> dict:
 
 def _parse_iso(value: str):
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return datetime.fromisoformat(value)
     except ValueError:
         return None
 

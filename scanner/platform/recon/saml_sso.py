@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-from enum import Enum
 import base64
 import xml.etree.ElementTree as ET
-import re
 import zlib
-import urllib.parse
-import json
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 
-class SAMLVector(str, Enum):
+class SAMLVector(StrEnum):
     """Types of SAML attack vectors."""
     SIGNATURE_WRAPPING = "signature_wrapping"
     ASSERTION_REPLAY = "assertion_replay"
@@ -29,7 +26,7 @@ class SAMLVector(str, Enum):
     ENCRYPTION_ORACLE = "encryption_oracle"
 
 
-class SSOVector(str, Enum):
+class SSOVector(StrEnum):
     """Types of SSO attack vectors."""
     OPEN_REDIRECT = "open_redirect"
     STATE_PARAMETER = "state_parameter"

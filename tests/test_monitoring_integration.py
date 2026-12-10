@@ -1,21 +1,22 @@
 """Integration tests for Continuous Monitoring (Category 10)."""
 
-import pytest
 from datetime import datetime, timedelta
 
+import pytest
+
 from scanner.platform.monitoring.engine import (
-    ScheduleType,
-    ScanSchedule,
-    FindingRegression,
+    DeltaReporter,
     FindingDelta,
-    Severity,
+    FindingRegression,
+    FindingRegressionTracker,
+    MonitoringEngine,
     NotificationChannel,
     NotificationConfig,
-    ScanScheduler,
-    FindingRegressionTracker,
-    DeltaReporter,
     NotificationEngine,
-    MonitoringEngine,
+    ScanSchedule,
+    ScanScheduler,
+    ScheduleType,
+    Severity,
 )
 
 

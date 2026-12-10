@@ -1,26 +1,25 @@
 """Integration tests for Business Logic Testing (Category 9)."""
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+import pytest
 
 from scanner.platform.business_logic.engine import (
-    ParamType,
+    BusinessLogicEngine,
+    BusinessLogicResult,
+    Endpoint,
+    IDORFinder,
+    IDORResult,
+    LogicPatternLibrary,
+    MutationResult,
     MutationStrategy,
     Parameter,
-    Endpoint,
-    MutationResult,
-    RaceConditionResult,
-    IDORResult,
-    PatternMatch,
-    BusinessLogicResult,
     ParamPermuter,
+    ParamType,
+    PatternMatch,
+    RaceConditionResult,
     RaceConditionTester,
-    IDORFinder,
-    LogicPatternLibrary,
-    Pattern,
-    BusinessLogicEngine,
 )
 
 

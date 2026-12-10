@@ -1,17 +1,18 @@
 """Integration tests for Client-Side Vulnerability Detection (Category 7)."""
 
+from unittest.mock import AsyncMock, patch
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
 
 from scanner.platform.clientside.engine import (
     ClientSidePayloads,
-    DOMXSSFinding,
-    PrototypePollutionFinding,
-    PostMessageFinding,
     ClientSideScanResult,
-    TaintSource,
-    TaintSink,
+    DOMXSSFinding,
+    PostMessageFinding,
+    PrototypePollutionFinding,
     TaintFlow,
+    TaintSink,
+    TaintSource,
 )
 
 
@@ -122,7 +123,7 @@ class TestClientSideDataClasses:
     def test_client_side_scan_result(self):
         """Test ClientSideScanResult aggregation with actual fields."""
         import uuid
-        from datetime import datetime, UTC
+        from datetime import UTC, datetime
 
         result = ClientSideScanResult(
             url="https://example.com",
@@ -199,9 +200,8 @@ class TestClientSideEngineMock:
     @pytest.mark.asyncio
     async def test_scan_url_returns_result(self):
         """Test scan_url returns a ClientSideScanResult."""
+
         from scanner.platform.clientside.engine import ClientSideEngine
-        import uuid
-        from datetime import datetime, UTC
 
         with patch("scanner.platform.clientside.engine.async_playwright") as mock_playwright:
             mock_pw = AsyncMock()

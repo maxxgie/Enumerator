@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
-from enum import Enum
-import re
 
 
-class DnssecStatus(str, Enum):
+class DnssecStatus(StrEnum):
     """DNSSEC validation status."""
     SECURE = "secure"              # Validated successfully
     INSECURE = "insecure"          # No DNSSEC (unsigned zone)
@@ -17,7 +16,7 @@ class DnssecStatus(str, Enum):
     ERROR = "error"                # Validation error
 
 
-class DnssecAlgorithm(str, Enum):
+class DnssecAlgorithm(StrEnum):
     """DNSSEC algorithms (from IANA)."""
     RSAMD5 = 1        # Obsolete
     DH = 2            # Obsolete
@@ -356,7 +355,6 @@ def validate_chain_of_trust(domain: str, dnskey_records: list[dict], ds_records:
     for ds in ds_records:
         ds_key_tag = ds.get("key_tag")
         ds_algorithm = ds.get("algorithm")
-        ds_digest_type = ds.get("digest_type")
 
         matched = False
         for dnskey in dnskey_records:

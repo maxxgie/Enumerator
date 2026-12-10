@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Optional
 
 import httpx
 from cryptography.fernet import Fernet
@@ -23,7 +21,7 @@ class AuthSessionData:
     cookies: dict[str, str]
     headers: dict[str, str]
     tokens: dict[str, str]
-    expires_at: Optional[datetime]
+    expires_at: datetime | None
     is_valid: bool
     last_refresh: float
 
@@ -51,7 +49,7 @@ class SessionManager:
     def _fernet(self) -> Fernet:
         return Fernet(load_key())
 
-    def load_profile_session(self, profile_id: int) -> Optional[AuthSessionData]:
+    def load_profile_session(self, profile_id: int) -> AuthSessionData | None:
         """Load session state from database into memory."""
         row = self.db.get_session_state(profile_id)
         if not row or not row.get("is_valid"):
@@ -86,7 +84,7 @@ class SessionManager:
         self._sessions[profile_id] = session
         return session
 
-    def get_session(self, profile_id: int) -> Optional[AuthSessionData]:
+    def get_session(self, profile_id: int) -> AuthSessionData | None:
         """Get session from memory or load from database."""
         if profile_id in self._sessions:
             session = self._sessions[profile_id]
@@ -99,8 +97,8 @@ class SessionManager:
     async def create_client(
         self,
         profile_id: int,
-        timeout: Optional[float] = None,
-        extra_headers: Optional[dict[str, str]] = None,
+        timeout: float | None = None,
+        extra_headers: dict[str, str] | None = None,
         transport=None,
     ) -> httpx.AsyncClient:
         """Create an httpx client with session authentication applied."""
@@ -222,9 +220,7 @@ class SessionManager:
             session = self.get_session(profile_id)
             if not session:
                 return False
-            if session.expires_at and session.expires_at < datetime.now(UTC):
-                return False
-            return True
+            return not (session.expires_at and session.expires_at < datetime.now(UTC))
 
         session = self.get_session(profile_id)
         if not session:
@@ -245,7 +241,6 @@ class SessionManager:
                 if verify_selector:
                     # Check for selector in response (CSS selector or text)
                     from html.parser import HTMLParser
-                    import re
 
                     class SelectorChecker(HTMLParser):
                         def __init__(self, selector: str):

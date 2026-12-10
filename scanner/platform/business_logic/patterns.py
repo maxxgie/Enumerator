@@ -1,3 +1,3 @@
-from .engine import Pattern, PatternMatch, PATTERN_LIBRARY
+from .engine import PATTERN_LIBRARY, Pattern, PatternMatch
 
-__all__ = ["Pattern", "PatternMatch", "PATTERN_LIBRARY"]
+__all__ = ["PATTERN_LIBRARY", "Pattern", "PatternMatch"]

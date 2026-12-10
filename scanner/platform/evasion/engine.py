@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import random
 import re
-import string
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from ..core.db import Database
 
@@ -118,8 +114,7 @@ class PayloadMutator:
             if mtype not in self.mutators:
                 continue
             mutations = self.mutators[mtype](payload)
-            for m in mutations[:max_per_type]:
-                results.append(m)
+            results.extend(mutations[:max_per_type])
         return results
 
     def mutate_iterative(self, payload: str, mutation_types: list[MutationType] | None = None,
@@ -241,7 +236,7 @@ class PayloadMutator:
                 payload, fullwidth, MutationType.UNICODE, "fullwidth_chars"))
 
         # Homoglyphs
-        homoglyphs = {"a": "а", "e": "е", "o": "о", "p": "р", "c": "с", "x": "х"}
+        homoglyphs = {"a": "а", "e": "е", "o": "о", "p": "р", "c": "с", "x": "х"}  # noqa: RUF001 — intentional Cyrillic homoglyphs
         homo = "".join(homoglyphs.get(c.lower(), c) for c in payload)
         if homo != payload:
             results.append(MutationResult(

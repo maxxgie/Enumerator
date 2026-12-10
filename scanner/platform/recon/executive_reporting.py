@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any
-from enum import Enum
-from datetime import datetime, timedelta
 import json
 import statistics
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
 
 
-class RiskLevel(str, Enum):
+class RiskLevel(StrEnum):
     """Risk levels for executive reporting."""
     CRITICAL = "critical"
     HIGH = "high"
@@ -19,7 +19,7 @@ class RiskLevel(str, Enum):
     INFO = "info"
 
 
-class ReportFormat(str, Enum):
+class ReportFormat(StrEnum):
     """Report output formats."""
     JSON = "json"
     MARKDOWN = "markdown"
@@ -30,7 +30,7 @@ class ReportFormat(str, Enum):
     COMPLIANCE = "compliance"
 
 
-class TrendDirection(str, Enum):
+class TrendDirection(StrEnum):
     """Trend directions."""
     IMPROVING = "improving"
     STABLE = "stable"
@@ -375,13 +375,13 @@ def generate_compliance_report(posture: ProgramRiskPosture) -> str:
         "PCI DSS": ["Req 1", "Req 2", "Req 3", "Req 4", "Req 5", "Req 6", "Req 7", "Req 8", "Req 9", "Req 10", "Req 11", "Req 12"],
     }
 
-    for framework, controls in frameworks.items():
+    for framework in frameworks:
         status = posture.compliance_status.get(framework, "Not Assessed")
         gaps = [g for g in posture.compliance_gaps if framework in g]
         relevant_findings = sum(1 for f in posture.top_risks if framework.lower() in f.category.lower())
         report += f"| {framework} | {status} | {len(gaps)} | {relevant_findings} |\n"
 
-    report += f"""
+    report += """
 
 ## Identified Compliance Gaps
 

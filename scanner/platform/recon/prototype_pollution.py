@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-from enum import Enum
 import json
 import re
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 
-class PrototypePollutionVector(str, Enum):
+class PrototypePollutionVector(StrEnum):
     """Types of prototype pollution vectors."""
     OBJECT_MERGE = "object_merge"
     OBJECT_ASSIGN = "object_assign"
@@ -322,7 +322,7 @@ def version_compare(v1: str, v2: str) -> int:
         # Fallback simple comparison
         v1_parts = [int(x) for x in v1_clean.split(".") if x.isdigit()]
         v2_parts = [int(x) for x in v2_clean.split(".") if x.isdigit()]
-        for a, b in zip(v1_parts, v2_parts):
+        for a, b in zip(v1_parts, v2_parts, strict=False):
             if a < b:
                 return -1
             elif a > b:

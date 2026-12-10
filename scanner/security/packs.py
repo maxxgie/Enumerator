@@ -1765,16 +1765,10 @@ class OAuthAttackChecks(_Base):
         if is_vuln:
             location = r.headers.get("location", "")
             test_name = test_info.get("test", "")
-            if location and (location.startswith(test_info.get("redirect_uri", "\0"))
-                             or "evil.com" in location):
-                hit = True
-            elif "access_token=" in location:
-                hit = True
-            elif "code=" in location and "error=" not in location \
+            if (location and (location.startswith(test_info.get("redirect_uri", "\0"))
+                             or "evil.com" in location)) or "access_token=" in location or ("code=" in location and "error=" not in location \
                     and test_name in ("pkce_missing_challenge", "pkce_weak_method",
-                                      "state_missing", "state_predictable"):
-                hit = True
-            elif test_name == "client_creds_no_secret" and "access_token" in body_lower:
+                                      "state_missing", "state_predictable")) or (test_name == "client_creds_no_secret" and "access_token" in body_lower):
                 hit = True
 
         evidence.append(_ev(
@@ -2629,7 +2623,7 @@ class AssetGraphChecks(_Base):
                                 details={"reason": "opt-in via ENUMERATOR_ENABLE_ASSET_GRAPH=1"})
 
         try:
-            from ..platform.graph import AssetGraphBuilder, AssetGraphAnalyzer, AssetGraphExporter
+            from ..platform.graph import AssetGraphAnalyzer, AssetGraphBuilder, AssetGraphExporter
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "graph module not available"})
@@ -2731,8 +2725,10 @@ class EmailTakeoverChecks(_Base):
 
         try:
             from ..platform.recon.email_intel import (
-                detect_email_provider, verify_email_takeover, list_all_providers,
-                get_provider_info, EMAIL_PROVIDERS)
+                detect_email_provider,
+                list_all_providers,
+                verify_email_takeover,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "email_intel module not available"})
@@ -2807,9 +2803,16 @@ class DnssecChecks(_Base):
 
         try:
             from ..platform.recon.dnssec_intel import (
-                DnssecStatus, analyze_algorithm, parse_dnskey_record,
-                parse_ds_record, parse_rrsig_record, parse_nsec3_record,
-                check_key_rollover, check_nsec3_parameters, validate_chain_of_trust)
+                DnssecStatus,
+                analyze_algorithm,
+                check_key_rollover,
+                check_nsec3_parameters,
+                parse_dnskey_record,
+                parse_ds_record,
+                parse_nsec3_record,
+                parse_rrsig_record,
+                validate_chain_of_trust,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "dnssec_intel module not available"})
@@ -2935,7 +2938,7 @@ class DnssecChecks(_Base):
                         len(evidence) - 1))
 
             # Check for RRSIG expiration
-            from datetime import datetime, UTC
+            from datetime import UTC, datetime
             for rrsig in rrsig_records:
                 exp_str = rrsig.get("expiration", "")
                 if exp_str:
@@ -2981,8 +2984,10 @@ class FastFluxDgaChecks(_Base):
 
         try:
             from ..platform.recon.fastflux_dga import (
-                detect_fast_flux, detect_dga, detect_fast_flux_from_dnsdb,
-                is_legitimate_high_entropy, FastFluxIndicator, DgaIndicator)
+                detect_dga,
+                detect_fast_flux_from_dnsdb,
+                is_legitimate_high_entropy,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "fastflux_dga module not available"})
@@ -3094,8 +3099,8 @@ class CnameChainChecks(_Base):
 
         try:
             from ..platform.recon.cname_analysis import (
-                analyze_cname_security, find_all_loops, extract_cname_chains,
-                detect_cname_hijacking_risks, CnameLoop, MAX_CNAME_DEPTH)
+                analyze_cname_security,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "cname_analysis module not available"})
@@ -3210,10 +3215,11 @@ class SstiChecks(_Base):
 
         try:
             from ..platform.recon.ssti_payloads import (
-                TemplateEngine, SSTI_PAYLOADS, detect_engine_from_error,
-                detect_engine_from_response, get_all_payloads,
-                apply_waf_bypass, WAF_BYPASS_TECHNIQUES,
-                is_blind_payload)
+                SSTI_PAYLOADS,
+                TemplateEngine,
+                detect_engine_from_error,
+                detect_engine_from_response,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "ssti_payloads module not available"})
@@ -3382,9 +3388,11 @@ class PrototypePollutionChecks(_Base):
 
         try:
             from ..platform.recon.prototype_pollution import (
-                PROTOTYPE_POLLUTION_PAYLOADS, detect_pollution_in_response,
-                check_library_version, PrototypePollutionVector,
-                generate_pollution_test_payloads)
+                PrototypePollutionVector,
+                check_library_version,
+                detect_pollution_in_response,
+                generate_pollution_test_payloads,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "prototype_pollution module not available"})
@@ -3502,10 +3510,12 @@ class MassAssignmentChecks(_Base):
 
         try:
             from ..platform.recon.mass_assignment import (
-                generate_mass_assignment_payloads, generate_rate_limit_bypass_payloads,
-                detect_mass_assignment_in_response, test_rate_limit_bypass,
+                PRIVILEGE_FIELDS,
+                detect_mass_assignment_in_response,
+                generate_mass_assignment_payloads,
+                generate_rate_limit_bypass_payloads,
                 parse_rate_limit_headers,
-                SENSITIVE_FIELDS, PRIVILEGE_FIELDS)
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "mass_assignment module not available"})
@@ -3563,14 +3573,14 @@ class MassAssignmentChecks(_Base):
                         test_response = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"text": r.text[:500]}
 
                         if baseline:
-                            vuln, ev = detect_mass_assignment_in_response(baseline, test_response, test_payload)
+                            vuln, _ev = detect_mass_assignment_in_response(baseline, test_response, test_payload)
                             if vuln:
-                                is_privilege = any(f in PRIVILEGE_FIELDS for f in test_payload.keys())
+                                is_privilege = any(f in PRIVILEGE_FIELDS for f in test_payload)
                                 severity = "critical" if is_privilege else "high"
                                 score = 95 if is_privilege else 85
 
                                 evidence.append(_ev(
-                                    url, f"Mass Assignment: {param} -> {list(test_payload.keys())[0]}",
+                                    url, f"Mass Assignment: {param} -> {next(iter(test_payload.keys()))}",
                                     f"Field '{param}' accepted sensitive value: {json.dumps(test_payload)[:500]}",
                                     {"parameter": param, "payload": test_payload,
                                      "vector": payload_obj.vector.value,
@@ -3579,7 +3589,7 @@ class MassAssignmentChecks(_Base):
 
                                 findings.append(_finding(
                                     f"Mass Assignment: {url}",
-                                    f"Parameter '{param}' accepts additional field '{list(test_payload.keys())[0]}' "
+                                    f"Parameter '{param}' accepts additional field '{next(iter(test_payload.keys()))}' "
                                     f"which may lead to {'privilege escalation' if is_privilege else 'unauthorized data modification'}. "
                                     f"Vector: {payload_obj.vector.value}",
                                     severity, score, url, "915" if is_privilege else "1021",
@@ -3638,14 +3648,14 @@ class MassAssignmentChecks(_Base):
                         rate_headers = parse_rate_limit_headers(dict(r.headers))
                         if rate_headers:
                             evidence.append(_ev(
-                                url, f"Rate limit headers detected",
+                                url, "Rate limit headers detected",
                                 f"Headers: {rate_headers}",
                                 {"endpoint": url, "headers": rate_headers},
                                 "medium", 60, "rate-limit"))
 
                 except Exception as e:
                     evidence.append(_ev(
-                        url, f"Rate limit test error",
+                        url, "Rate limit test error",
                         str(e), {"endpoint": url}, "info", 30, "rate-limit"))
 
         return ModuleOutput(status="completed", score=40 if findings else 0,
@@ -3671,10 +3681,13 @@ class SamlSsoChecks(_Base):
 
         try:
             from ..platform.recon.saml_sso import (
-                generate_saml_payloads, generate_sso_payloads,
-                decode_saml_response, parse_saml_assertion,
-                detect_saml_vulnerabilities, test_sso_endpoint,
-                SAML_ENDPOINTS, OIDC_ENDPOINTS, SSOVector)
+                OIDC_ENDPOINTS,
+                SAML_ENDPOINTS,
+                SSOVector,
+                generate_saml_payloads,
+                generate_sso_payloads,
+                test_sso_endpoint,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "saml_sso module not available"})
@@ -3732,7 +3745,7 @@ class SamlSsoChecks(_Base):
                         if 'saml' in r.text.lower() or 'assertion' in r.text.lower():
                             evidence.append(_ev(
                                 url, f"SAML error disclosure: {endpoint}",
-                                f"SAML-related error message in response",
+                                "SAML-related error message in response",
                                 {"endpoint": endpoint, "error_sample": r.text[:500]},
                                 "medium", 60, "information-disclosure"))
 
@@ -3792,7 +3805,7 @@ class SamlSsoChecks(_Base):
                                 if result.get('status_code') in (200, 302):
                                     evidence.append(_ev(
                                         url, f"Missing state parameter accepted: {endpoint}",
-                                        f"Endpoint accepted request without state parameter",
+                                        "Endpoint accepted request without state parameter",
                                         {"endpoint": endpoint},
                                         "medium", 65, "authentication"))
                                     findings.append(_finding(
@@ -3851,9 +3864,12 @@ class WebSocketSecurityChecks(_Base):
 
         try:
             from ..platform.recon.websocket_security import (
-                generate_websocket_payloads, discover_websocket_endpoints,
-                analyze_websocket_response, test_websocket_handshake,
-                WEBSOCKET_TEST_CASES, WebSocketVector)
+                WebSocketVector,
+                analyze_websocket_response,
+                discover_websocket_endpoints,
+                generate_websocket_payloads,
+                test_websocket_handshake,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "websocket_security module not available"})
@@ -3916,7 +3932,7 @@ class WebSocketSecurityChecks(_Base):
 
                     except Exception as e:
                         evidence.append(_ev(
-                            endpoint.url, f"WebSocket handshake test error",
+                            endpoint.url, "WebSocket handshake test error",
                             str(e), {"endpoint": endpoint.url, "origin": origin}, "info", 30, "websocket"))
 
                 # Test message payloads (would need actual WS connection)
@@ -3991,10 +4007,14 @@ class DomXssChecks(_Base):
 
         try:
             from ..platform.recon.dom_xss import (
-                generate_dom_xss_payloads, generate_postmessage_payloads,
-                detect_dom_xss_patterns, detect_postmessage_patterns,
-                analyze_dom_xss_flow, POSTMESSAGE_ENDPOINTS, MESSAGE_HANDLERS,
-                PostMessageVector, DOMXSSVector)
+                POSTMESSAGE_ENDPOINTS,
+                PostMessageVector,
+                analyze_dom_xss_flow,
+                detect_dom_xss_patterns,
+                detect_postmessage_patterns,
+                generate_dom_xss_payloads,
+                generate_postmessage_payloads,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "dom_xss module not available"})
@@ -4020,7 +4040,7 @@ class DomXssChecks(_Base):
                 url = f"{base_url}{endpoint}"
 
                 # Test origin validation
-                for payload in [p for p in pm_payloads if p.vector == PostMessageVector.ORIGIN_VALIDATION][:5]:
+                for _payload in [p for p in pm_payloads if p.vector == PostMessageVector.ORIGIN_VALIDATION][:5]:
                     if tested >= 100:
                         break
 
@@ -4150,11 +4170,19 @@ class ExecutiveReportingChecks(_Base):
 
         try:
             from ..platform.recon.executive_reporting import (
-                calculate_risk_score, determine_risk_level, calculate_trend,
-                generate_executive_summary, generate_technical_report,
-                generate_compliance_report, export_report_json, export_report_markdown,
-                RiskLevel, ReportFormat, TrendDirection,
-                FindingSummary, AssetRiskProfile, ProgramRiskPosture, ExecutiveReport)
+                AssetRiskProfile,
+                ExecutiveReport,
+                FindingSummary,
+                ProgramRiskPosture,
+                ReportFormat,
+                RiskLevel,
+                TrendDirection,
+                calculate_risk_score,
+                determine_risk_level,
+                export_report_json,
+                export_report_markdown,
+                generate_executive_summary,
+            )
         except ImportError:
             return ModuleOutput(status="skipped",
                                 details={"reason": "executive_reporting module not available"})

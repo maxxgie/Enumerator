@@ -1,21 +1,19 @@
 """Integration tests for Supply Chain Analysis (Category 8)."""
 
-import pytest
-import tempfile
 import json
+import tempfile
 from pathlib import Path
 
+import pytest
+
 from scanner.platform.supplychain.engine import (
-    SBOMGenerator,
+    SBOM,
     CVEMatcher,
+    Dependency,
     LicenseScanner,
     MaliciousPkgDetector,
+    SBOMGenerator,
     SupplyChainEngine,
-    Dependency,
-    SBOM,
-    CVEFinding,
-    LicenseFinding,
-    MaliciousPkgFinding,
     SupplyChainScanResult,
 )
 

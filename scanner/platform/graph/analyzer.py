@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
-from .graph import AssetRelationshipGraph, GraphNode, NodeType, EdgeType
+from .graph import AssetRelationshipGraph, GraphNode, NodeType
 
 
 @dataclass

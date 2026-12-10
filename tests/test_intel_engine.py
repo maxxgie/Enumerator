@@ -3,9 +3,9 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from sqlalchemy import delete
 
 from scanner.core.db import SCHEMA_VERSION, Database, DnsCache
-from sqlalchemy import delete
 from scanner.core.scope import ProgramScope
 from scanner.platform.infra.infrastructure import classify_ip
 from scanner.platform.infra.queue import AsyncWorker, DBQueue

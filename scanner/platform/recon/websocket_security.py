@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-from enum import Enum
-import asyncio
-import json
 import base64
 import hashlib
+import json
 import secrets
-import urllib.parse
-import re
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 
-class WebSocketVector(str, Enum):
+class WebSocketVector(StrEnum):
     """Types of WebSocket attack vectors."""
     HANDSHAKE_HIJACKING = "handshake_hijacking"
     ORIGIN_VALIDATION = "origin_validation"
@@ -165,7 +162,7 @@ def generate_websocket_payloads() -> list[WebSocketPayload]:
             name=f"protocol_confusion_{hashlib.md5(pp.encode()).hexdigest()[:8]}",
             vector=WebSocketVector.PROTOCOL_CONFUSION,
             frames=[{"opcode": 1, "data": pp}],
-            description=f"Protocol confusion: HTTP over WebSocket",
+            description="Protocol confusion: HTTP over WebSocket",
         ))
 
     # Header injection in WebSocket handshake
@@ -179,10 +176,10 @@ def generate_websocket_payloads() -> list[WebSocketPayload]:
     ]
     for hp in header_payloads:
         payloads.append(WebSocketPayload(
-            name=f"header_injection_{list(hp.keys())[0].lower()}",
+            name=f"header_injection_{next(iter(hp.keys())).lower()}",
             vector=WebSocketVector.HEADER_INJECTION,
             frames=[{"opcode": 1, "data": "test", "headers": hp}],
-            description=f"Header injection: {list(hp.keys())[0]}",
+            description=f"Header injection: {next(iter(hp.keys()))}",
         ))
 
     # Subprotocol confusion
@@ -211,7 +208,7 @@ def generate_websocket_payloads() -> list[WebSocketPayload]:
             name=f"fragmentation_{i}",
             vector=WebSocketVector.FRAME_FRAGMENTATION,
             frames=fp,
-            description=f"Frame fragmentation attack",
+            description="Frame fragmentation attack",
         ))
 
     # Masking bypass (client-to-server should be masked)
@@ -281,7 +278,7 @@ def discover_websocket_endpoints(client, base_url: str) -> list[WebSocketEndpoin
     return endpoints
 
 
-async def test_websocket_handshake(client, endpoint: WebSocketEndpoint, custom_headers: dict = None) -> dict[str, Any]:
+async def test_websocket_handshake(client, endpoint: WebSocketEndpoint, custom_headers: dict | None = None) -> dict[str, Any]:
     """Test WebSocket handshake with custom headers."""
     headers = {
         "Upgrade": "websocket",
@@ -380,7 +377,7 @@ def test_websocket_messages(client, url: str, payloads: list[WebSocketPayload]) 
 
 
 # WebSocket frame helpers
-def create_frame(opcode: int, data: str, fin: bool = True, masked: bool = True, mask_key: bytes = None) -> bytes:
+def create_frame(opcode: int, data: str, fin: bool = True, masked: bool = True, mask_key: bytes | None = None) -> bytes:
     """Create a WebSocket frame."""
     # Simplified frame creation
     payload = data.encode('utf-8')

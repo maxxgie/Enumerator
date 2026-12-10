@@ -1,14 +1,9 @@
 import asyncio
-import random
-import time
-import json
 import hashlib
+import time
 from dataclasses import dataclass, field
-from typing import Any
 from enum import Enum
-from pathlib import Path
-from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import httpx
 from rich.console import Console
@@ -241,7 +236,7 @@ class ParamPermuter:
                 "\x00",
                 "\n\r\t",
                 "🚀💣🔥",
-                "𝔸𝕓𝕔",
+                "𝔸𝕓𝕔",  # noqa: RUF001 — intentional unicode fuzz corpus
             ])
 
         elif strategy == MutationStrategy.NULL_BYTE:
@@ -253,7 +248,7 @@ class ParamPermuter:
                 "测试",
                 "テスト",
                 "🎉",
-                "𝔸𝕓𝕔𝕕",
+                "𝔸𝕓𝕔𝕕",  # noqa: RUF001 — intentional unicode fuzz corpus
                 "\u202e\u202d",
                 "\ufeff",
             ])

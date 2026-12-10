@@ -1,21 +1,17 @@
 import asyncio
-import time
-import json
 import hashlib
 import smtplib
 import ssl
+import time
 from dataclasses import dataclass, field
-from typing import Any
-from enum import Enum
-from pathlib import Path
-from datetime import datetime, timedelta
-from collections import defaultdict
-from email.mime.text import MIMEText
+from datetime import datetime
 from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from enum import Enum
 
 import httpx
-from rich.console import Console
 from croniter import croniter
+from rich.console import Console
 
 console = Console()
 
@@ -170,7 +166,7 @@ class ScanScheduler:
         try:
             schedule.last_run = time.time()
             schedule.run_count += 1
-            result = await engine.run_scheduled_scan(schedule)
+            await engine.run_scheduled_scan(schedule)
             console.print(f"[green]Scheduled scan {schedule.name} completed[/green]")
         except Exception as e:
             console.print(f"[red]Scheduled scan {schedule.name} failed: {e}[/red]")

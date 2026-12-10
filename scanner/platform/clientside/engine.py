@@ -11,17 +11,20 @@ Implements:
 from __future__ import annotations
 
 import asyncio
-import json
-import re
 import hashlib
+import json
 from dataclasses import dataclass, field
-from datetime import datetime, UTC
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 
-from playwright.async_api import async_playwright, Page, Browser, BrowserContext, ConsoleMessage, Request, Response
-
+from playwright.async_api import (
+    Browser,
+    BrowserContext,
+    ConsoleMessage,
+    Page,
+    async_playwright,
+)
 
 # =============================================================================
 # Data Classes
@@ -517,7 +520,6 @@ class BrowserVulnScanner:
 
     async def _on_page_error(self, error) -> None:
         """Handle page errors."""
-        pass
 
     async def scan_dom_xss(self, url: str) -> list[DOMXSSFinding]:
         """Scan for DOM XSS vulnerabilities."""

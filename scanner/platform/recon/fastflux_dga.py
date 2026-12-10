@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
+import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
-from collections import Counter
-import re
-import math
-import hashlib
-from datetime import datetime, UTC
 
 
 @dataclass
@@ -274,7 +273,6 @@ def detect_dga(domains: list[str]) -> list[DgaIndicator]:
 
         # Analyze the full domain and the SLD separately
         sld = parts[-2]  # Second-level domain
-        tld = parts[-1]
 
         entropy = calculate_entropy(sld)
         length = len(sld)

@@ -1,27 +1,27 @@
 """Supply chain / dependency analysis module."""
 
 from .engine import (
-    SBOMGenerator,
-    CVEMatcher,
-    LicenseScanner,
-    MaliciousPkgDetector,
-    SupplyChainEngine,
-    Dependency,
     SBOM,
     CVEFinding,
+    CVEMatcher,
+    Dependency,
     LicenseFinding,
+    LicenseScanner,
+    MaliciousPkgDetector,
     MaliciousPkgFinding,
+    SBOMGenerator,
+    SupplyChainEngine,
 )
 
 __all__ = [
-    "SBOMGenerator",
-    "CVEMatcher",
-    "LicenseScanner",
-    "MaliciousPkgDetector",
-    "SupplyChainEngine",
-    "Dependency",
     "SBOM",
     "CVEFinding",
+    "CVEMatcher",
+    "Dependency",
     "LicenseFinding",
+    "LicenseScanner",
+    "MaliciousPkgDetector",
     "MaliciousPkgFinding",
+    "SBOMGenerator",
+    "SupplyChainEngine",
 ]

@@ -15,13 +15,13 @@ from rich.table import Table
 
 from .cli.operations import (
     analytics,
-    attack_paths,
     api_test,
+    attack_paths,
     auth_profile,
     baseline,
     business_logic,
-    cloud,
     clientside,
+    cloud,
     dashboard,
     evasion,
     evidence,
@@ -1119,8 +1119,8 @@ def team() -> None:
 @click.option("--db", default="scanner.db")
 def team_create(name: str, org_id: int, db: str) -> None:
     database = Database(db)
+
     from .core.db import Team
-    from sqlalchemy import select
     with database.session() as s:
         t = Team(name=name, org_id=org_id)
         s.add(t)
@@ -1134,8 +1134,9 @@ def team_create(name: str, org_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def team_list(org_id: int, db: str) -> None:
     database = Database(db)
-    from .core.db import Team
     from sqlalchemy import select
+
+    from .core.db import Team
     with database.session() as s:
         teams = s.execute(select(Team).where(Team.org_id == org_id)).scalars().all()
         for t in teams:
@@ -1148,8 +1149,9 @@ def team_list(org_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def team_show(team_id: int, db: str) -> None:
     database = Database(db)
-    from .core.db import Team, Membership, User
     from sqlalchemy import select
+
+    from .core.db import Membership, Team
     with database.session() as s:
         t = s.get(Team, team_id)
         if not t:
@@ -1158,7 +1160,6 @@ def team_show(team_id: int, db: str) -> None:
         console.print("Members:")
         members = s.execute(select(Membership).where(Membership.team_id == team_id)).scalars().all()
         for m in members:
-            u = s.get(User, m.username)
             console.print(f"  {m.username} ({m.permission})")
     database.close()
 
@@ -1171,8 +1172,8 @@ def team_show(team_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def team_add_member(team_id: int, username: str, permission: str, db: str) -> None:
     database = Database(db)
+
     from .core.db import Membership
-    from sqlalchemy import select
     with database.session() as s:
         m = Membership(team_id=team_id, username=username, permission=permission)
         s.add(m)
@@ -1187,8 +1188,9 @@ def team_add_member(team_id: int, username: str, permission: str, db: str) -> No
 @click.option("--db", default="scanner.db")
 def team_remove_member(team_id: int, username: str, db: str) -> None:
     database = Database(db)
-    from .core.db import Membership
     from sqlalchemy import select
+
+    from .core.db import Membership
     with database.session() as s:
         m = s.execute(select(Membership).where(
             Membership.team_id == team_id, Membership.username == username)).scalar_one_or_none()
@@ -1228,8 +1230,9 @@ def tenant_create(name: str, settings: str, policy: str, quotas: str, db: str) -
 @click.option("--db", default="scanner.db")
 def tenant_list(db: str) -> None:
     database = Database(db)
-    from .core.db import Tenant
     from sqlalchemy import select
+
+    from .core.db import Tenant
     with database.session() as s:
         tenants = s.execute(select(Tenant)).scalars().all()
         for t in tenants:
@@ -3108,7 +3111,7 @@ def intelligence_import(program_id: int, import_file: str, db: str) -> None:
     database = Database(db)
     engine = IntelligenceEngine(db=database, program_id=program_id)
     
-    with open(import_file, "r") as f:
+    with open(import_file) as f:
         bundle = json.load(f)
     
     result = engine.import_bundle(bundle)

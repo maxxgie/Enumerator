@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
-import json
 
 
-class NodeType(str, Enum):
+class NodeType(StrEnum):
     """Types of nodes in the asset relationship graph."""
 
     ASSET = "asset"                    # Domain, subdomain, IP
@@ -24,7 +24,7 @@ class NodeType(str, Enum):
     PERSON = "person"                  # Person/contact
 
 
-class EdgeType(str, Enum):
+class EdgeType(StrEnum):
     """Types of edges in the asset relationship graph."""
 
     # Asset relationships

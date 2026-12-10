@@ -2,16 +2,16 @@
 
 from .engine import (
     BrowserVulnScanner,
-    TaintTracker,
+    ClientSideEngine,
     ClientSidePayloads,
     SPACrawler,
-    ClientSideEngine,
+    TaintTracker,
 )
 
 __all__ = [
     "BrowserVulnScanner",
-    "TaintTracker",
+    "ClientSideEngine",
     "ClientSidePayloads",
     "SPACrawler",
-    "ClientSideEngine",
+    "TaintTracker",
 ]

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Any
 
-from ..intel.intelligence import IntelStore
 from ...core.db import Database
-from .graph import AssetRelationshipGraph, GraphNode, GraphEdge, NodeType, EdgeType
+from ..intel.intelligence import IntelStore
+from .graph import AssetRelationshipGraph, EdgeType, GraphEdge, GraphNode, NodeType
 
 
 @dataclass
@@ -193,17 +192,14 @@ class AssetGraphBuilder:
         """Add network nodes (ASN, CIDR)."""
         # This would be populated from network scanning results
         # For now, skip - would need network scan data
-        pass
 
     def _add_certificate_nodes(self, graph: AssetRelationshipGraph):
         """Add certificate nodes."""
         # This would be populated from SSL/TLS scan results
-        pass
 
     def _add_email_nodes(self, graph: AssetRelationshipGraph):
         """Add email nodes."""
         # This would be populated from email enumeration
-        pass
 
     def _severity_to_criticality(self, severity: str) -> int:
         mapping = {"critical": 5, "high": 4, "medium": 3, "low": 2, "info": 1}
@@ -239,7 +235,6 @@ class AssetGraphBuilder:
         """Add edges from assets to technologies."""
         # This would require linking tech fingerprints to assets
         # Simplified: connect based on asset data
-        pass
 
     def _add_finding_edges(self, graph: AssetRelationshipGraph):
         """Add edges from findings to affected assets."""
@@ -263,15 +258,13 @@ class AssetGraphBuilder:
     def _add_credential_edges(self, graph: AssetRelationshipGraph):
         """Add edges from credentials to assets."""
         # Would need credential-to-asset mapping
-        pass
 
     def _add_endpoint_edges(self, graph: AssetRelationshipGraph):
         """Add edges from endpoints to assets."""
-        for ep_id, ep_node in graph.nodes.items():
+        for ep_node in graph.nodes.values():
             if ep_node.node_type != NodeType.ENDPOINT:
                 continue
             # Would need endpoint-to-asset mapping
-            pass
 
     def _add_crown_jewel_edges(self, graph: AssetRelationshipGraph):
         """Add edges leading to crown jewels."""
@@ -299,8 +292,6 @@ class AssetGraphBuilder:
 
     def _add_network_edges(self, graph: AssetRelationshipGraph):
         """Add network edges."""
-        pass
 
     def _add_certificate_edges(self, graph: AssetRelationshipGraph):
         """Add certificate edges."""
-        pass

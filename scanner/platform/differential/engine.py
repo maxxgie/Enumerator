@@ -7,7 +7,6 @@ import json
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from ..core.db import Database
@@ -85,7 +84,7 @@ class BaselineCapture:
 
         try:
             response = await client.request(
-                method, url, headers=request_headers, content=body if body else None
+                method, url, headers=request_headers, content=body or None
             )
             elapsed = (time.perf_counter() - start) * 1000
 
@@ -163,8 +162,9 @@ class DiffEngine:
                        since: str | None = None) -> list[EndpointBaseline]:
         """Load baselines from database."""
         with self.db.session() as s:
-            from ..core.db import BaselineCapture as BaselineModel
             from sqlalchemy import select
+
+            from ..core.db import BaselineCapture as BaselineModel
 
             stmt = select(BaselineModel).where(
                 BaselineModel.program_id == self.program_id
@@ -291,8 +291,8 @@ class BehavioralDriftDetector:
     def analyze_timing(self, baselines: list[EndpointBaseline],
                        threshold_std: float = 3.0) -> list[dict]:
         """Detect timing anomalies using statistical analysis."""
-        from collections import defaultdict
         import statistics
+        from collections import defaultdict
 
         by_endpoint = defaultdict(list)
         for b in baselines:
@@ -376,8 +376,9 @@ class RegressionTestRunner:
     def get_finding_payloads(self, finding_ids: list[int] | None = None) -> list[dict]:
         """Get payloads from stored findings."""
         with self.db.session() as s:
-            from ..core.db import Finding
             from sqlalchemy import select
+
+            from ..core.db import Finding
 
             stmt = select(Finding).where(Finding.program_id == self.program_id)
             if finding_ids:

@@ -1,5 +1,5 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, JSON, Float, Index, ForeignKey
-from sqlalchemy.orm import relationship, declarative_base
+from sqlalchemy import JSON, Boolean, Column, Float, Index, Integer, String, Text
+from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
 

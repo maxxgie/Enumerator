@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
-from collections import defaultdict
-import re
 
 
 @dataclass
@@ -90,7 +89,7 @@ def analyze_cname_chain(
     dangling = False
 
     # Follow CNAME chain
-    for depth in range(MAX_CNAME_DEPTH + 1):
+    for _depth in range(MAX_CNAME_DEPTH + 1):
         if current not in cname_map:
             # No more CNAME - check for A/AAAA
             break
@@ -167,7 +166,7 @@ def find_all_loops(cname_map: dict[str, str]) -> list[CnameLoop]:
             if current in path_set:
                 # Found a loop
                 loop_start = path.index(current)
-                loop_domains = path[loop_start:] + [current]
+                loop_domains = [*path[loop_start:], current]
 
                 # Check if this loop was already found
                 loop_key = tuple(sorted(loop_domains[:-1]))

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-from enum import Enum
 import re
+from dataclasses import dataclass
+from enum import StrEnum
 
 
-class TemplateEngine(str, Enum):
+class TemplateEngine(StrEnum):
     """Supported template engines."""
     JINJA2 = "jinja2"
     TWIG = "twig"
@@ -567,7 +566,6 @@ ENGINE_ERROR_PATTERNS: dict[TemplateEngine, list[str]] = {
 def detect_engine_from_error(error_text: str) -> list[TemplateEngine]:
     """Detect template engine from error message."""
     detected = []
-    error_lower = error_text.lower()
 
     for engine, patterns in ENGINE_ERROR_PATTERNS.items():
         for pattern in patterns:
@@ -696,7 +694,7 @@ BLIND_DETECTION_PATTERNS = {
 def is_blind_payload(payload: str) -> bool:
     """Check if payload appears to be a blind detection attempt."""
     payload_lower = payload.lower()
-    for category, patterns in BLIND_DETECTION_PATTERNS.items():
+    for patterns in BLIND_DETECTION_PATTERNS.values():
         for pattern in patterns:
             if pattern.lower() in payload_lower:
                 return True

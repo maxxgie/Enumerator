@@ -10,19 +10,14 @@ Implements:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
-import hashlib
-import subprocess
-import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlparse
 
 import httpx
-
 
 # =============================================================================
 # Data Classes
@@ -40,7 +35,7 @@ class Dependency:
     description: str = ""
     repository_url: str | None = None
     homepage: str | None = None
-    dependencies: list["Dependency"] = field(default_factory=list)
+    dependencies: list[Dependency] = field(default_factory=list)
     metadata: dict = field(default_factory=dict)
 
     @property
@@ -240,7 +235,7 @@ class SBOMGenerator:
             try:
                 deps = await self.parsers[ecosystem](lock_file)
                 all_deps.extend(deps)
-            except Exception as e:
+            except Exception:
                 # Log error but continue
                 pass
 
@@ -283,7 +278,7 @@ class SBOMGenerator:
                 name=name,
                 version=version,
                 ecosystem="npm",
-                scope=pkg_info.get("dev", False) and "development" or "production",
+                scope=(pkg_info.get("dev", False) and "development") or "production",
                 path=pkg_path,
                 license=pkg_info.get("license"),
                 description=pkg_info.get("description", ""),
@@ -431,7 +426,7 @@ class SBOMGenerator:
                 data = json.load(f)
             for category in ["default", "develop"]:
                 for name, info in data.get(category, {}).items():
-                    version = info.get("version", "").lstrip("==")
+                    version = info.get("version", "").lstrip("=")
                     dep = Dependency(
                         name=name,
                         version=version,
@@ -454,7 +449,7 @@ class SBOMGenerator:
                 name=pkg.get("name", ""),
                 version=pkg.get("version", "").lstrip("v"),
                 ecosystem="composer",
-                scope=pkg.get("require-dev", False) and "development" or "production",
+                scope=(pkg.get("require-dev", False) and "development") or "production",
                 license=pkg.get("license", [None])[0] if pkg.get("license") else None,
                 description=pkg.get("description", ""),
                 repository_url=pkg.get("source", {}).get("url"),

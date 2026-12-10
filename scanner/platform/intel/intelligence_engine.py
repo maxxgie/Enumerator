@@ -4,29 +4,27 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass, field, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from ...core.db import Database
-from ...core.hostname import valid_hostname
-from ...core.scope import ProgramScope
 from ...core.db import (
-    IntelAsset,
-    IntelRelationship,
-    IntelRecord,
-    IntelSnapshot,
-    IntelChange,
-    FindingCorrelation,
-    EvidenceRecord,
-    ReasoningRecord,
+    Database,
     EntityResolution,
-    IntelResearchNote,
+    EvidenceRecord,
+    FindingCorrelation,
+    IntelAsset,
+    IntelChange,
     IntelEvent,
     IntelPipeline,
-    Application,
+    IntelRecord,
+    IntelRelationship,
+    IntelResearchNote,
+    IntelSnapshot,
+    ReasoningRecord,
 )
-from ...security.engine import SecurityContext, ModuleOutput
+from ...core.hostname import valid_hostname
+from ...security.engine import ModuleOutput
 
 
 def _now() -> str:
@@ -289,7 +287,7 @@ class KnowledgeGraph:
                     continue
                 for neighbor, rel in adj.get(current, []):
                     if neighbor not in path:
-                        queue.append((neighbor, path + [neighbor], edges + [{
+                        queue.append((neighbor, [*path, neighbor], [*edges, {
                             "source": rel.src_asset_id,
                             "target": rel.dst_asset_id,
                             "relation": rel.relationship_type,
@@ -1440,8 +1438,7 @@ class IntelligenceScorer:
             # Technology risk factor
             tech_risk = 0
             tech_assets = [r for r in records if r.record_type == "analysis" and "technology" in r.title.lower()]
-            for t in tech_assets:
-                tech_risk += 5
+            tech_risk += 5 * len(tech_assets)
             tech_risk = min(30, tech_risk)
             factors["technology_risk"] = tech_risk
             if tech_risk > 0:
@@ -1842,7 +1839,6 @@ class ChangeDetector:
         """Detect changes between snapshots."""
         # This is a simplified implementation - in production you'd compare
         # the actual asset/relationship/finding data
-        pass
 
     def get_changes(self, snapshot_id: int | None = None, limit: int = 100) -> list[dict]:
         """Get changes for a snapshot or latest."""
@@ -1913,7 +1909,7 @@ class FindingCorrelator:
 
             if existing:
                 existing.related_finding_ids = json.dumps(
-                    list(set(json.loads(existing.related_finding_ids) + [finding_id]))
+                    list(set([*json.loads(existing.related_finding_ids), finding_id]))
                 )
                 existing.updated_at = _now()
                 session.commit()
@@ -2518,7 +2514,7 @@ class ReasoningEngine:
                 priority_score=hyp["priority_score"],
                 supporting_evidence_ids=hyp.get("supporting_evidence_ids"),
                 related_asset_ids=hyp.get("related_asset_ids"),
-                tags=["auto-generated", "contextual"] + hyp.get("tags", [])
+                tags=["auto-generated", "contextual", *hyp.get("tags", [])]
             )
             stored_ids.append(record_id)
             hyp["record_id"] = record_id
@@ -2684,7 +2680,7 @@ class ReasoningEngine:
             "confidence": 70,
             "priority_score": 65,
             "supporting_evidence_ids": [],
-            "related_asset_ids": [tech["id"]] + connected_assets,
+            "related_asset_ids": [tech["id"], *connected_assets],
             "tags": ["technology-risk", tech_name.replace(" ", "-"), "framework"]
         }
 
@@ -3844,7 +3840,7 @@ class EventSystem:
         with self.db.session_factory() as session:
             events = session.query(IntelEvent).filter(
                 IntelEvent.program_id == self.program_id,
-                IntelEvent.processed == False
+                IntelEvent.processed.is_(False)
             ).order_by(IntelEvent.id).limit(limit).all()
             return [
                 {
@@ -3989,7 +3985,7 @@ class EventSystem:
     def get_event_stats(self) -> dict:
         """Get event statistics."""
         with self.db.session_factory() as session:
-            from sqlalchemy import func, Integer
+            from sqlalchemy import Integer, func
             stats = session.query(
                 IntelEvent.event_type,
                 func.count(IntelEvent.id).label("count"),
@@ -4870,42 +4866,6 @@ class IntelligenceReportGenerator:
     scorer: IntelligenceScorer
     change_detector: ChangeDetector
     
-    def generate_full_report(self) -> dict:
-        """Generate comprehensive intelligence report."""
-        # Gather all data
-        app_understanding = self.reasoning.build_application_understanding()
-        priorities = self.reasoning.prioritize_investigations(15)
-        hypotheses = self.reasoning.generate_hypotheses_from_context()
-        correlations = self.correlation.build_contextual_correlations()
-        scores = self.scorer.score_all_assets()
-        timeline = self.memory.get_assessment_timeline()
-        
-        # Get latest snapshot comparison
-        snapshots = self.change_detector.list_snapshots()
-        latest_comparison = None
-        if len(snapshots) >= 2:
-            latest_comparison = self.memory.compare_with_previous(snapshots[0]["id"], snapshots[1]["id"])
-        
-        # Build report sections
-        return {
-            "report_metadata": {
-                "program_id": self.program_id,
-                "generated_at": _now(),
-                "report_version": "2.0",
-                "type": "intelligence_assessment"
-            },
-            "executive_summary": self._generate_executive_summary(
-                app_understanding, priorities, hypotheses, correlations, scores, latest_comparison
-            ),
-            "application_understanding": app_understanding,
-            "asset_relationships": self._generate_relationship_summary(),
-            "important_areas": self._generate_important_areas(priorities, correlations),
-            "evidence_and_findings": self._generate_evidence_summary(),
-            "changes_over_time": self._generate_changes_summary(timeline, latest_comparison),
-            "investigation_priorities": priorities,
-            "security_assessment_summary": self._generate_security_summary(scores, hypotheses, correlations),
-            "recommendations": self._generate_recommendations(priorities, hypotheses, correlations)
-        }
     
     def _generate_executive_summary(self, app_understanding: dict, priorities: list, hypotheses: list, 
                                     correlations: dict, scores: list, comparison: dict | None) -> str:
@@ -5229,7 +5189,7 @@ class IntelligenceReportGenerator:
     def _export_markdown(self, report: dict) -> str:
         """Export report as Markdown."""
         lines = []
-        lines.append(f"# Intelligence Assessment Report")
+        lines.append("# Intelligence Assessment Report")
         lines.append(f"**Program ID:** {report['report_metadata']['program_id']}")
         lines.append(f"**Generated:** {report['report_metadata']['generated_at']}")
         lines.append(f"**Version:** {report['report_metadata']['report_version']}")
@@ -5441,14 +5401,6 @@ class IntelligenceEngine:
                 self.correlation, self.memory, self.scorer, self.change_detector
             )
         return self._report
-        return self._events
-
-    @property
-    def pipeline(self) -> PipelineManager:
-        if self._pipeline is None:
-            self._pipeline = PipelineManager(self.db, self.program_id)
-        return self._pipeline
-
     def ingest_module_output(self, module: str, output: ModuleOutput) -> dict:
         """Ingest output from a security module into intelligence layer."""
         record_ids = []
@@ -5457,7 +5409,7 @@ class IntelligenceEngine:
             record_ids.append(record_id)
 
             # Correlate finding
-            group = self.correlator.correlate_finding(record_id, {
+            self.correlator.correlate_finding(record_id, {
                 "module": finding.get("module", ""),
                 "title": finding.get("title", ""),
                 "severity": finding.get("severity", "low"),

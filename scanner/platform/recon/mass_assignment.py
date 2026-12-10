@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
-from enum import Enum
-import json
-import time
 import random
 import string
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 
-class MassAssignmentVector(str, Enum):
+class MassAssignmentVector(StrEnum):
     """Types of mass assignment vectors."""
     ADDITIONAL_FIELDS = "additional_fields"
     NESTED_OBJECTS = "nested_objects"
@@ -21,7 +19,7 @@ class MassAssignmentVector(str, Enum):
     HIDDEN_FIELDS = "hidden_fields"
 
 
-class RateLimitBypassVector(str, Enum):
+class RateLimitBypassVector(StrEnum):
     """Types of rate limit bypass vectors."""
     HEADER_MANIPULATION = "header_manipulation"
     IP_ROTATION = "ip_rotation"
@@ -140,7 +138,7 @@ def generate_mass_assignment_payloads() -> list[MassAssignmentPayload]:
         {"data": {"userType": "admin"}},
     ]
     for np in nested_payloads:
-        field = list(np.keys())[0]
+        field = next(iter(np.keys()))
         payloads.append(MassAssignmentPayload(
             name=f"nested_{field}",
             vector=MassAssignmentVector.NESTED_OBJECTS,
@@ -157,7 +155,7 @@ def generate_mass_assignment_payloads() -> list[MassAssignmentPayload]:
         {"tags": ["user", "admin"]},
     ]
     for ap in array_payloads:
-        field = list(ap.keys())[0]
+        field = next(iter(ap.keys()))
         payloads.append(MassAssignmentPayload(
             name=f"array_injection_{field}",
             vector=MassAssignmentVector.ARRAY_INJECTION,
@@ -175,7 +173,7 @@ def generate_mass_assignment_payloads() -> list[MassAssignmentPayload]:
         {"metadata": "{\"isAdmin\":true}"},  # JSON string instead of object
     ]
     for tp in type_payloads:
-        field = list(tp.keys())[0]
+        field = next(iter(tp.keys()))
         payloads.append(MassAssignmentPayload(
             name=f"type_confusion_{field}",
             vector=MassAssignmentVector.TYPE_CONFUSION,
@@ -221,28 +219,29 @@ def generate_rate_limit_bypass_payloads() -> list[RateLimitBypassPayload]:
     ]
     for hp in header_payloads:
         payloads.append(RateLimitBypassPayload(
-            name=f"header_{list(hp.keys())[0]}",
+            name=f"header_{next(iter(hp.keys()))}",
             vector=RateLimitBypassVector.HEADER_MANIPULATION,
             headers=hp,
             params={},
-            description=f"Rate limit bypass via {list(hp.keys())[0]} header",
+            description=f"Rate limit bypass via {next(iter(hp.keys()))} header",
         ))
 
-    # Parameter pollution
+    # Parameter pollution. Dict literals collapse duplicate keys (last value
+    # wins), so each entry keeps the effective second value.
     param_payloads = [
-        {"api_key": "test", "api_key": "test2"},
-        {"user_id": "1", "user_id": "2"},
-        {"email": "a@b.com", "email": "c@d.com"},
-        {"_method": "POST", "_method": "PUT"},
-        {"action": "login", "action": "register"},
+        {"api_key": "test2"},
+        {"user_id": "2"},
+        {"email": "c@d.com"},
+        {"_method": "PUT"},
+        {"action": "register"},
     ]
     for pp in param_payloads:
         payloads.append(RateLimitBypassPayload(
-            name=f"param_pollution_{list(pp.keys())[0]}",
+            name=f"param_pollution_{next(iter(pp.keys()))}",
             vector=RateLimitBypassVector.PARAMETER_POLLUTION,
             headers={},
             params=pp,
-            description=f"Parameter pollution via {list(pp.keys())[0]}",
+            description=f"Parameter pollution via {next(iter(pp.keys()))}",
         ))
 
     # HTTP method override
@@ -256,11 +255,11 @@ def generate_rate_limit_bypass_payloads() -> list[RateLimitBypassPayload]:
     ]
     for mp in method_payloads:
         payloads.append(RateLimitBypassPayload(
-            name=f"method_override_{list(mp.values())[0].lower()}",
+            name=f"method_override_{next(iter(mp.values())).lower()}",
             vector=RateLimitBypassVector.HTTP_METHOD_OVERRIDE,
             headers=mp,
             params={},
-            description=f"HTTP method override to {list(mp.values())[0]}",
+            description=f"HTTP method override to {next(iter(mp.values()))}",
         ))
 
     # Endpoint variation
@@ -297,7 +296,7 @@ def detect_mass_assignment_in_response(
     vulnerable = False
 
     # Check if payload fields appear in response
-    for key, value in payload.items():
+    for key in payload:
         if key in str(test_response):
             evidence.append(f"Field '{key}' reflected in response")
             vulnerable = True
@@ -325,8 +324,8 @@ def test_rate_limit_bypass(
     client,
     url: str,
     method: str = "POST",
-    headers: dict = None,
-    data: dict = None,
+    headers: dict | None = None,
+    data: dict | None = None,
     max_requests: int = 20,
     rate_limit_threshold: int = 5,
 ) -> RateLimitBypassResult:

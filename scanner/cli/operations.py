@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 from rich.console import Console
@@ -12,7 +14,9 @@ from ..platform.intel import IntelStore
 from ..reporting.report import Report
 from ..reporting.reporting import ReportPlatform
 from ..risk.findings import FindingWorkflow, WorkflowError
-from ..workflow.engine import run_modules
+
+if TYPE_CHECKING:
+    from scanner.platform.business_logic import ParamType
 
 console = Console()
 
@@ -1927,8 +1931,8 @@ def baseline() -> None:
 def baseline_capture(db: str, program_id: int, auth_profile_id: int | None,
                      url: tuple[str], crawl: bool, max_urls: int) -> None:
     """Capture baseline responses for endpoints."""
-    from ..platform.differential.engine import BaselineCapture as BaselineEngine
     from ..platform.crawl.engine import CrawlEngine
+    from ..platform.differential.engine import BaselineCapture as BaselineEngine
 
     database = _database(db)
     try:
@@ -1968,9 +1972,8 @@ def baseline_capture(db: str, program_id: int, auth_profile_id: int | None,
 def baseline_diff(db: str, program_id: int, auth_profile_id: int | None,
                   since: str | None, url: tuple[str]) -> None:
     """Compare current responses against stored baselines."""
-    from ..platform.differential.engine import (
-        BaselineCapture as BaselineEngine, DiffEngine
-    )
+    from ..platform.differential.engine import BaselineCapture as BaselineEngine
+    from ..platform.differential.engine import DiffEngine
 
     database = _database(db)
     try:
@@ -2022,9 +2025,7 @@ def baseline_diff(db: str, program_id: int, auth_profile_id: int | None,
 def baseline_drift(db: str, program_id: int, auth_profile_id: int | None,
                    timing_threshold: float) -> None:
     """Detect behavioral drift in baseline data."""
-    from ..platform.differential.engine import (
-        DiffEngine, BehavioralDriftDetector
-    )
+    from ..platform.differential.engine import BehavioralDriftDetector, DiffEngine
 
     database = _database(db)
     try:
@@ -2073,9 +2074,7 @@ def baseline_drift(db: str, program_id: int, auth_profile_id: int | None,
 def baseline_regression(db: str, program_id: int, auth_profile_id: int | None,
                         finding_ids: str, since: str | None) -> None:
     """Run regression tests against stored findings."""
-    from ..platform.differential.engine import (
-        BaselineCapture as BaselineEngine, DiffEngine, RegressionTestRunner
-    )
+    from ..platform.differential.engine import DiffEngine, RegressionTestRunner
 
     database = _database(db)
     try:
@@ -2143,7 +2142,7 @@ def oob_server(db: str, program_id: int, domain: str, port: int,
                 pass
 
         results = manager.get_results()
-        console.print(f"\n[bold]Results:[/bold]")
+        console.print("\n[bold]Results:[/bold]")
         console.print(f"  Total interactions: {results['total_interactions']}")
         console.print(f"  Matched callbacks: {results['matched_callbacks']}")
         console.print(f"  Vulnerable payloads: {results['vulnerable_payloads']}")
@@ -2232,7 +2231,7 @@ def oob_inject(db: str, program_id: int, domain: str, port: int,
             time.sleep(duration)
 
             results = manager.get_results()
-            console.print(f"\n[bold]Results:[/bold]")
+            console.print("\n[bold]Results:[/bold]")
             console.print(f"  Total interactions: {results['total_interactions']}")
             console.print(f"  Matched callbacks: {results['matched_callbacks']}")
             console.print(f"  Vulnerable payloads: {results['vulnerable_payloads']}")
@@ -2450,7 +2449,7 @@ def evasion_profiles() -> None:
 def evasion_mutate(payload: str, types: str, max_per_type: int,
                    iterative: bool, depth: int) -> None:
     """Generate payload mutations."""
-    from ..platform.evasion.engine import PayloadMutator, MutationType
+    from ..platform.evasion.engine import MutationType, PayloadMutator
 
     mutator = PayloadMutator()
     mutation_types = [MutationType[t.strip().upper()] for t in types.split(",")] if types != "all" else list(MutationType)
@@ -2578,7 +2577,7 @@ def api_test_load(schema: str, url: str, auth: str | None, headers: tuple[str],
     results = tester.run_tests(strategies=strat_list, delay=delay)
 
     summary = tester.get_summary(results)
-    console.print(f"\n[bold]Test Summary:[/bold]")
+    console.print("\n[bold]Test Summary:[/bold]")
     console.print(f"  Total: {summary['total']}")
     console.print(f"  Passed: {summary['passed']} ({summary['pass_rate']:.1%})")
     console.print(f"  Failed: {summary['failed']}")
@@ -2614,7 +2613,7 @@ def api_test_load(schema: str, url: str, auth: str | None, headers: tuple[str],
 @click.option("--output", type=click.Path(), help="Output test cases file")
 def api_test_generate(schema: str, strategies: str, output: str | None) -> None:
     """Generate test cases from schema without executing."""
-    from ..platform.api_testing.engine import SchemaParser, PayloadGenerator, TestCaseGenerator
+    from ..platform.api_testing.engine import PayloadGenerator, SchemaParser, TestCaseGenerator
 
     parser = SchemaParser().load_file(schema)
     payload_gen = PayloadGenerator()
@@ -2674,7 +2673,7 @@ def api_test_endpoints(schema: str) -> None:
 @click.option("--strategy", default="invalid", help="Mutation strategy (valid, invalid)")
 def api_test_mutate(schema: str, endpoint: str | None, param: str | None, strategy: str) -> None:
     """Generate mutated payloads for endpoint parameters."""
-    from ..platform.api_testing.engine import SchemaParser, PayloadGenerator
+    from ..platform.api_testing.engine import PayloadGenerator, SchemaParser
 
     parser = SchemaParser().load_file(schema)
     payload_gen = PayloadGenerator()
@@ -2877,6 +2876,7 @@ def clientside() -> None:
 def clientside_scan(url: str, headless: bool, output: str | None, scan_types: str) -> None:
     """Scan a URL for client-side vulnerabilities."""
     import asyncio
+
     from scanner.platform.clientside import ClientSideEngine
 
     scan_types_list = [s.strip() for s in scan_types.split(",")]
@@ -2912,6 +2912,7 @@ def clientside_spa_crawl(url: str, headless: bool, output: str | None) -> None:
     """Discover routes in a Single Page Application."""
     import asyncio
     import json
+
     from scanner.platform.clientside import ClientSideEngine
 
     async def run():
@@ -2950,6 +2951,7 @@ def supplychain_sbom(path: str, name: str | None, version: str, fmt: str, output
     """Generate SBOM from project directory."""
     import asyncio
     import json
+
     from scanner.platform.supplychain import SBOMGenerator
 
     async def run():
@@ -2982,6 +2984,7 @@ def supplychain_sbom(path: str, name: str | None, version: str, fmt: str, output
 def supplychain_scan(path: str, name: str | None, version: str, github_token: str | None, nvd_api_key: str | None, output: str | None) -> None:
     """Scan project for supply chain vulnerabilities."""
     import asyncio
+
     from scanner.platform.supplychain import SupplyChainEngine
 
     api_keys = {}
@@ -3019,6 +3022,7 @@ def supplychain_scan(path: str, name: str | None, version: str, github_token: st
 def supplychain_cve_check(lock_file: str, ecosystem: str, github_token: str | None, nvd_api_key: str | None, output: str | None) -> None:
     """Check a lock file for CVEs."""
     import asyncio
+
     from scanner.platform.supplychain import SupplyChainEngine
 
     api_keys = {}
@@ -3055,7 +3059,8 @@ def supplychain_license_check(lock_file: str, ecosystem: str, policy: str | None
     """Check a lock file for license compliance."""
     import asyncio
     import json
-    from scanner.platform.supplychain import SBOMGenerator, LicenseScanner
+
+    from scanner.platform.supplychain import LicenseScanner, SBOMGenerator
 
     policy_dict = None
     if policy:
@@ -3100,6 +3105,7 @@ def business_logic_scan(url: str, spec: str | None, auth_headers: tuple, base_pa
                         max_concurrent: int, timeout: float, output: str | None) -> None:
     """Scan endpoints for business logic vulnerabilities."""
     import asyncio
+
     from scanner.platform.business_logic import BusinessLogicEngine, Endpoint, Parameter, ParamType
 
     auth_dict = {}
@@ -3169,8 +3175,10 @@ def business_logic_idor(url: str, endpoint: str, param: str, original_value: str
                        test_values: str | None, auth_headers: tuple, method: str, output: str | None) -> None:
     """Test for IDOR on a specific parameter."""
     import asyncio
+
     import httpx
-    from scanner.platform.business_logic import IDORFinder, Endpoint, Parameter, ParamType
+
+    from scanner.platform.business_logic import Endpoint, IDORFinder, Parameter, ParamType
 
     auth_dict = {}
     for h in auth_headers:
@@ -3214,8 +3222,10 @@ def business_logic_race(url: str, endpoint: str, method: str, params: tuple,
                        requests: int, auth_headers: tuple, output: str | None) -> None:
     """Test for race conditions on an endpoint."""
     import asyncio
+
     import httpx
-    from scanner.platform.business_logic import RaceConditionTester, Endpoint, Parameter, ParamType
+
+    from scanner.platform.business_logic import Endpoint, Parameter, ParamType, RaceConditionTester
 
     auth_dict = {}
     for h in auth_headers:
@@ -3230,7 +3240,7 @@ def business_logic_race(url: str, endpoint: str, method: str, params: tuple,
             params_dict[k.strip()] = v.strip()
 
     ep = Endpoint(path=endpoint, method=method, parameters=[
-        Parameter(name=k, param_type=ParamType.STRING) for k in params_dict.keys()
+        Parameter(name=k, param_type=ParamType.STRING) for k in params_dict
     ])
 
     async def run():
@@ -3253,7 +3263,7 @@ def business_logic_race(url: str, endpoint: str, method: str, params: tuple,
 
 
 def _parse_spec_to_endpoints(spec_data: dict) -> list:
-    from scanner.platform.business_logic import Endpoint, Parameter, ParamType
+    from scanner.platform.business_logic import Endpoint, Parameter
     endpoints = []
 
     if "paths" in spec_data:
@@ -3278,7 +3288,7 @@ def _parse_spec_to_endpoints(spec_data: dict) -> list:
     return endpoints
 
 
-def _map_openapi_type(t: str) -> "ParamType":
+def _map_openapi_type(t: str) -> ParamType:
     from scanner.platform.business_logic import ParamType
     mapping = {
         "integer": ParamType.INTEGER,
@@ -3311,10 +3321,11 @@ def monitor() -> None:
 def monitor_schedule(name: str, url: str, cron: str | None, interval: int | None,
                     scan_config: str | None, enabled: bool, db: str) -> None:
     """Create a scheduled scan."""
-    import json
     import hashlib
+    import json
     import time
-    from scanner.platform.monitoring import MonitoringEngine, ScanSchedule, ScheduleType
+
+    from scanner.platform.monitoring import ScanSchedule, ScheduleType
 
     config = {}
     if scan_config:
@@ -3371,6 +3382,7 @@ def monitor_list_schedules(db: str) -> None:
 def monitor_run_schedule(db: str, schedule_id: str) -> None:
     """Manually trigger a scheduled scan."""
     import asyncio
+
     from scanner.platform.monitoring import MonitoringEngine
 
     database = _database(db)
@@ -3449,7 +3461,7 @@ def hunt_init(program_id: int, target: str, name: str, webhook: str | None, db: 
         if webhook:
             console.print(f"[dim]Webhook notifications enabled: {webhook}[/dim]")
         console.print("[dim]Phases:[/dim]")
-        for phase_name, desc, hint in HUNT_PHASES:
+        for phase_name, desc, _hint in HUNT_PHASES:
             console.print(f"  {phase_name}: {desc}")
         console.print(f"\n[bold]Start with:[/bold] enumerator hunt recon --session {session_id}")
     finally:
@@ -3537,7 +3549,7 @@ def hunt_next(session_id: int, db: str) -> None:
         # Find first non-completed phase
         for p in phases:
             if p["status"] in ("pending", "running"):
-                console.print(f"[bold]Next step:[/bold]")
+                console.print("[bold]Next step:[/bold]")
                 console.print(f"  Phase: {p['name']}")
                 console.print(f"  Description: {p['description']}")
                 console.print(f"  Command: {p['command_hint'].replace('<id>', str(session_id))}")
@@ -3591,8 +3603,8 @@ def _send_hunt_notification(session: dict, phase_name: str, status: str,
     
     if webhook_url:
         try:
+
             import httpx
-            import json as json_lib
             payload = {
                 "event": "hunt_phase_" + status,
                 "session_id": session["id"],
@@ -3661,13 +3673,12 @@ def _run_hunt_phase(session_id: int, phase_name: str, db: str, force: bool = Fal
         console.print(f"[bold]Running {phase_name} phase...[/bold]")
         
         modules = PHASE_COMMANDS[phase_name]
-        from scanner.workflow.engine import run_modules
-        from scanner.core.db import Database as CoreDatabase
-        from scanner.core.config import load_config
-        from scanner.core.scope import ProgramScope
         from scanner.core.audit import AuditLog
+        from scanner.core.config import load_config
         from scanner.core.metrics import Metrics
+        from scanner.core.scope import ProgramScope
         from scanner.verify.fingerprints import FingerprintDB
+        from scanner.workflow.engine import run_modules
         
         # Get config
         cfg = load_config("scanner/config.yaml")
@@ -3855,7 +3866,7 @@ def hunt_notes(session_id: int, note_text: str, phase: str | None, db: str) -> N
         updated_notes = notes + new_note
         ok = database.update_hunt_session(session_id, notes=updated_notes)
         console.print(f"[green]Note added to session {session_id}[/green]" if ok
-                      else f"[red]Failed to add note[/red]")
+                      else "[red]Failed to add note[/red]")
     finally:
         _close(database)
 
@@ -4100,7 +4111,13 @@ def monitor_notify(channel: str, title: str, message: str, severity: str, config
     """Send a test notification."""
     import asyncio
     import json
-    from scanner.platform.monitoring import NotificationEngine, NotificationConfig, NotificationChannel, Severity
+
+    from scanner.platform.monitoring import (
+        NotificationChannel,
+        NotificationConfig,
+        NotificationEngine,
+        Severity,
+    )
 
     channel_enum = NotificationChannel(channel)
     severity_enum = Severity(severity)

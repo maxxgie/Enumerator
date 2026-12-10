@@ -277,9 +277,27 @@ def extract_source_map_facts(text: str) -> dict:
             continue
         mined_sources += 1
         src = str(sources[index]) if index < len(sources) else f"sourcemap:{index}"
-        for endpoint in extract_endpoints(content, src):
-            endpoint["source"] = "source_map"
-            endpoints.append(endpoint)
+        mined_here = extract_endpoints(content, src)
+        try:
+            from .js_deep import extract_fetch_calls
+
+            for call in extract_fetch_calls(content, src):
+                call["source"] = "source_map"
+                mined_here.append(call)
+        except Exception:
+            pass
+        seen_here: dict[tuple[str, str], dict] = {}
+        for endpoint in mined_here:
+            endpoint.setdefault("source", "source_map")
+            key = (str(endpoint.get("method", "GET")).upper(),
+                   str(endpoint.get("url", "")))
+            current = seen_here.get(key)
+            if current is None:
+                seen_here[key] = endpoint
+            else:
+                current["params"] = sorted(
+                    {*current.get("params", []), *endpoint.get("params", [])})
+        endpoints.extend(seen_here.values())
         for secret in extract_secrets(content, src):
             secret["source"] = "source_map"
             secrets.append(secret)
@@ -535,6 +553,10 @@ class JsAnalyzer:
             verification.update(await verify_secrets(body, self.cfg))
             if map_body:
                 verification.update(await verify_secrets(map_body, self.cfg))
+        from .js_deep import deep_facts, merge_endpoints
+
+        deep = deep_facts(body, url, headers)
+        endpoints = merge_endpoints(endpoints, deep["endpoints"])
         encrypted = ""
         if self.cfg.get("js_encrypted_blob"):
             try:
@@ -575,16 +597,23 @@ class JsAnalyzer:
                 library["source"],
                 {"js_file": url, "rule_id": "library",
                  "snippet": library["snippet"]})
+        for dom in deep["dom_findings"]:
+            self.db.record_js_dom_finding(
+                self.program_id, file_id, dom["type"], dom["name"],
+                dom["vector"], dom["line"], dom["evidence"])
         return {"file_id": file_id, "url": url, "sha256": _sha(body),
                 "size": len(body), "endpoints": len(endpoints),
                 "secrets": len(secrets), "libraries": len(libraries),
+                "dom_findings": len(deep["dom_findings"]),
+                "dom_flows": len(deep["dom_flows"]),
                 "source_map": map_ref, "error": fetched.get("error", "")}
 
     async def collect_job(self, job_id: int, limit: int = 500) -> dict:
         rows = [r for r in self.db.list_crawl_urls(
             self.program_id, job_id, limit=limit) if self._is_js(r)]
         limits = httpx.Limits(max_connections=20, max_keepalive_connections=20)
-        totals = {"files": 0, "endpoints": 0, "secrets": 0, "libraries": 0}
+        totals = {"files": 0, "endpoints": 0, "secrets": 0, "libraries": 0,
+                  "dom_findings": 0}
         async with httpx.AsyncClient(
                 timeout=float(self.cfg.get("http_timeout", 20.0)),
                 follow_redirects=False, transport=self.transport,
@@ -607,6 +636,7 @@ class JsAnalyzer:
                 totals["endpoints"] += out["endpoints"]
                 totals["secrets"] += out["secrets"]
                 totals["libraries"] += out["libraries"]
+                totals["dom_findings"] += out.get("dom_findings", 0)
                 if out["error"]:
                     self._audit().write(
                         "js_collect_error", program_id=self.program_id,
@@ -621,7 +651,8 @@ class JsAnalyzer:
                 r["id"] for r in self.db.list_crawl_urls(
                     self.program_id, job_id, limit=limit)}]
         limits = httpx.Limits(max_connections=20, max_keepalive_connections=20)
-        totals = {"files": 0, "endpoints": 0, "secrets": 0, "libraries": 0}
+        totals = {"files": 0, "endpoints": 0, "secrets": 0, "libraries": 0,
+                  "dom_findings": 0}
         async with httpx.AsyncClient(
                 timeout=float(self.cfg.get("http_timeout", 20.0)),
                 follow_redirects=False, transport=self.transport,
@@ -645,6 +676,7 @@ class JsAnalyzer:
                 totals["endpoints"] += out["endpoints"]
                 totals["secrets"] += out["secrets"]
                 totals["libraries"] += out["libraries"]
+                totals["dom_findings"] += out.get("dom_findings", 0)
         return {"job_id": job_id, **totals}
 
     def secrets(self, limit: int = 1000) -> list[dict]:

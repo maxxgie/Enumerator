@@ -304,7 +304,603 @@ def research_learn(program_id: int, subject: str, outcome: str, delta: int,
         database.close()
 
 
+@research.command("role-matrix")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--url", default=None, help="Single endpoint URL to test")
+@click.option("--execute", is_flag=True,
+              help="Actually send requests (default: print plan only)")
+@click.option("--authorized", is_flag=True,
+              help="Confirm execution is authorized for this target")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_role_matrix(program_id: int, url: str | None, execute: bool,
+                         authorized: bool, db: str, as_json: bool) -> None:
+    """Plan or run authenticated role-matrix differential tests."""
+    from ..platform.vuln.role_matrix import RoleMatrixEngine
+
+    database = _database(db)
+    try:
+        engine = RoleMatrixEngine.for_program(database, program_id)
+        if url:
+            specs = [{"url": url, "auth_required": True}]
+        else:
+            specs = engine.specs_from_profiles()
+        plan = engine.plan(specs)
+        if not execute:
+            narrative = [f"Role-matrix plan: {plan['endpoints']} endpoints x "
+                         f"{len(plan['identities'])} identities "
+                         f"({plan['runs']} runs); nothing sent.",
+                         "Re-run with --execute --authorized to run it."]
+            _emit({"plan": plan, "executed": False}, as_json, narrative)
+            return
+        if not authorized:
+            raise click.ClickException(
+                "--execute requires --authorized")
+        out = engine.run_matrix(specs)
+        narrative = [f"Role-matrix: tested {out['tested']} endpoints, "
+                     f"{len(out['issues'])} issues {out['by_kind']}."]
+        for iss in out["issues"]:
+            narrative.append(f"  [{iss['kind']}] {iss['url']} "
+                             f"as {iss['identity']} ({iss['role']})")
+        _emit({"plan": plan, "executed": True,
+               "tested": out["tested"], "by_kind": out["by_kind"],
+               "issues": out["issues"]}, as_json, narrative)
+    finally:
+        database.close()
+
+
+@research.command("browser-crawl")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--url", "urls", multiple=True, required=True,
+              help="Seed URL (repeatable)")
+@click.option("--max-pages", type=int, default=25)
+@click.option("--execute", is_flag=True,
+              help="Actually launch the browser (default: plan only)")
+@click.option("--authorized", is_flag=True,
+              help="Confirm browser traffic is authorized for this target")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_browser_crawl(program_id: int, urls: tuple, max_pages: int,
+                           execute: bool, authorized: bool, db: str,
+                           as_json: bool) -> None:
+    """Browser crawl with HAR capture; ingests endpoints for API testing."""
+    from ..platform.ops.browser_crawl import BrowserCrawlEngine
+
+    database = _database(db)
+    try:
+        if not execute:
+            _emit({"seeds": list(urls), "executed": False}, as_json,
+                  [f"Browser-crawl plan: {len(urls)} seed(s), "
+                   f"max {max_pages} pages; nothing launched.",
+                   "Re-run with --execute --authorized to run it."])
+            return
+        if not authorized:
+            raise click.ClickException("--execute requires --authorized")
+        engine = BrowserCrawlEngine.for_program(database, program_id)
+        out = engine.crawl(list(urls), max_pages=max_pages)
+        _emit(out, as_json,
+              [f"Browser crawl: {out['pages']} pages, "
+               f"{out['endpoints']} endpoints ingested "
+               f"({out['static_assets']} static assets skipped)."])
+    finally:
+        database.close()
+
+
+@research.command("drift")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--record", is_flag=True,
+              help="Record recommendations for undocumented surface")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_drift(program_id: int, record: bool, db: str,
+                   as_json: bool) -> None:
+    """Compare declared OpenAPI spec against observed endpoints/params."""
+    from ..platform.vuln.api_drift import ApiDriftEngine
+
+    database = _database(db)
+    try:
+        out = ApiDriftEngine.for_program(database, program_id).report(
+            record=record)
+        counts = out["counts"]
+        _emit(out, as_json,
+              [f"API drift: {counts['matched']} matched, "
+               f"{counts['undocumented']} undocumented, "
+               f"{counts['declared_not_observed']} declared-not-observed, "
+               f"{counts['param_drift']} param-drift, "
+               f"{counts['method_drift']} method-drift."])
+    finally:
+        database.close()
+
+
+@research.command("passive")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--root", "roots", multiple=True, required=True,
+              help="Root domain (repeatable)")
+@click.option("--source", "sources", multiple=True,
+              type=click.Choice(["wayback", "urlscan", "commoncrawl"]),
+              help="Archive source (repeatable; default all)")
+@click.option("--execute", is_flag=True,
+              help="Actually query the archives (default: plan only)")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_passive(program_id: int, roots: tuple, sources: tuple,
+                     execute: bool, db: str, as_json: bool) -> None:
+    """Collect archived URLs from free passive sources into endpoints."""
+    from ..platform.intel.passive_sources import PassiveSourceEngine
+
+    database = _database(db)
+    try:
+        chosen = sources or ("wayback", "urlscan", "commoncrawl")
+        if not execute:
+            _emit({"roots": list(roots), "sources": list(chosen),
+                   "executed": False}, as_json,
+                  [f"Passive plan: {len(roots)} root(s) via "
+                   f"{', '.join(chosen)}; nothing fetched.",
+                   "Re-run with --execute to query the archives."])
+            return
+        engine = PassiveSourceEngine.for_program(database, program_id)
+        out = {}
+        for root in roots:
+            out[root] = engine.collect(root, sources=tuple(chosen))
+        stored = sum(r.get("stored", 0) for r in out.values())
+        _emit({"roots": out, "stored": stored}, as_json,
+              [f"Passive collection stored {stored} archived endpoint(s)."])
+    finally:
+        database.close()
+
+
+@research.command("cloud")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--bucket", "buckets", multiple=True,
+              help="Bucket spec: aws:<name>[:<region>], "
+                   "azure:<account>/<container>, gcs:<name>, or full URL "
+                   "(repeatable)")
+@click.option("--execute", is_flag=True,
+              help="Run unauthenticated listing probes (default: plan only)")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_cloud(program_id: int, buckets: tuple, execute: bool,
+                   db: str, as_json: bool) -> None:
+    """Probe AWS/Azure/GCS storage candidates for public listing."""
+    from ..platform.vuln.cloud_storage import CloudStorageEngine
+
+    database = _database(db)
+    try:
+        cfg = {"cloud": {"bucket_names": list(buckets)}}
+        engine = CloudStorageEngine.for_program(database, program_id, cfg)
+        if not execute:
+            candidates = engine.discover()
+            leaked = engine.leaked_credential_report()
+            _emit({"candidates": candidates,
+                   "leaked_credentials": leaked, "executed": False}, as_json,
+                  [f"Cloud plan: {len(candidates)} storage candidate(s), "
+                   f"{len(leaked)} cloud-credential kind(s) in JS; "
+                   "nothing probed.",
+                   "Re-run with --execute to probe listing endpoints."])
+            return
+        import asyncio
+
+        out = asyncio.run(engine.run(record=True))
+        _emit(out, as_json,
+              [f"Cloud probes: {out['tested']} tested, "
+               f"{out['exposures']} exposure(s), "
+               f"{out['credential_recommendations']} credential "
+               "recommendation(s)."])
+    finally:
+        database.close()
+
+
+@research.command("monitor")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--record", is_flag=True,
+              help="Persist regression recommendations and refresh hypotheses")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_monitor(program_id: int, record: bool, db: str,
+                     as_json: bool) -> None:
+    """Run-over-run finding delta between the two latest scans."""
+    from ..platform.monitoring.bridge import MonitoringBridge
+
+    database = _database(db)
+    try:
+        bridge = MonitoringBridge.for_program(database, program_id)
+        out = bridge.apply(record=record)
+        if not out.get("available"):
+            _emit(out, as_json, ["No recorded findings to diff."])
+            return
+        _emit(out, as_json,
+              [f"Delta {out.get('previous_scan_id')} -> {out.get('scan_id')}: "
+               f"{out['summary']}",
+               f"Regressions: {out['regressions']}; "
+               f"hypotheses refreshed: {out['refreshed']['hypotheses']} "
+               f"for {out['refreshed']['endpoints']} endpoint(s).",
+               "" if record else "Dry run: pass --record to persist."])
+    finally:
+        database.close()
+
+
+@research.command("execute")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--url", default="",
+              help="Execute only this endpoint's plan (default: all profiles)")
+@click.option("--authorized", is_flag=True,
+              help="Authorize steps that require it (canary accounts only)")
+@click.option("--max-steps", type=int, default=None,
+              help="Cap steps per plan")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_execute(program_id: int, url: str, authorized: bool,
+                     max_steps: int | None, db: str, as_json: bool) -> None:
+    """Execute planner steps through the existing engines.
+
+    Steps marked authorized_required are blocked unless --authorized is
+    given; executor-level state-changing gates still apply.
+    """
+    import asyncio
+
+    from ..platform.vuln import PlannerExecutor
+
+    database = _database(db)
+    try:
+        executor = PlannerExecutor.for_program(database, program_id)
+        if url:
+            plan = executor.plan_for_url(url)
+            if not plan:
+                raise click.ClickException(
+                    f"no endpoint profile for {url} (run research build first)")
+            plans = [plan]
+        else:
+            plans = executor.plans_for_program(limit=50)
+        results = asyncio.run(executor.execute_plans(
+            plans, authorized=authorized, max_steps=max_steps))
+        totals = {"executed": sum(r["executed"] for r in results),
+                  "blocked": sum(r["blocked"] for r in results),
+                  "skipped": sum(r["skipped"] for r in results),
+                  "errors": sum(r["errors"] for r in results)}
+        _emit({"authorized": authorized, "totals": totals,
+               "results": results}, as_json,
+              [f"Planner execution (authorized={authorized}): {totals}"])
+    finally:
+        database.close()
+
+
+@research.command("revalidate")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", type=int, default=500)
+@click.option("--record", is_flag=True,
+              help="Write learning outcomes and drift recommendations")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_revalidate(program_id: int, limit: int, record: bool,
+                        db: str, as_json: bool) -> None:
+    """Batch re-validate findings and detect verdict drift."""
+    from ..platform.vuln import CalibrationEngine
+
+    database = _database(db)
+    try:
+        engine = CalibrationEngine.for_program(database, program_id)
+        out = engine.revalidate_program(limit=limit, record=record)
+        _emit(out, as_json,
+              [f"Revalidated {out['checked']} finding(s): {out['verdicts']}",
+               f"Verdict drift: {len(out['changed'])} finding(s).",
+               "" if record else "Dry run: pass --record to persist."])
+    finally:
+        database.close()
+
+
+@research.command("calibration")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", type=int, default=500)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_calibration(program_id: int, limit: int, db: str,
+                         as_json: bool) -> None:
+    """Per-program calibration view (verdicts, FP rate, adjustments)."""
+    from ..platform.vuln import CalibrationEngine
+
+    database = _database(db)
+    try:
+        engine = CalibrationEngine.for_program(database, program_id)
+        out = engine.calibration_view(limit=limit)
+        _emit(out, as_json,
+              [f"Findings: {out['findings_total']} "
+               f"(fp_confirmed={out['fp_confirmed']}, "
+               f"fp_rate={out['fp_rate']}, "
+               f"validated_share={out['validated_share']})",
+               f"Verdicts: {out['verdicts']}"])
+    finally:
+        database.close()
+
+
+@research.command("ai-explain")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--finding", "finding_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_ai_explain(program_id: int, finding_id: int, db: str,
+                        as_json: bool) -> None:
+    """Explain a finding (LLM when enabled/opted-in, else heuristic)."""
+    from ..platform.ai.triage import AITriage
+
+    database = _database(db)
+    try:
+        triage = AITriage.for_program(database, program_id)
+        out = triage.explain_finding(finding_id)
+        _emit(out, as_json,
+              [f"[{out.get('source')}] {out.get('text', '')}"])
+    finally:
+        database.close()
+
+
+@research.command("ai-validate")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--finding", "finding_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_ai_validate(program_id: int, finding_id: int, db: str,
+                         as_json: bool) -> None:
+    """Deterministic validation verdict (+ optional LLM rationale)."""
+    from ..platform.ai.triage import AITriage
+
+    database = _database(db)
+    try:
+        triage = AITriage.for_program(database, program_id)
+        out = triage.validate_finding(finding_id)
+        _emit(out, as_json,
+              [f"Verdict: {out.get('verdict')} "
+               f"(score={(out.get('assessment') or {}).get('score')}, "
+               f"source={out.get('source')})",
+               out.get("llm_rationale") or "No LLM rationale (heuristic)."])
+    finally:
+        database.close()
+
+
+@research.command("ai-payloads")
+@click.option("--context", required=True,
+              help="Parameter context (amount, identifier, email, ...)")
+@click.option("--value", "value_sample", default="")
+@click.option("--count", type=int, default=3)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_ai_payloads(context: str, value_sample: str, count: int,
+                         db: str, as_json: bool) -> None:
+    """Suggest canary payloads (PayloadGenerator; LLM may re-rank only)."""
+    from ..platform.ai.triage import AITriage
+
+    database = _database(db)
+    try:
+        triage = AITriage.for_program(database, 0)
+        out = triage.suggest_payloads(context, value_sample, count)
+        _emit(out, as_json,
+              [f"[{out.get('source')}] values: {out.get('values')}"])
+    finally:
+        database.close()
+
+
+@research.command("ai-query")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--question", required=True)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_ai_query(program_id: int, question: str, db: str,
+                      as_json: bool) -> None:
+    """Ask a natural-language question over stored program data."""
+    from ..platform.ai.triage import AITriage
+
+    database = _database(db)
+    try:
+        triage = AITriage.for_program(database, program_id)
+        out = triage.query(question)
+        lines = [f"Intent: {out.get('intent')} (source={out.get('source')})"]
+        if out.get("narrative"):
+            lines.append(out["narrative"])
+        _emit(out, as_json, lines)
+    finally:
+        database.close()
+
+
 # -- attached to the existing findings group ------------------------------
+@research.command("diff")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_diff(program_id: int, db: str, as_json: bool) -> None:
+    """Run-over-run diff report (new/resolved/changed/regressions)."""
+    from ..platform.vuln import DiffReportEngine
+
+    database = _database(db)
+    try:
+        report = DiffReportEngine.for_program(
+            database, program_id).report()
+        if report.get("available"):
+            _emit(report, as_json, report["markdown"])
+        else:
+            _emit(report, as_json,
+                  [f"unavailable: {report.get('reason')}"])
+    finally:
+        database.close()
+
+
+@research.command("sla")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--apply", is_flag=True,
+              help="assign severity-policy due dates where missing")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_sla(program_id: int, apply: bool, db: str,
+                 as_json: bool) -> None:
+    """SLA aging report; refreshes SLA states and records breach
+    recommendations. Due dates are assigned only with --apply."""
+    from ..platform.vuln import SlaAgingEngine
+
+    database = _database(db)
+    try:
+        engine = SlaAgingEngine.for_program(database, program_id)
+        out = engine.apply(record=True, assign_due=apply)
+        report = out["report"]
+        _emit(out, as_json,
+              [f"open={report['totals']['open']} "
+               f"breached={report['totals']['breached']} "
+               f"due_soon={report['totals']['due_soon']} "
+               f"no_due={report['totals']['no_due']}",
+               f"assigned_due={len(out['assigned_due'])} "
+               f"recommendations={out['recommendations']}"])
+    finally:
+        database.close()
+
+
+@research.command("sync")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--finding", "finding_ids", type=int, multiple=True,
+              required=True, help="finding id(s) to sync (repeatable)")
+@click.option("--system", type=click.Choice(["github", "jira"]),
+              default="github")
+@click.option("--pull", is_flag=True,
+              help="pull remote state (default: push/create)")
+@click.option("--execute", is_flag=True,
+              help="contact the tracker (default: plan only)")
+@click.option("--github-repo", default=None)
+@click.option("--jira-base", default=None)
+@click.option("--jira-project", default="SEC")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_sync(program_id: int, finding_ids: tuple, system: str,
+                  pull: bool, execute: bool, github_repo: str,
+                  jira_base: str, jira_project: str, db: str,
+                  as_json: bool) -> None:
+    """Bidirectional Jira/GitHub sync with dedupe keys.
+
+    Push searches the tracker for the dedupe marker before creating,
+    so re-runs never duplicate issues. Tokens come from the
+    GITHUB_TOKEN / JIRA_TOKEN environment variables."""
+    import os
+
+    from ..ops.tracker_sync import TrackerSync, dedupe_key
+    from ..risk.findings import FindingWorkflow
+
+    database = _database(db)
+    try:
+        if not execute:
+            workflow = FindingWorkflow(database)
+            plan = []
+            for finding_id in finding_ids:
+                finding = workflow.get(finding_id)
+                plan.append({"finding_id": finding_id,
+                             "dedupe_key": dedupe_key(program_id,
+                                                      finding),
+                             "system": system,
+                             "action": "pull" if pull else "push"})
+            _emit({"mode": "plan", "plan": plan}, as_json,
+                  ["plan only; re-run with --execute to sync"])
+            return
+        integ = {}
+        if github_repo:
+            integ["github_repo"] = github_repo
+        if os.environ.get("GITHUB_TOKEN"):
+            integ["github_token"] = os.environ["GITHUB_TOKEN"]
+        if jira_base:
+            integ["jira_base"] = jira_base
+        integ["jira_project"] = jira_project
+        if os.environ.get("JIRA_TOKEN"):
+            integ["jira_token"] = os.environ["JIRA_TOKEN"]
+        syncer = TrackerSync(database, program_id,
+                             {"integrations": integ})
+        out = syncer.sync(list(finding_ids), system=system,
+                          push=not pull)
+        _emit(out, as_json, [f"pushed={out['pushed']} "
+                             f"pulled={out['pulled']} "
+                             f"errors={out['errors']}"])
+    finally:
+        database.close()
+
+
+@research.command("archival")
+@click.option("--program", "program_id", type=int, default=None,
+              help="scope to one program (default: instance-wide)")
+@click.option("--strip-days", type=int, default=30,
+              help="blank heavy crawl payloads older than this")
+@click.option("--purge-days", type=int, default=180,
+              help="delete crawl rows older than this")
+@click.option("--execute", is_flag=True,
+              help="apply changes (default: plan only)")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_archival(program_id: int, strip_days: int, purge_days: int,
+                      execute: bool, db: str, as_json: bool) -> None:
+    """Crawl-data archival maintenance (plan by default)."""
+    from ..platform.ops.archival import CrawlArchival
+
+    database = _database(db)
+    try:
+        engine = CrawlArchival(database, program_id)
+        out = engine.run(strip_days=strip_days, purge_days=purge_days,
+                         execute=execute)
+        _emit(out, as_json,
+              [f"strip_rows={out['strip_rows']} "
+               f"purge_urls={out['purge_urls']} "
+               f"purge_params={out['purge_params']} "
+               f"purge_forms={out['purge_forms']}",
+               "plan only; re-run with --execute to apply"
+               if not execute else "archival applied"])
+    finally:
+        database.close()
+
+
+@research.command("distributed")
+@click.option("--queue", default="default")
+@click.option("--lease-seconds", type=int, default=300)
+@click.option("--execute", is_flag=True,
+              help="run the reclaim/execution loop (default: plan only)")
+@click.option("--reclaim-only", is_flag=True,
+              help="with --execute, only reclaim stale leases")
+@click.option("--echo-handler", is_flag=True,
+              help="serve queued tasks with the echo handler")
+@click.option("--handler", "handler_names", multiple=True,
+              help="task name(s) the echo handler serves")
+@click.option("--allow-sqlite", is_flag=True,
+              help="allow non-Postgres databases (single-node only)")
+@click.option("--max-tasks", type=int, default=100)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_distributed(queue: str, lease_seconds: int, execute: bool,
+                         reclaim_only: bool, echo_handler: bool,
+                         handler_names: tuple, allow_sqlite: bool,
+                         max_tasks: int, db: str, as_json: bool) -> None:
+    """Distributed task queue: lease reclaim and opt-in execution.
+
+    Execution requires PostgreSQL (safe cross-process claiming);
+    pass --allow-sqlite only for single-node local runs."""
+    from ..platform.infra.distributed_runner import DistributedRunner
+
+    database = _database(db)
+    try:
+        if not execute:
+            stale = database.reclaim_stale_tasks(
+                lease_seconds, queue, dry_run=True)
+            out = {"mode": "plan", "postgres": database.is_postgres(),
+                   "queue": queue, "lease_seconds": lease_seconds,
+                   "stale_leases": stale,
+                   "task_stats": database.task_stats()}
+            _emit(out, as_json,
+                  [f"stale leases: {stale}",
+                   "re-run with --execute to reclaim/execute"])
+            return
+        runner = DistributedRunner(
+            database, queue=queue, lease_seconds=lease_seconds,
+            require_postgres=not allow_sqlite)
+        if echo_handler:
+            runner.register_echo_handler(*(handler_names or ("echo",)))
+        if reclaim_only:
+            out = {"mode": "reclaim", "reclaimed": runner.reclaim_stale(),
+                   "health": runner.health()}
+        else:
+            out = {"mode": "execute",
+                   "ran": runner.run_until_empty(max_tasks),
+                   "health": runner.health()}
+        _emit(out, as_json)
+    finally:
+        database.close()
+
 
 @findings.command("explain")
 @click.argument("finding_id", type=int)

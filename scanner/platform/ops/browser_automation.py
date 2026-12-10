@@ -99,14 +99,19 @@ class PlaywrightDriver(BrowserDriver):
     """Default driver backed by Playwright (lazy import; headless Chromium)."""
 
     def __init__(self, headless: bool = True, timeout_ms: int = 30000,
-                 slow_mo: int = 0, storage_state: dict | None = None):
+                 slow_mo: int = 0, storage_state: dict | None = None,
+                 har_path: str | None = None):
         from playwright.sync_api import sync_playwright
         self._pw = sync_playwright().start()
         self._browser = self._pw.chromium.launch(headless=headless,
-                                                 slow_mo=slow_mo)
+                                                  slow_mo=slow_mo)
         ctx_kwargs: dict = {"ignore_https_errors": True}
         if storage_state:
             ctx_kwargs["storage_state"] = storage_state
+        if har_path:
+            ctx_kwargs["record_har_path"] = har_path
+            ctx_kwargs["record_har_content"] = "embed"
+        self.har_path = har_path
         self._context = self._browser.new_context(**ctx_kwargs)
         self._page = self._context.new_page()
         self._page.set_default_timeout(timeout_ms)
@@ -148,6 +153,11 @@ class PlaywrightDriver(BrowserDriver):
 
     def close(self) -> None:
         try:
+            # Closing the context finalizes any HAR recording.
+            try:
+                self._context.close()
+            except Exception:
+                pass
             self._browser.close()
         finally:
             self._pw.stop()

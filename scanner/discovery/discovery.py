@@ -134,6 +134,146 @@ async def passive_wayback(root: str, audit, timeout: float = 20.0) -> set[str]:
     return out
 
 
+def _in_scope_url(url: str, root: str) -> bool:
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(url).hostname or "").lower()
+    return host == root or host.endswith("." + root)
+
+
+def parse_wayback_cdx(text: str, root: str) -> list[str]:
+    """Full original URLs from Wayback CDX ``output=text&fl=original`` rows."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in (text or "").splitlines():
+        url = line.strip()
+        if url.startswith(("http://", "https://")) and url not in seen \
+                and _in_scope_url(url, root):
+            seen.add(url)
+            out.append(url)
+    return out
+
+
+def parse_urlscan(data: dict, root: str) -> list[str]:
+    """URLs from a urlscan.io search response (page.url + task.url)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for result in (data or {}).get("results") or []:
+        if not isinstance(result, dict):
+            continue
+        for candidate in ((result.get("page") or {}).get("url"),
+                          (result.get("task") or {}).get("url")):
+            if candidate and str(candidate) not in seen \
+                    and _in_scope_url(str(candidate), root):
+                seen.add(str(candidate))
+                out.append(str(candidate))
+    return out
+
+
+def parse_commoncrawl(text: str, root: str) -> list[str]:
+    """URLs from Common Crawl index ``output=json`` lines."""
+    import json as _json
+
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = _json.loads(line)
+        except ValueError:
+            continue
+        url = str(row.get("url") or "")
+        if url and url not in seen and _in_scope_url(url, root):
+            seen.add(url)
+            out.append(url)
+    return out
+
+
+def hosts_from_urls(urls: list[str], root: str) -> set[str]:
+    from urllib.parse import urlsplit
+
+    hosts: set[str] = set()
+    for url in urls or []:
+        host = (urlsplit(url).hostname or "").lower()
+        if host == root or host.endswith("." + root):
+            if host != root:
+                hosts.add(host)
+    return hosts
+
+
+async def passive_wayback_urls(root: str, audit=None, timeout: float = 20.0,
+                               transport=None, limit: int = 5000) -> list[str]:
+    """Wayback CDX full URLs (paths preserved), newest crawl first."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+            resp = await client.get(
+                f"http://web.archive.org/cdx/search/cdx?url=*.{root}"
+                f"&output=text&fl=original&collapse=urlkey&limit={limit}")
+            urls = parse_wayback_cdx(resp.text, root) if resp.status_code == 200 else []
+    except Exception as exc:
+        if audit is not None:
+            audit.write("passive_wayback_urls_error", root=root, error=str(exc))
+        return []
+    if audit is not None:
+        audit.write("passive_wayback_urls", root=root, found=len(urls))
+    return urls
+
+
+async def passive_urlscan(root: str, audit=None, timeout: float = 20.0,
+                          transport=None, api_key: str = "",
+                          size: int = 1000) -> list[str]:
+    """urlscan.io public search for scans of ``root`` and its subdomains."""
+    headers = {"API-Key": api_key} if api_key else {}
+    try:
+        async with httpx.AsyncClient(timeout=timeout, transport=transport,
+                                     headers=headers) as client:
+            resp = await client.get(
+                "https://urlscan.io/api/v1/search/",
+                params={"q": f"domain:{root}", "size": size})
+            urls = parse_urlscan(resp.json(), root) if resp.status_code == 200 else []
+    except Exception as exc:
+        if audit is not None:
+            audit.write("passive_urlscan_error", root=root, error=str(exc))
+        return []
+    if audit is not None:
+        audit.write("passive_urlscan", root=root, found=len(urls))
+    return urls
+
+
+async def passive_commoncrawl(root: str, audit=None, timeout: float = 30.0,
+                              transport=None, limit: int = 5000) -> list[str]:
+    """Common Crawl latest-index URLs for ``*.root``."""
+    try:
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
+            coll = await client.get("https://index.commoncrawl.org/collinfo.json")
+            if coll.status_code != 200 or not coll.json():
+                return []
+            index_id = str(coll.json()[0].get("id") or "")
+            if not index_id:
+                return []
+            resp = await client.get(
+                f"https://index.commoncrawl.org/{index_id}-index",
+                params={"url": f"*.{root}", "output": "json", "limit": limit})
+            urls = parse_commoncrawl(resp.text, root) if resp.status_code == 200 else []
+    except Exception as exc:
+        if audit is not None:
+            audit.write("passive_commoncrawl_error", root=root, error=str(exc))
+        return []
+    if audit is not None:
+        audit.write("passive_commoncrawl", root=root, found=len(urls))
+    return urls
+
+
+async def passive_urlscan_hosts(root: str, audit, timeout: float = 20.0) -> set[str]:
+    return hosts_from_urls(await passive_urlscan(root, audit, timeout), root)
+
+
+async def passive_commoncrawl_hosts(root: str, audit, timeout: float = 30.0) -> set[str]:
+    return hosts_from_urls(await passive_commoncrawl(root, audit, timeout), root)
+
+
 def permutations(names: set[str]) -> set[str]:
     """Generate common alteration variants from known names."""
     out: set[str] = set()
@@ -218,6 +358,8 @@ async def _gather_passive(root: str, audit) -> set[str]:
         passive_rapiddns(root, audit),
         passive_bufferover(root, audit),
         passive_wayback(root, audit),
+        passive_urlscan_hosts(root, audit),
+        passive_commoncrawl_hosts(root, audit),
         return_exceptions=True,
     )
     merged: set[str] = set()

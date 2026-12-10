@@ -341,11 +341,17 @@ class RaceConditionTester:
         self.timeout = timeout
 
     async def test_endpoint(self, client: httpx.AsyncClient, endpoint: Endpoint,
-                           base_params: dict, num_requests: int = 10) -> RaceConditionResult:
+                            base_params: dict, num_requests: int = 10) -> RaceConditionResult:
+        barrier = asyncio.Barrier(num_requests) if hasattr(asyncio, "Barrier") else None
+        release_at: list[float] = []
+
         async def make_request(request_id: int):
+            if barrier is not None:
+                await barrier.wait()
+            release_at.append(time.perf_counter())
             params = base_params.copy()
             params["_race_id"] = request_id
-            start = time.time()
+            start = time.perf_counter()
             try:
                 if endpoint.method.upper() == "GET":
                     resp = await client.get(endpoint.path, params=params, timeout=self.timeout)
@@ -358,19 +364,21 @@ class RaceConditionTester:
                     "status": resp.status_code,
                     "body": resp.text[:1000],
                     "headers": dict(resp.headers),
-                    "time": time.time() - start,
+                    "time": time.perf_counter() - start,
                 }
             except Exception as e:
                 return {
                     "request_id": request_id,
                     "error": str(e),
-                    "time": time.time() - start,
+                    "time": time.perf_counter() - start,
                 }
 
         tasks = [make_request(i) for i in range(num_requests)]
         responses = await asyncio.gather(*tasks, return_exceptions=True)
 
         valid_responses = [r for r in responses if isinstance(r, dict)]
+        burst_window_ms = ((max(release_at) - min(release_at)) * 1000.0
+                           if len(release_at) > 1 else 0.0)
 
         state_changes = self._detect_state_changes(valid_responses)
         vulnerability_found = len(state_changes) > 0
@@ -382,7 +390,10 @@ class RaceConditionTester:
             responses=valid_responses,
             state_changes=state_changes,
             vulnerability_found=vulnerability_found,
-            evidence={"total_requests": num_requests, "successful": len(valid_responses)},
+            evidence={"total_requests": num_requests,
+                      "successful": len(valid_responses),
+                      "burst_window_ms": round(burst_window_ms, 3),
+                      "synchronized": barrier is not None},
         )
 
     def _detect_state_changes(self, responses: list[dict]) -> list[dict]:

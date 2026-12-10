@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -419,7 +420,13 @@ class BusinessLogicEngine:
                          **id_headers},
                 limits=httpx.Limits(max_connections=max(2, n),
                                     max_keepalive_connections=max(2, n))) as client:
+            barrier = _asyncio.Barrier(n) if hasattr(_asyncio, "Barrier") else None
+            starts: list[float] = []
+
             async def _one(i: int) -> int:
+                if barrier is not None:
+                    await barrier.wait()
+                starts.append(time.perf_counter())
                 try:
                     r = await client.post(url, json=payload or {})
                     return r.status_code
@@ -427,6 +434,8 @@ class BusinessLogicEngine:
                     return 0
 
             statuses = await _asyncio.gather(*[_one(i) for i in range(n)])
+            burst_window_ms = ((max(starts) - min(starts)) * 1000.0
+                               if len(starts) > 1 else 0.0)
             readback_count = None
             if readback:
                 rb = await client.get(str(readback.get("url") or url))
@@ -440,8 +449,10 @@ class BusinessLogicEngine:
                   else "clear",
                   "successes": successes, "statuses": list(statuses),
                   "readback_count": readback_count,
-                  "evidence": {"url": url, "payload": payload, "n": n,
-                               "identity": identity_name}}
+                   "evidence": {"url": url, "payload": payload, "n": n,
+                                "identity": identity_name,
+                                "burst_window_ms": round(burst_window_ms, 3),
+                                "synchronized": barrier is not None}}
         if result["status"] == "candidate":
             result.update(self._record_candidate(
                 "race-condition", url,

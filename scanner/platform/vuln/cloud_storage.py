@@ -5,6 +5,13 @@ derive candidate storage/cloud endpoints, then performs read-only, scope- and
 egress-guarded checks for public listing / ACL / CORS misconfig. No credential
 use, no writes. A candidate is only recorded with differential evidence plus a
 negative control.
+
+Provider-specific unauthenticated listing probes (AWS S3, Azure Blob, GCS) are
+derived from candidate URLs; configured bucket names (``cloud.bucket_names``)
+also become candidates. Stored JS secrets are inspected for cloud-credential
+presence only — values are hashed at rest and are never used. Sensitive-file
+paths (``.git/``, ``.env``, backups) are covered by the scanner.security packs
+and are intentionally not duplicated here.
 """
 
 from __future__ import annotations
@@ -45,6 +52,160 @@ LISTING_MARKERS = (
 
 def _sha(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()
+
+
+_AWS_VHOST_RE = re.compile(
+    r"^(?P<bucket>[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9])\.s3"
+    r"(?:[.\-](?P<region>[a-z]{2}-[a-z]+-\d))?\.amazonaws\.com$", re.IGNORECASE)
+_AWS_PATH_RE = re.compile(
+    r"^s3(?:[.\-](?P<region>[a-z]{2}-[a-z]+-\d))?\.amazonaws\.com$",
+    re.IGNORECASE)
+_AZURE_RE = re.compile(
+    r"^(?P<account>[a-z0-9]{3,24})\.blob\.core\.windows\.net$", re.IGNORECASE)
+_GCS_HOSTS = ("storage.googleapis.com", "storage.cloud.google.com")
+
+# JS-secret kinds that imply cloud credential material in client code.
+# Values are hashed at rest; presence/format is reported, never used.
+_CLOUD_CRED_KEYWORDS = (
+    ("aws", ("aws",)), ("azure", ("azure",)),
+    ("gcp", ("gcp", "google", "firebase")),
+)
+_CRED_MARKERS = ("key", "secret", "token", "credential",
+                "service_account", "connection")
+
+
+def parse_storage_url(url: str) -> dict | None:
+    """Parse a storage URL into provider + bucket/account/container parts."""
+    try:
+        parts = urlsplit(str(url or ""))
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    segs = [s for s in (parts.path or "").split("/") if s]
+    m = _AWS_VHOST_RE.match(host)
+    if m:
+        return {"provider": "aws", "bucket": m.group("bucket").lower(),
+                "region": (m.group("region") or "us-east-1").lower(),
+                "prefix": "/".join(segs)}
+    m = _AWS_PATH_RE.match(host)
+    if m and segs:
+        return {"provider": "aws", "bucket": segs[0].lower(),
+                "region": (m.group("region") or "us-east-1").lower(),
+                "prefix": "/".join(segs[1:])}
+    m = _AZURE_RE.match(host)
+    if m:
+        return {"provider": "azure", "account": m.group("account").lower(),
+                "container": segs[0] if segs else "",
+                "prefix": "/".join(segs[1:])}
+    if host in _GCS_HOSTS and segs:
+        return {"provider": "gcs", "bucket": segs[0],
+                "prefix": "/".join(segs[1:])}
+    return None
+
+
+def probe_urls(parsed: dict) -> list[dict]:
+    """Canonical unauthenticated listing probes for a parsed storage URL."""
+    provider = parsed.get("provider")
+    prefix = parsed.get("prefix") or ""
+    if provider == "aws":
+        bucket, region = parsed["bucket"], parsed.get("region") or "us-east-1"
+        v2 = f"https://{bucket}.s3.{region}.amazonaws.com/?list-type=2"
+        if prefix:
+            v2 += f"&prefix={prefix}"
+        return [
+            {"provider": "aws", "kind": "s3_list_v2", "url": v2},
+            {"provider": "aws", "kind": "s3_list_path",
+             "url": f"https://s3.{region}.amazonaws.com/{bucket}"},
+        ]
+    if provider == "azure":
+        if not parsed.get("container"):
+            return []
+        return [{"provider": "azure", "kind": "blob_list",
+                 "url": (f"https://{parsed['account']}.blob.core.windows.net/"
+                         f"{parsed['container']}?restype=container&comp=list")}]
+    if provider == "gcs":
+        bucket = parsed["bucket"]
+        return [
+            {"provider": "gcs", "kind": "gcs_xml_list",
+             "url": f"https://storage.googleapis.com/{bucket}"},
+            {"provider": "gcs", "kind": "gcs_json_list",
+             "url": f"https://storage.googleapis.com/storage/v1/b/{bucket}/o"},
+        ]
+    return []
+
+
+def classify_probe(status: int | None, body: str) -> str:
+    """Classify one unauthenticated listing-probe response."""
+    text = (body or "").lower()
+    if "<listbucketresult" in text:
+        return "public_listing" if ("<contents>" in text or "<key>" in text) \
+            else "public_empty_listing"
+    if "<enumerationresults" in text:
+        return "public_listing" if ("<blob>" in text or "<blobs>" in text) \
+            else "public_empty_listing"
+    if status == 200:
+        try:
+            data = json.loads(body or "")
+        except (ValueError, TypeError):
+            data = None
+        if isinstance(data, dict):
+            if isinstance(data.get("items"), list):
+                return "public_listing"
+            if data.get("kind") == "storage#objects":
+                return "public_empty_listing"
+        return "unknown_200"
+    if "nosuchbucket" in text or "containerdoesnotexist" in text \
+            or "does not exist" in text:
+        return "not_found"
+    if status == 403:
+        return "exists_private"
+    if status == 404:
+        return "not_found"
+    return "unknown"
+
+
+def candidate_from_bucket_spec(spec) -> dict | None:
+    """Build a candidate from a config bucket spec.
+
+    Accepts a full URL, ``aws:<bucket>[:<region>]``,
+    ``azure:<account>/<container>``, ``gcs:<bucket>``, or a dict with
+    ``provider`` plus ``bucket``/``account``/``container``/``region``.
+    """
+    if isinstance(spec, dict):
+        provider = str(spec.get("provider") or "").lower()
+        if provider == "aws" and spec.get("bucket"):
+            region = str(spec.get("region") or "us-east-1")
+            return {"url": f"https://{spec['bucket']}.s3.{region}.amazonaws.com/",
+                    "source": "config_bucket"}
+        if provider == "azure" and spec.get("account") and spec.get("container"):
+            return {"url": (f"https://{spec['account']}.blob.core.windows.net/"
+                            f"{spec['container']}"),
+                    "source": "config_bucket"}
+        if provider == "gcs" and spec.get("bucket"):
+            return {"url": f"https://storage.googleapis.com/{spec['bucket']}",
+                    "source": "config_bucket"}
+        return None
+    text = str(spec or "").strip()
+    if not text:
+        return None
+    if text.startswith(("http://", "https://")):
+        return {"url": text, "source": "config_bucket"}
+    head, _, rest = text.partition(":")
+    head = head.lower()
+    if head == "aws" and rest:
+        bucket, _, region = rest.partition(":")
+        return {"url": f"https://{bucket}.s3.{region or 'us-east-1'}.amazonaws.com/",
+                "source": "config_bucket"}
+    if head == "azure" and rest:
+        account, _, container = rest.partition("/")
+        if account and container:
+            return {"url": (f"https://{account}.blob.core.windows.net/{container}"),
+                    "source": "config_bucket"}
+        return None
+    if head == "gcs" and rest:
+        return {"url": f"https://storage.googleapis.com/{rest}",
+                "source": "config_bucket"}
+    return None
 
 
 @dataclass
@@ -115,7 +276,43 @@ class CloudStorageEngine:
         for intel in self.db.list_intel(self.program_id, limit=limit * 2):
             url = str(intel.get("asset_value") or "")
             _add(url, f"intel:{intel.get('kind') or 'asset'}")
+        for spec in self._conf("bucket_names", []) or []:
+            cand = candidate_from_bucket_spec(spec)
+            if cand:
+                _add(cand["url"], cand["source"])
         return list(seen.values())[:limit]
+
+    # -- leaked cloud credentials (presence only, values never used) -------
+    def leaked_credential_report(self, limit: int = 200) -> list[dict]:
+        """Report cloud-credential kinds observed in stored JS secrets.
+
+        Secret values are hashed at rest; this only surfaces kind/source
+        provenance so the material can be rotated. Credentials are never
+        replayed against any cloud API.
+        """
+        out: dict[tuple, dict] = {}
+        for sec in self.db.list_js_secrets(self.program_id, limit=limit):
+            kind = str(sec.get("kind") or "").lower()
+            provider = next((name for name, words in _CLOUD_CRED_KEYWORDS
+                             if any(w in kind for w in words)), None)
+            if not provider or not any(m in kind for m in _CRED_MARKERS):
+                continue
+            evidence = sec.get("evidence") or {}
+            source_url = ""
+            if isinstance(evidence, dict):
+                source_url = str(evidence.get("url")
+                                 or evidence.get("source_url") or "")
+            key = (kind, str(sec.get("js_file_id") or ""), source_url)
+            if key in out:
+                continue
+            severity = 90 if any(w in kind for w in
+                                 ("secret", "service_account", "connection")) else 70
+            out[key] = {"kind": kind, "provider": provider,
+                        "js_file_id": sec.get("js_file_id"),
+                        "source_url": source_url,
+                        "confidence": sec.get("confidence"),
+                        "priority": severity}
+        return list(out.values())
 
     # -- checks ------------------------------------------------------------
     async def _get(self, client: httpx.AsyncClient, url: str) -> dict:
@@ -149,6 +346,7 @@ class CloudStorageEngine:
             base = await self._get(client, url)
             # Negative control: a random path must not be publicly listable.
             control = await self._get(client, url.rstrip("/") + "/__nonexistent__")
+            probes = await self._run_probes(client, url)
         listing = self._is_listing(base)
         control_listing = self._is_listing(control)
         differential = listing and not control_listing
@@ -158,17 +356,40 @@ class CloudStorageEngine:
             exposure = "public_listing"
         elif cors == "*":
             exposure = "wildcard_cors"
+        if any(p["classification"].startswith("public_") for p in probes):
+            exposure = "public_listing"
+            differential = True
         return {
             "url": url, "source": candidate.get("source"),
             "status": "exposed" if exposure else "clear",
             "exposure": exposure, "differential": differential,
             "negative_control": not control_listing,
             "base_status": base.get("status"), "cors": cors,
+            "probes": probes,
             "evidence": {"request": {"method": "GET", "url": url},
                          "response": {"status": base.get("status"),
                                       "headers": base.get("headers"),
                                       "body": base.get("body", "")[:2048]}},
         }
+
+    async def _run_probes(self, client: httpx.AsyncClient, url: str) -> list[dict]:
+        parsed = parse_storage_url(url)
+        if not parsed:
+            return []
+        results = []
+        for probe in probe_urls(parsed):
+            try:
+                self._guard(probe["url"])
+            except ScopeError as exc:
+                results.append({**probe, "status": None,
+                                "classification": "needs_manual",
+                                "reason": str(exc)})
+                continue
+            got = await self._get(client, probe["url"])
+            results.append({**probe, "status": got.get("status"),
+                            "classification": classify_probe(
+                                got.get("status"), got.get("body", ""))})
+        return results
 
     async def run(self, limit: int = 100, record: bool = True) -> dict:
         candidates = self.discover(limit)
@@ -200,8 +421,24 @@ class CloudStorageEngine:
                                  _sha(ev_path.read_text(encoding="utf-8")), self.program_id)
             result["candidate_id"] = cid
             result["finding_id"] = fid
+        leaked = self.leaked_credential_report()
+        recommendations = 0
+        if record:
+            for entry in leaked:
+                self.db.add_recommendation(
+                    self.program_id, "cloud_credential",
+                    f"{entry['provider']}:{entry['kind']}",
+                    "Rotate and remove cloud credential material observed in "
+                    "client-side JavaScript; treat it as compromised.",
+                    rationale=(f"kind={entry['kind']} "
+                               f"source={entry['source_url'] or 'unknown'} "
+                               f"js_file_id={entry['js_file_id']}"),
+                    priority=entry["priority"])
+                recommendations += 1
         summary = {"candidates": len(candidates), "tested": tested,
-                   "exposures": len(exposures), "results": exposures}
+                   "exposures": len(exposures), "results": exposures,
+                   "leaked_credentials": leaked,
+                   "credential_recommendations": recommendations}
         with __import__("contextlib").suppress(Exception):
             AuditLog(self._report_dir() / "audit.jsonl").write(
                 "cloud_storage_run", program_id=self.program_id,

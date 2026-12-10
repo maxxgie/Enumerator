@@ -1747,6 +1747,24 @@ class JsLibrary(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class JsDomFinding(Base):
+    __tablename__ = "js_dom_findings"
+    __table_args__ = (
+        Index("ix_jsdom_program", "program_id", "js_file_id"),
+        UniqueConstraint("js_file_id", "type", "name", "line",
+                         name="uq_jsdom_file_type_name_line"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    js_file_id: Mapped[int] = mapped_column(ForeignKey("js_files.id"), nullable=False)
+    type: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    vector: Mapped[str] = mapped_column(String, default="")
+    line: Mapped[int] = mapped_column(Integer, default=0)
+    evidence: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class ApiEndpoint(Base):
     __tablename__ = "api_endpoints"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -2778,7 +2796,7 @@ class NotificationRecord(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "36"
+SCHEMA_VERSION = "37"
 
 
 class Database:
@@ -6095,6 +6113,9 @@ class Database:
             s.execute(delete(JsLibrary).where(
                 JsLibrary.program_id == program_id,
                 JsLibrary.js_file_id == js_file_id))
+            s.execute(delete(JsDomFinding).where(
+                JsDomFinding.program_id == program_id,
+                JsDomFinding.js_file_id == js_file_id))
             s.commit()
 
     def list_js_files(self, program_id: int, limit: int = 500, offset: int = 0) -> list[dict]:
@@ -6218,6 +6239,45 @@ class Database:
             return [{"id": r.id, "program_id": r.program_id,
                      "js_file_id": r.js_file_id, "name": r.name,
                      "version": r.version, "source": r.source,
+                     "evidence": json.loads(r.evidence or "{}"),
+                     "created_at": r.created_at} for r in rows]
+
+    def record_js_dom_finding(self, program_id: int, js_file_id: int,
+                              type: str, name: str, vector: str = "",
+                              line: int = 0,
+                              evidence: dict | None = None) -> int:
+        with self.session() as s:
+            row = s.execute(select(JsDomFinding).where(
+                JsDomFinding.js_file_id == js_file_id,
+                JsDomFinding.type == type,
+                JsDomFinding.name == name,
+                JsDomFinding.line == int(line or 0))).scalar_one_or_none()
+            if row is None:
+                row = JsDomFinding(program_id=program_id, js_file_id=js_file_id,
+                                   type=type, name=name,
+                                   line=int(line or 0))
+                s.add(row)
+            row.vector = vector or ""
+            row.evidence = json.dumps(evidence or {}, default=str)[:20000]
+            s.commit()
+            return row.id
+
+    def list_js_dom_findings(self, program_id: int,
+                             js_file_id: int | None = None,
+                             type: str | None = None,
+                             limit: int = 1000) -> list[dict]:
+        with self.session() as s:
+            stmt = select(JsDomFinding).where(
+                JsDomFinding.program_id == program_id)
+            if js_file_id is not None:
+                stmt = stmt.where(JsDomFinding.js_file_id == js_file_id)
+            if type:
+                stmt = stmt.where(JsDomFinding.type == type)
+            rows = s.execute(stmt.order_by(JsDomFinding.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id,
+                     "js_file_id": r.js_file_id, "type": r.type,
+                     "name": r.name, "vector": r.vector, "line": r.line,
                      "evidence": json.loads(r.evidence or "{}"),
                      "created_at": r.created_at} for r in rows]
 
@@ -8674,13 +8734,77 @@ class Database:
                     "payload": _json.loads(t.payload or "{}"),
                     "attempt": t.attempts, "max_attempts": t.max_attempts}
 
-    def heartbeat_task(self, task_id: int) -> None:
+    def heartbeat_task(self, task_id: int, worker: str | None = None) -> bool:
+        """Renew a running task's lease. With ``worker`` given, only the
+        current lease owner may renew; returns False otherwise."""
         with self.session() as s:
             t = s.get(Task, task_id)
-            if t and t.status == "running":
-                t.heartbeat_at = _now()
-                t.updated_at = t.heartbeat_at
-                s.commit()
+            if not t or t.status != "running":
+                return False
+            if worker is not None and t.worker != worker:
+                return False
+            t.heartbeat_at = _now()
+            t.updated_at = t.heartbeat_at
+            s.commit()
+            return True
+
+    def reclaim_stale_tasks(self, lease_seconds: int = 300,
+                            queue: str | None = None,
+                            dry_run: bool = False) -> int:
+        """Requeue (or dead-letter) running tasks whose lease expired.
+
+        A task is stale when its last heartbeat is older than
+        ``lease_seconds``. Tasks with attempts remaining return to the
+        queue; exhausted tasks become dead-letter. Returns the number
+        reclaimed (or that would be reclaimed with ``dry_run``)."""
+        from datetime import UTC, datetime, timedelta
+
+        def _parse(ts):
+            try:
+                return datetime.fromisoformat(ts) if ts else None
+            except ValueError:
+                return None
+
+        cutoff = (datetime.now(UTC)
+                  - timedelta(seconds=max(1, int(lease_seconds))))
+        with self.session() as s:
+            q = select(Task).where(Task.status == "running")
+            if queue:
+                q = q.where(Task.queue == queue)
+            stale = []
+            for t in s.execute(q).scalars().all():
+                hb = _parse(t.heartbeat_at or t.updated_at)
+                if hb is not None and hb.tzinfo is None:
+                    hb = hb.replace(tzinfo=UTC)
+                if hb is None or hb < cutoff:
+                    stale.append(t)
+            if dry_run:
+                return len(stale)
+            for t in stale:
+                run = s.execute(select(TaskRun).where(
+                    TaskRun.task_id == t.id,
+                    TaskRun.status == "started").order_by(
+                        TaskRun.id.desc())).scalars().first()
+                if run:
+                    run.status = "failed"
+                    run.finished_at = _now()
+                    run.error = "lease expired"
+                t.error = "lease expired"
+                t.updated_at = _now()
+                if t.attempts < t.max_attempts:
+                    t.status = "queued"
+                    t.worker = None
+                else:
+                    t.status = "dead"
+            s.commit()
+            return len(stale)
+
+    def is_postgres(self) -> bool:
+        """True when the backing engine is PostgreSQL."""
+        try:
+            return self.engine.dialect.name in ("postgresql", "postgres")
+        except Exception:
+            return False
 
     def complete_task(self, task_id: int, result: dict | None = None) -> None:
         import json as _json

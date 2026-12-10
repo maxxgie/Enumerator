@@ -16,6 +16,8 @@ import ipaddress
 import json
 import re
 import socket
+import statistics
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -41,6 +43,11 @@ SUPPORTED_CLASSES = CLI_CLASSES | {"command", "xxe"}
 INJECTION_CLASSES = ("sqli", "nosql", "command", "ssti", "ldap", "xxe",
                      "xss", "traversal")
 PAYLOAD_LEVELS = {"safe", "balanced"}
+# Payload ids whose value embeds a per-scan OOB token host; the token suffix
+# maps payload id -> DNS label suffix used in the embedded callback host.
+OOB_TOKEN_SUFFIX = {"ssrf_marker": "ssrfoob", "ssrf_proto": "ssrfoob",
+                    "cmd_oob": "cmdoob", "xxe_oob": "xxeoob"}
+TIME_PROBE_IDS = {"sqli_time", "sqli_time_pg", "sqli_time_mssql"}
 CONTEXTS = {"html", "attr", "js", "url", "unknown"}
 # Classes whose detection requires the attack payload's own syntax (not just
 # the benign marker) to appear verbatim in the response. An echoing parameter
@@ -215,6 +222,10 @@ class VulnResearchEngine:
     def _time_delay(self) -> float:
         return max(0.0, float(self._conf("time_delay", 3.0)))
 
+    def _delay_literal(self) -> str:
+        delay = self._time_delay()
+        return str(int(delay)) if delay == int(delay) else str(delay)
+
     def _time_threshold(self) -> float:
         return max(0.0, float(self._conf("time_threshold", 2.0)))
 
@@ -225,6 +236,48 @@ class VulnResearchEngine:
         if not bool(self._conf("oob_enabled", False)):
             return ""
         return str(self._conf("oob_callback", "") or "")
+
+    def _oob_host(self) -> str:
+        raw = self._oob_callback().strip()
+        if not raw:
+            return ""
+        if "://" in raw:
+            raw = urlsplit(raw).netloc
+        return raw.split("/")[0].strip()
+
+    def _oob_hit(self, token: str) -> bool:
+        """True when a configured checker/interactions record shows ``token``."""
+        root = self.cfg if isinstance(self.cfg, dict) else {}
+        sources = [root,
+                   root.get("vuln") if isinstance(root.get("vuln"), dict) else {},
+                   root.get("settings") if isinstance(root.get("settings"), dict) else {}]
+        checker = next((s.get("oob_checker") for s in sources
+                        if callable(s.get("oob_checker"))), None)
+        if checker is not None:
+            try:
+                return bool(checker(token))
+            except Exception:
+                return False
+        interactions = next((s.get("oob_interactions") for s in sources
+                             if isinstance(s.get("oob_interactions"),
+                                           (list, tuple))), None)
+        if interactions is not None:
+            return any(token in str(item) for item in interactions)
+        return False
+
+    def _timed_baseline(self, requester, method: str, location: str,
+                        body: str | None) -> dict:
+        """Baseline sampled ``time_repeats`` times; median elapsed is the oracle."""
+        samples: list[float] = []
+        baseline: dict = {}
+        for _ in range(max(1, self._time_repeats())):
+            baseline = requester(method, location, body or "", {}) or {}
+            samples.append(float(baseline.get("elapsed_ms") or 0.0))
+        baseline = dict(baseline)
+        if samples:
+            baseline["elapsed_ms"] = statistics.median(samples)
+            baseline["timing_samples"] = samples
+        return baseline
 
     def _repeat_timing(self, requester, method: str, location: str,
                        param: str | None, body: str | None, value: str,
@@ -267,9 +320,16 @@ class VulnResearchEngine:
             if level == "balanced":
                 out.append({"id": "sqli_time_zero",
                             "value": f"{marker}' AND SLEEP(0) AND '1'='1"})
+                delay = self._delay_literal()
                 out.append({"id": "sqli_time",
-                            "value": f"{marker}' AND SLEEP({self._time_delay()}) "
+                            "value": f"{marker}' AND SLEEP({delay}) "
                                      f"AND '1'='1"})
+                out.append({"id": "sqli_time_pg",
+                            "value": f"{marker}' AND pg_sleep({delay}) "
+                                     f"IS NULL AND '1'='1"})
+                out.append({"id": "sqli_time_mssql",
+                            "value": f"{marker}'; WAITFOR DELAY "
+                                     f"'0:0:{int(float(delay))}'; --"})
             return out
         if vuln_class == "ssti":
             out = [
@@ -300,15 +360,30 @@ class VulnResearchEngine:
             out = [{"id": "cmd_semicolon", "value": f";{marker};"}]
             if level == "balanced":
                 out.append({"id": "cmd_subshell", "value": f"$({marker})"})
+                oob_host = self._oob_host()
+                if oob_host:
+                    out.append({"id": "cmd_oob",
+                                "value": f";curl -s http://{marker}-cmdoob."
+                                         f"{oob_host}/;"})
             return out
         if vuln_class == "xxe":
             out = [{"id": "xxe_entity",
                     "value": f'<!DOCTYPE x [<!ENTITY xxe "{marker}">]>'
                              f"<x>&xxe;</x>"}]
+            oob_host = self._oob_host()
+            if oob_host:
+                out.append({"id": "xxe_oob",
+                            "value": f'<!DOCTYPE x [<!ENTITY xxe SYSTEM '
+                                     f'"http://{marker}-xxeoob.{oob_host}/x">]>'
+                                     f"<x>&xxe;</x>"})
             return out
         if vuln_class == "ssrf":
             collaborator = str(self._conf("collaborator_domain", "") or "")
-            host = collaborator or f"{marker}.oob.invalid"
+            oob_host = self._oob_host()
+            if oob_host:
+                host = f"{marker}-ssrfoob.{oob_host}"
+            else:
+                host = collaborator or f"{marker}.oob.invalid"
             out = [{"id": "ssrf_marker", "value": f"http://{host}/"}]
             if level == "balanced":
                 out.append({"id": "ssrf_proto",
@@ -359,19 +434,22 @@ class VulnResearchEngine:
         data = body.encode("utf-8") if body else None
         req = urllib.request.Request(url, data=data, method=method.upper(),
                                      headers=headers or {})
+        start = time.perf_counter()
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 raw = resp.read(65536)
                 return {"status": int(resp.status),
                         "headers": {k: v for k, v in resp.headers.items()},
                         "body": raw.decode("utf-8", "replace"),
-                        "body_size": len(raw)}
+                        "body_size": len(raw),
+                        "elapsed_ms": (time.perf_counter() - start) * 1000.0}
         except urllib.error.HTTPError as exc:
             raw = exc.read(65536) if exc.fp else b""
             return {"status": int(exc.code),
                     "headers": dict(exc.headers or {}),
                     "body": raw.decode("utf-8", "replace"),
-                    "body_size": len(raw)}
+                    "body_size": len(raw),
+                    "elapsed_ms": (time.perf_counter() - start) * 1000.0}
 
     def _build_request(self, base_url: str, param: str | None, method: str,
                        body: str | None, value: str,
@@ -434,7 +512,7 @@ class VulnResearchEngine:
                 triggered = bool(diff["body_changed"] or
                                  diff["length_changed"])
                 reason = "boolean_differential"
-            elif probe_id == "sqli_time":
+            elif probe_id in TIME_PROBE_IDS:
                 base_ms = float((baseline or {}).get("elapsed_ms") or 0.0)
                 probe_ms = float((probe or {}).get("elapsed_ms") or 0.0)
                 reproducible = bool((probe or {}).get("reproducible", True))
@@ -535,7 +613,11 @@ class VulnResearchEngine:
         negative = self._negative_control(vuln_class, marker)
         requester = requester or self._default_requester
         if probes is None and baseline is None:
-            baseline = requester(method, location, body or "", {})
+            if vuln_class == "sqli" and level == "balanced":
+                baseline = self._timed_baseline(requester, method, location,
+                                                body)
+            else:
+                baseline = requester(method, location, body or "", {})
         baseline = baseline or {}
         results: list[dict] = []
         probes_by_id: dict = {}
@@ -554,7 +636,7 @@ class VulnResearchEngine:
                     input_location)
                 probe = requester(method, url, new_body, headers)
                 requests_sent += 1
-                if payload["id"] == "sqli_time" and self._time_repeats() > 1:
+                if payload["id"] in TIME_PROBE_IDS and self._time_repeats() > 1:
                     probe = self._repeat_timing(
                         requester, method, location, param, body,
                         str(payload["value"]), input_location, probe)
@@ -567,6 +649,21 @@ class VulnResearchEngine:
         if vuln_class == "sqli":
             results = self._adjudicate_sqli_boolean_pair(
                 results, probes_by_id, payloads_by_id, marker)
+        oob_hits: dict[str, bool] = {}
+        if self._oob_host():
+            for r in list(results):
+                payload_id = str(r["payload"]["id"])
+                suffix = OOB_TOKEN_SUFFIX.get(payload_id)
+                if not suffix:
+                    continue
+                token = f"{marker}-{suffix}"
+                hit = self._oob_hit(token)
+                oob_hits[payload_id] = hit
+                if hit:
+                    results.append({
+                        **r, "payload_id": payload_id + "_oob_callback",
+                        "triggered": True, "reason": "oob_callback_received",
+                        "oob_token": token})
         # negative control (never counts toward max_requests budget)
         neg_probe = None
         if probes is not None:
@@ -605,6 +702,7 @@ class VulnResearchEngine:
                     self.program_id, vuln_class, location, param, method),
                 "context": ctx, "marker": marker, "payload_level": level,
                 "oob": "enabled" if self._oob_callback() else "disabled",
+                "oob_callbacks": oob_hits,
                 "baseline": _safe_response(baseline),
                 "negative_control": {"payload": negative,
                                      "result": neg_result},

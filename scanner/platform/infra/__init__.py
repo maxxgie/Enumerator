@@ -1,6 +1,7 @@
 # Grouped platform modules. Re-exports for compatibility.
 
 from .distributed import *  # noqa: F403
+from .distributed_runner import *  # noqa: F403
 from .infrastructure import *  # noqa: F403
 from .ops import *  # noqa: F403
 from .perf import *  # noqa: F403

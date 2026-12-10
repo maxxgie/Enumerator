@@ -1212,9 +1212,16 @@ def create_app(db: Database, auth, audit=None,
     @app.get("/metrics")
     def metrics():
         from fastapi.responses import PlainTextResponse
-        if telemetry is None:
-            return PlainTextResponse("# telemetry not configured\n")
-        return PlainTextResponse(telemetry.metrics_text(),
+        parts = []
+        if telemetry is not None:
+            parts.append(telemetry.metrics_text())
+        try:
+            from ..ops.prometheus_exporter import render_db_metrics
+            parts.append(render_db_metrics(db))
+        except Exception:
+            pass
+        text = "".join(parts) or "# telemetry not configured\n"
+        return PlainTextResponse(text,
                                  media_type="text/plain; version=0.0.4")
 
     @app.get("/sso/providers")

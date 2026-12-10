@@ -21,7 +21,7 @@ dependencies = [
 sso = ["signxml", "fido2"]
 redis = ["redis"]
 otel = ["opentelemetry-api", "opentelemetry-sdk"]
-dev = ["pytest", "pytest-asyncio"]
+dev = ["pytest", "pytest-asyncio", "pytest-xdist"]
 
 [project.scripts]
 takeover-scanner = "scanner.main:cli"
@@ -34,3 +34,10 @@ scanner = ["config.yaml", "wordlist.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+markers = [
+    "fast: pure/unit tests with no DB or network (seconds)",
+    "db: tests using a templated Database copy (see tests/conftest.py)",
+    "slow: long-running tests (minutes); excluded from fast runs via -m 'not slow'",
+    "network: tests requiring external network access",
+]
+# Parallel runs: python -m pytest -n auto   (pytest-xdist; DB template is per-worker)

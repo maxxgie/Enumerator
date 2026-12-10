@@ -126,6 +126,41 @@ class EvidenceStore:
                             sha256=digest, encrypted=encrypted)
         return self.db.get_evidence(evidence_id)
 
+    def add_screenshot_png(self, data: bytes, *, url: str | None = None,
+                           finding_id: int | None = None,
+                           tags: list | None = None) -> dict:
+        """Store raw PNG bytes as chained ``screenshot`` evidence."""
+        metadata = {"source": "screenshot"}
+        if url:
+            metadata["url"] = url
+        merged = list(dict.fromkeys([*(tags or []), "screenshot"]))
+        return self.add("screenshot", data=data, path="screenshot.png",
+                        tags=merged, metadata=metadata,
+                        finding_id=finding_id)
+
+    def capture_screenshot(self, url: str, *,
+                           finding_id: int | None = None,
+                           driver=None) -> dict:
+        """Screenshot ``url`` with a browser driver and chain the PNG
+        as evidence. Returns ``available: False`` with the reason
+        instead of raising when no driver is usable."""
+        own_driver = driver is None
+        try:
+            if own_driver:
+                from ..ops.browser_automation import PlaywrightDriver
+                driver = PlaywrightDriver()
+            try:
+                driver.navigate(url)
+                png = driver.screenshot()
+            finally:
+                if own_driver:
+                    driver.close()
+        except Exception as exc:
+            return {"available": False, "url": url, "reason": str(exc)}
+        row = self.add_screenshot_png(png, url=url,
+                                      finding_id=finding_id)
+        return {"available": True, "url": url, "evidence": row}
+
     def list(self, kind: str | None = None, tag: str | None = None,
              finding_id: int | None = None) -> list[dict]:
         return self.db.list_evidence_records(
@@ -151,6 +186,35 @@ class EvidenceStore:
             return out.read_bytes()
         return path.read_bytes()
 
+    def _chain_report(self) -> dict:
+        """Recompute every chain entry hash from its evidence digest.
+
+        Each entry must satisfy ``hash == sha256(evidence_id + prev_hash
+        + evidence_sha256)`` and link to the previous entry's hash.
+        Tampering with a digest, an entry hash, entry order, or a
+        deleted evidence row all surface as breaks. The chain itself
+        is global across programs (single append-only sequence)."""
+        chain = self.db.list_evidence_chain(limit=1_000_000)
+        breaks = []
+        prev = ""
+        for entry in chain:
+            row = self.db.get_evidence(entry["evidence_id"])
+            expected = (_sha(f"{entry['evidence_id']}{prev}"
+                             f"{row['sha256']}".encode())
+                        if row else None)
+            if entry["prev_hash"] != prev or expected != entry["hash"]:
+                breaks.append({
+                    "entry_id": entry["id"],
+                    "evidence_id": entry["evidence_id"],
+                    "reason": ("hash mismatch" if row
+                               else "missing evidence")})
+            prev = entry["hash"]
+        return {"ok": not breaks, "length": len(chain), "breaks": breaks}
+
+    def verify_chain(self) -> dict:
+        """Recompute the full hash chain (see ``_chain_report``)."""
+        return self._chain_report()
+
     def verify(self, evidence_id: int | None = None) -> dict:
         rows = ([self.db.get_evidence(int(evidence_id))]
                 if evidence_id is not None else self.list())
@@ -168,16 +232,10 @@ class EvidenceStore:
                             "state": "ok" if actual == row["sha256"]
                             else "mismatch",
                             "expected": row["sha256"], "actual": actual})
-        chain = self.db.list_evidence_chain()
-        chain_ok = True
-        prev = ""
-        for entry in chain:
-            if entry["prev_hash"] != prev:
-                chain_ok = False
-                break
-            prev = entry["hash"]
-        return {"evidence": results, "chain_ok": chain_ok,
-                "chain_length": len(chain)}
+        chain = self._chain_report()
+        return {"evidence": results, "chain_ok": chain["ok"],
+                "chain_length": chain["length"],
+                "chain_breaks": chain["breaks"]}
 
     def export(self, out_dir: str) -> dict:
         out = Path(out_dir)
@@ -199,12 +257,55 @@ class EvidenceStore:
                 (files_dir / rname).write_text(redacted, encoding="utf-8")
                 entry["redacted"] = f"files/{rname}"
             manifest.append(entry)
+        ids = {e["id"] for e in manifest}
+        chain = [c for c in self.db.list_evidence_chain(limit=1_000_000)
+                 if c["evidence_id"] in ids]
         bundle = {"program_id": self.program_id, "generated_at": _now(),
-                  "count": len(manifest), "evidence": manifest}
+                  "count": len(manifest), "evidence": manifest,
+                  "chain": chain,
+                  "chain_head": chain[-1]["hash"] if chain else ""}
         (out / "manifest.json").write_text(
             json.dumps(bundle, indent=2, default=str), encoding="utf-8")
         return {"out_dir": str(out), "count": len(manifest),
                 "manifest": str(out / "manifest.json")}
+
+    def verify_export(self, out_dir: str) -> dict:
+        """Verify an exported bundle offline: recompute every file
+        digest against the manifest and every chain entry hash from
+        the manifest digests. Works without database access."""
+        out = Path(out_dir)
+        manifest_path = out / "manifest.json"
+        if not manifest_path.is_file():
+            return {"ok": False, "reason": "missing manifest",
+                    "breaks": [{"reason": "missing manifest"}]}
+        bundle = json.loads(manifest_path.read_text(encoding="utf-8"))
+        breaks = []
+        digests: dict[int, str] = {}
+        for entry in bundle.get("evidence", []):
+            target = out / entry["file"]
+            if not target.is_file():
+                breaks.append({"id": entry["id"],
+                               "reason": "missing file"})
+                continue
+            digests[entry["id"]] = entry["sha256"]
+            if _sha(target.read_bytes()) != entry["sha256"]:
+                breaks.append({"id": entry["id"],
+                               "reason": "digest mismatch"})
+        prev: str | None = None
+        for chain_entry in bundle.get("chain", []):
+            if prev is not None and chain_entry["prev_hash"] != prev:
+                breaks.append({"entry_id": chain_entry["id"],
+                               "reason": "prev_hash mismatch"})
+            digest = digests.get(chain_entry["evidence_id"])
+            expected = (_sha(f"{chain_entry['evidence_id']}"
+                             f"{chain_entry['prev_hash']}{digest}".encode())
+                        if digest else None)
+            if expected != chain_entry["hash"]:
+                breaks.append({"entry_id": chain_entry["id"],
+                               "reason": "chain hash mismatch"})
+            prev = chain_entry["hash"]
+        return {"ok": not breaks, "breaks": breaks,
+                "count": len(bundle.get("evidence", []))}
 
 
 __all__ = ["TEXT_KINDS", "EvidenceStore", "redact"]

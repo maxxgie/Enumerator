@@ -383,7 +383,7 @@ def detect_postmessage_patterns(js_code: str) -> list[dict]:
     findings = []
 
     patterns = [
-        (r'addEventListener\s*\(\s*[\'"]message[\'"]', 'message listener', PostMessageVector.MESSAGE_EVENT),
+        (r'addEventListener\s*\(\s*[\'"]message[\'"]', 'message listener', PostMessageVector.MESSAGE_TAMPERING),
         (r'postMessage\s*\(', 'postMessage call', PostMessageVector.ORIGIN_VALIDATION),
         (r'event\.origin', 'origin check', PostMessageVector.ORIGIN_VALIDATION),
         (r'event\.source', 'source check', PostMessageVector.ORIGIN_VALIDATION),

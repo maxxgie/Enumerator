@@ -1,3 +1,4 @@
+from .bridge import MonitoringBridge, finding_to_monitor_dict
 from .engine import (
     DeltaReporter,
     FindingDelta,
@@ -20,7 +21,9 @@ __all__ = [
     "FindingDelta",
     "FindingRegressionModel",
     "FindingRegressionTracker",
+    "MonitoringBridge",
     "MonitoringEngine",
+    "finding_to_monitor_dict",
     "NotificationConfig",
     "NotificationEngine",
     "NotificationRecordModel",

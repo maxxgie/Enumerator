@@ -1800,6 +1800,20 @@ def js_secrets(program_id: int, kind: str | None, limit: int, db: str) -> None:
     database.close()
 
 
+@js.command("dom")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--type", "type_", default=None,
+              help="source, sink, or flow (wired source->sink)")
+@click.option("--limit", default=1000, show_default=True)
+@click.option("--db", default="scanner.db")
+def js_dom(program_id: int, type_: str | None, limit: int, db: str) -> None:
+    """List DOM-XSS sources, sinks, and wired flows found in stored JS."""
+    database = Database(db)
+    rows = database.list_js_dom_findings(program_id, type=type_, limit=limit)
+    console.print(json.dumps(rows, indent=2, default=str))
+    database.close()
+
+
 @click.group()
 def api() -> None:
     """API specification import, discovery, and security testing."""

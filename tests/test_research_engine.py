@@ -40,8 +40,10 @@ from scanner.platform.vuln.response_analysis import (
 
 def _db(tmp: str | None = None):
     os.environ["SCANNER_ENCRYPTION_KEY"] = "test-key"
+    from conftest import make_database
+
     path = (tmp or tempfile.mkdtemp()) + "/research.db"
-    db = Database(path)
+    db = make_database(path)
     pid = db.create_program("p")
     db.add_scope_rule(pid, "allow", "domain", "example.com")
     return db, pid
@@ -61,7 +63,7 @@ def _hyp_map(profile):
 # --------------------------------------------------------------------------
 
 def test_schema_version_36():
-    assert SCHEMA_VERSION == "36"
+    assert SCHEMA_VERSION == "37"
 
 
 def test_profile_hypothesis_mutation_persistence_roundtrip():

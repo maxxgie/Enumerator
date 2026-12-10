@@ -660,6 +660,227 @@ async def research(ctx: WorkflowContext) -> dict:
             "by_risk": out.get("by_risk", {})}
 
 
+async def role_matrix(ctx: WorkflowContext) -> dict:
+    """Authenticated role-matrix differential tests.
+
+    Builds endpoint specs from stored profiles and saved AuthProfile
+    identities. Sends no requests unless the run config sets
+    ``authorized``; otherwise returns the plan (endpoints x identities).
+    """
+    from ..platform.vuln import RoleMatrixEngine
+    engine = RoleMatrixEngine.for_program(ctx.db, ctx.program_id,
+                                          ctx.cfg_dict)
+    specs = engine.specs_from_profiles()
+    plan = engine.plan(specs)
+    if not ctx.cfg_dict.get("authorized"):
+        return {"skipped": True, "reason": "not authorized",
+                "plan": plan}
+    scan_id = ctx.cfg_dict.get("scan_id")
+    if scan_id:
+        engine.scan_id = int(scan_id)
+    out = engine.run_matrix(specs)
+    return {"tested": out["tested"], "issues": len(out["issues"]),
+            "by_kind": out["by_kind"], "plan": plan}
+
+
+async def planner_execute(ctx: WorkflowContext) -> dict:
+    """Execute TestPlanner steps through the existing engines.
+
+    Skipped unless the run config sets ``planner_execute``. Steps marked
+    ``authorized_required`` additionally need ``authorized`` in config;
+    executor-level state-changing gates still apply. Manual and
+    security-module steps are reported, not run.
+    """
+    from ..platform.vuln import PlannerExecutor
+
+    if not ctx.cfg_dict.get("planner_execute"):
+        return {"skipped": True,
+                "reason": "planner_execute not set in config"}
+    executor = PlannerExecutor.for_program(ctx.db, ctx.program_id,
+                                           ctx.cfg_dict)
+    limit = int(ctx.cfg_dict.get("planner_limit") or 20)
+    plans = executor.plans_for_program(limit=limit)
+    results = await executor.execute_plans(
+        plans, authorized=bool(ctx.cfg_dict.get("authorized")),
+        max_steps=ctx.cfg_dict.get("planner_max_steps"))
+    return {"plans": len(results),
+            "executed": sum(r["executed"] for r in results),
+            "blocked": sum(r["blocked"] for r in results),
+            "skipped": sum(r["skipped"] for r in results),
+            "errors": sum(r["errors"] for r in results),
+            "results": results}
+
+
+async def browser_crawl(ctx: WorkflowContext) -> dict:
+    """Browser-driven crawl with HAR capture feeding API testing.
+
+    Navigates ``seed_urls`` from the run config in a real browser and
+    ingests every same-host request as an endpoint. Skipped unless
+    authorized (sends real browser traffic).
+    """
+    from ..platform.ops.browser_crawl import BrowserCrawlEngine
+
+    seeds = list(ctx.cfg_dict.get("seed_urls") or [])
+    if not seeds:
+        return {"skipped": True, "reason": "no seed_urls configured"}
+    if not ctx.cfg_dict.get("authorized"):
+        return {"skipped": True, "reason": "not authorized",
+                "seeds": len(seeds)}
+    engine = BrowserCrawlEngine.for_program(ctx.db, ctx.program_id,
+                                            ctx.cfg_dict)
+    return engine.crawl(seeds, max_pages=int(
+        ctx.cfg_dict.get("browser_max_pages") or 25))
+
+
+async def api_drift(ctx: WorkflowContext) -> dict:
+    """Declared OpenAPI spec vs observed endpoint/parameter drift (offline)."""
+    from ..platform.vuln.api_drift import ApiDriftEngine
+
+    out = ApiDriftEngine.for_program(ctx.db, ctx.program_id).report(
+        record=bool(ctx.cfg_dict.get("api_drift_record")))
+    return {"counts": out["counts"], "declared": out["declared"],
+            "observed": out["observed"]}
+
+
+async def passive(ctx: WorkflowContext) -> dict:
+    """Collect archived URLs (Wayback/urlscan/Common Crawl) for configured
+    roots and persist them as observed endpoints. Contacts archive services
+    only; never the target."""
+    from ..platform.intel.passive_sources import PassiveSourceEngine
+
+    roots = list(ctx.cfg_dict.get("passive_roots") or [])
+    if not roots:
+        return {"skipped": True, "reason": "no passive_roots configured"}
+    engine = PassiveSourceEngine.for_program(ctx.db, ctx.program_id,
+                                             ctx.cfg_dict)
+    sources = tuple(ctx.cfg_dict.get("passive_sources")
+                    or ("wayback", "urlscan", "commoncrawl"))
+    results = {}
+    for root in roots:
+        results[str(root)] = await engine.collect_async(str(root),
+                                                        sources=sources)
+    return {"roots": results,
+            "stored": sum(r.get("stored", 0) for r in results.values())}
+
+
+async def cloud_storage(ctx: WorkflowContext) -> dict:
+    """Probe discovered/configured storage for unauthenticated public
+    listing (AWS/Azure/GCS) and report cloud-credential presence in JS.
+    Read-only GET probes, scope/egress guarded; skipped unless
+    ``cloud_storage_enabled`` is set in config."""
+    from ..platform.vuln.cloud_storage import CloudStorageEngine
+
+    if not ctx.cfg_dict.get("cloud_storage_enabled"):
+        return {"skipped": True,
+                "reason": "cloud_storage_enabled not set in config"}
+    engine = CloudStorageEngine.for_program(ctx.db, ctx.program_id,
+                                            ctx.cfg_dict)
+    out = await engine.run(record=True)
+    return {"candidates": out["candidates"], "tested": out["tested"],
+            "exposures": out["exposures"],
+            "leaked_credentials": len(out["leaked_credentials"])}
+
+
+async def monitoring(ctx: WorkflowContext) -> dict:
+    """Run-over-run finding delta over stored scans; refresh hypotheses for
+    endpoints with new/changed findings and record regressions. DB-only."""
+    from ..platform.monitoring.bridge import MonitoringBridge
+
+    bridge = MonitoringBridge.for_program(ctx.db, ctx.program_id, ctx.cfg_dict)
+    out = bridge.apply(record=True)
+    if not out.get("available"):
+        return {"skipped": True, "reason": out.get("reason")}
+    return {"scan_id": out["scan_id"],
+            "previous_scan_id": out["previous_scan_id"],
+            "summary": out["summary"], "regressions": out["regressions"],
+            "recommendations": out["recommendations"],
+            "refreshed": out["refreshed"]}
+
+
+async def distributed(ctx: WorkflowContext) -> dict:
+    """Reclaim expired task leases and report queue/worker health.
+    DB-only maintenance; task execution runs via DistributedRunner
+    (Postgres required) — see the `research distributed` CLI."""
+    lease = int(ctx.cfg_dict.get("distributed_lease_seconds") or 300)
+    queue = ctx.cfg_dict.get("distributed_queue") or None
+    reclaimed = 0
+    if ctx.cfg_dict.get("distributed_reclaim", True):
+        reclaimed = ctx.db.reclaim_stale_tasks(lease, queue)
+    return {"postgres": ctx.db.is_postgres(),
+            "lease_seconds": lease,
+            "reclaimed": reclaimed,
+            "task_stats": ctx.db.task_stats(),
+            "workers": ctx.db.list_workers()}
+
+
+async def archival(ctx: WorkflowContext) -> dict:
+    """Crawl-data archival maintenance: strip heavy payloads from aged
+    crawl rows and purge very old ones. Dry-run unless
+    ``archival_execute`` is set in config."""
+    from ..platform.ops.archival import CrawlArchival
+
+    engine = CrawlArchival(ctx.db)
+    out = engine.run(
+        strip_days=int(ctx.cfg_dict.get("archival_strip_days") or 30),
+        purge_days=int(ctx.cfg_dict.get("archival_purge_days") or 180),
+        execute=bool(ctx.cfg_dict.get("archival_execute")))
+    return out
+
+
+async def diff_report(ctx: WorkflowContext) -> dict:
+    """Render the run-over-run finding diff (new/resolved/changed/
+    regressions) for the latest scans. DB-only, read-only."""
+    from ..platform.vuln import DiffReportEngine
+
+    engine = DiffReportEngine.for_program(ctx.db, ctx.program_id,
+                                          ctx.cfg_dict)
+    report = engine.report()
+    if not report.get("available"):
+        return {"skipped": True, "reason": report.get("reason")}
+    return {"scan_id": report["scan_id"],
+            "previous_scan_id": report["previous_scan_id"],
+            "summary": report["summary"],
+            "new": len(report["new"]),
+            "resolved": len(report["resolved"]),
+            "changed": len(report["changed"]),
+            "regressions": len(report["regressions"]),
+            "unchanged_count": report["unchanged_count"],
+            "markdown": report["markdown"]}
+
+
+async def sla(ctx: WorkflowContext) -> dict:
+    """SLA aging: severity-policy due dates (opt-in), state refresh,
+    and breach recommendations. DB-only."""
+    from ..platform.vuln import SlaAgingEngine
+
+    engine = SlaAgingEngine.for_program(ctx.db, ctx.program_id,
+                                        ctx.cfg_dict)
+    out = engine.apply(
+        record=bool(ctx.cfg_dict.get("sla_record", True)),
+        assign_due=bool(ctx.cfg_dict.get("sla_assign_due_dates")))
+    report = out["report"]
+    return {"assigned_due": len(out["assigned_due"]),
+            "sla_state_changes": out["sla_state_changes"],
+            "recommendations": out["recommendations"],
+            "totals": report["totals"],
+            "breached": len(report["breached"]),
+            "escalate_candidates": len(report["escalate_candidates"])}
+
+
+async def revalidate(ctx: WorkflowContext) -> dict:
+    """Batch re-validation of stored findings with verdict-drift
+    detection; writes learning outcomes and drift recommendations.
+    DB-only, no target contact."""
+    from ..platform.vuln import CalibrationEngine
+
+    engine = CalibrationEngine.for_program(ctx.db, ctx.program_id,
+                                           ctx.cfg_dict)
+    out = engine.revalidate_program(
+        limit=int(ctx.cfg_dict.get("revalidate_limit") or 500), record=True)
+    return {"checked": out["checked"], "verdicts": out["verdicts"],
+            "changed": len(out["changed"])}
+
+
 MODULES = [
     ModuleSpec("recon", "Collect DNS, certificates, assets, infrastructure and technology.",
                [], recon),
@@ -688,6 +909,39 @@ MODULES = [
     ModuleSpec("research", "Profile applications, generate hypotheses and "
                "research recommendations from stored data.",
                ["parameters"], research),
+    ModuleSpec("role_matrix", "Run authenticated role-matrix differential "
+               "tests across saved identities.",
+               ["research"], role_matrix),
+    ModuleSpec("execute_plans", "Execute planner steps through existing "
+               "engines under authorization gates.",
+               ["research"], planner_execute),
+    ModuleSpec("browser", "Browser-driven crawl with HAR capture feeding "
+               "API testing.", ["crawl"], browser_crawl),
+    ModuleSpec("api_drift", "OpenAPI contract drift: declared vs observed "
+               "endpoints and parameters.", ["api"], api_drift),
+    ModuleSpec("passive", "Collect archived URLs from Wayback, urlscan and "
+               "Common Crawl into observed endpoints.", ["recon"], passive),
+    ModuleSpec("cloud", "Probe AWS/Azure/GCS storage for unauthenticated "
+               "public listing and report leaked cloud credentials.",
+               ["js"], cloud_storage),
+    ModuleSpec("monitoring", "Run-over-run finding delta; refresh "
+               "hypotheses for changed endpoints and record regressions.",
+               ["validate"], monitoring),
+    ModuleSpec("revalidate", "Batch re-validate findings, detect verdict "
+               "drift and record calibration outcomes.",
+               ["monitoring"], revalidate),
+    ModuleSpec("distributed", "Reclaim expired distributed-task leases "
+               "and report queue/worker health.",
+               ["monitoring"], distributed),
+    ModuleSpec("archival", "Strip/purge aged crawl payloads "
+               "(dry-run unless archival_execute is configured).",
+               ["distributed"], archival),
+    ModuleSpec("diff_report", "Run-over-run finding diff report "
+               "(new/resolved/changed/regressions).",
+               ["monitoring"], diff_report),
+    ModuleSpec("sla", "Severity-policy SLA aging, due dates and "
+               "breach recommendations.",
+               ["diff_report"], sla),
     ModuleSpec("auth", "Analyze captured authentication flows for weaknesses.",
                ["crawl"], auth_analyze),
     ModuleSpec("validate", "Aggregate validation state for stored candidates.",

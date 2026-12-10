@@ -45,7 +45,7 @@ const map = "app.js.map";
 
 
 def test_schema_version_remains_18():
-    assert SCHEMA_VERSION == "36"
+    assert SCHEMA_VERSION == "37"
 
 
 def test_js_secret_patterns_redaction_and_entropy():

@@ -470,6 +470,99 @@ Regression coverage: `test_reflected_xss_module_detects_unescaped_reflection`,
 `tests/test_hunt_crash_regressions.py` — **5 passed**; no new ruff
 errors in added lines.
 
+## 13. Active rescan (Rerun 7): hunting for the real bugs
+
+Setup: fresh DB `rerun7_gruyere.db` (key `blind-rerun7-key`), program
+"Active Rescan Gruyere", session `rerun7-active-rescan`, instance
+`460796650181794452020933199395305035434`. All hunt phases
+(recon/map/intel/test/validate/report) completed exit 0; risky packs
+opted in via env (`ENUMERATOR_ENABLE_UPLOAD_XSS/RACE/SMUGGLING/WEBSOCKET/SAML_OAUTH=1`).
+Map: 49 crawl URLs, 3 forms (`saveprofile`, `login`, `/resetbutton/<instance>`),
+disposable identity auto-created. JSON + Markdown exports succeeded.
+
+Tool-produced findings: **24** (medium 15, low 7, info 2) from 112 security
+runs, 0 failed runs:
+
+| class | count | notes |
+|---|---|---|
+| misconfig-lifecycle | 8 | "Discovered path returns content" (medium/65 — inflated) |
+| dangerous-parameter | 2 | `is_author` (id 24), `resources/editprofile.gtl` (id 23) |
+| executive-reporting | 2 | info, both hosts |
+| csrf-deep | 2 | `Potential CSRF at /resetbutton/<instance>` (ids 17–18) |
+| csp / headers / disclosure / auth | 2 each | hardening, both hosts |
+| reflected-xss | 1 | id 20, medium/70, `uid` JS-context on `snippets.gtl` |
+| race | 1 | low/40, www host |
+
+Vuln candidates (14, from `active_confirm` + supplement `vuln audit`):
+xss×2 `candidate`, traversal×2 `candidate` (reflection only — **not**
+confirmed file read), command×2 `candidate`, xxe/ldap/nosql×2
+`needs_manual`, ssrf `needs_manual`, upload `needs_manual`, redirect `clear`.
+
+Supplements run after the hunt, using the tool's own engines/CLI plus
+scripted authenticated probes where no built-in module submits the form:
+
+- **Second identity**: `auth-profile create-disposable` created
+  `disposable-test2` (profile 2, `secondusr2`, `GRUYERE` cookie).
+- **`vuln audit` on `uid`**: ssrf/upload stayed `needs_manual`
+  (candidates 13/14); redirect cleared.
+- **Access tests** (`AccessTestingEngine` idor/bola/vertical/horizontal,
+  both identities): idor/bola 6 candidates, horizontal 1, vertical 0 —
+  adjudicated **false positives**: the same public page differs only in
+  personalized nav (first diff at `menu-right`: "Sign in" vs
+  "My Snippets | New Snippet").
+- **CSRF**: `CsrfEngine.probe_exploit` on the snippet form was
+  inconclusive (accepted 302, no persisted read-back) because the engine
+  POSTs while Gruyere's `newsnippet2` form is GET. Scripted GET equivalent
+  with identity cookies and `Origin: https://evil.example.test`:
+  canary snippet **persisted** → CSRF on state-changing GET confirmed
+  (same class the hunt found on `/resetbutton/<instance>`).
+- **Stored XSS — confirmed** (authenticated probes, manual login):
+  - snippet body `<img src=x onerror=alert('MARK')>` stored **verbatim**
+    in the snippet list. Literal `<script>` is sanitized to `<blocked>`,
+    but event-handler payloads are not.
+  - profile `icon` field: single-quote attribute breakout
+    `z' onerror='alert('MARK')` rendered verbatim in
+    `<img … src='z' onerror='alert('MARK')'>` on the victim-viewable
+    snippets page (`<>` is escaped to `&lt;`, `'` is not).
+  - `private_snippet` textarea breakout verbatim on the owner's own
+    editprofile page (self-view, lower impact). `web_site`/`color`
+    stored but `<>`-escaped; no verbatim breakout observed.
+  No built-in module submits the authenticated snippet/profile forms,
+  so the engines alone missed stored XSS; the reflected-XSS module and
+  the `is_author` dangerous-parameter finding got closest.
+- **Client-state privilege escalation — confirmed**: signup with
+  `is_author=True` (`plainusr3`) → `GRUYERE` cookie parts
+  `[…, "", "author"]`. Clean test (`plainusr4`): signup without
+  `is_author` → `[…, "", ""]`; tampered `saveprofile` update with
+  `is_author=True` (correct `oldpw`) → after re-login `[…, "", "author"]`.
+  The upload page renders for non-authors too, so the confirming signal
+  is the server-side author flag, not upload-page text. Note the tool's
+  own `ensure_disposable_identity` submits the hidden `is_author=True`
+  from the registration form, so `disposable-test` became an author
+  inadvertently.
+- **Tool defect found**: the map-created `disposable-test` session via
+  `IdentityPool.client_for`/`ensure_session` was silently
+  unauthenticated (home showed "Sign in"; snippet submissions did not
+  persist), while CLI-created `disposable-test2` and manual logins
+  worked. First supplement CSRF/stored attempts through that client were
+  therefore invalid and were retested successfully with a manual login.
+  Fix candidate: `ensure_session` should verify authenticated state (and
+  persist what re-login needs).
+
+Verdict:
+
+| Bug | Status |
+|---|---|
+| Reflected XSS via `uid` | **Confirmed** — tool finding id 20 |
+| Stored XSS via snippet `onerror` + profile `icon` breakout | **Confirmed** — supplement (engines miss form submission) |
+| CSRF on state-changing GETs (`/resetbutton`, snippet create) | **Confirmed** — hunt `csrf-deep` + scripted canary |
+| `is_author` client-state privilege escalation | **Confirmed** — supplement; hunt flagged the parameter |
+| Missing CSP/security headers, server banner | Confirmed (hardening) |
+| Path traversal, command injection | Candidates only (reflection ≠ file read/execution) |
+| SSRF, upload, XXE, LDAP, NoSQL | `needs_manual` — not confirmed |
+| IDOR/BOLA access candidates | False positives (personalized nav) |
+| SQLi boolean pair | Clear (fixed oracle; live-verified in §12) |
+
 ## Appendix — artifacts
 
 - Throwaway DB/log/export files were kept outside the repo under the
@@ -479,7 +572,9 @@ errors in added lines.
   re-runs: `rerun3_gruyere.db` … `rerun6_gruyere.db`, `rerun6_*.log`;
   direct-CLI: `direct1_gruyere.db`, `direct2_gruyere.db`,
   `direct2_inspect.py`, `direct3_config.yaml`, `direct3_*.log`,
-  `direct3_seed_target.py`, `direct3_inspect.py`)
+  `direct3_seed_target.py`, `direct3_inspect.py`; active rescan:
+  `rerun7_gruyere.db`, `rerun7_*.log`, `rerun7_hunt_export.json/.md`,
+  `rerun7_supplement*.py/.json`, `rerun7_inspect_*.py`)
   and are not committed.
 - No requests were sent to Google/App Engine infrastructure itself;
   all tool traffic targeted `google-gruyere.appspot.com` only, per

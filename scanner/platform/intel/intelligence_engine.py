@@ -33,6 +33,36 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _load_meta(obj) -> dict:
+    """Read a model JSON-metadata column (``extra_data``, or legacy ``meta``).
+
+    Intel models renamed their ``metadata`` attribute to ``extra_data``
+    (SQLAlchemy reserves ``metadata`` for its MetaData object), so reading
+    ``obj.metadata`` yields a MetaData instance, not the stored JSON.
+    """
+    raw = getattr(obj, "extra_data", None)
+    if raw is None:
+        raw = getattr(obj, "meta", None)
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return dict(raw)
+    try:
+        val = json.loads(raw)
+    except Exception:
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
+def _store_meta(obj, data: dict) -> None:
+    """Write a model JSON-metadata column (``extra_data``, or legacy ``meta``)."""
+    text = json.dumps(data or {}, default=str)
+    if hasattr(obj, "extra_data"):
+        obj.extra_data = text
+    elif hasattr(obj, "meta"):
+        obj.meta = text
+
+
 def normalize_asset(value: str) -> str:
     return (value or "").strip().lower().rstrip(".")
 
@@ -96,7 +126,7 @@ class KnowledgeGraph:
                 existing.criticality = max(existing.criticality, criticality)
                 existing.confidence = max(existing.confidence, confidence)
                 existing.source_module = source_module
-                existing.metadata = json.dumps({**(json.loads(existing.metadata) if existing.metadata else {}), **(metadata or {})})
+                _store_meta(existing, {**_load_meta(existing), **(metadata or {})})
                 existing.last_seen = _now()
                 existing.updated_at = _now()
                 session.commit()
@@ -112,7 +142,7 @@ class KnowledgeGraph:
                 criticality=criticality,
                 source_module=source_module,
                 confidence=confidence,
-                metadata=json.dumps(metadata or {}),
+                extra_data=json.dumps(metadata or {}),
                 first_seen=_now(),
                 last_seen=_now(),
             )
@@ -143,7 +173,7 @@ class KnowledgeGraph:
             if existing:
                 existing.confidence = max(existing.confidence, confidence)
                 existing.evidence = json.dumps({**(json.loads(existing.evidence) if existing.evidence else {}), **(evidence or {})})
-                existing.metadata = json.dumps({**(json.loads(existing.metadata) if existing.metadata else {}), **(metadata or {})})
+                _store_meta(existing, {**_load_meta(existing), **(metadata or {})})
                 existing.updated_at = _now()
                 session.commit()
                 return existing.id
@@ -156,7 +186,7 @@ class KnowledgeGraph:
                 confidence=confidence,
                 evidence=json.dumps(evidence or {}),
                 source_module=source_module,
-                metadata=json.dumps(metadata or {}),
+                extra_data=json.dumps(metadata or {}),
             )
             session.add(rel)
             session.commit()
@@ -310,7 +340,7 @@ class KnowledgeGraph:
                     "criticality": a.criticality,
                     "confidence": a.confidence,
                     "source_module": a.source_module,
-                    "metadata": json.loads(a.metadata) if a.metadata else {},
+                    "metadata": _load_meta(a),
                     "first_seen": a.first_seen,
                     "last_seen": a.last_seen,
                 }
@@ -356,7 +386,7 @@ class KnowledgeGraph:
                     "criticality": asset.criticality,
                     "confidence": asset.confidence,
                     "source_module": asset.source_module,
-                    "metadata": json.loads(asset.metadata) if asset.metadata else {},
+                    "metadata": _load_meta(asset),
                     "first_seen": asset.first_seen,
                     "last_seen": asset.last_seen,
                 }
@@ -438,7 +468,7 @@ class KnowledgeGraph:
                     "criticality": a.criticality,
                     "confidence": a.confidence,
                     "source_module": a.source_module,
-                    "metadata": json.loads(a.metadata) if a.metadata else {},
+                    "metadata": _load_meta(a),
                     "first_seen": a.first_seen,
                     "last_seen": a.last_seen,
                 }
@@ -495,7 +525,7 @@ class KnowledgeGraph:
                     "criticality": a.criticality,
                     "confidence": a.confidence,
                     "source_module": a.source_module,
-                    "metadata": json.loads(a.metadata) if a.metadata else {},
+                    "metadata": _load_meta(a),
                     "first_seen": a.first_seen,
                     "last_seen": a.last_seen,
                 }
@@ -530,7 +560,7 @@ class KnowledgeGraph:
                             "criticality": asset.criticality,
                             "confidence": asset.confidence,
                             "source_module": asset.source_module,
-                            "metadata": json.loads(asset.metadata) if asset.metadata else {},
+                            "metadata": _load_meta(asset),
                             "depth": current_depth,
                         }
                 
@@ -554,7 +584,7 @@ class KnowledgeGraph:
                         "relation": rel.relationship_type,
                         "confidence": rel.confidence,
                         "evidence": json.loads(rel.evidence) if rel.evidence else {},
-                        "metadata": json.loads(rel.metadata) if rel.metadata else {},
+                        "metadata": _load_meta(rel),
                     })
                     other_id = rel.dst_asset_id if rel.src_asset_id in current_ids else rel.src_asset_id
                     if other_id not in visited:
@@ -587,7 +617,7 @@ class KnowledgeGraph:
                     "relationship_type": r.relationship_type,
                     "confidence": r.confidence,
                     "evidence": json.loads(r.evidence) if r.evidence else {},
-                    "metadata": json.loads(r.metadata) if r.metadata else {},
+                    "metadata": _load_meta(r),
                     "source_module": r.source_module,
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
@@ -618,7 +648,7 @@ class KnowledgeGraph:
                     "direction": "outgoing" if rel.src_asset_id == asset_id else "incoming",
                     "confidence": rel.confidence,
                     "evidence": json.loads(rel.evidence) if rel.evidence else {},
-                    "metadata": json.loads(rel.metadata) if rel.metadata else {},
+                    "metadata": _load_meta(rel),
                     "source_module": rel.source_module,
                     "connected_asset": {
                         "id": other.id if other else other_id,
@@ -639,7 +669,7 @@ class KnowledgeGraph:
                 "criticality": asset.criticality,
                 "confidence": asset.confidence,
                 "source_module": asset.source_module,
-                "metadata": json.loads(asset.metadata) if asset.metadata else {},
+                "metadata": _load_meta(asset),
                 "first_seen": asset.first_seen,
                 "last_seen": asset.last_seen,
                 "relationships": relationships,
@@ -1021,7 +1051,11 @@ class ModuleNormalizer:
     def normalize_dns_discovery(self, asset: str, results: list[dict], source: str = "dns") -> list[int]:
         """Normalize DNS discovery results into assets and relationships."""
         record_ids = []
+        if isinstance(results, int) or not isinstance(results, (list, tuple)):
+            return record_ids
         for r in results:
+            if not isinstance(r, dict):
+                continue
             host = normalize_asset(r.get("subdomain", ""))
             if not host or not valid_hostname(host):
                 continue
@@ -1042,8 +1076,10 @@ class ModuleNormalizer:
             )
             record_ids.append(record_id)
 
-            for c in r.get("cname_chain", []):
-                self.graph.relate_by_value("subdomain", host, "domain", c, "cname", 90, source_module=source)
+            chain = r.get("cname_chain", [])
+            if isinstance(chain, (list, tuple)):
+                for c in chain:
+                    self.graph.relate_by_value("subdomain", host, "domain", c, "cname", 90, source_module=source)
             if r.get("final_target"):
                 self.graph.relate_by_value("subdomain", host, "domain", r["final_target"], "resolves_to", 80, source_module=source)
             if r.get("matched_service"):
@@ -1052,6 +1088,8 @@ class ModuleNormalizer:
 
     def normalize_http_response(self, asset: str, response: dict, source: str = "http") -> int:
         """Normalize HTTP response into intelligence records."""
+        if not isinstance(response, dict) or not response:
+            return 0
         asset_id = self.graph.add_asset(
             asset_type="page",
             value=response.get("url", asset),
@@ -1074,6 +1112,8 @@ class ModuleNormalizer:
 
     def normalize_technology(self, asset: str, tech: dict, source: str = "tech_detector") -> int:
         """Normalize technology detection."""
+        if not isinstance(tech, dict) or not tech.get("name"):
+            return 0
         asset_id = self.graph.add_asset(
             asset_type="technology",
             value=tech.get("name", ""),
@@ -1094,6 +1134,8 @@ class ModuleNormalizer:
 
     def normalize_api_endpoint(self, asset: str, endpoint: dict, source: str = "api_discovery") -> int:
         """Normalize API endpoint discovery."""
+        if not isinstance(endpoint, dict) or not endpoint.get("path"):
+            return 0
         path = normalize_path(endpoint.get("path", ""))
         method = endpoint.get("method", "GET").upper()
         asset_id = self.graph.add_asset(
@@ -1117,7 +1159,14 @@ class ModuleNormalizer:
     def normalize_js_analysis(self, asset: str, js_data: dict, source: str = "js_analyzer") -> list[int]:
         """Normalize JavaScript analysis results."""
         record_ids = []
-        for secret in js_data.get("secrets", []):
+        if not isinstance(js_data, dict):
+            return record_ids
+
+        def _rows(key: str) -> list:
+            rows = js_data.get(key, [])
+            return [r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else []
+
+        for secret in _rows("secrets"):
             asset_id = self.graph.add_asset(
                 asset_type="secret",
                 value=secret.get("value_hash", ""),
@@ -1136,7 +1185,7 @@ class ModuleNormalizer:
                 severity="high",
             ))
 
-        for lib in js_data.get("libraries", []):
+        for lib in _rows("libraries"):
             asset_id = self.graph.add_asset(
                 asset_type="library",
                 value=lib.get("name", ""),
@@ -1154,7 +1203,7 @@ class ModuleNormalizer:
                 confidence=70,
             ))
 
-        for route in js_data.get("routes", []):
+        for route in _rows("routes"):
             asset_id = self.graph.add_asset(
                 asset_type="route",
                 value=route.get("path", ""),
@@ -1175,9 +1224,18 @@ class ModuleNormalizer:
         return record_ids
 
     def normalize_crawl_result(self, asset: str, crawl_data: dict, source: str = "crawler") -> list[int]:
-        """Normalize crawl results."""
+        """Normalize crawl results.
+
+        ``crawl_data["pages"]``/``["forms"]`` must be row lists; legacy
+        callers passed integer crawl stats, which crashed iteration.
+        """
         record_ids = []
-        for page in crawl_data.get("pages", []):
+        pages = crawl_data.get("pages", []) if isinstance(crawl_data, dict) else []
+        if isinstance(pages, int) or not isinstance(pages, (list, tuple)):
+            pages = []
+        for page in pages:
+            if not isinstance(page, dict) or not page.get("url"):
+                continue
             page_id = self.graph.add_asset(
                 asset_type="page",
                 value=page.get("url", ""),
@@ -1195,7 +1253,12 @@ class ModuleNormalizer:
                 confidence=70,
             ))
 
-        for form in crawl_data.get("forms", []):
+        forms = crawl_data.get("forms", []) if isinstance(crawl_data, dict) else []
+        if isinstance(forms, int) or not isinstance(forms, (list, tuple)):
+            forms = []
+        for form in forms:
+            if not isinstance(form, dict):
+                continue
             form_id = self.graph.add_asset(
                 asset_type="form",
                 value=form.get("action", ""),
@@ -1217,8 +1280,15 @@ class ModuleNormalizer:
     def normalize_network_scan(self, asset: str, network_data: dict, source: str = "network") -> list[int]:
         """Normalize network scan results."""
         record_ids = []
+        if not isinstance(network_data, dict):
+            return record_ids
+
+        def _rows(key: str) -> list:
+            rows = network_data.get(key, [])
+            return [r for r in rows if isinstance(r, dict)] if isinstance(rows, (list, tuple)) else []
+
         # Add network services as assets
-        for service in network_data.get("services", []):
+        for service in _rows("services"):
             service_id = self.graph.add_asset(
                 asset_type="service",
                 value=f"{asset}:{service.get('port', '')}",
@@ -1237,7 +1307,7 @@ class ModuleNormalizer:
             ))
         
         # Add port observations
-        for port in network_data.get("ports", []):
+        for port in _rows("ports"):
             port_id = self.graph.add_asset(
                 asset_type="port",
                 value=f"{asset}:{port.get('port', '')}",
@@ -1791,7 +1861,7 @@ class ChangeDetector:
                     "old_value": c.old_value,
                     "new_value": c.new_value,
                     "severity": c.severity,
-                    "metadata": json.loads(c.metadata) if c.metadata else {},
+                    "metadata": _load_meta(c),
                     "created_at": c.created_at,
                 }
                 for c in changes
@@ -1934,7 +2004,7 @@ class EvidenceManager:
                 source_module=source_module,
                 source_url=source_url,
                 tags=json.dumps(tags or []),
-                metadata=json.dumps(metadata or {}),
+                extra_data=json.dumps(metadata or {}),
             )
             session.add(evidence)
             session.commit()
@@ -1966,7 +2036,7 @@ class EvidenceManager:
                     "source_module": e.source_module,
                     "source_url": e.source_url,
                     "tags": json.loads(e.tags) if e.tags else [],
-                    "metadata": json.loads(e.metadata) if e.metadata else {},
+                    "metadata": _load_meta(e),
                     "created_at": e.created_at,
                 }
                 for e in evidence
@@ -1988,7 +2058,7 @@ class EvidenceManager:
                     "source_module": e.source_module,
                     "source_url": e.source_url,
                     "tags": json.loads(e.tags) if e.tags else [],
-                    "metadata": json.loads(e.metadata) if e.metadata else {},
+                    "metadata": _load_meta(e),
                     "created_at": e.created_at,
                 }
                 for e in evidence
@@ -2052,7 +2122,7 @@ class EvidenceManager:
                     "source_module": e.source_module,
                     "source_url": e.source_url,
                     "tags": json.loads(e.tags) if e.tags else [],
-                    "metadata": json.loads(e.metadata) if e.metadata else {},
+                    "metadata": _load_meta(e),
                     "content_hash": e.content_hash,
                     "asset_id": e.asset_id,
                     "finding_id": e.finding_id,
@@ -2078,7 +2148,7 @@ class EvidenceManager:
                     "source_module": e.source_module,
                     "source_url": e.source_url,
                     "tags": json.loads(e.tags) if e.tags else [],
-                    "metadata": json.loads(e.metadata) if e.metadata else {},
+                    "metadata": _load_meta(e),
                     "created_at": e.created_at,
                 }
                 for e in evidence
@@ -2107,7 +2177,7 @@ class EvidenceManager:
                     "supporting_evidence_ids": json.loads(r.supporting_evidence_ids) if r.supporting_evidence_ids else [],
                     "related_asset_ids": json.loads(r.related_asset_ids) if r.related_asset_ids else [],
                     "tags": json.loads(r.tags) if r.tags else [],
-                    "metadata": json.loads(r.metadata) if r.metadata else {},
+                    "metadata": _load_meta(r),
                     "created_at": r.created_at,
                 }
                 for r in reasoning
@@ -2140,7 +2210,7 @@ class EvidenceManager:
                 evidence_type="evidence_chain",
                 title=chain_name,
                 description=f"Evidence chain linking {len(evidence_ids)} records",
-                metadata=json.dumps({"linked_evidence_ids": evidence_ids}),
+                extra_data=json.dumps({"linked_evidence_ids": evidence_ids}),
             )
             session.add(chain)
             session.commit()
@@ -2150,9 +2220,9 @@ class EvidenceManager:
             for eid in evidence_ids:
                 evidence = session.query(EvidenceRecord).filter(EvidenceRecord.id == eid).first()
                 if evidence:
-                    meta = json.loads(evidence.metadata) if evidence.metadata else {}
+                    meta = _load_meta(evidence)
                     meta["evidence_chain_id"] = chain.id
-                    evidence.metadata = json.dumps(meta)
+                    _store_meta(evidence, meta)
             session.commit()
             
             return chain.id
@@ -2169,7 +2239,7 @@ class EvidenceManager:
             if not chain:
                 return None
             
-            meta = json.loads(chain.metadata) if chain.metadata else {}
+            meta = _load_meta(chain)
             linked_ids = meta.get("linked_evidence_ids", [])
             
             evidence = []
@@ -2184,7 +2254,7 @@ class EvidenceManager:
                         "source_module": e.source_module,
                         "source_url": e.source_url,
                         "tags": json.loads(e.tags) if e.tags else [],
-                        "metadata": json.loads(e.metadata) if e.metadata else {},
+                        "metadata": _load_meta(e),
                         "created_at": e.created_at,
                     })
             
@@ -2335,7 +2405,7 @@ class ReasoningEngine:
                     "supporting_evidence_ids": json.loads(r.supporting_evidence_ids) if r.supporting_evidence_ids else [],
                     "related_asset_ids": json.loads(r.related_asset_ids) if r.related_asset_ids else [],
                     "tags": json.loads(r.tags) if r.tags else [],
-                    "metadata": json.loads(r.metadata) if r.metadata else {},
+                    "metadata": _load_meta(r),
                     "created_at": r.created_at,
                 }
                 for r in records
@@ -2362,7 +2432,7 @@ class ReasoningEngine:
                     "supporting_evidence_ids": json.loads(r.supporting_evidence_ids) if r.supporting_evidence_ids else [],
                     "related_asset_ids": json.loads(r.related_asset_ids) if r.related_asset_ids else [],
                     "tags": json.loads(r.tags) if r.tags else [],
-                    "metadata": json.loads(r.metadata) if r.metadata else {},
+                    "metadata": _load_meta(r),
                     "created_at": r.created_at,
                 }
                 for r in records
@@ -3088,7 +3158,7 @@ class EntityResolver:
                 entity_type="path",
                 original_value=path,
                 normalized_value=normalized,
-                metadata=json.dumps({"base_url": base_url}) if base_url else None,
+                extra_data=json.dumps({"base_url": base_url}) if base_url else None,
             )
             session.add(resolution)
             session.commit()
@@ -3111,7 +3181,7 @@ class EntityResolver:
                 entity_type="technology",
                 original_value=tech_name,
                 normalized_value=normalized,
-                metadata=json.dumps({"version": version, "category": category}) if (version or category) else None,
+                extra_data=json.dumps({"version": version, "category": category}) if (version or category) else None,
             )
             session.add(resolution)
             session.commit()
@@ -3186,7 +3256,7 @@ class EntityResolver:
                     "canonical_asset_id": r.canonical_asset_id,
                     "aliases": json.loads(r.aliases) if r.aliases else [],
                     "confidence": r.confidence,
-                    "metadata": json.loads(r.metadata) if r.metadata else {},
+                    "metadata": _load_meta(r),
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
                 }
@@ -3575,7 +3645,7 @@ class ResearchWorkflow:
                 tags=json.dumps(["session"] + (asset_ids or []) + (finding_ids or [])),
                 status="active",
                 priority="high",
-                metadata=json.dumps({
+                extra_data=json.dumps({
                     "asset_ids": asset_ids or [],
                     "finding_ids": finding_ids or [],
                     "session_started": _now(),
@@ -4056,7 +4126,7 @@ class PipelineManager:
                 completed_stages=json.dumps([]),
                 pending_stages=json.dumps(stages),
                 stage_data=json.dumps({}),
-                metadata=json.dumps({
+                extra_data=json.dumps({
                     "phases": list(self.PHASES.keys()),
                     "module_dependencies": self.MODULE_DEPENDENCIES
                 }),
@@ -4175,7 +4245,7 @@ class PipelineManager:
                     "updated_at": pipeline.updated_at,
                     "started_at": pipeline.started_at,
                     "finished_at": pipeline.finished_at,
-                    "metadata": json.loads(pipeline.metadata) if pipeline.metadata else {},
+                    "metadata": _load_meta(pipeline),
                 }
             return None
 
@@ -4734,10 +4804,10 @@ class IntelligenceMemory:
             return [
                 {
                     "id": c.id,
-                    "entity_type": c.entity_type,
-                    "entity_id": c.entity_id,
+                    "entity_type": "intel_change",
+                    "entity_id": c.asset_id,
                     "change_type": c.change_type,
-                    "metadata": json.loads(c.metadata) if c.metadata else {},
+                    "metadata": _load_meta(c),
                     "created_at": c.created_at
                 }
                 for c in changes
@@ -5029,7 +5099,7 @@ class IntelligenceReportGenerator:
             
             technologies = []
             for t in tech_assets:
-                metadata = json.loads(t.metadata) if t.metadata else {}
+                metadata = _load_meta(t)
                 version = metadata.get("version", "")
                 category = metadata.get("category", "")
                 
@@ -5457,12 +5527,12 @@ class IntelligenceEngine:
             bundle["knowledge_base"] = [
                 {
                     "id": e.id,
-                    "category": e.category,
-                    "name": e.name,
+                    "category": e.record_type,
+                    "name": e.title,
                     "description": e.description,
                     "confidence": e.confidence,
                     "source_module": e.source_module,
-                    "metadata": json.loads(e.metadata) if e.metadata else {},
+                    "metadata": _load_meta(e),
                     "created_at": e.created_at,
                 }
                 for e in kb_entries

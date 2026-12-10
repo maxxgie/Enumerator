@@ -37,33 +37,47 @@ def _workflow(database: Database) -> FindingWorkflow:
 
 
 def _print_finding(row: dict) -> None:
+    title = row.get("title") or ""
+    vuln_class = row.get("class") or row.get("vuln_class") or ""
     console.print(
-        f"[bold]Finding {row['id']}[/bold] {row['subdomain']} "
-        f"service={row['service'] or '-'} target={row['target'] or '-'}"
+        f"[bold]Finding {row.get('id')}[/bold] {row.get('subdomain') or '-'}"
+        + (f" [yellow]{title}[/yellow]" if title else "")
+        + (f" class={vuln_class}" if vuln_class else "")
+        + f" service={row.get('service') or '-'} target={row.get('target') or '-'}"
     )
     console.print(
-        f"status={row['status']} workflow={row['workflow_status']} "
-        f"severity={row['severity']} confidence={row.get('confidence', '-')} "
+        f"status={row.get('status')} workflow={row.get('workflow_status')} "
+        f"severity={row.get('severity')} confidence={row.get('confidence', '-')} "
         f"http={row.get('http_status', '-')}"
     )
+    if row.get("cwe"):
+        console.print(f"cwe={row['cwe']}")
+    evidence = (row.get("evidence") or "").strip()
+    if evidence:
+        console.print(f"evidence: {evidence[:300]}")
     console.print(
-        f"assignee={row['assignee'] or '-'} team={row['team'] or '-'} "
-        f"due={row['due_at'] or '-'} sla={row['sla_state'] or '-'}"
+        f"assignee={row.get('assignee') or '-'} team={row.get('team') or '-'} "
+        f"due={row.get('due_at') or '-'} sla={row.get('sla_state') or '-'}"
     )
 
 
 def _result_from_finding(row: dict) -> dict:
     return {
-        "subdomain": row["subdomain"],
-        "service": row["service"],
-        "matched_service": row["service"],
-        "final_target": row["target"],
-        "status": row["status"],
-        "confidence": row["confidence"],
-        "http_status": row["http_status"],
-        "risk": {"severity": row["severity"]},
+        "subdomain": row.get("subdomain") or row.get("target") or "",
+        "service": row.get("service"),
+        "matched_service": (row.get("matched_service") or row.get("service")
+                            or row.get("class") or row.get("title")),
+        "title": row.get("title"),
+        "class": row.get("class") or row.get("vuln_class"),
+        "vuln_class": row.get("class") or row.get("vuln_class"),
+        "final_target": row.get("target") or row.get("final_target"),
+        "target": row.get("target"),
+        "status": row.get("status") or "vulnerable",
+        "confidence": row.get("confidence"),
+        "http_status": row.get("http_status"),
+        "risk": {"severity": row.get("severity") or "informational"},
         "proof": {
-            "level": "confirmed" if row["status"] == "vulnerable" else "probable",
+            "level": "confirmed" if row.get("status") == "vulnerable" else "probable",
             "score": 0,
         },
         "validation": {},
@@ -3807,12 +3821,18 @@ def hunt_export(session_id: int, output_format: str, output: str | None, db: str
             raise click.ClickException(f"hunt session {session_id} not found")
         
         phases = database.get_hunt_phases(session_id)
-        
+        try:
+            findings = database.list_findings(
+                limit=10000, program_id=session.get("program_id"))
+        except Exception:
+            findings = []
+
         if output_format == "json":
             import json
             data = {
                 "session": session,
                 "phases": phases,
+                "findings": findings,
                 "exported_at": _now(),
             }
             content = json.dumps(data, indent=2, default=str)
@@ -3837,6 +3857,20 @@ def hunt_export(session_id: int, output_format: str, output: str | None, db: str
                     content += f"**Result:** {p['result']}\n\n"
                 if p.get('error'):
                     content += f"**Error:** {p['error']}\n\n"
+            content += "## Findings\n\n"
+            if findings:
+                content += "| ID | Title | Class | Severity | Target | Status |\n"
+                content += "|----|-------|-------|----------|--------|--------|\n"
+                for f in findings:
+                    title = str(f.get("title") or "").replace("|", "\\|")
+                    vuln_class = str(f.get("class") or "").replace("|", "\\|")
+                    target = str(f.get("target") or f.get("subdomain") or "").replace("|", "\\|")
+                    content += (f"| {f.get('id')} | {title} | {vuln_class} | "
+                                f"{f.get('severity') or ''} | {target} | "
+                                f"{f.get('status') or ''} |\n")
+                content += "\n"
+            else:
+                content += "_No findings recorded for this program._\n\n"
             if session.get('notes'):
                 content += "## Notes\n\n"
                 content += session['notes'] + "\n"

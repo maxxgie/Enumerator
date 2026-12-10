@@ -21,11 +21,15 @@ import base64
 import hashlib
 import hmac
 import json
+import re
+import secrets
 import struct
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -116,6 +120,81 @@ def _decrypt_json(text: str) -> Any:
         return json.loads(Fernet(load_key()).decrypt(text.encode()).decode())
     except Exception:
         return {}
+
+
+class _FormParser(HTMLParser):
+    """Minimal form extractor for disposable-account discovery."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.forms: list[dict] = []
+        self.links: list[str] = []
+        self._current: dict | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr = {k.lower(): (v or "") for k, v in attrs}
+        if tag.lower() == "a" and attr.get("href"):
+            self.links.append(attr["href"])
+        elif tag.lower() == "form":
+            self._current = {"action": attr.get("action", ""),
+                             "method": (attr.get("method") or "GET").upper(),
+                             "fields": []}
+        elif tag.lower() == "input" and self._current is not None and attr.get("name"):
+            self._current["fields"].append(
+                {"name": attr["name"], "type": (attr.get("type") or "text").lower(),
+                 "value": attr.get("value", ""),
+                 "maxlength": attr.get("maxlength", "")})
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "form" and self._current is not None:
+            self.forms.append(self._current)
+            self._current = None
+
+
+def _extract_links(html: str) -> list[str]:
+    """Return href targets found in ``html`` (case-insensitive parsing)."""
+    parser = _FormParser()
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception:
+        return []
+    return parser.links
+
+
+def _auth_form(html: str, page_url: str) -> dict | None:
+    """Return the first form containing a password field, or None."""
+    parser = _FormParser()
+    try:
+        parser.feed(html or "")
+    except Exception:
+        return None
+    for form in parser.forms:
+        if any(f["type"] == "password" for f in form["fields"]):
+            form["url"] = urljoin(page_url, form["action"]) if form["action"] else page_url
+            return form
+    return None
+
+
+def _field_names(form: dict) -> tuple[str, str]:
+    """Pick username/email and password field names from a parsed form."""
+    user_field = ""
+    pass_field = ""
+    for f in form["fields"]:
+        name = f["name"].lower()
+        if f["type"] == "password" and not pass_field:
+            pass_field = f["name"]
+        elif not user_field and (f["type"] == "email"
+                                 or name in ("username", "user", "email",
+                                             "login", "identity")):
+            user_field = f["name"]
+    if not user_field:
+        for f in form["fields"]:
+            if f["type"] in ("text", "email", "") and f["name"].lower() not in (
+                    "csrf_token", "_token", "token"):
+                user_field = f["name"]
+                break
+    return user_field, pass_field
 
 
 class IdentityPool:
@@ -239,6 +318,271 @@ class IdentityPool:
             return True
         return identity.has_auth
 
+    async def ensure_disposable_identity(
+            self, base_url: str, *, scope=None, transport=None,
+            username: str | None = None, password: str | None = None,
+            login_url: str | None = None,
+            register_url: str | None = None,
+            entry_candidates: list[str] | None = None,
+            verify: bool = True,
+            name: str = "disposable-test") -> Identity | None:
+        """Best-effort disposable test account for authenticated discovery.
+
+        Reuses an existing identity named ``name`` when it already has auth
+        material. Otherwise probes, in order: explicit ``login_url`` /
+        ``register_url``, discovered app-entry ``entry_candidates`` (URLs
+        derived from links found on crawled pages — entry pages often only
+        link onward to the real auth form, so one further link hop is
+        followed), then conventional login/register paths under
+        ``base_url`` (in scope only). Registers a throwaway account if a
+        register form is found, logs in, and persists the result as a
+        robust auth profile + session state. Returns None when no
+        authenticated session could be obtained — callers must treat that
+        as "continue anonymously", never as a fatal error.
+        """
+        base_url = (base_url or "").rstrip("/") + "/"
+
+        def _in_scope(url: str) -> bool:
+            if scope is None:
+                return True
+            try:
+                return bool(scope.is_in_scope(urlparse(url).hostname or ""))
+            except Exception:
+                return True
+
+        if not _in_scope(base_url):
+            return None
+
+        existing = self.get(name)
+        if existing is not None:
+            try:
+                if await self.ensure_session(existing) and existing.has_auth:
+                    return existing
+            except Exception:
+                pass
+            if existing.has_auth:
+                return existing
+
+        username = username or f"enumtest{self.program_id}@example.com"
+        password = password or ("EnumTest-" + secrets.token_urlsafe(12))
+        entries = [u for u in (entry_candidates or []) if u and _in_scope(u)]
+        login_candidates = ([login_url] if login_url else []) + entries + [
+            urljoin(base_url, p) for p in
+            ("login", "signin", "sign-in", "auth/login", "account/login")]
+        register_candidates = ([register_url] if register_url else []) + entries + [
+            urljoin(base_url, p) for p in
+            ("register", "signup", "sign-up", "auth/register",
+             "account/register")]
+
+        found_login: dict | None = None
+        found_register: dict | None = None
+        cookies: dict[str, str] = {}
+        user_field, pass_field = "username", "password"
+        extra_fields: dict[str, str] = {}
+
+        def _fill(form: dict) -> tuple[dict[str, str], str, str, str]:
+            data: dict[str, str] = {}
+            u_field, p_field = _field_names(form)
+            effective = username
+
+            def _constrain(value: str, field: dict) -> str:
+                # Respect short username fields (e.g. uid maxlength=16):
+                # an email-shaped default is rejected by such apps.
+                try:
+                    limit = int(field.get("maxlength") or 0)
+                except (TypeError, ValueError):
+                    limit = 0
+                if limit and len(value) > limit:
+                    cand = re.sub(r"[^A-Za-z0-9_.-]", "", value)[:limit]
+                    return cand or value[:limit]
+                return value
+
+            for f in form["fields"]:
+                fname = f["name"]
+                lname = fname.lower()
+                if f["type"] in ("submit", "button", "checkbox", "radio", "file"):
+                    continue
+                if fname == p_field or "password" in lname or "passwd" in lname:
+                    data[fname] = password
+                elif fname == u_field or lname in (
+                        "username", "user", "email", "login", "identity",
+                        "name", "fullname", "full_name"):
+                    data[fname] = _constrain(username, f)
+                    if fname == u_field:
+                        effective = data[fname]
+                elif f["type"] == "hidden":
+                    data[fname] = f.get("value", "")
+                elif f["type"] == "email":
+                    data[fname] = username
+                    if fname == u_field:
+                        effective = data[fname]
+                elif "confirm" in lname:
+                    data[fname] = password
+                else:
+                    data[fname] = f.get("value", "") or _constrain(username, f)
+                    if fname == u_field:
+                        effective = data[fname]
+            return data, u_field or "username", p_field or "password", effective
+
+        try:
+            async with httpx.AsyncClient(
+                    timeout=10.0, follow_redirects=True, transport=transport,
+                    verify=verify,
+                    headers={"User-Agent": "enumerator/1.0"}) as client:
+                async def _probe(candidates: list[str],
+                                 kind: str = "") -> dict | None:
+                    # Breadth-first over candidates, following same-scope
+                    # links up to two hops: entry pages commonly only link
+                    # onward (consent page -> instance home -> login form).
+                    words = (("login", "signin", "sign-in", "auth", "logon")
+                             if kind == "login" else
+                             ("register", "signup", "sign-up", "join",
+                              "account", "create"))
+                    queue: list[tuple[str, int]] = [
+                        (u, 0) for u in candidates if u and _in_scope(u)]
+                    visited: set[str] = set()
+                    fetched = 0
+                    fallback: dict | None = None
+                    while queue and fetched < 12:
+                        url, depth = queue.pop(0)
+                        if url in visited:
+                            continue
+                        visited.add(url)
+                        try:
+                            resp = await client.get(url)
+                        except Exception:
+                            continue
+                        if resp.status_code != 200:
+                            continue
+                        fetched += 1
+                        form = _auth_form(resp.text or "", str(resp.url))
+                        if form is not None:
+                            page_path = urlparse(str(resp.url)).path.lower()
+                            if not kind or any(w in page_path for w in words):
+                                return form
+                            # Wrong-kind form (e.g. login form found while
+                            # probing for registration): keep as fallback
+                            # but keep searching for a kind-matching page.
+                            if fallback is None:
+                                fallback = form
+                        if depth >= 2:
+                            continue
+                        discovered: list[tuple[str, int]] = []
+                        for href in _extract_links(resp.text or ""):
+                            nxt = urljoin(str(resp.url), href).split("#", 1)[0]
+                            if not _in_scope(nxt) or nxt in visited:
+                                continue
+                            parsed = urlparse(nxt)
+                            if parsed.scheme not in ("http", "https"):
+                                continue
+                            path = parsed.path.lower()
+                            clean = re.sub(
+                                r"\.(gtl|html?|php|aspx?|jsp)$", "", path)
+                            tokens = [t for t in re.split(r"[^a-z0-9]+", clean) if t]
+                            if (any(w in path for w in words)
+                                    or len(tokens) <= 2):
+                                discovered.append((nxt, depth + 1))
+                        # Frontier-first: links discovered on the current
+                        # (highest-ranked) page are probed before the
+                        # remaining seed candidates, so a long ranked
+                        # candidate list cannot starve the entry chain
+                        # (e.g. /start -> instance home -> login form).
+                        queue[0:0] = discovered
+                    return fallback
+
+                async def _submit(form: dict, data: dict[str, str]) -> None:
+                    # Honor the form method: GET forms (common in legacy
+                    # apps) declare parameters in the query string and
+                    # ignore POST bodies.
+                    if (form.get("method") or "GET").upper() == "GET":
+                        await client.get(form["url"], params=data)
+                    else:
+                        await client.post(form["url"], data=data)
+
+                if not register_url:
+                    found_register = await _probe(register_candidates, "register")
+                elif _in_scope(register_url):
+                    try:
+                        resp = await client.get(register_url)
+                        if resp.status_code == 200:
+                            found_register = _auth_form(
+                                resp.text or "", str(resp.url))
+                    except Exception:
+                        found_register = None
+                if found_register is not None:
+                    data, u_f, p_f, effective = _fill(found_register)
+                    try:
+                        await _submit(found_register, data)
+                    except Exception:
+                        pass
+                    cookies = dict(client.cookies)
+                    user_field, pass_field = u_f, p_f
+                    if effective:
+                        username = effective
+
+                if not login_url:
+                    found_login = await _probe(login_candidates, "login")
+                elif _in_scope(login_url):
+                    try:
+                        resp = await client.get(login_url)
+                        if resp.status_code == 200:
+                            found_login = _auth_form(resp.text or "", str(resp.url))
+                    except Exception:
+                        found_login = None
+
+                target = found_login or found_register
+                if target is not None:
+                    data, u_f, p_f, effective = _fill(target)
+                    # Preserve hidden fields (e.g. CSRF tokens from the page).
+                    for f in target["fields"]:
+                        if f["type"] == "hidden" and f.get("value"):
+                            data.setdefault(f["name"], f["value"])
+                    try:
+                        await _submit(target, data)
+                    except Exception:
+                        pass
+                    cookies = dict(client.cookies) or cookies
+                    user_field, pass_field = u_f, p_f
+                    if effective:
+                        username = effective
+                    extra_fields = {k: v for k, v in data.items()
+                                    if k not in (user_field, pass_field)}
+        except Exception:
+            return None
+
+        if not cookies:
+            return None
+
+        resolved_login_url = (
+            (found_login or {}).get("url") or login_url
+            or (found_register or {}).get("url") or "")
+        metadata = {"role": "user", "disposable": True,
+                    "username_field": user_field,
+                    "password_field": pass_field,
+                    "login_method": (target or found_register or {}).get(
+                        "method", "POST"),
+                    "login_fields": extra_fields}
+        try:
+            profile_id = self.db.add_robust_auth_profile(
+                self.program_id, name, auth_type="form",
+                login_url=resolved_login_url, username=username,
+                password=password, cookies=cookies,
+                metadata=metadata)
+            self.db.save_session_state(
+                profile_id, cookies=cookies, headers={}, tokens={},
+                is_valid=True, metadata={"disposable": True})
+        except Exception:
+            return None
+        self._cache = None
+        ident = self.get(name)
+        if ident is not None:
+            ident.cookies = dict(cookies)
+            return ident
+        return Identity(name=name, role="user", user_ref=username,
+                        source="robust", profile_id=profile_id,
+                        cookies=dict(cookies), auth_type="form",
+                        metadata=metadata)
+
     def _refresh_one(self, identity: Identity, manager) -> None:
         session = manager.get_session(identity.profile_id)  # type: ignore[arg-type]
         if session:
@@ -249,7 +593,8 @@ class IdentityPool:
     async def client_for(self, identity: Identity | None, *,
                          timeout: float = 15.0, transport=None,
                          extra_headers: dict[str, str] | None = None,
-                         follow_redirects: bool = True) -> httpx.AsyncClient:
+                         follow_redirects: bool = True,
+                         verify: bool = True) -> httpx.AsyncClient:
         """Create an httpx client carrying ``identity`` (or anonymous)."""
         headers = {"User-Agent": "enumerator/1.0"}
         cookies: dict[str, str] = {}
@@ -260,6 +605,7 @@ class IdentityPool:
             headers.update(extra_headers)
         return httpx.AsyncClient(timeout=timeout, follow_redirects=follow_redirects,
                                  headers=headers, cookies=cookies,
+                                 verify=verify,
                                  transport=transport)
 
 

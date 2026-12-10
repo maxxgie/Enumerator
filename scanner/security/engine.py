@@ -18,6 +18,18 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _is_cert_error(exc: BaseException) -> bool:
+    """True when ``exc`` is a TLS certificate verification failure."""
+    import ssl
+
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return True
+    text = str(exc).lower()
+    return ("certificate verify failed" in text
+            or "certificate_verify_failed" in text
+            or "hostname mismatch" in text)
+
+
 @dataclass
 class SecurityContext:
     db: Database
@@ -28,6 +40,7 @@ class SecurityContext:
     scan_id: int
     transport: object | None = None
     timeout: float = 15.0
+    verify_ssl: bool = True
     _response_cache: dict = field(default_factory=dict)
     identities: list = field(default_factory=list)
     identity_pool: object | None = None
@@ -41,7 +54,7 @@ class SecurityContext:
             return await self.identity_pool.client_for(
                 identity, timeout=timeout or self.timeout,
                 transport=self.transport, extra_headers=extra_headers,
-                follow_redirects=follow_redirects)
+                follow_redirects=follow_redirects, verify=self.verify_ssl)
         import httpx
 
         headers = dict(extra_headers or {})
@@ -53,6 +66,7 @@ class SecurityContext:
         return httpx.AsyncClient(timeout=timeout or self.timeout,
                                  follow_redirects=follow_redirects,
                                  headers=headers, cookies=cookies,
+                                 verify=self.verify_ssl,
                                  transport=self.transport)
 
     def identity_by_name(self, name: str):
@@ -259,6 +273,17 @@ class SecurityEngine:
                                                    transport))
         return results
 
+    async def _invoke(self, module: SecurityModule, ctx: SecurityContext,
+                      asset: str, transport):
+        """Run one module runner with a fresh client from ``ctx``."""
+        if module.name == "misconfig-lifecycle":
+            return await self._run_misconfig_lifecycle(ctx, asset, transport)
+        client = await ctx.client_for(ctx.primary_identity)
+        try:
+            return await module.runner.run(ctx, client)
+        finally:
+            await client.aclose()
+
     async def _run_one(self, module: SecurityModule, asset: str, scan_id: int,
                        transport) -> dict:
         run_id = self.db.create_security_run(module.name, self.program_id,
@@ -269,15 +294,18 @@ class SecurityEngine:
                               identity_pool=self.identity_pool,
                               primary_identity=self._primary_identity)
         try:
-            # Special handling for misconfig-lifecycle which uses Spec 37 lifecycle
-            if module.name == "misconfig-lifecycle":
-                out = await self._run_misconfig_lifecycle(ctx, asset, transport)
-            else:
-                client = await ctx.client_for(ctx.primary_identity)
-                try:
-                    out = await module.runner.run(ctx, client)
-                finally:
-                    await client.aclose()
+            out = await self._invoke(module, ctx, asset, transport)
+        except Exception as exc:
+            # Hosts whose certificate does not cover the scanned name
+            # (e.g. a www alias on a platform cert) fail TLS verification
+            # before any check logic runs. Retry once with verification
+            # disabled for this asset — TLS findings remain the tls
+            # check's job — instead of marking the whole run failed.
+            if not (ctx.verify_ssl and _is_cert_error(exc)):
+                raise
+            ctx.verify_ssl = False
+            out = await self._invoke(module, ctx, asset, transport)
+        try:
             evidence_ids = []
             for ev in out.evidence:
                 evidence_ids.append(self.db.add_security_evidence(
@@ -293,20 +321,34 @@ class SecurityEngine:
                 title_key = (f.get("title") or "").strip().lower()
                 if title_key and title_key in existing_titles:
                     continue  # cross-module dedup: same finding already reported
-                ev_id = evidence_ids[f.get("evidence_index", 0)] if evidence_ids else None
+                ev_idx = f.get("evidence_index", 0) or 0
+                if not isinstance(ev_idx, int) or not 0 <= ev_idx < len(evidence_ids):
+                    ev_idx = 0
+                ev_id = evidence_ids[ev_idx] if evidence_ids else None
+                endpoint = f.get("endpoint") or f.get("target") or f.get("url") or f"https://{asset}/"
+                vuln_class = (f.get("class") or f.get("vuln_class")
+                              or f.get("category") or module.name)
                 payload = {
                     "subdomain": asset, "status": "vulnerable",
-                    "service": f.get("title"), "severity": f.get("severity"),
+                    "title": f.get("title", ""),
+                    "class": vuln_class, "vuln_class": vuln_class,
+                    "service": f.get("service") or f.get("matched_service"),
+                    "matched_service": f.get("matched_service") or f.get("service"),
+                    "target": endpoint, "final_target": endpoint,
+                    "endpoint": endpoint,
+                    "severity": f.get("severity"),
                     "confidence": f.get("confidence", 50),
+                    "cwe": f.get("cwe", ""), "cvss": f.get("cvss", ""),
                     "evidence": f.get("description", ""),
+                    "description": f.get("description", ""),
                     "risk": {"severity": f.get("severity", "informational")},
                 }
                 existing_id = self.db.record_finding(scan_id, payload,
                                                      self.program_id)
                 finding_ids.append(self.db.add_security_finding(
-                    run_id, f["title"], asset, f.get("description", ""),
+                    run_id, f.get("title") or vuln_class, asset, f.get("description", ""),
                     f.get("severity", "informational"),
-                    int(f.get("confidence", 50)), f.get("endpoint", ""),
+                    int(f.get("confidence", 50)), endpoint,
                     ev_id, f.get("cwe", ""), f.get("cvss", ""),
                     f.get("remediation", ""), f.get("references"),
                     existing_id))
@@ -339,12 +381,14 @@ class SecurityEngine:
         if transport is not None:
             async with httpx.AsyncClient(timeout=ctx.timeout,
                                          follow_redirects=True,
+                                         verify=ctx.verify_ssl,
                                          transport=transport) as client:
                 runner = MisconfigLifecycle(self.db, self.program_id, asset, client, base_url)
                 return await runner.run()
         else:
             async with httpx.AsyncClient(timeout=ctx.timeout,
-                                         follow_redirects=True) as client:
+                                         follow_redirects=True,
+                                         verify=ctx.verify_ssl) as client:
                 runner = MisconfigLifecycle(self.db, self.program_id, asset, client, base_url)
                 return await runner.run()
 

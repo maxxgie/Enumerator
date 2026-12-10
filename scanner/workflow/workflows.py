@@ -50,7 +50,9 @@ async def recon(ctx: WorkflowContext) -> dict:
     intel = IntelligenceEngine(db, pid)
     targets = _targets(db, pid)
     for t in targets:
-        intel.normalizer.normalize_dns_discovery(t["value"], [], source="recon")
+        intel.normalizer.normalize_dns_discovery(
+            t["value"], [{"subdomain": t["value"], "confidence": 80}],
+            source="recon")
     
     return result
 
@@ -60,28 +62,125 @@ async def crawl(ctx: WorkflowContext) -> dict:
     if db.list_crawl_jobs(pid) and not ctx.force:
         return {"skipped": True, "jobs": len(db.list_crawl_jobs(pid)),
                 "reason": "crawl jobs exist"}
+    from urllib.parse import urlparse
+
     from ..platform.crawl import CrawlEngine
+    from ..platform.crawl.canonical import canonicalize
+    from ..platform.crawl.engine import derive_entry_candidates
     if ctx.scope is None:
         raise ValueError("scope is required for crawling")
     engine = CrawlEngine(db=db, program_id=pid, scope=ctx.scope,
                          cfg=ctx.cfg_dict)
-    pages = js = 0
-    jobs = 0
-    for target in _targets_in_scope(db, pid, ctx.scope):
-        res = await engine.crawl(f"https://{target['value']}/")
-        pages += res["pages"]
-        js += res["js_files"]
+    cfg = ctx.cfg_dict if isinstance(ctx.cfg_dict, dict) else {}
+    targets = _targets_in_scope(db, pid, ctx.scope)
+    configured_entries = [str(p) for p in (cfg.get("crawl_app_entries") or [])]
+
+    def _cfg_seeds(target) -> list[str]:
+        seed = f"https://{target['value']}/"
+        return [seed if p.startswith(("http://", "https://"))
+                else seed.rstrip("/") + "/" + p.lstrip("/")
+                for p in configured_entries]
+
+    pages = js = jobs = 0
+    job_ids: list[int] = []
+    derived_all: list[str] = []
+
+    async def _run_pass(target, identity_name, extra_seeds,
+                        force_robots: bool = False) -> None:
+        nonlocal pages, js, jobs
+        seed = f"https://{target['value']}/"
+        kwargs: dict = {"identity_name": identity_name,
+                        "extra_seeds": extra_seeds or None}
+        if force_robots:
+            kwargs["allow_robots_blocked_seeds"] = True
+        res = await engine.crawl(seed, **kwargs)
+        pages += res.get("pages", 0)
+        js += res.get("js_files", 0)
         jobs += 1
-    
-    # Ingest crawl results into intelligence engine
+        if res.get("job_id"):
+            job_ids.append(res["job_id"])
+
+    identity_name = cfg.get("crawl_identity") or None
+    if identity_name:
+        auth_discovery = "configured"
+        for target in targets:
+            await _run_pass(target, identity_name, _cfg_seeds(target))
+    else:
+        auto_identity = bool(cfg.get("crawl_auto_identity", True))
+        auth_discovery = "failed" if auto_identity else "disabled"
+        # Pass 1 (anonymous): discover pages; recorded bodies are then
+        # mined for app-entry links the crawler itself may have skipped
+        # (robots.txt, depth, page budget) — e.g. a docs page linking to
+        # the application launch path that robots disallows.
+        for target in targets:
+            await _run_pass(target, None, _cfg_seeds(target))
+        if auto_identity:
+            limit = int(cfg.get("crawl_entry_limit", 12) or 12)
+            all_rows = db.list_crawl_urls(pid, limit=10000)
+            crawled_canon = {canonicalize(r["url"]) for r in all_rows if r.get("url")}
+            derived_by_host: dict[str, list[str]] = {}
+            for target in targets:
+                host = target["value"]
+                rows = [r for r in all_rows
+                        if (urlparse(r["url"]).hostname or "") == host]
+                derived = derive_entry_candidates(rows, host=host, limit=limit)
+                derived_by_host[host] = derived
+                derived_all.extend(derived)
+            # Disposable account: probe derived entry candidates first,
+            # then conventional paths (best-effort, never fatal).
+            try:
+                from ..platform.auth.identity import IdentityPool
+
+                pool = IdentityPool(db, pid)
+                for target in targets:
+                    ident = await pool.ensure_disposable_identity(
+                        f"https://{target['value']}/", scope=ctx.scope,
+                        transport=getattr(engine, "transport", None),
+                        entry_candidates=derived_by_host.get(target["value"], []))
+                    if ident is not None:
+                        identity_name = ident.name
+                        auth_discovery = "disposable"
+                        break
+            except Exception:
+                auth_discovery = "failed"
+            # Pass 2: authenticated (when an identity was obtained) and/or
+            # seeded with linked-but-uncrawled entries. Entry seeds may
+            # bypass robots.txt politeness (scope still enforced, bypass
+            # audit-logged by the engine); disable with
+            # crawl_entry_override_robots=false.
+            override_robots = bool(cfg.get("crawl_entry_override_robots", True))
+            for target in targets:
+                host = target["value"]
+                fresh = [u for u in derived_by_host.get(host, [])
+                         if canonicalize(u) not in crawled_canon]
+                if identity_name is None and not fresh:
+                    continue
+                seeds = list(dict.fromkeys(_cfg_seeds(target) + fresh))
+                await _run_pass(target, identity_name, seeds,
+                                force_robots=override_robots)
+
+    # Ingest the actual crawled rows (pages/forms) into the intelligence
+    # layer. (Previously integer stats were passed where row lists were
+    # expected, crashing with "'int' object is not iterable".)
     from ..platform.intel.intelligence_engine import IntelligenceEngine
     intel = IntelligenceEngine(db, pid)
-    for target in _targets_in_scope(db, pid, ctx.scope):
-        intel.normalizer.normalize_crawl_result(target["value"], {
-            "pages": pages, "js_files": js, "jobs": jobs
-        }, source="crawler")
-    
+    all_urls = db.list_crawl_urls(pid, limit=10000)
+    for target in targets:
+        host = target["value"]
+        page_rows = [{"url": u["url"], "status": u.get("status"),
+                      "method": u.get("method", "GET")}
+                     for u in all_urls
+                     if (urlparse(u["url"]).hostname or "") == host]
+        form_rows = []
+        for job_id in job_ids:
+            if any(u.get("job_id") == job_id for u in page_rows):
+                form_rows += db.list_crawl_forms(pid, job_id, limit=10000)
+        intel.normalizer.normalize_crawl_result(
+            host, {"pages": page_rows, "forms": form_rows}, source="crawler")
+
     return {"pages": pages, "js_files": js, "jobs": jobs,
+            "identity": identity_name, "auth_discovery": auth_discovery,
+            "entry_seeds": derived_all,
             "urls": len(db.list_crawl_urls(pid))}
 
 
@@ -196,14 +295,41 @@ async def web(ctx: WorkflowContext) -> dict:
 async def intelligence(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
     engine = IntelligenceEngine(db, pid)
-    
-    # Ingest recon data into intelligence layer
+
+    # Ingest stored recon/crawl data into the intelligence layer using the
+    # real rows (empty placeholder dicts previously produced empty-value
+    # assets and masked the underlying extra_data/MetaData crash).
     targets = _targets_in_scope(db, pid, ctx.scope)
     for t in targets:
-        engine.normalizer.normalize_dns_discovery(t["value"], [], source="recon")
-        engine.normalizer.normalize_http_response(t["value"], {}, source="http")
-        engine.normalizer.normalize_technology(t["value"], {}, source="tech_detector")
-    
+        engine.normalizer.normalize_dns_discovery(
+            t["value"], [{"subdomain": t["value"], "confidence": 80}],
+            source="recon")
+    try:
+        tech_rows = db.list_technology_stacks(pid)
+    except Exception:
+        tech_rows = []
+    for row in tech_rows or []:
+        host = (row.get("asset_value") or row.get("host") or row.get("asset")
+                or (targets[0]["value"] if targets else ""))
+        if host:
+            engine.normalizer.normalize_technology(host, {
+                "name": row.get("name") or row.get("technology") or "",
+                "category": row.get("category", ""),
+                "confidence": row.get("confidence", 50),
+            }, source="tech_detector")
+    from urllib.parse import urlparse
+
+    pages_by_host: dict[str, list[dict]] = {}
+    for u in db.list_crawl_urls(pid, limit=10000):
+        host = urlparse(u.get("url", "")).hostname or ""
+        if host:
+            pages_by_host.setdefault(host, []).append(
+                {"url": u["url"], "status": u.get("status"),
+                 "method": u.get("method", "GET")})
+    for host, page_rows in pages_by_host.items():
+        engine.normalizer.normalize_crawl_result(
+            host, {"pages": page_rows}, source="crawler")
+
     # Score all assets
     scores = engine.scorer.score_all_assets()
     
@@ -331,11 +457,20 @@ async def security_legacy(ctx: WorkflowContext) -> dict:
 async def reporting(ctx: WorkflowContext) -> dict:
     db, _pid, root = ctx.db, ctx.program_id, ctx.root
     from ..reporting.report import Report
-    findings = db.list_findings(limit=1000)
+    findings = db.list_findings(limit=1000, program_id=_pid)
     results = [{
-        "subdomain": f.get("subdomain"), "service": f.get("service"),
-        "status": f.get("status"), "final_target": f.get("target"),
+        "subdomain": f.get("subdomain") or f.get("target") or root,
+        "service": f.get("service"),
+        # Report templates / save() key on matched_service (takeover shape);
+        # hunt security findings carry class/title instead.
+        "matched_service": (f.get("matched_service") or f.get("service")
+                            or f.get("class") or f.get("title")),
+        "title": f.get("title"), "class": f.get("class"),
+        "vuln_class": f.get("class"),
+        "status": f.get("status") or "vulnerable",
+        "final_target": f.get("target") or f.get("final_target"),
         "confidence": f.get("confidence"), "http_status": f.get("http_status"),
+        "evidence": f.get("evidence") or "",
         "risk": {"severity": f.get("severity", "informational")},
         "proof": {"level": "confirmed" if f.get("status") == "vulnerable" else "probable",
                   "score": 0},

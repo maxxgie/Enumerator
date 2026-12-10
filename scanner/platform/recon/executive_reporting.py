@@ -101,6 +101,7 @@ class ProgramRiskPosture:
     compliance_gaps: list[str]
     top_risks: list[FindingSummary]
     remediation_stats: dict[str, Any]
+    compliance_status: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

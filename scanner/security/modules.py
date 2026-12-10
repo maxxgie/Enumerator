@@ -882,7 +882,7 @@ class CsrfDeepChecks(_Base):
                         {"targets": out["targets"],
                          "candidates": out["candidates"]}, "info", 60)]
         findings = []
-        for idx, result in enumerate(out["results"]):
+        for result in out["results"]:
             if result["status"] != "candidate":
                 continue
             url = str(result["target"].get("url") or ctx.asset)
@@ -892,7 +892,7 @@ class CsrfDeepChecks(_Base):
                 "medium", 50, url, "352",
                 "Require an unpredictable CSRF token on state-changing "
                 "requests and validate Origin/Referer; set SameSite=Lax/Strict.",
-                ["https://cwe.mitre.org/data/definitions/352.html"], idx))
+                ["https://cwe.mitre.org/data/definitions/352.html"], 0))
         return ModuleOutput(status="completed", score=10 if findings else 0,
                             details={"targets": out["targets"],
                                      "candidates": out["candidates"],

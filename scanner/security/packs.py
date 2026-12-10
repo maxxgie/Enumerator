@@ -4159,13 +4159,27 @@ class ExecutiveReportingChecks(_Base):
             return ModuleOutput(status="skipped",
                                 details={"reason": "executive_reporting module not available"})
 
-        # Gather all findings for the program
+        # Gather all findings for the program. (list_findings' first
+        # positional parameter is `limit`, not program_id — passing the
+        # program id positionally plus limit= raised "got multiple
+        # values for argument 'limit'" and failed every run.)
         all_findings = []
-        for sev in ["critical", "high", "medium", "low", "info"]:
-            findings_list = ctx.db.list_findings(ctx.program_id, severity=sev, limit=1000)
+        for sev in ["critical", "high", "medium", "low", "info", "informational"]:
+            findings_list = ctx.db.list_findings(
+                program_id=ctx.program_id, severity=sev, limit=1000)
             for f in findings_list:
                 f["severity"] = sev
                 all_findings.append(f)
+
+        # Normalize to the keys the reporting helpers expect:
+        # list_findings returns subdomain/class, while older code read
+        # asset/category; "informational" must map to the RiskLevel
+        # enum value "info".
+        for f in all_findings:
+            if f.get("severity") == "informational":
+                f["severity"] = "info"
+            f["asset"] = f.get("subdomain") or f.get("asset") or ""
+            f.setdefault("category", f.get("class") or "unknown")
 
         if not all_findings:
             return ModuleOutput(status="completed", score=0,
@@ -4176,11 +4190,12 @@ class ExecutiveReportingChecks(_Base):
         targets = ctx.db.list_targets(ctx.program_id, limit=500)
         asset_count = len(targets)
 
-        # Get crown jewels
+        # Get crown jewels (previously queried list_findings with a
+        # nonexistent category= kwarg and read a nonexistent "asset"
+        # key; derive from the already-gathered normalized findings).
         crown_jewels = set()
-        cj_findings = ctx.db.list_findings(ctx.program_id, category="crown-jewel", limit=100)
-        for f in cj_findings:
-            if f.get("asset"):
+        for f in all_findings:
+            if (f.get("class") or "") == "crown-jewel" and f.get("asset"):
                 crown_jewels.add(f["asset"])
 
         # Calculate overall risk score
@@ -4226,7 +4241,8 @@ class ExecutiveReportingChecks(_Base):
             asset_findings = [f for f in all_findings if f.get("asset") == target["value"]]
             asset_risk = calculate_risk_score(asset_findings, asset_criticality=2.0 if target["value"] in crown_jewels else 1.0)
 
-            asset_severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            asset_severity = {"critical": 0, "high": 0, "medium": 0, "low": 0,
+                              "info": 0}
             for f in asset_findings:
                 asset_severity[f.get("severity", "info")] += 1
 
@@ -4290,6 +4306,7 @@ class ExecutiveReportingChecks(_Base):
                 "resolved": sum(1 for f in all_findings if f.get("status") == "resolved"),
                 "accepted": sum(1 for f in all_findings if f.get("status") == "accepted"),
             },
+            compliance_status=compliance_status,
         )
 
         # Generate reports

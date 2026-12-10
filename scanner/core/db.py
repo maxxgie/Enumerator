@@ -2805,20 +2805,33 @@ class Database:
             return scan.id
 
     def record_finding(self, scan_id: int, f: dict, program_id: int | None = None) -> int:
+        # Accept both takeover-shaped payloads (subdomain/matched_service/
+        # final_target/status) and security-module payloads (title/class/
+        # vuln_class/target/endpoint/severity). Previously the latter lost
+        # title/class/target silently (title was stuffed into `service`).
+        severity = (f.get("risk") or {}).get("severity") or f.get("severity") or "informational"
+        evidence_text = f.get("evidence") or f.get("description") or ""
+        if not isinstance(evidence_text, str):
+            evidence_text = json.dumps(evidence_text, default=str)
         with self.session() as s:
             finding = Finding(
                 scan_id=scan_id, program_id=program_id,
                 asset_id=f.get("asset_id"),
-                title=str(f.get("title") or ""),
-                vuln_class=str(f.get("class") or f.get("vuln_class") or ""),
+                title=str(f.get("title") or f.get("service") or ""),
+                vuln_class=str(f.get("class") or f.get("vuln_class") or f.get("category") or ""),
                 cvss=json.dumps(f.get("cvss") or {}, default=str)[:4000],
                 cwe=str(f.get("cwe") or ""),
                 duplicate_of=f.get("duplicate_of"),
-                subdomain=f["subdomain"], service=f.get("matched_service"),
-                target=f.get("final_target"), status=f["status"],
-                severity=(f.get("risk") or {}).get("severity", "informational"),
+                subdomain=(f.get("subdomain") or f.get("asset") or f.get("host")
+                           or f.get("target") or ""),
+                service=(f.get("matched_service") or f.get("service")
+                         or f.get("class") or f.get("vuln_class")),
+                target=(f.get("final_target") or f.get("target")
+                        or f.get("endpoint") or f.get("url")),
+                status=f.get("status") or "vulnerable",
+                severity=severity,
                 confidence=f.get("confidence"), http_status=f.get("http_status"),
-                evidence=(f.get("evidence") or "")[:4000])
+                evidence=evidence_text[:4000])
             s.add(finding)
             s.commit()
             return finding.id

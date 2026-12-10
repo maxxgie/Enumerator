@@ -173,11 +173,173 @@ Recommended fixes, in priority order:
    `active_confirm`/opt-in packs; today they receive only docs-page
    parameters.
 
+## 9. Fixes applied after this report
+
+Regression coverage: `tests/test_hunt_crash_regressions.py` (13 tests,
+targeted runs only — the full suite is slow).
+
+| Defect (§6) | Fix |
+|---|---|
+| 1. `hunt map` crash | `scanner/workflow/workflows.py` `crawl()` now ingests the actual crawled page/form rows (`list_crawl_urls`/`list_crawl_forms`) into the intelligence layer instead of passing integer crawl stats. `ModuleNormalizer.normalize_crawl_result` also guards non-list `pages`/`forms`. |
+| 2. `hunt intel` crash | Intel models use `extra_data` (Phase 1 rename); `intelligence_engine.py` now uses `_load_meta`/`_store_meta` helpers instead of `.metadata` (SQLAlchemy `MetaData`). `workflows.intelligence()` ingests real recon/tech/crawl rows rather than empty placeholder dicts. Normalizers (`dns/http/tech/api/js/network`) guard bad shapes. |
+| 3. `hunt report` crash | `workflows.reporting()` maps findings to `matched_service`/`title`/`class`/`target` and filters by program; `Report.save()` normalizes takeover-shaped keys for hunt/security findings; executive/compare/PDF paths tolerate missing keys. |
+| 4. Empty title/class/target | `SecurityEngine._run_one` persists `title`, `class`/`vuln_class` (module name fallback), `target`/`final_target`/`endpoint`, CWE/CVSS instead of stuffing the title into `service`. `Database.record_finding` accepts both takeover-shaped and security-shaped payloads defensively. |
+| 5. `findings show` omits fields | `_print_finding` renders title, class, CWE and an evidence excerpt; `_result_from_finding` carries `title`/`class`/`vuln_class` into reports. |
+| 6. `hunt export` omits findings | JSON export includes `findings`; Markdown export gains a findings table (ID/title/class/severity/target/status) for the session program. |
+| 7. Rendered crawl silent no-op | Earlier `_render` fix retained (`new_context` fallback, best-effort request capture). At fix time no live re-run had been performed; live result in §10 (crawl still surfaces only 21 docs pages, now reported with `identity`/`auth_discovery` fields instead of silently). |
+
+Authenticated app-entry discovery (recommended fix 3, §8):
+
+- `IdentityPool.ensure_disposable_identity()` (`scanner/platform/auth/identity.py`)
+  probes conventional in-scope login/register paths, registers a throwaway
+  account when a register form exists, logs in, and persists a robust
+  profile (`disposable-test`, `metadata.disposable=true`) plus session
+  state. It is best-effort: no form/no cookies → returns `None` and the
+  hunt continues anonymously.
+- `hunt map` (`workflows.crawl`) uses a configured `crawl_identity`, else
+  the disposable identity, and passes `identity_name` + `crawl_app_entries`
+  (`extra_seeds`) to `CrawlEngine.crawl()`, then ingests the authenticated
+  crawl's real form/page rows. Set `crawl_auto_identity=false` to disable
+  account creation.
+
+Superseded by the live blind re-run in §10: all six hunt phases now
+complete against the network, and findings carry title/class/target.
+
+## 10. Blind re-run after fixes (Rerun 2)
+
+Fresh throwaway DB (`rerun2_gruyere.db`, program `Blind Gruyere Rerun 2`,
+scope `google-gruyere.appspot.com`, hunt session 1). Still strictly
+black-box: tool records only, no target source/solutions consulted.
+
+All six phases completed (exit 0), where run 1 crashed at map/intel/report:
+
+| Phase | Result |
+|---|---|
+| recon (passive) | 2 assets (`google-gruyere`, `www.google-gruyere`) |
+| map | crawl `pages=21, urls=21, js_files=0, forms=0, identity=None, auth_discovery=failed`; api `total=21`; access `tests={}, profiles=[]` |
+| intel | `scored=44`, 44 graph nodes (subdomains, pages, api endpoints) |
+| test | security `runs=110, findings=7, evidence=177`; parameters `collected=12, findings_created=1`; auth `skipped: no auth flows`; active_confirm `discovered=12, candidates=0, confirmed=0` |
+| validate | `count=0` |
+| report | `findings=8` |
+
+Findings are the same eight as run 1, now with title/class/target
+populated (compare §6.4–6.6, where IDs 1–7 were empty):
+
+| ID | Title | Class | Severity | Target |
+|---|---|---|---|---|
+| 1 | MFA indicator not detected | auth | low/40 | `https://google-gruyere.appspot.com/` |
+| 2 | Discovered path returns content / | misconfig-lifecycle | medium/65 | `https://google-gruyere.appspot.com/` |
+| 3 | Discovered path returns content /static/gruyere.png | misconfig-lifecycle | medium/65 | `https://google-gruyere.appspot.com/static/gruyere.png` |
+| 4 | Discovered path returns content /code | misconfig-lifecycle | medium/65 | `https://google-gruyere.appspot.com/code?gruyere.py=` |
+| 5 | Server banner disclosed | disclosure | low/50 | `https://google-gruyere.appspot.com/` |
+| 6 | Missing security headers | headers | low/60 | `https://google-gruyere.appspot.com/` |
+| 7 | Missing Content-Security-Policy | csp | medium/60 | `https://google-gruyere.appspot.com/` |
+| 8 | Dangerous parameter 'resources/editprofile.gtl' (File path) | dangerous-parameter | medium/low | `https://google-gruyere.appspot.com/code?resources%2Feditprofile.gtl=` |
+
+Verified post-fix surfaces:
+
+- `hunt export --format json`: `findings: 8`, all phases `completed`;
+  Markdown export contains the findings table.
+- `findings show 7` renders title, `class=csp`, target, CWE 693 and
+  the evidence excerpt.
+- 9 of the listed security runs recorded `failed` (tool robustness
+  residual, not a target result): `executive-reporting` on both hosts,
+  and `graphql-depth`, `cache-deception`, `crlf`, `hostheader`, `cors`,
+  `csp`, `headers` on `www.google-gruyere.appspot.com`.
+
+Interpretation (blind): the three phase crashes and the finding
+title/class/target loss are fixed and verified live. No new
+vulnerability classes were found — the outcome set is identical to
+run 1. The remaining blocker is entry discovery, not crashes:
+`ensure_disposable_identity()` returned no identity
+(`auth_discovery=failed`) because no login/register form was found at
+the conventional in-scope paths it probes, so the crawl again covered
+only the 21 documentation URLs with 0 forms and never reached the
+authenticated application surface. Next fix: derive app entry seeds
+from discovered page content/links (not only conventional auth paths),
+or require `crawl_app_entries`/`crawl_identity` config for such targets.
+(Reruns 3–6 below implement that derivation and fix the remaining
+identity-probe defects found along the way.)
+
+## 11. Entry discovery + failed-run fixes (Reruns 3–6)
+
+§10's 9 failed security runs had three root causes, all fixed:
+
+- **`executive-reporting`** (both hosts): `Database.list_findings()` called
+  with `program_id` positionally (into `limit`) plus `limit=` kwarg, and a
+  nonexistent `category=` filter. `ExecutiveReportingChecks` now queries
+  with keywords, normalizes stored findings (`informational`→`info`,
+  `subdomain`→`asset`, `class`→`category`), and derives crown-jewels from
+  the normalized set.
+- **TLS hostname mismatch on `www`** (`graphql-depth`, `cache-deception`,
+  `crlf`, `hostheader`, `cors`, `csp`, `headers`): the `www` alias presents
+  a platform certificate not valid for that hostname, and no code path
+  could disable verification. `SecurityContext.verify_ssl` is now threaded
+  through `client_for()` (and `IdentityPool.client_for()`), and the engine
+  retries a module **once** with verification off when the failure is a
+  certificate error (`_is_cert_error`). TLS findings remain the `tls`
+  check's job.
+- **`csrf-deep`** (found in Rerun 6): findings carried the result-loop
+  index as `evidence_index`; with `evidence_index=2` but one evidence row,
+  persistence crashed with `list index out of range`. The engine now
+  bounds-guards `evidence_index`, and `CsrfDeepChecks` passes `0`.
+
+App-entry discovery (the §10 next fix) is now implemented:
+
+- `derive_entry_candidates()` ranks same-host links found in crawled pages
+  (linked-but-uncrawled and entry-like paths first: `/start`, `login`,
+  `account`, …), and `workflows.crawl` runs two passes: anonymous pass 1,
+  derive candidates per host, obtain a disposable identity, then pass 2
+  with the identity and the derived seeds.
+- `CrawlEngine.crawl(allow_robots_blocked_seeds=True)` (config
+  `crawl_entry_override_robots`, default on) force-enqueues entry seeds
+  past `robots.txt`, and the override **propagates to links discovered on
+  forced pages** — Gruyere's app lives at `/<instance-id>` behind `/start`,
+  with `/0`…`/9` and `/start` disallowed. Every bypass is audit-logged.
+- `ensure_disposable_identity(entry_candidates=…)` probes candidates with
+  a breadth-first search (depth 2, fetch-capped) that is **frontier-first**:
+  links discovered on the highest-ranked page are probed before remaining
+  seed candidates, so a long ranked list cannot starve the entry chain
+  (the Rerun 5 failure). It prefers forms on kind-matching pages
+  (login vs register, wrong-kind forms kept only as fallback), honors the
+  form **method** (GET forms submit query params — Gruyere's login and
+  registration are GET), constrains the generated username to the field's
+  `maxlength` (`uid`, 16 chars → `enumtest1example`), and records
+  `login_method` in profile metadata; `SessionManager` form login honors
+  it on re-authentication.
+
+Rerun progression (each on a fresh throwaway DB, black-box throughout):
+
+| Run | Map outcome |
+|---|---|
+| 3 | Derivation reached `/start` (43 URLs) but the instance subtree stayed robots-blocked and no identity was created (one-hop, keyword-only probing). |
+| 4 | Forced-seed propagation worked live: 48 URLs, `/login` + `saveprofile` forms recorded; still no identity — GET-form/`uid`-maxlength defects diagnosed. |
+| 5 | Same 48 URLs/2 forms; identity still not created — diagnosed: ranked candidate list starved the probe's fetch cap before the `/start` child link. |
+| 6 | **End-to-end success:** 49 URLs, 3 forms (incl. `POST /resetbutton/<id>`), `disposable-test` identity auto-created during map (auth cookie present), all six phases completed. |
+
+Rerun 6 test-phase findings: **20** (Rerun 2: 8), all with
+title/class/target populated. New vs Rerun 2: `www` variants of the
+MFA/headers/CSP/disclosure findings (cert-retry path), `executive-reporting`
+info findings on both hosts, discovered instance paths
+(`/login`, `/newaccount.gtl`, `snippets.gtl?uid=…`, instance root,
+`/resetbutton/<id>`), and dangerous parameter `is_author`. Failed runs
+dropped 9 → 2 (the `csrf-deep` IndexError above); after the fix, a targeted
+live `csrf-deep` engine run completes on both hosts and persists
+"Potential CSRF at /resetbutton/&lt;instance&gt;" (CWE-352) — a Gruyere-class
+signal (XSRF) the tool previously could not surface.
+
+Regression coverage: `tests/test_hunt_crash_regressions.py` (24 tests) +
+`tests/test_crawler_hardening.py` (6) = **30 passed**; no new ruff errors
+vs HEAD in any edited file.
+
 ## Appendix — artifacts
 
 - Throwaway DB/log/export files were kept outside the repo under the
   operator temp dir (`blind_gruyere.db`, `blind_*.log`,
-  `blind_hunt_export.json/.md`) and are not committed.
+  `blind_hunt_export.json/.md`; re-run: `rerun2_gruyere.db`,
+  `rerun2_*.log`, `rerun2_hunt_export.json/.md`; entry-discovery
+  re-runs: `rerun3_gruyere.db` … `rerun6_gruyere.db`, `rerun6_*.log`)
+  and are not committed.
 - No requests were sent to Google/App Engine infrastructure itself;
   all tool traffic targeted `google-gruyere.appspot.com` only, per
   the target's stated authorization scope.

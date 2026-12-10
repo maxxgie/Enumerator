@@ -76,10 +76,10 @@ def _xml_report(roots: list[str], summary: dict, findings: list[dict]) -> str:
     for f in findings:
         rows.append(
             "    <finding>"
-            f"<subdomain>{escape(f['subdomain'])}</subdomain>"
-            f"<service>{escape(str(f.get('matched_service')))}</service>"
-            f"<target>{escape(str(f.get('final_target')))}</target>"
-            f"<status>{escape(f['status'])}</status>"
+            f"<subdomain>{escape(str(f.get('subdomain') or ''))}</subdomain>"
+            f"<service>{escape(str(f.get('matched_service') or f.get('service') or ''))}</service>"
+            f"<target>{escape(str(f.get('final_target') or f.get('target') or ''))}</target>"
+            f"<status>{escape(str(f.get('status') or ''))}</status>"
             f"<confidence>{escape(str(f.get('confidence')))}</confidence>"
             f"<severity>{escape((f.get('risk') or {}).get('severity', 'informational'))}</severity>"
             "</finding>")
@@ -101,10 +101,23 @@ class Report:
 
     def save(self, roots: list[str], results: list[dict], elapsed: float) -> dict:
         stamp = self._stamp()
-        findings = [r for r in results if r["status"] in ("vulnerable", "needs_manual_verification")]
-        confirmed = [r for r in results if r["status"] == "vulnerable"]
-        manual = [r for r in results if r["status"] == "needs_manual_verification"]
-        candidates = [r for r in results if r["matched_service"]]
+        # Normalize takeover-shaped keys so hunt/security findings (which use
+        # service/class/title/target) render instead of KeyError-ing on
+        # matched_service/subdomain/status.
+        for r in results:
+            if not r.get("matched_service"):
+                r["matched_service"] = (r.get("service") or r.get("class")
+                                        or r.get("vuln_class") or r.get("title"))
+            if not r.get("subdomain"):
+                r["subdomain"] = r.get("target") or r.get("host") or r.get("url") or ""
+            if not r.get("status"):
+                r["status"] = "vulnerable"
+            if not r.get("final_target"):
+                r["final_target"] = r.get("target") or r.get("endpoint") or r.get("url")
+        findings = [r for r in results if r.get("status") in ("vulnerable", "needs_manual_verification")]
+        confirmed = [r for r in results if r.get("status") == "vulnerable"]
+        manual = [r for r in results if r.get("status") == "needs_manual_verification"]
+        candidates = [r for r in results if r.get("matched_service")]
         summary = {
             "total": len(results),
             "candidates": len(candidates),
@@ -127,8 +140,8 @@ class Report:
             for r in results:
                 proof = r.get("proof") or {}
                 val = r.get("validation") or {}
-                writer.writerow([r["subdomain"], r.get("final_target"), r.get("matched_service"),
-                                 r["status"], r.get("confidence"), r.get("http_status"),
+                writer.writerow([r.get("subdomain"), r.get("final_target"), r.get("matched_service"),
+                                 r.get("status"), r.get("confidence"), r.get("http_status"),
                                  (r.get("risk") or {}).get("severity", "informational"),
                                  proof.get("level"), proof.get("score"),
                                  val.get("stable")])
@@ -206,8 +219,9 @@ class Report:
             if findings:
                 data = [["Subdomain", "Service", "Status", "Severity", "HTTP"]]
                 for f in findings:
-                    data.append([f["subdomain"], str(f.get("matched_service")),
-                                 f["status"],
+                    data.append([f.get("subdomain") or f.get("target") or "",
+                                 str(f.get("matched_service") or f.get("service") or ""),
+                                 f.get("status") or "",
                                  (f.get("risk") or {}).get("severity", "-"),
                                  str(f.get("http_status"))])
                 tbl = Table(data, repeatRows=1)
@@ -226,13 +240,13 @@ class Report:
         rules = sorted({f["matched_service"] for f in findings if f.get("matched_service")})
         results = []
         for f in findings:
-            level = "error" if f["status"] == "vulnerable" else "warning"
+            level = "error" if f.get("status") == "vulnerable" else "warning"
             results.append({
-                "ruleId": f.get("matched_service") or "subdomain-takeover",
+                "ruleId": f.get("matched_service") or f.get("class") or "subdomain-takeover",
                 "level": level,
-                "message": {"text": f"{f['subdomain']} -> {f.get('final_target')} "
-                                    f"({f['status']}, confidence={f.get('confidence')})"},
-                "properties": {"subdomain": f["subdomain"], "status": f["status"],
+                "message": {"text": f"{f.get('subdomain')} -> {f.get('final_target') or f.get('target')} "
+                                    f"({f.get('status')}, confidence={f.get('confidence')})"},
+                "properties": {"subdomain": f.get("subdomain"), "status": f.get("status"),
                                "confidence": f.get("confidence"),
                                "http_status": f.get("http_status")},
             })
@@ -365,15 +379,16 @@ class Report:
                        elapsed: float) -> str:
         """Write an executive (non-technical) summary report and return its path."""
         stamp = self._stamp()
-        confirmed = [r for r in results if r["status"] == "vulnerable"]
-        manual = [r for r in results if r["status"] == "needs_manual_verification"]
+        confirmed = [r for r in results if r.get("status") == "vulnerable"]
+        manual = [r for r in results if r.get("status") == "needs_manual_verification"]
         by_sev: dict[str, int] = {}
         for r in confirmed:
             sev = (r.get("risk") or {}).get("severity", "informational")
             by_sev[sev] = by_sev.get(sev, 0) + 1
         providers: dict[str, int] = {}
         for r in confirmed:
-            svc = r.get("matched_service") or "unknown"
+            svc = (r.get("matched_service") or r.get("service") or r.get("class")
+                   or r.get("title") or "unknown")
             providers[svc] = providers.get(svc, 0) + 1
         lines = [
             "# Executive Summary — Subdomain Takeover Assessment",
@@ -406,14 +421,16 @@ class Report:
 
     def compare(self, previous: list[dict], current: list[dict]) -> dict:
         """Compare two result sets and return added/removed/changed/new-risk deltas."""
-        prev = {r["subdomain"]: r for r in previous}
-        curr = {r["subdomain"]: r for r in current}
+        def _key(r: dict) -> str:
+            return str(r.get("subdomain") or r.get("target") or r.get("host") or "")
+        prev = {_key(r): r for r in previous if _key(r)}
+        curr = {_key(r): r for r in current if _key(r)}
         added = [h for h in curr if h not in prev]
         removed = [h for h in prev if h not in curr]
         changed = [h for h in curr if h in prev
-                   and prev[h]["status"] != curr[h]["status"]]
+                   and prev[h].get("status") != curr[h].get("status")]
         new_risk = [h for h in curr
-                    if curr[h]["status"] in ("vulnerable", "needs_manual_verification")
+                    if curr[h].get("status") in ("vulnerable", "needs_manual_verification")
                     and prev.get(h, {}).get("status") not in
                     ("vulnerable", "needs_manual_verification")]
         return {"added": added, "removed": removed, "changed": changed,

@@ -321,12 +321,16 @@ class SessionManager:
                                 extra_fields[csrf_name] = m.group(1)
                         except Exception:
                             pass
-                    response = await client.post(
-                        login_url,
-                        data={user_field: username, pass_field: password,
-                              **extra_fields},
-                        follow_redirects=True,
-                    )
+                    login_data = {user_field: username, pass_field: password,
+                                  **extra_fields}
+                    if str(meta.get("login_method") or "POST").upper() == "GET":
+                        response = await client.get(
+                            login_url, params=login_data,
+                            follow_redirects=True)
+                    else:
+                        response = await client.post(
+                            login_url, data=login_data,
+                            follow_redirects=True)
                     if response.status_code not in (200, 302):
                         return False
 

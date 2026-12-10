@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -53,6 +54,79 @@ class _PageParser(HTMLParser):
             self._form = None
 
 
+_ENTRY_WORDS = {
+    "start", "launch", "enter", "begin", "login", "signin", "signup",
+    "register", "auth", "account", "app", "application", "dashboard",
+    "console", "portal", "admin", "user", "users", "member", "home",
+    "welcome", "main", "index", "access", "open", "go",
+}
+
+_ASSET_SUFFIXES = (
+    ".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
+    ".zip", ".pdf", ".gz", ".woff", ".woff2", ".ttf", ".mp4", ".mp3",
+    ".xml",
+)
+
+
+def derive_entry_candidates(pages: list[dict], *, host: str,
+                            limit: int = 12,
+                            exclude: set[str] | None = None) -> list[str]:
+    """Rank app-entry candidates from links on already-crawled pages.
+
+    ``pages`` are crawl rows (``{"url": ..., "body": ...}``). Links are
+    extracted case-insensitively (pages in the wild use ``<A HREF=...>``),
+    resolved against their source page, and filtered to the same host.
+    Candidates that were linked but never crawled (robots, depth or page
+    budget skipped them) rank highest, followed by auth/app-shaped paths
+    (``/start``, ``/login``, ``/app/...``). Static assets are excluded.
+    Returns absolute canonical URLs, best first.
+    """
+    crawled: set[str] = set()
+    for page in pages or []:
+        if page.get("url"):
+            crawled.add(canonicalize(page["url"]))
+    crawled |= {canonicalize(u) for u in (exclude or set()) if u}
+    wanted = (host or "").lower()
+
+    def _score(url: str) -> int:
+        parsed = urlparse(url)
+        score = 1
+        if url not in crawled:
+            score += 4
+        tokens = [t.lower() for t in re.split(r"[^A-Za-z0-9]+", parsed.path or "") if t]
+        score += 3 * sum(1 for t in tokens if t in _ENTRY_WORDS)
+        if len(tokens) == 1:
+            score += 1
+        return score
+
+    scores: dict[str, int] = {}
+    for page in pages or []:
+        base = page.get("url") or ""
+        if not base:
+            continue
+        parser = _PageParser()
+        try:
+            parser.feed(page.get("body") or "")
+            parser.close()
+        except Exception:
+            continue
+        targets = list(parser.links)
+        targets += [f["action"] for f in parser.forms if f.get("action")]
+        for href in targets:
+            absolute = urljoin(base, href).split("#", 1)[0]
+            parsed = urlparse(absolute)
+            if parsed.scheme not in ("http", "https"):
+                continue
+            if (parsed.hostname or "").lower() != wanted:
+                continue
+            if parsed.path.lower().endswith(_ASSET_SUFFIXES):
+                continue
+            canonical = canonicalize(absolute)
+            scores[canonical] = max(scores.get(canonical, 0), _score(canonical))
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [u for u, _ in ranked[:max(0, limit)]]
+
+
 @dataclass
 class CrawlEngine:
     db: Database
@@ -99,7 +173,8 @@ class CrawlEngine:
                     respect_robots: bool | None = None,
                     render_js: bool | None = None,
                     extra_seeds: list[str] | None = None,
-                    identity_name: str | None = None) -> dict:
+                    identity_name: str | None = None,
+                    allow_robots_blocked_seeds: bool = False) -> dict:
         seed_url = self._guard(seed)
         max_pages = int(max_pages or self.cfg.get("crawl_max_pages", 100))
         max_depth = int(max_depth or self.cfg.get("crawl_max_depth", 3))
@@ -205,7 +280,8 @@ class CrawlEngine:
         stop = False
         sequence = 0
 
-        async def enqueue(url: str, depth: int, source: str) -> None:
+        async def enqueue(url: str, depth: int, source: str,
+                          force: bool = False) -> None:
             nonlocal sequence
             canonical = canonicalize(url)
             if canonical in seen or depth > max_depth or not self._in_scope(canonical):
@@ -214,16 +290,23 @@ class CrawlEngine:
             if host not in hosts and len(hosts) >= max_hosts:
                 return
             if respect and not robots.allowed(canonical):
-                return
+                if not force:
+                    return
+                # Explicit operator/workflow-derived entry seed: robots
+                # politeness yields to the authorized scan scope, but the
+                # bypass is audit-logged per seed.
+                AuditLog(self.cfg.get("audit_log", "reports/audit.jsonl")).write(
+                    "crawl_robots_override_seed", url=canonical, source=source)
             seen.add(canonical)
             hosts.add(host)
             score = priority_for(canonical, depth, has_query(canonical))
-            queue.put_nowait((score, sequence, canonical, depth, source))
+            queue.put_nowait((score, sequence, canonical, depth, source, force))
             sequence += 1
 
         await enqueue(seed_url, 0, "seed")
         for extra in extra_seeds or []:
-            await enqueue(extra, 0, "resume")
+            await enqueue(extra, 0, "resume",
+                          force=allow_robots_blocked_seeds)
         for sitemap in sitemap_seeds:
             for loc in await self._sitemap_urls(sitemap):
                 await enqueue(loc, 0, "sitemap")
@@ -242,7 +325,7 @@ class CrawlEngine:
             nonlocal pages, params, forms, js_files, stop
             while not stop:
                 try:
-                    _, _, url, depth, source = await queue.get()
+                    _, _, url, depth, source, forced = await queue.get()
                 except asyncio.CancelledError:
                     raise
                 try:
@@ -315,7 +398,12 @@ class CrawlEngine:
                                 field_item["value"], "crawler",
                                 response_id, crawl_url_id)
                     for href in parser.links:
-                        await enqueue(urljoin(url, href), depth + 1, "link")
+                        # Links found on a page reached via a forced entry
+                        # seed inherit the robots override: application
+                        # subtrees behind such an entry (instance paths,
+                        # login flows) are otherwise unreachable.
+                        await enqueue(urljoin(url, href), depth + 1, "link",
+                                      force=forced)
                     for src in parser.scripts:
                         script_url = urljoin(url, src)
                         if self._in_scope(script_url):

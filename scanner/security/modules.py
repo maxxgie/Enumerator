@@ -1185,6 +1185,146 @@ class UploadXssChecks(_Base):
                             findings=findings)
 
 
+class ReflectedXssChecks(_Base):
+    """Classic reflected XSS over discovered GET parameters.
+
+    Reuses the payload-aware oracle from :class:`VulnResearchEngine`
+    (payload selection, request materialization, ``_evaluate``): a finding
+    requires the attack payload's own syntax (e.g. ``<b>marker</b>``) to be
+    reflected verbatim while the benign-marker negative control does not
+    reproduce attack syntax. Marker-only reflection from an echoing
+    parameter is therefore *not* a finding. Probes are bounded (GET/query
+    only, sensitive names skipped, per-asset cap) and run on the scan's
+    primary-identity client, so authenticated reflections are covered.
+    """
+
+    rules = []
+    _MAX_PARAMS = 20
+    _SENSITIVE = {"password", "passwd", "pwd", "pw", "secret", "token",
+                  "csrf", "_token", "csrf_token", "authenticity_token",
+                  "api_key", "apikey", "session", "sessionid"}
+    _SKIP_SUBSTR = ("password", "passwd", "secret", "token", "csrf")
+
+    async def run(self, ctx, client):
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+        from ..platform.vuln.vuln_lifecycle import CandidateDiscovery
+        from ..platform.vuln.vuln_research import VulnResearchEngine, detect_context
+
+        def _resp(r):
+            return {"status": r.status_code, "headers": dict(r.headers),
+                    "body": r.text or "",
+                    "body_size": len(getattr(r, "content", b"") or b"")}
+
+        evidence: list[dict] = []
+        findings: list[dict] = []
+        errors: list[dict] = []
+        skipped = 0
+        probed = 0
+        try:
+            candidates = list(CandidateDiscovery(
+                ctx.db, ctx.program_id).iter_parameters(limit=5000))
+        except Exception as exc:
+            return ModuleOutput(
+                status="completed", score=0,
+                details={"probed": 0, "error": str(exc)[:200]},
+                evidence=[_ev(ctx.asset, "Reflected XSS parameter discovery",
+                              str(exc)[:500], {}, "info", 50)])
+        engine = VulnResearchEngine(db=ctx.db, program_id=ctx.program_id, cfg={})
+        marker = engine._marker()
+        asset_host = (ctx.asset or "").lower()
+        seen_keys: set[tuple[str, str, str]] = set()
+        for cand in candidates:
+            if probed >= self._MAX_PARAMS:
+                break
+            endpoint = cand.endpoint or ""
+            parts = urlsplit(endpoint)
+            loc = (cand.location or "query").lower()
+            name = cand.name or ""
+            lname = name.lower()
+            if (parts.scheme not in ("http", "https")
+                    or (parts.hostname or "").lower() != asset_host
+                    or (cand.method or "GET").upper() != "GET"
+                    or loc not in ("query", "form", "")
+                    or lname in self._SENSITIVE
+                    or any(s in lname for s in self._SKIP_SUBSTR)):
+                skipped += 1
+                continue
+            dedupe_key = ((parts.hostname or "").lower(), parts.path,
+                          lname)
+            if dedupe_key in seen_keys:
+                skipped += 1
+                continue
+            seen_keys.add(dedupe_key)
+            try:
+                query = [(k, v) for k, v in parse_qsl(
+                    parts.query, keep_blank_values=True) if k != name]
+                baseline_url = urlunsplit(
+                    (parts.scheme, parts.netloc, parts.path,
+                     urlencode(query), parts.fragment))
+                baseline = _resp(await client.get(baseline_url))
+                context = detect_context(baseline.get("body") or "", name)
+                if context not in ("html", "attr", "js", "url", "unknown"):
+                    context = "unknown"
+                payloads = engine._payloads("xss", context, "safe", marker)
+                probed += 1
+                worst = None
+                for payload in payloads:
+                    value = str(payload["value"])
+                    url, _req_body, headers = engine._build_request(
+                        endpoint, name, "GET", None, value, "query")
+                    probe = _resp(await client.get(url, headers=headers))
+                    result = engine._evaluate(
+                        "xss", baseline, marker, str(payload["id"]), probe,
+                        payload_value=value)
+                    evidence.append(_ev(
+                        url, f"Reflected XSS probe {payload['id']} param={name}",
+                        (probe.get("body") or "")[:4000],
+                        {"param": name, "payload_id": payload["id"],
+                         "context": context,
+                         "syntax_seen": result.get("syntax_seen", False),
+                         "marker_seen": result.get("marker_seen", False),
+                         "triggered": result.get("triggered", False),
+                         "status": probe.get("status")}, "info", 60))
+                    if result.get("triggered"):
+                        worst = (payload, result, url, len(evidence) - 1)
+                if worst is None:
+                    continue
+                negative = engine._negative_control("xss", marker)
+                neg_url, _neg_body, neg_headers = engine._build_request(
+                    endpoint, name, "GET", None, str(negative["value"]), "query")
+                neg_result = engine._evaluate(
+                    "xss", baseline, marker, "negative_control",
+                    _resp(await client.get(neg_url, headers=neg_headers)),
+                    payload_value=[str(p["value"]) for p in payloads])
+                if neg_result.get("triggered"):
+                    continue
+                payload, result, url, ev_idx = worst
+                findings.append(_finding(
+                    f"Reflected XSS via {name} at {parts.path or endpoint}",
+                    f"Attack payload syntax for parameter '{name}' was "
+                    f"reflected unescaped (context={context}, "
+                    f"payload_id={payload['id']}, syntax_seen=true) while "
+                    "the benign-marker negative control did not reproduce "
+                    "attack syntax.",
+                    "medium", 70, url, "79",
+                    "Contextually encode reflected output (HTML, attribute, "
+                    "or JS context) and validate input; deploy a CSP as "
+                    "defense-in-depth.",
+                    ["https://cwe.mitre.org/data/definitions/79.html"],
+                    ev_idx,
+                    "6.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"))
+            except Exception as exc:
+                errors.append({"param": name, "endpoint": endpoint,
+                               "error": str(exc)[:200]})
+                continue
+        return ModuleOutput(
+            status="completed", score=30 if findings else 0,
+            details={"probed": probed, "skipped": skipped,
+                     "candidates": len(candidates), "errors": errors[:10]},
+            evidence=evidence, findings=findings)
+
+
 class NSTakeoverChecks(_Base):
     """NS Delegation Takeover Detection.
     
@@ -1346,6 +1486,8 @@ MODULES = [
                    "authorization", ["subdomain"], WebSocketChecks()),
     SecurityModule("upload-xss", "Upload stored-XSS probe (opt-in)", "1.0", [], ["http"],
                    "injection", ["subdomain"], UploadXssChecks()),
+    SecurityModule("reflected-xss", "Reflected XSS probe (discovered GET parameters)", "1.0",
+                   [], ["http"], "injection", ["subdomain"], ReflectedXssChecks()),
     SecurityModule("ns-takeover", "NS delegation takeover detection", "1.0", [], ["dns"],
                    "takeover", ["subdomain"], NSTakeoverChecks()),
 ]

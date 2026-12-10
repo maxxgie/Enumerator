@@ -2061,6 +2061,59 @@ def vuln_scan(program_id: int, vuln_class: str, location: str, param: str | None
     database.close()
 
 
+@vuln.command("audit")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--location", required=True,
+              help="Target URL (scope-enforced, http(s) only).")
+@click.option("--param", default=None, help="Query/body parameter to inject.")
+@click.option("--class", "vuln_classes", multiple=True,
+              type=click.Choice(["xss", "sqli", "nosql", "ssti", "ldap",
+                                 "command", "xxe", "ssrf", "redirect",
+                                 "upload", "traversal"]),
+              help="Vuln class to audit (repeatable). Default: injection classes.")
+@click.option("--method", default="GET", show_default=True)
+@click.option("--body", default=None, help="Raw request body for non-GET.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def vuln_audit(program_id: int, location: str, param: str | None,
+               vuln_classes: tuple, method: str, body: str | None,
+               config: str, db: str) -> None:
+    """Run the injection audit (all classes) for one parameter."""
+    from .platform.vuln.vuln_research import INJECTION_CLASSES, VulnResearchEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = VulnResearchEngine.for_program(database, program_id, cfg)
+    classes = list(vuln_classes) or list(INJECTION_CLASSES)
+    out = engine.audit(location, param=param, classes=classes,
+                       method=method, body=body)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
+@vuln.command("active-confirm")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--class", "vuln_classes", multiple=True,
+              type=click.Choice(["xss", "sqli", "nosql", "ssti", "ldap",
+                                 "command", "xxe", "ssrf", "redirect",
+                                 "upload", "traversal"]),
+              help="Vuln class to confirm (repeatable). Default: injection classes.")
+@click.option("--limit", default=100, show_default=True,
+              help="Max discovered parameters to audit.")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+def vuln_active_confirm(program_id: int, vuln_classes: tuple, limit: int,
+                        config: str, db: str) -> None:
+    """Confirm discovered injection points (active confirmation pass)."""
+    from .platform.vuln.vuln_research import INJECTION_CLASSES, VulnResearchEngine
+    database = Database(db)
+    cfg = load_config(config).model_dump()
+    engine = VulnResearchEngine.for_program(database, program_id, cfg)
+    classes = list(vuln_classes) or list(INJECTION_CLASSES)
+    out = engine.audit_discovered(classes=classes, limit=limit)
+    console.print(json.dumps(out, indent=2, default=str))
+    database.close()
+
+
 @vuln.command("show")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--class", "vuln_class", default=None)
@@ -3662,7 +3715,7 @@ def _security_command(name: str):
 
 
 for _name in ("auth", "authz", "misconfig", "misconfig-lifecycle", "disclosure", "headers", "tls",
-              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "email-takeover", "dnssec", "fastflux-dga", "cname-chain", "ssti", "prototype-pollution", "mass-assignment", "saml-sso", "websocket-security", "dom-xss", "executive-reporting", "ssrf-metadata", "all"):
+              "csp", "cors", "ns-takeover", "storage-takeover", "deserialization", "oauth-attacks", "graphql-schema", "api-testing", "api-bola", "cloud-native", "crown-jewel", "asset-graph", "email-takeover", "dnssec", "fastflux-dga", "cname-chain", "ssti", "prototype-pollution", "mass-assignment", "saml-sso", "websocket-security", "dom-xss", "reflected-xss", "executive-reporting", "ssrf-metadata", "all"):
     security_cli.add_command(_security_command(_name), name=_name)
 
 

@@ -714,3 +714,100 @@ def test_executive_reporting_check_completes_with_stored_findings():
         force=True))
     assert results[0]["status"] == "completed", results
     db.close()
+
+
+# ---- reflected-xss security module ----------------------------------------
+
+def _run_reflected_xss(handler, param="uid"):
+    import html as _html  # noqa: F401  (handlers close over their own imports)
+
+    db, pid = _db()
+    db.upsert_target(pid, "example.com", "subdomain")
+    db.record_parameter_intel(
+        pid, param, location="query",
+        endpoint="https://example.com/snippets.gtl", method="GET")
+    engine = SecurityEngine(db, pid, "example.com")
+    results = asyncio.run(engine.run(
+        ["reflected-xss"], assets=["example.com"],
+        transport=httpx.MockTransport(handler), force=True))
+    return db, pid, results
+
+
+def test_reflected_xss_module_detects_unescaped_reflection():
+    def handler(request: httpx.Request) -> httpx.Response:
+        uid = request.url.params.get("uid")
+        if uid is None:
+            return httpx.Response(200, text="<html><body>home</body></html>")
+        return httpx.Response(
+            200, text=f"<html><body><h2>{uid}</h2></body></html>")
+
+    db, pid, results = _run_reflected_xss(handler)
+    assert results[0]["status"] == "completed", results
+    assert results[0]["details"]["probed"] == 1
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "reflected-xss"]
+    assert len(findings) == 1
+    assert "Reflected XSS" in findings[0]["title"]
+    assert findings[0]["severity"] == "medium"
+    assert "uid=" in (findings[0].get("target") or "")
+    db.close()
+
+
+def test_reflected_xss_module_encoded_reflection_not_a_finding():
+    import html as _html
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        uid = request.url.params.get("uid")
+        if uid is None:
+            return httpx.Response(200, text="<html><body>home</body></html>")
+        return httpx.Response(
+            200, text=f"<html><body><h2>{_html.escape(uid)}</h2></body></html>")
+
+    db, pid, results = _run_reflected_xss(handler)
+    assert results[0]["status"] == "completed", results
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "reflected-xss"]
+    assert findings == []
+    db.close()
+
+
+def test_reflected_xss_module_negative_control_suppresses_finding():
+    # Handler wraps every value in <b>...</b>: the benign-marker negative
+    # control then also yields verbatim attack syntax, so no finding.
+    def handler(request: httpx.Request) -> httpx.Response:
+        uid = request.url.params.get("uid")
+        if uid is None:
+            return httpx.Response(200, text="<html><body>home</body></html>")
+        return httpx.Response(200, text=f"<html><body><b>{uid}</b></body></html>")
+
+    db, pid, results = _run_reflected_xss(handler)
+    assert results[0]["status"] == "completed", results
+    findings = [f for f in db.list_findings(program_id=pid)
+                if f.get("class") == "reflected-xss"]
+    assert findings == []
+    db.close()
+
+
+def test_reflected_xss_module_skips_sensitive_params():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html><body>home</body></html>")
+
+    db, pid, results = _run_reflected_xss(handler, param="csrf_token")
+    assert results[0]["status"] == "completed", results
+    assert results[0]["details"]["probed"] == 0
+    db.close()
+
+
+def test_cli_exposes_disposable_identity_and_active_confirm():
+    from click.testing import CliRunner
+
+    from scanner.main import cli
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["vuln", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "audit" in result.output
+    assert "active-confirm" in result.output
+    result = runner.invoke(cli, ["auth-profile", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "create-disposable" in result.output

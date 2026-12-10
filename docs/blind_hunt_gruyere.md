@@ -414,17 +414,61 @@ Live direct re-verification (`direct2`, fresh DB, instance
 | `traversal` | `needs_manual`/low | candidate/medium, `payload_syntax_reflected` (see limitation below) |
 | `ssti` | clear | clear (correct negative) |
 
-Remaining gaps (not fixed here, recorded honestly):
+Remaining gaps / follow-ups:
 
 - The traversal oracle is reflection-based: it proves the `../`
   sequence is reflected verbatim, not that a file was read. Treat
   traversal candidates as "sequence reflected", not confirmed LFI.
-- There is still no classic reflected-XSS module among the 55
-  `scan security` modules (`dom-xss`/`upload-xss` exist); reflected XSS
-  is covered by `vuln scan` and now by `active_confirm`.
-- No direct CLI wrapper exists for disposable-identity creation or
-  `active_confirm` (hunt `test` phase / GUI only); direct-CLI users
-  must crawl with `--ignore-robots --seed /start` themselves.
+- ~~No classic reflected-XSS module among the `scan security` modules;
+  no direct CLI wrapper for disposable-identity creation or
+  `active_confirm`.~~ **Closed in follow-up** (below).
+
+### Follow-up: reflected-XSS module + direct CLI wrappers
+
+- **`reflected-xss` security module** (`ReflectedXssChecks` in
+  `scanner/security/modules.py`, registered in `MODULES` and in the
+  `scan security` command list): discovers GET/query parameters via
+  `CandidateDiscovery`, skips sensitive names (password/token/csrf/…),
+  caps at 20 parameters per asset, dedupes by (host, path, param), and
+  probes on the scan's primary-identity client reusing
+  `VulnResearchEngine._payloads/_build_request/_evaluate` with the
+  syntax-aware negative control. A finding (medium, confidence 70,
+  CWE-79) requires verbatim attack-syntax reflection with a clean
+  negative control; encoded reflection and marker-only echo produce no
+  finding. Per-candidate exceptions are recorded, not fatal.
+- **`vuln audit`** (one location/parameter, injection classes or
+  `--class` repeated) and **`vuln active-confirm`** (`audit_discovered`
+  over discovered parameters, `--limit`) direct CLI wrappers in
+  `scanner/main.py`, mirroring the hunt `test` phase.
+- **`auth-profile create-disposable`** wrapper in
+  `scanner/cli/operations.py`: `--base-url` (plus repeatable `--entry`,
+  `--login-url`/`--register-url`, `--username`/`--password`, `--name`,
+  `--insecure`), scope-enforced via the program's scope rules, backed
+  by `IdentityPool.ensure_disposable_identity`.
+
+Live direct verification (`direct3`, on the `direct2` DB):
+
+- `auth-profile create-disposable --program 1 --base-url
+  https://google-gruyere.appspot.com/ --entry …/start` created profile
+  `disposable-test` (id 1, username `enumtest1example`), `has_auth=true`,
+  cookies `GRUYERE`/`GRUYERE_ID`.
+- `scan security reflected-xss google-gruyere.appspot.com`
+  (pre-existing CLI requirements: a recon target asset and
+  `authorization.roots` in config) completed with `probed=4` and
+  persisted medium/70 reflected-XSS findings for `uid` on
+  `snippets.gtl` (`syntax_seen=true`, js context). The two live
+  findings came from `?uid=brie`/`?uid=cheddar` crawl-param variants;
+  (host, path, param) dedup was added to the module afterwards.
+- `vuln active-confirm --class xss` reported `discovered=8` and
+  recorded XSS candidates.
+
+Regression coverage: `test_reflected_xss_module_detects_unescaped_reflection`,
+`…_encoded_reflection_not_a_finding`,
+`…_negative_control_suppresses_finding`,
+`…_skips_sensitive_params`, and CLI-help wiring
+(`test_cli_exposes_disposable_identity_and_active_confirm`) in
+`tests/test_hunt_crash_regressions.py` — **5 passed**; no new ruff
+errors in added lines.
 
 ## Appendix — artifacts
 
@@ -434,7 +478,8 @@ Remaining gaps (not fixed here, recorded honestly):
   `rerun2_*.log`, `rerun2_hunt_export.json/.md`; entry-discovery
   re-runs: `rerun3_gruyere.db` … `rerun6_gruyere.db`, `rerun6_*.log`;
   direct-CLI: `direct1_gruyere.db`, `direct2_gruyere.db`,
-  `direct2_inspect.py`)
+  `direct2_inspect.py`, `direct3_config.yaml`, `direct3_*.log`,
+  `direct3_seed_target.py`, `direct3_inspect.py`)
   and are not committed.
 - No requests were sent to Google/App Engine infrastructure itself;
   all tool traffic targeted `google-gruyere.appspot.com` only, per

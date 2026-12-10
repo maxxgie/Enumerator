@@ -1771,6 +1771,59 @@ def auth_profile_create(db: str, program_id: int, name: str, auth_type: str,
         _close(database)
 
 
+@auth_profile.command("create-disposable")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--base-url", required=True,
+              help="App base or entry URL to probe for login/register forms.")
+@click.option("--entry", "entries", multiple=True,
+              help="Extra app-entry candidate URL to probe first (repeatable).")
+@click.option("--login-url", default=None)
+@click.option("--register-url", default=None)
+@click.option("--username", default=None)
+@click.option("--password", default=None)
+@click.option("--name", default="disposable-test")
+@click.option("--insecure", is_flag=True,
+              help="Disable TLS certificate verification for probing requests.")
+def auth_profile_create_disposable(db: str, program_id: int, base_url: str,
+                                   entries: tuple, login_url: str | None,
+                                   register_url: str | None, username: str | None,
+                                   password: str | None, name: str,
+                                   insecure: bool) -> None:
+    """Create (or reuse) a disposable test identity for a program."""
+    import asyncio
+
+    from ..core.scope import ProgramScope
+    from ..platform.auth.identity import IdentityPool
+    database = _database(db)
+    try:
+        try:
+            scope = ProgramScope.from_rules(
+                database.list_scope_rules(program_id))
+        except Exception:
+            scope = None
+        pool = IdentityPool(database, program_id)
+        ident = asyncio.run(pool.ensure_disposable_identity(
+            base_url, scope=scope, login_url=login_url,
+            register_url=register_url, username=username, password=password,
+            entry_candidates=list(entries) or None, verify=not insecure,
+            name=name))
+        if ident is None:
+            console.print("[red]No disposable identity created: no usable "
+                          "login/register form found in scope.[/red]")
+            return
+        console.print_json(json.dumps({
+            "name": ident.name, "username": ident.user_ref or "",
+            "source": ident.source, "profile_id": ident.profile_id,
+            "role": ident.role, "has_auth": ident.has_auth,
+            "cookies": sorted((ident.cookies or {}).keys()),
+            "login_url": (ident.metadata or {}).get("login_url", ""),
+            "disposable": True,
+        }, default=str))
+    finally:
+        _close(database)
+
+
 @auth_profile.command("list")
 @click.option("--db", default="scanner.db")
 @click.option("--program", "program_id", type=int, required=True)

@@ -16,6 +16,7 @@ from fastapi import (
     FastAPI,
     Header,
     HTTPException,
+    Path,
     Query,
     Request,
     WebSocket,
@@ -1367,7 +1368,6 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/auth/profiles", status_code=201)
     def auth_profile_create(program_id: int, body: AuthProfileIn,
                             user=Depends(require_perm("scan:run"))):
-        import json
         profile_id = db.create_auth_profile(
             program_id=program_id,
             name=body.name,
@@ -1533,7 +1533,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.get("/intelligence/snapshots/{snapshot_id}/diff")
     def intelligence_snapshot_diff(program_id: int = Query(...),
-                                    snapshot_id: int = Query(...),
+                                    snapshot_id: int = Path(...),
                                     user=Depends(require_key)):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
@@ -1574,14 +1574,14 @@ def create_app(db: Database, auth, audit=None,
                                    asset_id: int = Query(...),
                                    source_module: str = Query(...),
                                    evidence_type: str = Query(...),
-                                   content: dict = Query(...),
-                                   confidence: int = Query(default=80),
+                                   content: str = Query(...),
+                                   title: str = Query(default=""),
                                    user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
         evidence_id = engine.evidence.add_evidence(
             asset_id=asset_id, source_module=source_module,
-            evidence_type=evidence_type, content=content, confidence=confidence
+            evidence_type=evidence_type, content=content, title=title,
         )
         return {"evidence_id": evidence_id}
 
@@ -1646,7 +1646,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.patch("/intelligence/notes/{note_id}")
     def intelligence_update_note(program_id: int = Query(...),
-                                  note_id: int = Query(...),
+                                  note_id: int = Path(...),
                                   content: str = Query(...),
                                   tags: list[str] = Query(default=[]),
                                   user=Depends(require_perm("scan:run"))):
@@ -1676,7 +1676,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/intelligence/events/{event_id}/process")
     def intelligence_process_event(program_id: int = Query(...),
-                                    event_id: int = Query(...),
+                                    event_id: int = Path(...),
                                     user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
@@ -1702,7 +1702,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/intelligence/pipelines/{pipeline_id}/run")
     def intelligence_run_pipeline(program_id: int = Query(...),
-                                   pipeline_id: int = Query(...),
+                                   pipeline_id: int = Path(...),
                                    user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
@@ -1711,7 +1711,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/intelligence/pipelines/{pipeline_id}/pause")
     def intelligence_pause_pipeline(program_id: int = Query(...),
-                                     pipeline_id: int = Query(...),
+                                     pipeline_id: int = Path(...),
                                      user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
@@ -1720,7 +1720,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/intelligence/pipelines/{pipeline_id}/resume")
     def intelligence_resume_pipeline(program_id: int = Query(...),
-                                      pipeline_id: int = Query(...),
+                                      pipeline_id: int = Path(...),
                                       user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)

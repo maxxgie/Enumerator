@@ -4314,14 +4314,12 @@ def intel_report(target, db, program_id, output):
 
 
 # Add imports needed for intel commands
-from .platform.intel.intelligence_engine import (
-    IntelligenceEngine, KnowledgeGraph, ModuleNormalizer, IntelligenceScorer,
-    ChangeDetector, FindingCorrelator, EvidenceManager, ReasoningEngine,
-    EntityResolver, ResearchWorkflow, EventSystem, PipelineManager,
-    IntelAsset, IntelRelationship, IntelResearchNote,
-    ContextualCorrelationEngine, IntelligenceMemory, IntelligenceReportGenerator,
-)
 from .platform.intel.intelligence import normalize_asset
+from .platform.intel.intelligence_engine import (
+    IntelAsset,
+    IntelligenceEngine,
+    IntelRelationship,
+)
 
 
 @workflow.command("report")

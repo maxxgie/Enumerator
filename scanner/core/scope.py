@@ -11,6 +11,39 @@ class ScopeError(Exception):
     """Raised when an operation would touch an out-of-scope host."""
 
 
+def host_of(value: str) -> str:
+    """Extract the bare hostname from a URL, ``host:port/path``, or bare host.
+
+    Accepts forms such as ``https://API.Example.com:8443/v1?x=1``,
+    ``example.com/v1``, ``example.com:8080`` and ``example.com`` and returns
+    ``api.example.com`` / ``example.com`` (lowercase, no trailing dot).
+    Returns ``""`` for empty or path-only values. Userinfo is discarded via
+    URL parsing, so ``https://example.com@evil.net/`` yields ``evil.net``.
+    """
+    v = (value or "").strip()
+    if not v or v.startswith("/"):
+        return ""
+    if "://" in v:
+        host = urlparse(v).hostname or ""
+    else:
+        host = urlparse(f"//{v}").hostname or ""
+        if not host:
+            host = v.split("/")[0].split(":")[0]
+    return host.lower().rstrip(".")
+
+
+def path_of(value: str) -> str:
+    """Extract the path from a URL or ``host/path`` form (``"/"`` if none)."""
+    v = (value or "").strip()
+    if "://" in v:
+        return urlparse(v).path or "/"
+    _, sep, rest = v.partition("/")
+    if not sep:
+        return "/"
+    return "/" + rest.split("?", 1)[0].split("#", 1)[0]
+
+
+
 @dataclass
 class Scope:
     allow: list[str]
@@ -24,9 +57,15 @@ class Scope:
         return cls(allow=allow, exclude=exclude)
 
     def _matches(self, host: str, pattern: str) -> bool:
-        host = host.lower().rstrip(".")
-        pattern = pattern.lower().rstrip(".")
-        return host == pattern or host.endswith("." + pattern)
+        host = host_of(host)
+        pat = (pattern or "").strip().lower().rstrip(".")
+        if pat.startswith("*."):
+            base = host_of(pat[2:])
+            return bool(base) and host != base and host.endswith("." + base)
+        if "://" in pat or "/" in pat or ":" in pat:
+            pat = host_of(pat)
+        return bool(host) and bool(pat) and (
+            host == pat or host.endswith("." + pat))
 
     @property
     def rules(self) -> list[dict]:
@@ -68,10 +107,12 @@ class ProgramScope:
 
     @staticmethod
     def _domain_match(host: str, pattern: str) -> bool:
-        host = host.lower().rstrip(".")
-        pattern = pattern.lower().rstrip(".")
-        pattern = pattern.removeprefix("*.")
-        return host == pattern or host.endswith("." + pattern)
+        host_n = host_of(host)
+        pat = (pattern or "").strip().lower().rstrip(".")
+        pat = pat.removeprefix("*.")
+        base = host_of(pat)
+        return bool(host_n) and bool(base) and (
+            host_n == base or host_n.endswith("." + base))
 
     @staticmethod
     def _ip_match(value: str, pattern: str) -> bool:

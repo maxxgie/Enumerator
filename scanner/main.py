@@ -46,7 +46,7 @@ from .core.audit import AuditLog
 from .core.config import load_config
 from .core.db import Database, ProgramStatusError
 from .core.metrics import Metrics
-from .core.scope import ProgramScope, Scope, ScopeError
+from .core.scope import ProgramScope, Scope, ScopeError, host_of
 from .core.state import ScanState
 from .discovery.discovery import discover
 from .discovery.resolver import Resolver
@@ -68,17 +68,41 @@ from .verify.verifier import Verifier
 console = Console()
 
 
+def _normalize_target(value: str) -> str:
+    """Reduce a CLI target (URL or bare host) to its bare hostname."""
+    return host_of(value) or value.strip().lower().rstrip(".")
+
+
 def read_targets(target: str) -> list[str]:
     p = Path(target)
     if p.is_file():
-        return [line.strip() for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return [target.strip()]
+        return [_normalize_target(line) for line in
+                p.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [_normalize_target(target)]
+
+
+def _prioritize_hosts(hosts, root: str,
+                      limit: int | None = None) -> list[str]:
+    """Order discovered hosts with the scan root first, then alphabetical.
+
+    The root is always first so a small ``--limit`` keeps the explicitly
+    requested target instead of whichever subdomain sorts first (e.g.
+    ``backup.<root>``). The root is included even when discovery did not
+    return it: the user asked for that host by name.
+    """
+    root_host = host_of(root) or root.strip().lower().rstrip(".")
+    rest = sorted({h.lower().rstrip(".") for h in hosts} - {root_host})
+    ordered = [root_host, *rest] if root_host else rest
+    if limit:
+        ordered = ordered[: int(limit)]
+    return ordered
 
 
 async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB,
                     audit: AuditLog, report: Report, metrics: Metrics, resume: bool,
                     notifier: Notifier | None, run_dir: Path | None = None) -> list[dict]:
     scope.enforce(root)
+    root = host_of(root) or root.lower().rstrip(".")
     console.print(f"[bold cyan]Scanning {root}[/bold cyan]")
     settings = cfg_dict["settings"]
     out_dir = run_dir or Path(settings["report_dir"])
@@ -94,6 +118,10 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
         console.print(f"[dim]Resuming: {len(state.data['completed'])} hosts already done.[/dim]")
 
     hosts = await discover(root, cfg_dict, resolver, audit)
+    hosts = {h.lower().rstrip(".") for h in hosts}
+    root_host = host_of(root) or root.lower().rstrip(".")
+    if root_host:
+        hosts.add(root_host)
     if settings.get("enable_dns_deep", False):
         deep = await resolver.zone_transfer(root)
         deep += await resolver.nsec_walk(root)
@@ -112,14 +140,15 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
         console.print(f"[dim]Shard {shard_index}/{shard_count}: {len(hosts)} host(s).[/dim]")
 
     host_limit = settings.get("host_limit")
+    ordered_hosts = _prioritize_hosts(hosts, root, host_limit)
     if host_limit:
-        hosts = set(sorted(hosts)[: int(host_limit)])
+        hosts = set(ordered_hosts)
         console.print(f"[dim]Limited to {len(hosts)} host(s).[/dim]")
 
     table = Table(title="Discovered Subdomains", show_lines=False)
     table.add_column("#", style="dim", justify="right")
     table.add_column("Subdomain", style="cyan")
-    preview = sorted(hosts)
+    preview = ordered_hosts if host_limit else sorted(hosts)
     for i, host in enumerate(preview[:50], 1):
         table.add_row(str(i), host)
     console.print(table)

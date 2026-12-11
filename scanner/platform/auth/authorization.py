@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from ...core.scope import host_of, path_of
+
 
 class AuthorizationError(PermissionError):
     pass
@@ -36,10 +38,23 @@ class Authorization:
             return False
         if action not in self.actions:
             return False
-        r = root.lower().strip().rstrip(".")
-        return any(r == a.lower().strip().rstrip(".") or
-                   r.endswith("." + a.lower().strip().rstrip("."))
-                   for a in self.roots)
+        r_host = host_of(root)
+        if not r_host:
+            return False
+        r_path = path_of(root)
+        for a in self.roots:
+            a_host = host_of(a)
+            if not a_host:
+                continue
+            if r_host != a_host and not r_host.endswith("." + a_host):
+                continue
+            a_path = path_of(a)
+            if a_path in ("", "/"):
+                return True
+            base = a_path.rstrip("/")
+            if base and (r_path == base or r_path.startswith(base + "/")):
+                return True
+        return False
 
     @classmethod
     def from_config(cls, cfg: dict) -> Authorization | None:

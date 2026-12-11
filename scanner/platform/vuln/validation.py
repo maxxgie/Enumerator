@@ -20,6 +20,7 @@ from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
 from ..vuln.vuln_lifecycle import _sha
 from ..vuln.vuln_research import (
+    PAYLOAD_LEVELS,
     SYNTAX_CLASSES,
     VulnResearchEngine,
     _body,
@@ -73,26 +74,100 @@ class ValidationEngine:
 
     # ---- reproduction ------------------------------------------------------
 
+    def _stored_request_shape(self, candidate: dict) -> dict:
+        """Request shape persisted with the candidate's payload results.
+
+        ``VulnResearchEngine.scan`` stores a sanitized request shape
+        (param/method/input_location/body template) in every
+        ``VulnPayload.result`` JSON. Older candidates have no shape and
+        fall back to the legacy GET/no-param replay.
+        """
+        candidate_id = candidate.get("id")
+        if candidate_id is None:
+            # A caller-supplied candidate dict may carry the shape inline.
+            shape = candidate.get("request")
+            return dict(shape) if isinstance(shape, dict) else {}
+        try:
+            rows = self.db.list_vuln_payloads(int(candidate_id), limit=200)
+        except Exception:
+            return {}
+        for row in rows or []:
+            result = row.get("result") if isinstance(row, dict) else None
+            if isinstance(result, dict):
+                shape = result.get("request")
+                if isinstance(shape, dict) and shape:
+                    return dict(shape)
+        return {}
+
+    def _stored_payload_ids(self, candidate: dict) -> set:
+        """Payload ids persisted for a candidate (legacy-shape upgrade)."""
+        candidate_id = candidate.get("id")
+        if candidate_id is None:
+            return set()
+        try:
+            rows = self.db.list_vuln_payloads(int(candidate_id), limit=200)
+        except Exception:
+            return set()
+        out = set()
+        for row in rows or []:
+            pid = row.get("payload_id") if isinstance(row, dict) else None
+            if pid and pid != "negative_control" \
+                    and not str(pid).endswith("_oob_callback"):
+                out.add(str(pid))
+        return out
+
     def _reproduce(self, candidate: dict, *, requester=None,
                    baseline: dict | None = None, probes: dict | None = None,
-                   marker: str | None = None) -> dict:
+                   marker: str | None = None, param: str | None = None,
+                   method: str | None = None,
+                   input_location: str | None = None,
+                   body: str | None = None,
+                   payload_level: str | None = None) -> dict:
         v = self._vuln()
         vuln_class = str(candidate.get("class") or "").lower()
         location = str(candidate.get("location") or "")
         if not location:
             raise ValueError("candidate has no location to reproduce")
         v._guard_url(location)
-        level = str(v._conf("payload_level", "safe")).lower()
+        # Effective request shape: explicit kwargs > stored shape > legacy
+        # GET with no param injected into the query string.
+        stored = self._stored_request_shape(candidate)
+        eff_param = param if param is not None else stored.get("param")
+        eff_method = str(method or stored.get("method") or "GET").upper()
+        eff_location = str(
+            input_location or stored.get("input_location") or "query").lower()
+        eff_body = body if body is not None else (stored.get("body") or "")
+        eff_shape = {"param": eff_param, "method": eff_method,
+                     "input_location": eff_location, "body": eff_body}
+        # Payload level: explicit kwarg > level stored with the candidate >
+        # configured level. Replaying a balanced-triggered candidate (e.g.
+        # SQLi OR pair) at the safe default would never send the payload
+        # that fired, so it could never reproduce.
+        stored_level = str(stored.get("payload_level") or "").lower()
+        level = str(payload_level or "").lower() or stored_level \
+            or str(v._conf("payload_level", "safe")).lower()
+        if level not in PAYLOAD_LEVELS:
+            level = "safe"
         marker = marker or v._marker()
         ctx = detect_context(_body(baseline or {}), location)
         if ctx not in ("html", "attr", "js", "url"):
             ctx = "unknown"
         payloads = v._payloads(vuln_class, ctx, level, marker)
+        # Legacy candidates stored before payload_level was persisted may
+        # only be reproducible by payloads absent at the effective level;
+        # merge any stored payload ids from the balanced set.
+        generated = {p["id"] for p in payloads}
+        missing = self._stored_payload_ids(candidate) - generated
+        if missing and level != "balanced":
+            for p in v._payloads(vuln_class, ctx, "balanced", marker):
+                if p["id"] in missing:
+                    payloads.append(p)
+            level = "balanced"
         negative = v._negative_control(vuln_class, marker)
         requester = requester or v._default_requester
         maximum = int(v._conf("max_requests", 20))
         if probes is None and baseline is None:
-            baseline = requester("GET", location, "", {})
+            baseline = requester(eff_method, location, eff_body or "", {})
         baseline = baseline or {}
         results: list[dict] = []
         sent = 0
@@ -109,8 +184,9 @@ class ValidationEngine:
                 url, body_out = location, ""
             else:
                 url, body_out, headers = v._build_request(
-                    location, None, "GET", None, str(payload["value"]))
-                probe = requester("GET", url, body_out, headers)
+                    location, eff_param, eff_method, eff_body or None,
+                    str(payload["value"]), eff_location)
+                probe = requester(eff_method, url, body_out, headers)
                 sent += 1
             evaluation = v._evaluate(vuln_class, baseline, marker,
                                      payload["id"], probe,
@@ -128,8 +204,9 @@ class ValidationEngine:
             neg_probe = probes.get("negative_control")
         else:
             url, body_out, headers = v._build_request(
-                location, None, "GET", None, str(negative["value"]))
-            neg_probe = requester("GET", url, body_out, headers)
+                location, eff_param, eff_method, eff_body or None,
+                str(negative["value"]), eff_location)
+            neg_probe = requester(eff_method, url, body_out, headers)
         if vuln_class == "sqli":
             results = v._adjudicate_sqli_boolean_pair(
                 results, probes_by_id, payloads_by_id, marker)
@@ -145,6 +222,7 @@ class ValidationEngine:
         reproduced = bool(triggered) and not negative_triggered
         return {
             "vuln_class": vuln_class, "location": location, "context": ctx,
+            "request": eff_shape,
             "marker": marker, "payload_level": level,
             "reproduced": reproduced, "triggered": len(triggered),
             "negative_triggered": negative_triggered,
@@ -205,6 +283,7 @@ class ValidationEngine:
             "candidate_id": candidate.get("id"),
             "vuln_class": result.get("vuln_class"),
             "location": result.get("location"),
+            "request": result.get("request"),
             "context": result.get("context"),
             "marker": result.get("marker"),
             "reproduced": result.get("reproduced"),
@@ -232,6 +311,11 @@ class ValidationEngine:
                            baseline: dict | None = None,
                            probes: dict | None = None,
                            marker: str | None = None,
+                           param: str | None = None,
+                           method: str | None = None,
+                           input_location: str | None = None,
+                           body: str | None = None,
+                           payload_level: str | None = None,
                            screenshot: dict | None = None) -> dict:
         candidate = self.db.get_vuln_candidate(self.program_id,
                                                int(candidate_id))
@@ -258,7 +342,11 @@ class ValidationEngine:
             attempts += 1
             result = self._reproduce(candidate, requester=requester,
                                      baseline=baseline, probes=probes,
-                                     marker=marker)
+                                     marker=marker, param=param,
+                                     method=method,
+                                     input_location=input_location,
+                                     body=body,
+                                     payload_level=payload_level)
             if result.get("reproduced"):
                 break
             if probes is not None:

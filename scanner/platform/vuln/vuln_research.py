@@ -60,6 +60,63 @@ SQL_ERROR_RE = re.compile(
     r"unclosed quotation|quoted string not properly terminated|"
     r"pg_query|sqlstate)")
 
+# Boolean SQLi payload pairs: (true_id, false_id). The AND pair suits
+# search/filter parameters; the OR-comment pair suits login-style parameters
+# where an AND condition can never authenticate (the trailing comment
+# truncates the password predicate).
+BOOL_PAIRS = (("sqli_bool_true", "sqli_bool_false"),
+              ("sqli_or_true", "sqli_or_false"))
+BOOL_TRUE_IDS = {pair[0] for pair in BOOL_PAIRS}
+BOOL_FALSE_IDS = {pair[1] for pair in BOOL_PAIRS}
+
+_SENSITIVE_KEY_RE = re.compile(r"(?i)(pass|secret|token|api[_-]?key|credential)")
+
+
+def _sanitize_body_template(body: str | None, input_location: str) -> str:
+    """Return a replayable body template with sensitive values blanked.
+
+    Field presence/shape is what reproduction needs; actual secret values
+    must not be persisted in candidate evidence. Sensitive-named fields
+    (password/passw/secret/token/...) get the placeholder value ``test``.
+    """
+    if not body:
+        return ""
+    loc = (input_location or "query").lower()
+    if loc == "json":
+        try:
+            parsed = json.loads(body)
+        except (TypeError, ValueError):
+            return body
+
+        def _walk(node):
+            if isinstance(node, dict):
+                return {k: ("test" if _SENSITIVE_KEY_RE.search(str(k))
+                            else _walk(v)) for k, v in node.items()}
+            if isinstance(node, list):
+                return [_walk(v) for v in node]
+            return node
+
+        return json.dumps(_walk(parsed))
+    pairs = parse_qsl(body, keep_blank_values=True)
+    if pairs and "=" in body:
+        return urlencode([(k, "test" if _SENSITIVE_KEY_RE.search(k) else v)
+                          for k, v in pairs])
+    return body
+
+
+def request_shape(param: str | None, method: str | None,
+                  input_location: str | None, body: str | None,
+                  payload_level: str | None = None) -> dict:
+    """Serialisable request shape persisted with a candidate for replay."""
+    shape = {"param": param, "method": (method or "GET").upper(),
+             "input_location": (input_location or "query").lower(),
+             "body": _sanitize_body_template(body, input_location or "query")}
+    if payload_level:
+        # A candidate triggered by a balanced-only payload (e.g. the SQLi
+        # OR pair) can only be reproduced by replaying that payload level.
+        shape["payload_level"] = str(payload_level).lower()
+    return shape
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
@@ -98,11 +155,26 @@ def _header(response: dict, name: str) -> str:
     return ""
 
 
+def _location_path(value: str) -> str:
+    """Path component of a Location header (query stripped).
+
+    Session tokens in redirect queries must not leak into evidence or
+    spuriously differentiate otherwise identical responses.
+    """
+    v = str(value or "")
+    if not v:
+        return ""
+    return urlsplit(v).path or v
+
+
 def _diff(baseline: dict, probe: dict) -> dict:
     return {
         "status_changed": _status(baseline) != _status(probe),
         "body_changed": _sha(_body(baseline)) != _sha(_body(probe)),
         "length_changed": _size(baseline) != _size(probe),
+        "location_changed": (
+            _location_path(_header(baseline, "location"))
+            != _location_path(_header(probe, "location"))),
         "baseline_status": _status(baseline),
         "probe_status": _status(probe),
         "baseline_size": _size(baseline),
@@ -162,6 +234,13 @@ def _syntax_seen(body: str, payload_value, marker: str) -> bool:
             if variant and marker in variant and variant in body:
                 return True
     return False
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Surface 3xx responses to the caller instead of following them."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 @dataclass
@@ -318,6 +397,10 @@ class VulnResearchEngine:
                 {"id": "sqli_bool_false", "value": f"{marker}' AND '1'='2"},
             ]
             if level == "balanced":
+                out.append({"id": "sqli_or_true",
+                            "value": f"{marker}' OR '1'='1' -- "})
+                out.append({"id": "sqli_or_false",
+                            "value": f"{marker}' OR '1'='2' -- "})
                 out.append({"id": "sqli_time_zero",
                             "value": f"{marker}' AND SLEEP(0) AND '1'='1"})
                 delay = self._delay_literal()
@@ -435,21 +518,26 @@ class VulnResearchEngine:
         req = urllib.request.Request(url, data=data, method=method.upper(),
                                      headers=headers or {})
         start = time.perf_counter()
+        elapsed = lambda: (time.perf_counter() - start) * 1000.0  # noqa: E731
+        # Redirects are not followed: the 3xx status and Location path are
+        # themselves the differential signal for auth-bypass and open-
+        # redirect probes, and following them masks that signal.
+        opener = urllib.request.build_opener(_NoRedirectHandler())
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with opener.open(req, timeout=10) as resp:
                 raw = resp.read(65536)
                 return {"status": int(resp.status),
                         "headers": {k: v for k, v in resp.headers.items()},
                         "body": raw.decode("utf-8", "replace"),
                         "body_size": len(raw),
-                        "elapsed_ms": (time.perf_counter() - start) * 1000.0}
+                        "elapsed_ms": elapsed()}
         except urllib.error.HTTPError as exc:
             raw = exc.read(65536) if exc.fp else b""
             return {"status": int(exc.code),
                     "headers": dict(exc.headers or {}),
                     "body": raw.decode("utf-8", "replace"),
                     "body_size": len(raw),
-                    "elapsed_ms": (time.perf_counter() - start) * 1000.0}
+                    "elapsed_ms": elapsed()}
 
     def _build_request(self, base_url: str, param: str | None, method: str,
                        body: str | None, value: str,
@@ -508,9 +596,15 @@ class VulnResearchEngine:
         if vuln_class == "sqli":
             if probe_id == "sqli_quote" and SQL_ERROR_RE.search(body):
                 triggered, reason = True, "sql_error_marker"
-            elif probe_id in ("sqli_bool_true", "sqli_bool_false"):
+            elif (probe_id == "sqli_quote"
+                  and diff["probe_status"] >= 500
+                  and diff["baseline_status"] < 500):
+                triggered, reason = True, "sql_error_status"
+            elif probe_id in BOOL_TRUE_IDS or probe_id in BOOL_FALSE_IDS:
                 triggered = bool(diff["body_changed"] or
-                                 diff["length_changed"])
+                                 diff["length_changed"] or
+                                 diff["status_changed"] or
+                                 diff["location_changed"])
                 reason = "boolean_differential"
             elif probe_id in TIME_PROBE_IDS:
                 base_ms = float((baseline or {}).get("elapsed_ms") or 0.0)
@@ -556,37 +650,54 @@ class VulnResearchEngine:
             body = body.replace(token, "<<PAYLOAD>>")
         return body
 
+    def _pair_signature(self, probe: dict, payload_value: str,
+                        marker: str) -> tuple:
+        """Response signature for TRUE/FALSE pair comparison.
+
+        Status and redirect-target *path* are part of the signature: login
+        endpoints signal success by redirecting (or by erroring downstream)
+        with empty bodies on both branches, which a body-only comparison
+        would wrongly call identical. Query strings are excluded so
+        per-request session tokens cannot manufacture a differential.
+        """
+        probe = probe or {}
+        return (_status(probe),
+                _location_path(_header(probe, "location")),
+                self._masked_pair_body(probe, payload_value, marker))
+
     def _adjudicate_sqli_boolean_pair(self, results: list[dict],
                                       probes_by_id: dict,
                                       payloads_by_id: dict,
                                       marker: str) -> list[dict]:
-        """Adjudicate the SQLi TRUE/FALSE boolean pair against each other.
+        """Adjudicate each SQLi TRUE/FALSE pair against itself.
 
         Each probe alone differing from baseline is not evidence: an echoing
-        parameter changes the body for both payloads. Only when the masked
-        TRUE and FALSE bodies differ from *each other* is there a boolean
-        signal, and it is attributed to the TRUE payload.
+        parameter changes the body for both payloads. Only when the TRUE and
+        FALSE response signatures (status, redirect path, masked body)
+        differ from *each other* is there a boolean signal, attributed to
+        the TRUE payload.
         """
         by_id = {r.get("payload_id"): r for r in results}
-        true_r = by_id.get("sqli_bool_true")
-        false_r = by_id.get("sqli_bool_false")
-        if true_r is None or false_r is None:
-            return results
-        true_body = self._masked_pair_body(
-            probes_by_id.get("sqli_bool_true") or {},
-            payloads_by_id.get("sqli_bool_true", ""), marker)
-        false_body = self._masked_pair_body(
-            probes_by_id.get("sqli_bool_false") or {},
-            payloads_by_id.get("sqli_bool_false", ""), marker)
-        if true_body == false_body:
-            for r in (true_r, false_r):
-                r["triggered"] = False
-                r["reason"] = "boolean_pair_identical"
-        else:
-            true_r["triggered"] = True
-            true_r["reason"] = "boolean_differential"
-            false_r["triggered"] = False
-            false_r["reason"] = "boolean_pair_suppressed"
+        for true_id, false_id in BOOL_PAIRS:
+            true_r = by_id.get(true_id)
+            false_r = by_id.get(false_id)
+            if true_r is None or false_r is None:
+                continue
+            true_sig = self._pair_signature(
+                probes_by_id.get(true_id) or {},
+                payloads_by_id.get(true_id, ""), marker)
+            false_sig = self._pair_signature(
+                probes_by_id.get(false_id) or {},
+                payloads_by_id.get(false_id, ""), marker)
+            if true_sig == false_sig:
+                for r in (true_r, false_r):
+                    r["triggered"] = False
+                    r["reason"] = "boolean_pair_identical"
+            else:
+                true_r["triggered"] = True
+                true_r["reason"] = "boolean_differential"
+                false_r["triggered"] = False
+                false_r["reason"] = "boolean_pair_suppressed"
         return results
 
     def scan(self, vuln_class: str, location: str, *, param: str | None = None,
@@ -611,6 +722,11 @@ class VulnResearchEngine:
             ctx = "unknown"
         payloads = self._payloads(vuln_class, ctx, level, marker)
         negative = self._negative_control(vuln_class, marker)
+        # Sanitized request shape persisted with any candidate so validation
+        # can replay the original method/param/input-location/body instead
+        # of assuming a GET query request.
+        shape = request_shape(param, method, input_location, body,
+                              payload_level=level)
         requester = requester or self._default_requester
         if probes is None and baseline is None:
             if vuln_class == "sqli" and level == "balanced":
@@ -698,6 +814,7 @@ class VulnResearchEngine:
             evidence = {
                 "vuln_class": vuln_class, "location": location,
                 "input_location": input_location,
+                "request": shape,
                 "candidate_key": FindingCorrelation.candidate_key(
                     self.program_id, vuln_class, location, param, method),
                 "context": ctx, "marker": marker, "payload_level": level,
@@ -721,7 +838,7 @@ class VulnResearchEngine:
                 self.db.record_vuln_payload(
                     candidate_id, str(r["payload"]["id"]), ctx,
                     {"triggered": r["triggered"], "reason": r["reason"],
-                     "diff": r["diff"]})
+                     "diff": r["diff"], "request": shape})
         self.db.add_history(self.program_id, "vuln_scanned", "cli",
                             {"class": vuln_class, "location": location,
                              "candidate_id": candidate_id,
@@ -732,6 +849,7 @@ class VulnResearchEngine:
                             triggered=len(triggered))
         return {"class": vuln_class, "location": location, "context": ctx,
                 "payload_level": level, "candidate_id": candidate_id,
+                "request": shape,
                 "confidence": confidence, "status": status, "rule": rule,
                 "triggered": len(triggered),
                 "negative_control_triggered": neg_result["triggered"],

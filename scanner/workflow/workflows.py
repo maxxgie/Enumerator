@@ -612,7 +612,8 @@ async def auth_analyze(ctx: WorkflowContext) -> dict:
 async def validate(ctx: WorkflowContext) -> dict:
     """Aggregate validation state for stored candidates (offline)."""
     from ..platform.vuln import ValidationEngine
-    engine = ValidationEngine.for_program(ctx.db, ctx.program_id, ctx.cfg_dict)
+    engine = ValidationEngine.for_program(ctx.db, ctx.program_id, ctx.cfg_dict,
+                                          scope=ctx.scope)
     out = engine.validate_run()
     return {"count": out.get("count", 0)}
 
@@ -624,7 +625,11 @@ async def active_confirm(ctx: WorkflowContext) -> dict:
     differential baseline, a negative control and (when configured) an
     out-of-band marker callback. Scope is enforced inside the engine
     (``_guard_url`` / ``Scope.is_in_scope``) and the payload level defaults to
-    ``safe``. Confirmed candidates are persisted with evidence and payloads.
+    ``safe``. Confirmed candidates are persisted with evidence and payloads,
+    then immediately re-validated through ``ValidationEngine`` (replaying the
+    stored request shape) so reproduced candidates are promoted to findings
+    in the same run instead of sitting unpromoted until a manual CLI call.
+    Disable the promotion leg with ``active_confirm_validate=false``.
     """
     import asyncio as _asyncio
 
@@ -632,13 +637,39 @@ async def active_confirm(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
     settings = ctx.cfg_dict.get("settings", {}) if isinstance(ctx.cfg_dict, dict) else {}
     limit = int(settings.get("active_limit", 100))
-    engine = VulnResearchEngine.for_program(db, pid, ctx.cfg_dict)
+    engine = VulnResearchEngine.for_program(db, pid, ctx.cfg_dict, scope=ctx.scope)
     out = await _asyncio.to_thread(engine.audit_discovered, limit=limit)
     candidates = db.list_vuln_candidates(pid, None, None, 1000)
     confirmed = sum(1 for c in candidates
                     if str(c.get("status", "")).lower() in ("confirmed", "vulnerable"))
+    promoted = 0
+    validated = 0
+    if settings.get("active_confirm_validate", True) \
+            and settings.get("enable_validation", True):
+        from ..platform.vuln import ValidationEngine
+        validator = ValidationEngine.for_program(db, pid, ctx.cfg_dict,
+                                                 scope=ctx.scope)
+        seen_ids: set[int] = set()
+        for result in out.get("results") or []:
+            for cand in result.get("candidates") or []:
+                cid = cand.get("candidate_id")
+                if not cid or int(cid) in seen_ids:
+                    continue
+                seen_ids.add(int(cid))
+                try:
+                    vout = await _asyncio.to_thread(
+                        validator.validate_candidate, int(cid))
+                except Exception:
+                    continue
+                validated += 1
+                if vout.get("finding_id"):
+                    promoted += 1
+    findings = db.list_findings(limit=1000, program_id=pid)
     return {"discovered": out.get("discovered", 0),
-            "candidates": len(candidates), "confirmed": confirmed}
+            "skipped": out.get("skipped", 0),
+            "candidates": len(candidates), "confirmed": confirmed,
+            "validated": validated, "promoted": promoted,
+            "findings": len(findings)}
 
 
 async def research(ctx: WorkflowContext) -> dict:
@@ -947,6 +978,6 @@ MODULES = [
     ModuleSpec("validate", "Aggregate validation state for stored candidates.",
                ["crawl"], validate),
     ModuleSpec("active_confirm", "Actively confirm injection candidates with payloads, differential and OOB markers.",
-               ["recon"], active_confirm),
+               ["crawl", "parameters"], active_confirm),
     ModuleSpec("report", "Render reports from the database.", ["recon"], reporting),
 ]

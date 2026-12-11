@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 
 from ...core.audit import AuditLog
 from ...core.db import Database
+from ...core.scope import ProgramScope, Scope, resolve_scope
 
 STAGES = ("recon", "detect", "validate", "report")
 
@@ -27,11 +28,16 @@ class WorkflowEngine:
     db: Database
     program_id: int
     cfg: dict = field(default_factory=dict)
+    scope: ProgramScope | Scope = field(default_factory=ProgramScope)
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> WorkflowEngine:
-        return cls(db=db, program_id=program_id, cfg=cfg or {})
+                    cfg: dict | None = None,
+                    scope: ProgramScope | Scope | None = None) -> WorkflowEngine:
+        cfg = cfg or {}
+        return cls(db=db, program_id=program_id, cfg=cfg,
+                   scope=resolve_scope(db.list_scope_rules(program_id),
+                                       cfg, scope))
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
@@ -79,13 +85,13 @@ class WorkflowEngine:
         if stage == "detect":
             from ..vuln import VulnResearchEngine
             engine = VulnResearchEngine.for_program(self.db, self.program_id,
-                                                    self.cfg)
+                                                    self.cfg, scope=self.scope)
             out = await engine.audit_discovered(limit=100)
             return {"status": "ok", "findings": len(out.get("findings", []))}
         if stage == "validate":
             from ..vuln import ValidationEngine
             engine = ValidationEngine.for_program(self.db, self.program_id,
-                                                  self.cfg)
+                                                  self.cfg, scope=self.scope)
             out = engine.validate_run()
             return {"status": "ok", "validations": out.get("count", 0)}
         if stage == "report":

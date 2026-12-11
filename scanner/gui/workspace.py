@@ -33,7 +33,7 @@ MODULES: list[dict] = [
     _module("dashboard", "Dashboard", "Overview", "Live program posture and queue state."),
     _module("pipeline", "Pipeline", "Overview",
             "End-to-end bug-finding workflow: discover, map, detect, correlate, score, report.",
-            {"kind": "pipeline", "stages": ["recon", "intelligence", "security", "active_confirm"],
+            {"kind": "pipeline", "stages": ["recon", "parameters", "intelligence", "security", "active-confirm"],
              "label": "Run Full Pipeline"}),
     _module("target", "Target", "Engagement", "Program, scope rules and target inventory.",
             {"kind": "workflow", "modules": ["recon"], "label": "Run Recon"}),

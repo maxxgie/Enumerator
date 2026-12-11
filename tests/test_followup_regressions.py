@@ -7,12 +7,13 @@ on a 5xx status, redirects not followed), and candidate->finding validation
 replaying the stored POST/form/JSON request shape.
 """
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, unquote_plus, urlparse
 
-from scanner.core.scope import ProgramScope, Scope, host_of, path_of
+from scanner.core.scope import ProgramScope, Scope, host_of, path_of, resolve_scope
 from scanner.main import _normalize_target, _prioritize_hosts, read_targets
 from scanner.platform.auth.authorization import Authorization
 from scanner.platform.vuln.validation import ValidationEngine
@@ -463,5 +464,261 @@ def test_validation_upgrades_payloads_for_legacy_candidate_without_level(
                                        requester=_login_requester(calls))
     assert res["reproduced"] is True and res["status"] == "confirmed"
     assert any("' OR '1'='1'" in unquote_plus(c["body"]) for c in calls)
+    fresh_db.close()
+
+
+# ---- detection-pipeline gaps: scope inheritance, dedupe, form targets --------
+
+def test_resolve_scope_precedence_explicit_rules_config_empty():
+    explicit = Scope(allow=["explicit.example"], exclude=[])
+    rules = [{"kind": "allow", "target_type": "domain",
+              "value": "rules.example"}]
+    cfg = {"scope": {"allow": ["cfg.example"], "exclude": []}}
+    assert resolve_scope(rules, cfg, explicit) is explicit
+    from_rules = resolve_scope(rules, cfg)
+    assert from_rules.is_in_scope("rules.example")
+    assert not from_rules.is_in_scope("cfg.example")
+    from_cfg = resolve_scope([], cfg)
+    assert from_cfg.is_in_scope("cfg.example")
+    assert not resolve_scope([], {}).is_in_scope("cfg.example")
+    assert not resolve_scope(None, None).is_in_scope("anything.example")
+
+
+def test_engines_inherit_config_and_explicit_scope(fresh_db):
+    pid = fresh_db.create_program("noscope")
+    cfg = {"vuln": {"request_delay": 0},
+           "scope": {"allow": ["example.com"], "exclude": []}}
+    engine = VulnResearchEngine.for_program(fresh_db, pid, cfg)
+    assert engine.scope.is_in_scope("example.com")
+    explicit = Scope(allow=["explicit.example"], exclude=[])
+    validator = ValidationEngine.for_program(fresh_db, pid, cfg, scope=explicit)
+    assert validator.scope is explicit
+    assert validator._vuln().scope is explicit
+    fresh_db.close()
+
+
+def test_or_pair_payloads_available_at_safe_level(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id)
+    ids = {p["id"] for p in engine._payloads("sqli", "unknown", "safe", MARKER)}
+    assert {"sqli_or_true", "sqli_or_false"} <= ids
+    fresh_db.close()
+
+
+def _intel(db, pid, name, endpoint, **kw):
+    return db.record_parameter_intel(
+        pid, name, kw.pop("location", "query"), endpoint,
+        kw.pop("method", "GET"), kw.pop("datatype", "string"),
+        kw.pop("risk", "medium"), kw.pop("category", "other"),
+        kw.pop("source", "test"), kw.pop("value_sample", ""), None, None)
+
+
+def test_audit_discovered_dedupes_by_path_and_prioritizes_risk(fresh_db,
+                                                              program_id):
+    for i in range(30):
+        _intel(fresh_db, program_id, "content",
+               f"https://example.com/index.jsp?content=p{i}")
+    _intel(fresh_db, program_id, "uid", "https://example.com/doLogin",
+           location="body", method="POST", risk="high", category="user_id")
+    _intel(fresh_db, program_id, "q", "https://evil.net/x", risk="high")
+    calls: list[str] = []
+
+    def requester(method, url, body, headers):
+        calls.append(url)
+        return _resp(200, "clean")
+
+    engine = _engine(fresh_db, program_id)
+    out = engine.audit_discovered(classes=("sqli",), limit=1,
+                                  requester=requester)
+    assert out["discovered"] == 1
+    assert out["results"][0]["location"] == "https://example.com/doLogin"
+
+    out = engine.audit_discovered(classes=("sqli",), limit=10,
+                                  requester=requester)
+    assert out["discovered"] == 2  # uid + one deduped index.jsp content
+    assert out["skipped"] >= 1  # evil.net out of scope
+    assert all("evil.net" not in u for u in calls)
+    fresh_db.close()
+
+
+def test_form_action_method_and_body_template_propagate(fresh_db, program_id):
+    from scanner.platform.vuln.vuln_lifecycle import CandidateDiscovery
+
+    job = fresh_db.create_crawl_job(program_id, "https://example.com/login.jsp")
+    url_id = fresh_db.record_crawl_url(
+        job, "https://example.com/login.jsp", method="GET")
+    fresh_db.record_crawl_form(url_id, "doLogin", "POST", fields=[
+        {"name": "uid", "value": ""}, {"name": "passw", "value": ""},
+        {"name": "btnSubmit", "value": "Login"}])
+    fresh_db.record_crawl_param(url_id, "uid", "body", "")
+
+    candidates = [c for c in CandidateDiscovery(fresh_db, program_id)
+                  .iter_parameters() if c.name == "uid"]
+    assert candidates
+    cand = candidates[0]
+    assert cand.endpoint == "https://example.com/doLogin"
+    assert cand.method == "POST"
+    assert cand.location == "body"
+    body_qs = parse_qs(cand.body_template)
+    assert body_qs["btnSubmit"] == ["Login"]
+    assert body_qs["passw"] == ["test"]
+
+    captured: list[dict] = []
+
+    def fake_audit(location, **kwargs):
+        captured.append({"location": location, **kwargs})
+        return {"location": location, "candidates": []}
+
+    engine = _engine(fresh_db, program_id)
+    engine.audit = fake_audit
+    out = engine.audit_discovered(classes=("sqli",), limit=10)
+    assert out["discovered"] == 1
+    call = captured[0]
+    assert call["location"] == "https://example.com/doLogin"
+    assert call["method"] == "POST"
+    assert call["input_location"] == "body"
+    assert "passw=test" in call["body"] and "btnSubmit=Login" in call["body"]
+    fresh_db.close()
+
+
+def test_param_intel_collect_skips_url_named_js_junk(fresh_db, program_id):
+    from scanner.platform.intel.param_intel import ParameterIntelligenceEngine
+
+    job = fresh_db.create_crawl_job(program_id, "https://example.com/")
+    fresh_db.record_crawl_url(
+        job, "https://example.com/x?https%3A%2F%2Fevil.example%2F=1&q=ok")
+    ParameterIntelligenceEngine.for_program(fresh_db, program_id).collect()
+    names = [r["name"] for r in fresh_db.list_parameter_intel(program_id)]
+    assert "q" in names
+    assert all("://" not in name for name in names)
+    fresh_db.close()
+
+
+def test_crawl_scheme_fallback_to_http_and_cache(fresh_db, program_id, tmp_path):
+    from scanner.platform.crawl.engine import CrawlEngine
+
+    scope = ProgramScope.from_rules(fresh_db.list_scope_rules(program_id))
+    engine = CrawlEngine(db=fresh_db, program_id=program_id, scope=scope,
+                         cfg={"audit_log": str(tmp_path / "audit.jsonl")})
+    probes: list[str] = []
+
+    async def unreachable(timeout, cookies, storage_state, url, headers=None):
+        probes.append(url)
+        return None
+
+    engine._get_raw_client = unreachable
+    cache: dict[str, str] = {}
+    url = "https://example.com/login.jsp?content=personal.htm"
+    out = asyncio.run(engine._resolve_scheme(url, 1.0, cache))
+    assert out == "http://example.com/login.jsp?content=personal.htm"
+    out2 = asyncio.run(engine._resolve_scheme(url, 1.0, cache))
+    assert out2 == out
+    assert len(probes) == 1  # cached per host
+
+    async def reachable(timeout, cookies, storage_state, url, headers=None):
+        return object()
+
+    engine._get_raw_client = reachable
+    assert asyncio.run(engine._resolve_scheme(
+        "https://example.com/a", 1.0, {})) == "https://example.com/a"
+    assert asyncio.run(engine._resolve_scheme(
+        "http://example.com/a", 1.0, {})) == "http://example.com/a"
+    fresh_db.close()
+
+
+def test_crawl_drains_queue_at_max_pages_without_hanging(fresh_db, program_id,
+                                                        tmp_path):
+    import httpx
+
+    from scanner.platform.crawl.engine import CrawlEngine
+
+    links = "".join(f'<a href="/p{i}">x</a>' for i in range(30))
+    html = f"<html><body>{links}</body></html>"
+
+    def handler(request):
+        return httpx.Response(200, text=html,
+                              headers={"content-type": "text/html"})
+
+    engine = CrawlEngine.for_program(
+        fresh_db, program_id,
+        cfg={"crawl_concurrency": 1, "crawl_respect_robots": False,
+             "audit_log": str(tmp_path / "audit.jsonl")},
+        transport=httpx.MockTransport(handler))
+    result = asyncio.run(asyncio.wait_for(
+        engine.crawl("https://example.com/", max_pages=2), timeout=20))
+    assert result["pages"] >= 1
+    fresh_db.close()
+
+
+def test_active_confirm_auto_validates_and_promotes(monkeypatch, fresh_db,
+                                                   program_id):
+    from scanner.platform.vuln.vuln_research import VulnResearchEngine as VRE
+    from scanner.workflow.engine import WorkflowContext
+    from scanner.workflow.workflows import MODULES, active_confirm
+
+    engine = _engine(fresh_db, program_id)
+    out = engine.scan(
+        "xss", "https://example.com/login", param="uid", method="POST",
+        body="uid=benign&passw=x", input_location="query",
+        baseline=dict(BASELINE), probes=_trigger_probes(), marker=MARKER,
+        context="html")
+    cid = out["candidate_id"]
+    assert cid is not None
+
+    specs = {m.name: m for m in MODULES}
+    assert specs["active_confirm"].dependencies == ["crawl", "parameters"]
+
+    def fake_audit_discovered(self, limit=100, **kwargs):
+        return {"discovered": 1, "skipped": 0,
+                "results": [{"candidates": [{"candidate_id": cid}]}]}
+
+    seen: dict = {}
+
+    def fake_validate(self, candidate_id, **kwargs):
+        seen["candidate_id"] = candidate_id
+        seen["in_scope"] = self.scope.is_in_scope("example.com")
+        return {"finding_id": 4242}
+
+    monkeypatch.setattr(VRE, "audit_discovered", fake_audit_discovered)
+    monkeypatch.setattr(ValidationEngine, "validate_candidate", fake_validate)
+    scope = Scope(allow=["example.com"], exclude=[])
+    ctx = WorkflowContext(db=fresh_db, program_id=program_id,
+                          root="example.com", cfg_dict={"settings": {}},
+                          scope=scope, audit=None, metrics=None, fpdb=None)
+    result = asyncio.run(active_confirm(ctx))
+    assert result["validated"] == 1
+    assert result["promoted"] == 1
+    assert seen["candidate_id"] == cid
+    assert seen["in_scope"] is True
+    fresh_db.close()
+
+
+def test_full_preset_includes_detection_pipeline_modules():
+    from scanner.cli.catalog import preset
+
+    full = preset("full")
+    assert full is not None
+    assert {"recon", "crawl", "parameters", "research", "active_confirm",
+            "validate", "report"} <= set(full.modules)
+
+
+def test_default_requester_transport_failure_degrades_to_no_signal(
+        fresh_db, program_id, monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    class _DeadOpener:
+        def open(self, req, timeout=None):
+            raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(urllib.request, "build_opener",
+                        lambda *a, **k: _DeadOpener())
+    engine = _engine(fresh_db, program_id)
+    probe = engine._default_requester("GET", "https://example.com/x?q=1",
+                                      "", {})
+    assert probe["status"] == 0
+    assert probe["error"] == "transport_failure"
+    out = engine.scan("sqli", "https://example.com/login", param="q")
+    assert out["candidate_id"] is None
+    assert out["triggered"] == 0
     fresh_db.close()
 

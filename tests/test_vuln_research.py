@@ -53,7 +53,8 @@ def test_payload_selection_safe_vs_balanced():
     assert len(safe) == 1 and len(balanced) == 2
     sqli = engine._payloads("sqli", "unknown", "safe", "kiloTest")
     assert {p["id"] for p in sqli} == {
-        "sqli_quote", "sqli_bool_true", "sqli_bool_false"}
+        "sqli_quote", "sqli_bool_true", "sqli_bool_false",
+        "sqli_or_true", "sqli_or_false"}
     db.close()
 
 

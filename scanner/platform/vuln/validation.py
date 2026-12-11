@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 
 from ...core.audit import AuditLog
 from ...core.db import Database
-from ...core.scope import ProgramScope, ScopeError
+from ...core.scope import ProgramScope, Scope, ScopeError, resolve_scope
 from ..vuln.vuln_lifecycle import _sha
 from ..vuln.vuln_research import (
     PAYLOAD_LEVELS,
@@ -42,14 +42,14 @@ class ValidationEngine:
     db: Database
     program_id: int
     cfg: dict = field(default_factory=dict)
-    scope: ProgramScope = field(default_factory=ProgramScope)
+    scope: ProgramScope | Scope = field(default_factory=ProgramScope)
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> ValidationEngine:
+                    cfg: dict | None = None,
+                    scope: ProgramScope | Scope | None = None) -> ValidationEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
-                   scope=ProgramScope.from_rules(
-                       db.list_scope_rules(program_id)))
+                   scope=resolve_scope(db.list_scope_rules(program_id), cfg, scope))
 
     # ---- config ------------------------------------------------------------
 
@@ -70,7 +70,7 @@ class ValidationEngine:
 
     def _vuln(self) -> VulnResearchEngine:
         return VulnResearchEngine.for_program(self.db, self.program_id,
-                                              self.cfg)
+                                              self.cfg, scope=self.scope)
 
     # ---- reproduction ------------------------------------------------------
 

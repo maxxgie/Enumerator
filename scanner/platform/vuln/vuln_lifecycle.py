@@ -16,7 +16,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from ...core.db import Database
 from ..vuln.api_testing import ID_PARAM_RE, PATH_ID_RE
@@ -72,6 +72,7 @@ class Candidate:
     risk: str = ""
     category: str = ""
     value_sample: str = ""
+    body_template: str = ""
 
     def key(self) -> tuple:
         return (self.endpoint.lower(), self.method.upper(), self.name.lower(),
@@ -109,15 +110,43 @@ class CandidateDiscovery:
                 yield out
 
         urls = {u["id"]: u for u in self.db.list_crawl_urls(self.program_id)}
+        forms_by_url: dict = {}
+        try:
+            for form in self.db.list_crawl_forms(self.program_id, limit=limit):
+                forms_by_url.setdefault(form.get("url_id"), []).append(form)
+        except Exception:
+            forms_by_url = {}
         for row in self.db.list_crawl_params(self.program_id, limit=limit):
             url = urls.get(row.get("url_id"), {})
+            page_url = str(url.get("url") or "")
+            endpoint = page_url
+            method = str(url.get("method") or "GET")
+            location = str(row.get("location") or "query")
+            body_template = ""
+            # A crawl param recorded from a form field belongs to the
+            # form's action/method, not the page that hosted the form.
+            for form in forms_by_url.get(row.get("url_id"), []):
+                fields = form.get("fields") or []
+                if any(str(f.get("name") or "") == str(row.get("name") or "")
+                       for f in fields if isinstance(f, dict)):
+                    action = str(form.get("action") or "")
+                    endpoint = urljoin(page_url, action) if action else page_url
+                    method = str(form.get("method") or method)
+                    if method.upper() == "POST" and location != "hidden":
+                        location = "body"
+                    body_template = urlencode({
+                        str(f.get("name")): (str(f.get("value") or "") or "test")
+                        for f in fields
+                        if isinstance(f, dict) and f.get("name")})
+                    break
             c = Candidate(
                 name=str(row.get("name") or ""),
-                location=str(row.get("location") or "query"),
-                endpoint=str(url.get("url") or ""),
-                method=str(url.get("method") or "GET"),
+                location=location,
+                endpoint=endpoint,
+                method=method,
                 source="crawl_param", source_id=row.get("id"),
-                value_sample=str(row.get("value_sample") or ""))
+                value_sample=str(row.get("value_sample") or ""),
+                body_template=body_template)
             out = emit(c)
             if out:
                 yield out

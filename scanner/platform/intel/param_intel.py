@@ -118,11 +118,17 @@ class ParameterIntelligenceEngine:
     def _raw(self) -> list[dict]:
         """Collect raw parameter observations from existing records."""
         out: list[dict] = []
+        crawl_urls = {u.get("id"): u for u in
+                      self.db.list_crawl_urls(self.program_id, limit=5000)}
         for p in self.db.list_crawl_params(self.program_id, limit=5000):
+            # list_crawl_params carries only url_id; join for endpoint/method
+            # (previously always ""/GET, so form parameters vanished).
+            joined = crawl_urls.get(p.get("url_id"), {})
             out.append({
                 "name": p.get("name", ""), "location": p.get("location")
-                or "query", "endpoint": p.get("url", ""),
-                "method": p.get("method", "GET"),
+                or "query", "endpoint": p.get("url", "")
+                or joined.get("url", ""),
+                "method": p.get("method", "") or joined.get("method", "GET"),
                 "value_sample": p.get("value_sample", ""),
                 "source": "crawler", "crawl_url_id": p.get("url_id"),
                 "web_url_id": None})
@@ -167,7 +173,9 @@ class ParameterIntelligenceEngine:
         seen: dict[tuple[str, str, str], dict] = {}
         for item in raw:
             name = (item.get("name") or "").strip()
-            if not name:
+            if not name or "://" in name:
+                # JS miners sometimes emit bare URLs as "parameter names";
+                # a real parameter name never contains a scheme separator.
                 continue
             endpoint = item.get("endpoint") or ""
             location = item.get("location") or "query"

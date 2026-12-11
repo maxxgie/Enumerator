@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse, urlunsplit
 from xml.etree import ElementTree
 
 import httpx
@@ -179,6 +179,30 @@ class CrawlEngine:
                                  10, {"error": str(exc)})
             return None
 
+    async def _resolve_scheme(self, url: str, timeout: float,
+                              cache: dict[str, str]) -> str:
+        """Fall back from an unreachable https seed to plain http.
+
+        Targets are stored as bare hosts, so workflow seeds default to
+        https; http-only hosts (common for legacy/demo apps) otherwise
+        crawl zero pages with no signal.
+        """
+        parsed = urlparse(url)
+        if parsed.scheme != "https":
+            return url
+        host = (parsed.hostname or "").lower()
+        scheme = cache.get(host)
+        if scheme is None:
+            probe = await self._get_raw_client(timeout, {}, None, url)
+            scheme = "https" if probe is not None else "http"
+            cache[host] = scheme
+        if scheme == "https":
+            return url
+        AuditLog(self.cfg.get("audit_log", "reports/audit.jsonl")).write(
+            "crawl_scheme_fallback", seed=url, source="crawler")
+        return urlunsplit(("http", parsed.netloc, parsed.path,
+                           parsed.query, parsed.fragment))
+
     async def crawl(self, seed: str, auth_profile: str | None = None,
                     auth_profile_id: int | None = None,
                     job_id: int | None = None, max_pages: int | None = None,
@@ -202,6 +226,20 @@ class CrawlEngine:
                 source="crawler")
         timeout = float(self.cfg.get("crawl_timeout", 15.0))
         concurrency = int(self.cfg.get("crawl_concurrency", 10))
+        scheme_cache: dict[str, str] = {}
+        # Only probe unauthenticated crawls: an authenticated pass must honor
+        # the caller's seed scheme, and a credential-less probe request
+        # against a login-gated https host is the wrong signal anyway.
+        probe_schemes = (auth_profile is None and auth_profile_id is None
+                         and identity_name is None
+                         and self.session_manager is None)
+        if probe_schemes:
+            seed_url = await self._resolve_scheme(seed_url, timeout, scheme_cache)
+            resolved_extras = [await self._resolve_scheme(
+                self._guard(extra), timeout, scheme_cache)
+                for extra in extra_seeds or []]
+        else:
+            resolved_extras = [self._guard(extra) for extra in extra_seeds or []]
         if job_id is None:
             auth_info = auth_profile
             if auth_profile_id is not None:
@@ -317,7 +355,7 @@ class CrawlEngine:
             sequence += 1
 
         await enqueue(seed_url, 0, "seed")
-        for extra in extra_seeds or []:
+        for extra in resolved_extras:
             await enqueue(extra, 0, "resume",
                           force=allow_robots_blocked_seeds)
         for sitemap in sitemap_seeds:
@@ -336,7 +374,10 @@ class CrawlEngine:
 
         async def worker() -> None:
             nonlocal pages, params, forms, js_files, stop
-            while not stop:
+            # Workers must keep draining the queue after `stop` is set:
+            # exiting early leaves items without task_done(), so
+            # queue.join() below would hang forever once max_pages hits.
+            while True:
                 try:
                     _, _, url, depth, source, forced = await queue.get()
                 except asyncio.CancelledError:

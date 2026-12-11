@@ -26,7 +26,7 @@ from urllib.parse import parse_qsl, quote_plus, unquote, urlencode, urlsplit, ur
 
 from ...core.audit import AuditLog
 from ...core.db import Database
-from ...core.scope import ProgramScope, ScopeError
+from ...core.scope import ProgramScope, Scope, ScopeError, resolve_scope
 from ..vuln.vuln_lifecycle import (
     Candidate,
     CandidateDiscovery,
@@ -248,16 +248,17 @@ class VulnResearchEngine:
     db: Database
     program_id: int
     cfg: dict = field(default_factory=dict)
-    scope: ProgramScope = field(default_factory=ProgramScope)
+    scope: ProgramScope | Scope = field(default_factory=ProgramScope)
     materializer: RequestMaterializer = field(default_factory=RequestMaterializer)
     normalizer: ResponseNormalizer = field(default_factory=ResponseNormalizer)
     validation: ValidationStandard = field(default_factory=ValidationStandard)
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> VulnResearchEngine:
+                    cfg: dict | None = None,
+                    scope: ProgramScope | Scope | None = None) -> VulnResearchEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
-                   scope=ProgramScope.from_rules(db.list_scope_rules(program_id)))
+                   scope=resolve_scope(db.list_scope_rules(program_id), cfg, scope))
 
     def _cfg(self) -> dict:
         data = self.cfg or {}
@@ -395,12 +396,15 @@ class VulnResearchEngine:
                 {"id": "sqli_quote", "value": "'"},
                 {"id": "sqli_bool_true", "value": f"{marker}' AND '1'='1"},
                 {"id": "sqli_bool_false", "value": f"{marker}' AND '1'='2"},
+                # OR pair is a plain boolean differential (no delay, no
+                # state change) so it belongs to the safe level: login
+                # forms cannot be bypassed by AND pairs alone.
+                {"id": "sqli_or_true",
+                 "value": f"{marker}' OR '1'='1' -- "},
+                {"id": "sqli_or_false",
+                 "value": f"{marker}' OR '1'='2' -- "},
             ]
             if level == "balanced":
-                out.append({"id": "sqli_or_true",
-                            "value": f"{marker}' OR '1'='1' -- "})
-                out.append({"id": "sqli_or_false",
-                            "value": f"{marker}' OR '1'='2' -- "})
                 out.append({"id": "sqli_time_zero",
                             "value": f"{marker}' AND SLEEP(0) AND '1'='1"})
                 delay = self._delay_literal()
@@ -538,17 +542,44 @@ class VulnResearchEngine:
                     "body": raw.decode("utf-8", "replace"),
                     "body_size": len(raw),
                     "elapsed_ms": elapsed()}
+        except (urllib.error.URLError, OSError, TimeoutError):
+            # Transport failure (refused/timeout/reset): status 0 degrades
+            # to no-signal probes instead of crashing the whole audit.
+            return {"status": 0, "headers": {}, "body": "",
+                    "body_size": 0, "elapsed_ms": elapsed(),
+                    "error": "transport_failure"}
 
     def _build_request(self, base_url: str, param: str | None, method: str,
                        body: str | None, value: str,
                        input_location: str = "query") -> tuple[str, str, dict]:
         method = (method or "GET").upper()
         loc = (input_location or "query").lower()
-        if loc in ("json", "xml", "form", "header", "cookie", "path"):
+        if loc in ("json", "xml", "form", "body", "urlencoded",
+                   "header", "cookie", "path"):
             candidate = Candidate(name=param or "id", location=loc,
                                   endpoint=base_url, method=method)
             mat = self.materializer.materialize(candidate, value, base_url="")
-            return mat["url"], mat.get("body", ""), mat.get("headers", {})
+            out_body = mat.get("body", "")
+            if body and loc in ("json", "xml", "form", "body", "urlencoded") \
+                    and method not in ("GET", "HEAD") and param:
+                # Preserve sibling fields from the discovered request
+                # template (e.g. a login form's other inputs) instead of
+                # sending the tested parameter alone.
+                if loc == "json":
+                    try:
+                        parsed = json.loads(body)
+                        if isinstance(parsed, dict):
+                            parsed[param] = value
+                            out_body = json.dumps(parsed)
+                    except Exception:
+                        pass
+                elif loc != "xml":
+                    pairs = [(k, value if k == param else v)
+                             for k, v in parse_qsl(body, keep_blank_values=True)]
+                    if not any(k == param for k, _v in pairs):
+                        pairs.append((param, value))
+                    out_body = urlencode(pairs)
+            return mat["url"], out_body, mat.get("headers", {})
         headers: dict = {}
         if method == "GET" or not body:
             parts = urlsplit(base_url)
@@ -876,16 +907,89 @@ class VulnResearchEngine:
 
     def audit_discovered(self, classes=INJECTION_CLASSES, limit: int = 100,
                          **kwargs) -> dict:
-        """Auto-discover injection points from existing intel and audit each."""
+        """Auto-discover injection points from existing intel and audit each.
+
+        Candidates are deduplicated at path level (scheme/query variants of
+        the same endpoint+method+parameter collapse to one) and ordered by
+        intel risk (then by real form body template) before the ``limit``
+        budget is applied, so a crawl that records the same parameter on
+        dozens of URLs cannot starve genuinely risky parameters such as
+        login-form fields out of the audit budget.
+        """
         discovery = CandidateDiscovery(self.db, self.program_id)
         results = []
-        for candidate in discovery.iter_parameters(limit=limit):
-            if not candidate.endpoint:
+        skipped = 0
+        # Relative endpoint paths (API inventories) resolve against the
+        # first discovered target host for this program.
+        base_host = ""
+        try:
+            targets = self.db.list_targets(self.program_id)
+            if targets:
+                base_host = str(targets[0].get("value") or "")
+        except Exception:
+            base_host = ""
+
+        risk_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+        pool: dict[tuple, tuple[int, Candidate]] = {}
+        order = 0
+        for candidate in discovery.iter_parameters(limit=max(5000, int(limit))):
+            order += 1
+            name = str(candidate.name or "")
+            endpoint = str(candidate.endpoint or "")
+            if not endpoint or not name or "://" in name:
                 continue
-            results.append(self.audit(
-                candidate.endpoint, param=candidate.name, classes=classes,
-                input_location=candidate.location, **kwargs))
-        return {"discovered": len(results), "results": results}
+            if not endpoint.startswith(("http://", "https://")):
+                if not base_host:
+                    skipped += 1
+                    continue
+                endpoint = "https://" + base_host.rstrip("/") + "/" \
+                    + endpoint.lstrip("/")
+            parts = urlsplit(endpoint)
+            key = ((parts.hostname or "").lower(), parts.path or "/",
+                   (candidate.method or "GET").upper(), name.lower(),
+                   (candidate.location or "query").lower())
+            rank = risk_rank.get(str(candidate.risk or "").lower(), 0)
+            existing = pool.get(key)
+            if existing is None:
+                pool[key] = (order, candidate)
+            else:
+                prev_order, prev = existing
+                prev_rank = risk_rank.get(str(prev.risk or "").lower(), 0)
+                if (rank, bool(candidate.body_template)) > \
+                        (prev_rank, bool(prev.body_template)):
+                    pool[key] = (prev_order, candidate)
+        ordered = sorted(
+            pool.values(),
+            key=lambda oc: (-risk_rank.get(str(oc[1].risk or "").lower(), 0),
+                            not bool(oc[1].body_template), oc[0]))
+        # Guard-filter before applying the budget: out-of-scope candidates
+        # are counted as skipped but must not consume audit slots.
+        selected: list[tuple[str, Candidate]] = []
+        for _order, candidate in ordered:
+            if len(selected) >= int(limit):
+                break
+            endpoint = str(candidate.endpoint or "")
+            if not endpoint.startswith(("http://", "https://")):
+                endpoint = "https://" + base_host.rstrip("/") + "/" \
+                    + endpoint.lstrip("/")
+            try:
+                self._guard_url(endpoint)
+            except ScopeError:
+                skipped += 1
+                continue
+            selected.append((endpoint, candidate))
+        for endpoint, candidate in selected:
+            try:
+                results.append(self.audit(
+                    endpoint, param=candidate.name, classes=classes,
+                    method=candidate.method,
+                    body=candidate.body_template or None,
+                    input_location=candidate.location, **kwargs))
+            except ScopeError:
+                skipped += 1
+                continue
+        return {"discovered": len(results), "skipped": skipped,
+                "results": results}
 
 
 def _safe_response(response: dict) -> dict:

@@ -181,3 +181,25 @@ class ProgramScope:
             raise ScopeError(
                 f"Refusing to touch out-of-scope host: {host!r}. "
                 f"Program scope has {len(self.rules)} rule(s).")
+
+
+def resolve_scope(rules: list[dict] | None = None, cfg: dict | None = None,
+                  explicit=None):
+    """Resolve the effective scope for a program-scoped engine.
+
+    Precedence: an explicitly supplied scope (e.g. the workflow context's
+    ``Scope`` built from config) wins, then stored per-program DB rules,
+    then a ``scope:`` block in the supplied config dict. With none of
+    these the result is an empty ``ProgramScope`` (deny-all), preserving
+    the previous fail-closed behaviour for callers that pass neither
+    rules nor config.
+    """
+    if explicit is not None:
+        return explicit
+    if rules:
+        return ProgramScope.from_rules(list(rules))
+    if isinstance(cfg, dict):
+        block = cfg.get("scope")
+        if isinstance(block, dict) and (block.get("allow") or block.get("exclude")):
+            return Scope.from_config(cfg)
+    return ProgramScope()

@@ -722,3 +722,305 @@ def test_default_requester_transport_failure_degrades_to_no_signal(
     assert out["triggered"] == 0
     fresh_db.close()
 
+
+# ---- detection reasoning: smart classes, multi-context XSS, NoSQL/traversal --
+
+def _query_value(url, field):
+    return str(parse_qs(urlparse(url).query).get(field, [""])[0])
+
+
+def test_smart_class_selection_by_parameter_semantics(fresh_db, program_id):
+    from scanner.platform.vuln.vuln_lifecycle import Candidate
+
+    engine = _engine(fresh_db, program_id)
+
+    def pick(**kw):
+        base = {"name": "q", "location": "query",
+                "endpoint": "https://example.com/search",
+                "method": "GET", "value_sample": ""}
+        base.update(kw)
+        return engine._classes_for_candidate(Candidate(**base))
+
+    assert pick(name="id", value_sample="42") == ["sqli"]
+    login = pick(name="uid", location="body", method="POST",
+                 endpoint="https://example.com/doLogin")
+    assert {"sqli", "xss", "nosql"} <= set(login)
+    assert not ({"ldap", "traversal", "ssrf", "command"} & set(login))
+    content = pick(name="content", endpoint="https://example.com/index.jsp")
+    assert {"sqli", "xss", "ssti"} <= set(content)
+    assert not ({"nosql", "ldap", "xxe", "traversal"} & set(content))
+    assert "traversal" in pick(name="file", endpoint="https://example.com/page")
+    assert {"ssrf", "traversal"} <= set(pick(name="next"))
+    assert "xxe" in pick(name="data", location="xml")
+    assert "command" in pick(name="cmd", endpoint="https://example.com/diag")
+    email = pick(name="email", location="json",
+                 endpoint="https://example.com/login.json")
+    assert "nosql" in email
+    fresh_db.close()
+
+
+def test_xss_payloads_cover_all_contexts_at_safe(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id)
+    payloads = engine._payloads("xss", "html", "safe", MARKER)
+    ids = {p["id"] for p in payloads}
+    assert {"xss_ctx", "xss_attr", "xss_js", "xss_url"} <= ids
+    values = {p["value"] for p in payloads}
+    assert f"<b>{MARKER}</b>" in values
+    assert f'\"><u>{MARKER}</u>' in values
+    assert f"';{MARKER};//" in values
+    assert f"javascript:{MARKER}" in values
+    fresh_db.close()
+
+
+def test_xss_url_payload_only_fires_in_href_sink(fresh_db, program_id):
+    import html as _html
+
+    engine = _engine(fresh_db, program_id)
+
+    def escaped_echo(method, url, body, headers):
+        value = _query_value(url, "q")
+        return _resp(200, f"<html><body>{_html.escape(value)}</body></html>")
+
+    out = engine.scan("xss", "https://example.com/x", param="q",
+                      baseline=dict(BASELINE), requester=escaped_echo,
+                      marker=MARKER)
+    assert out["candidate_id"] is None
+
+    def href_echo(method, url, body, headers):
+        value = _query_value(url, "q")
+        return _resp(200, f'<html><body><a href="{value}">go</a></body></html>')
+
+    out = engine.scan("xss", "https://example.com/x", param="q",
+                      baseline=dict(BASELINE), requester=href_echo,
+                      marker=MARKER)
+    reasons = {r["reason"] for r in out["results"] if r["triggered"]}
+    assert "href_javascript_reflected" in reasons
+    fresh_db.close()
+
+
+def test_nosql_json_object_auth_bypass_differential(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id)
+    template = json.dumps({"email": "alice@example.com", "password": "wrong"})
+    url, body, headers = engine._build_request(
+        "https://example.com/login.json", "email", "POST", template,
+        '{"$ne": null}', "json")
+    assert json.loads(body)["email"] == {"$ne": None}
+    assert json.loads(body)["password"] == "wrong"
+
+    def mongo_login(method, url, body, headers):
+        try:
+            data = json.loads(body or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        email = data.get("email")
+        if isinstance(email, dict) and any(
+                k in email for k in ("$ne", "$gt", "$regex")):
+            return _resp(200, '{"token": "session-abc"}')
+        return _resp(401, '{"error": "invalid credentials"}')
+
+    out = engine.scan("nosql", "https://example.com/login.json",
+                      param="email", method="POST", body=template,
+                      input_location="json", requester=mongo_login,
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["nosql_ne_obj"]["triggered"] is True
+    assert by_id["nosql_ne_obj"]["reason"] == "auth_bypass_differential"
+    assert out["candidate_id"] is not None
+
+    def safe_login(method, url, body, headers):
+        return _resp(401, '{"error": "invalid credentials"}')
+
+    out = engine.scan("nosql", "https://example.com/login.json",
+                      param="email", method="POST", body=template,
+                      input_location="json", requester=safe_login,
+                      marker=MARKER)
+    assert out["candidate_id"] is None
+    fresh_db.close()
+
+
+def test_traversal_passwd_disclosure_signal(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id)
+
+    def app(method, url, body, headers):
+        decoded = unquote_plus(url)
+        if "passwd" in decoded:
+            return _resp(200, "<html><body>root:x:0:0:root:/root:/bin/sh</body></html>")
+        return _resp(404, "<html><body>not found</body></html>")
+
+    out = engine.scan("traversal", "https://example.com/page",
+                      param="file", requester=app, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["traversal_passwd"]["triggered"] is True
+    assert by_id["traversal_passwd"]["reason"] == "passwd_disclosure"
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_ssti_requires_evaluation_not_literal_49(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id)
+
+    def evaluating(method, url, body, headers):
+        value = _query_value(url, "name")
+        return _resp(200, f"<html><body>Hello {value.replace('{{7*7}}', '49')}</body></html>")
+
+    out = engine.scan("ssti", "https://example.com/greet", param="name",
+                      baseline=dict(BASELINE), requester=evaluating,
+                      marker=MARKER)
+    assert out["candidate_id"] is not None
+
+    def literal_49(method, url, body, headers):
+        value = _query_value(url, "name")
+        return _resp(200, f"<html><body>Price 49 for {value}</body></html>")
+
+    out = engine.scan("ssti", "https://example.com/greet", param="name",
+                      baseline=dict(BASELINE), requester=literal_49,
+                      marker=MARKER)
+    assert out["candidate_id"] is None
+    fresh_db.close()
+
+
+# ---- advanced payload packs ---------------------------------------------------
+
+def test_advanced_balanced_payload_ids_present(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    xss_ids = {p["id"] for p in engine._payloads("xss", "html", "balanced",
+                                                  MARKER)}
+    assert {"xss_svg_onload", "xss_img_onerror", "xss_attr_svg",
+            "xss_script_breakout", "xss_mixedcase", "xss_details"} <= xss_ids
+    sqli_ids = {p["id"] for p in engine._payloads("sqli", "unknown",
+                                                   "balanced", MARKER)}
+    assert {"sqli_dq_true", "sqli_dq_false", "sqli_cmt_true",
+            "sqli_cmt_false", "sqli_union_error"} <= sqli_ids
+    ssti_ids = {p["id"] for p in engine._payloads("ssti", "unknown",
+                                                   "balanced", MARKER)}
+    assert {"ssti_jinja_sq", "ssti_jinja_str"} <= ssti_ids
+    cmd_ids = {p["id"] for p in engine._payloads("command", "unknown",
+                                                  "balanced", MARKER)}
+    assert {"cmd_time_posix", "cmd_time_win"} <= cmd_ids
+    assert {p["id"] for p in engine._payloads("xxe", "unknown", "balanced",
+                                               MARKER)} >= {"xxe_file"}
+    assert {p["id"] for p in engine._payloads("traversal", "unknown",
+                                               "balanced", MARKER)} >= {
+        "traversal_doubleenc", "traversal_winini"}
+    safe_ids = {p["id"] for p in _engine(fresh_db, program_id)._payloads(
+        "sqli", "unknown", "safe", MARKER)}
+    assert {"sqli_num_true", "sqli_num_false"} <= safe_ids
+    assert "sqli_dq_true" not in safe_ids
+    fresh_db.close()
+
+
+def test_numeric_sqli_pair_differential(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id)
+    baseline = _resp(200, "no rows")
+    probes = {
+        "sqli_quote": dict(baseline),
+        "sqli_num_true": _resp(200, "1 row: admin"),
+        "sqli_num_false": dict(baseline),
+        "negative_control": dict(baseline),
+    }
+    out = engine.scan("sqli", "https://example.com/item", param="id",
+                      baseline=baseline, probes=probes, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["sqli_num_true"]["triggered"] is True
+    assert by_id["sqli_num_true"]["reason"] == "boolean_differential"
+    assert by_id["sqli_num_false"]["triggered"] is False
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_sqli_union_error_probe_triggers_on_sql_error(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    baseline = _resp(200, "welcome")
+    probes = {
+        "sqli_union_error": _resp(200, "You have an error in your SQL "
+                                       "syntax near 'UNION'"),
+        "negative_control": dict(baseline),
+    }
+    out = engine.scan("sqli", "https://example.com/q", param="q",
+                      baseline=baseline, probes=probes, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["sqli_union_error"]["triggered"] is True
+    assert by_id["sqli_union_error"]["reason"] == "sql_union_error"
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_command_time_probes_use_timing_oracle(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced",
+                     time_threshold=2, time_repeats=2, time_delay=3)
+
+    def requester(method, url, body, headers):
+        value = _query_value(url, "cmd")
+        slow = "sleep 3" in value or "ping -n 4" in value
+        return {"status": 200, "body": "ok", "body_size": 2,
+                "elapsed_ms": 3100 if slow else 15}
+
+    out = engine.scan("command", "https://example.com/diag", param="cmd",
+                      requester=requester, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["cmd_time_posix"]["triggered"] is True
+    assert by_id["cmd_time_posix"]["reason"] == "time_based_blind"
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_ssti_distinct_result_oracles(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def evaluating(method, url, body, headers):
+        value = _query_value(url, "name")
+        rendered = (value.replace("{{8*8}}", "64")
+                    .replace("{{7*'7'}}", "7777777")
+                    .replace("{{7*7}}", "49").replace("${7*7}", "49"))
+        return _resp(200, f"<html><body>{rendered}</body></html>")
+
+    out = engine.scan("ssti", "https://example.com/greet", param="name",
+                      baseline=dict(BASELINE), requester=evaluating,
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["ssti_jinja_sq"]["triggered"] is True
+    assert by_id["ssti_jinja_str"]["triggered"] is True
+    assert out["candidate_id"] is not None
+
+    def literal_echo(method, url, body, headers):
+        value = _query_value(url, "name")
+        return _resp(200, f"<html><body>{value}</body></html>")
+
+    out = engine.scan("ssti", "https://example.com/greet", param="name",
+                      baseline=dict(BASELINE), requester=literal_echo,
+                      marker=MARKER)
+    assert out["candidate_id"] is None
+    fresh_db.close()
+
+
+def test_xxe_file_and_winini_disclosure_oracles(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def xxe_app(method, url, body, headers):
+        value = _query_value(url, "xml")
+        if "file:///etc/passwd" in value:
+            return _resp(200, "<x>root:x:0:0:root:/root:/bin/sh</x>")
+        return _resp(200, "<x>ok</x>")
+
+    out = engine.scan("xxe", "https://example.com/import", param="xml",
+                      baseline=dict(BASELINE), requester=xxe_app,
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["xxe_file"]["triggered"] is True
+    assert by_id["xxe_file"]["reason"] == "xxe_file_disclosure"
+    assert out["candidate_id"] is not None
+
+    def win_app(method, url, body, headers):
+        if "win.ini" in unquote_plus(url):
+            return _resp(200, "<html><body>[extensions]\n*.txt=txtfile"
+                               "</body></html>")
+        return _resp(404, "<html><body>not found</body></html>")
+
+    out = engine.scan("traversal", "https://example.com/page", param="file",
+                      requester=win_app, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["traversal_winini"]["triggered"] is True
+    assert by_id["traversal_winini"]["reason"] == "winini_disclosure"
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+

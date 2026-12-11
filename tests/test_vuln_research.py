@@ -50,11 +50,14 @@ def test_payload_selection_safe_vs_balanced():
     engine = _engine(db, pid)
     safe = engine._payloads("xss", "html", "safe", "kiloTest")
     balanced = engine._payloads("xss", "html", "balanced", "kiloTest")
-    assert len(safe) == 1 and len(balanced) == 2
+    # Safe level sends the detected-context payload plus the other context
+    # breakouts; balanced adds the svg + event-handler evasion variants.
+    assert len(safe) == 4 and len(balanced) == 11
     sqli = engine._payloads("sqli", "unknown", "safe", "kiloTest")
     assert {p["id"] for p in sqli} == {
         "sqli_quote", "sqli_bool_true", "sqli_bool_false",
-        "sqli_or_true", "sqli_or_false"}
+        "sqli_or_true", "sqli_or_false",
+        "sqli_num_true", "sqli_num_false"}
     db.close()
 
 

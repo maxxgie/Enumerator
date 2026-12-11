@@ -2150,11 +2150,12 @@ def vuln_audit(program_id: int, location: str, param: str | None,
 def vuln_active_confirm(program_id: int, vuln_classes: tuple, limit: int,
                         config: str, db: str) -> None:
     """Confirm discovered injection points (active confirmation pass)."""
-    from .platform.vuln.vuln_research import INJECTION_CLASSES, VulnResearchEngine
+    from .platform.vuln.vuln_research import VulnResearchEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
     engine = VulnResearchEngine.for_program(database, program_id, cfg)
-    classes = list(vuln_classes) or list(INJECTION_CLASSES)
+    # No explicit --class: per-parameter smart class selection.
+    classes = list(vuln_classes) or None
     out = engine.audit_discovered(classes=classes, limit=limit)
     console.print(json.dumps(out, indent=2, default=str))
     database.close()

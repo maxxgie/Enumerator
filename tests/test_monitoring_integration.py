@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+import httpx
 import pytest
 
 from scanner.platform.monitoring.engine import (
@@ -436,6 +437,42 @@ class TestNotificationEngine:
         assert engine.remove_channel(NotificationChannel.EMAIL) is True
         assert len(engine.channels) == 0
         assert engine.remove_channel(NotificationChannel.SLACK) is False
+
+    @pytest.mark.asyncio
+    async def test_webhook_timestamp_is_timezone_aware(self, monkeypatch):
+        captured = {}
+
+        class _Response:
+            status_code = 202
+
+            def raise_for_status(self):
+                return None
+
+        class _Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, json=None, headers=None, timeout=None):
+                captured.update(json or {})
+                return _Response()
+
+        monkeypatch.setattr(httpx, "AsyncClient", _Client)
+        engine = NotificationEngine()
+        channel = NotificationConfig(
+            channel=NotificationChannel.WEBHOOK,
+            enabled=True,
+            severity_filter=[Severity.INFO],
+            config={"url": "https://hooks.example.test/notify"},
+        )
+
+        result = await engine._send_webhook(
+            channel, "Title", "Message", Severity.INFO, {"key": "value"})
+
+        assert result == {"status": 202}
+        assert datetime.fromisoformat(captured["timestamp"]).tzinfo is not None
 
 
 class TestMonitoringEngine:

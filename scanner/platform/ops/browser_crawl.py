@@ -15,6 +15,7 @@ becoming endpoints.
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from pathlib import Path
 from urllib.parse import parse_qsl, urljoin, urlsplit
@@ -172,8 +173,6 @@ class BrowserCrawlEngine:
         seen: set[str] = set()
         queue = list(seed_urls)
         pages = 0
-        collected: list[dict] = []
-        import re
 
         try:
             while queue and pages < max_pages:

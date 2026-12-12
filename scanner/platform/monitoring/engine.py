@@ -4,7 +4,7 @@ import smtplib
 import ssl
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from enum import Enum
@@ -403,7 +403,7 @@ class NotificationEngine:
             "title": title,
             "message": message,
             "severity": severity.value,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "metadata": metadata or {},
         }
 

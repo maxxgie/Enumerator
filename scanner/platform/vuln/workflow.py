@@ -81,13 +81,20 @@ class WorkflowEngine:
             program = self.db.get_program(self.program_id) or {}
             root = str(program.get("name") or self.program_id)
             out = await engine.run(root, mode="passive")
-            return {"status": "ok", "assets": len(out.get("assets", []))}
+            assets = out.get("assets", 0)
+            asset_count = assets if isinstance(assets, int) else len(assets or [])
+            return {"status": "ok", "assets": asset_count}
         if stage == "detect":
             from ..vuln import VulnResearchEngine
             engine = VulnResearchEngine.for_program(self.db, self.program_id,
                                                     self.cfg, scope=self.scope)
-            out = await engine.audit_discovered(limit=100)
-            return {"status": "ok", "findings": len(out.get("findings", []))}
+            out = engine.audit_discovered(limit=100)
+            findings = sum(len(item.get("candidates") or [])
+                           for item in out.get("results") or []
+                           if isinstance(item, dict))
+            return {"status": "ok", "findings": findings,
+                    "discovered": out.get("discovered", 0),
+                    "skipped": out.get("skipped", 0)}
         if stage == "validate":
             from ..vuln import ValidationEngine
             engine = ValidationEngine.for_program(self.db, self.program_id,

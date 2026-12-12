@@ -4,6 +4,8 @@ import tempfile
 
 from scanner.core.db import Database
 from scanner.platform.intel.attack_path import AttackPathEngine
+from scanner.platform.recon.recon_intel import ReconEngine
+from scanner.platform.vuln.vuln_research import VulnResearchEngine
 from scanner.platform.vuln.workflow import WorkflowEngine
 
 
@@ -47,4 +49,42 @@ def test_workflow_unknown_stage_skipped():
     engine = WorkflowEngine.for_program(db, pid)
     out = asyncio.run(engine.run(stages=("bogus",)))
     assert out["stages"]["bogus"]["status"] == "skipped"
+    db.close()
+
+
+def test_workflow_recon_stage_accepts_asset_count(monkeypatch):
+    async def fake_run(self, root, mode="passive"):
+        return {"assets": 3}
+
+    monkeypatch.setattr(ReconEngine, "run", fake_run)
+    db, pid = _db()
+    engine = WorkflowEngine.for_program(db, pid)
+    out = asyncio.run(engine.run(stages=("recon",)))
+
+    assert out["stages"]["recon"] == {"status": "ok", "assets": 3}
+    db.close()
+
+
+def test_workflow_detect_stage_counts_candidates(monkeypatch):
+    def fake_audit(self, limit=100):
+        return {
+            "discovered": 2,
+            "skipped": 1,
+            "results": [
+                {"candidates": [{"candidate_id": 1}, {"candidate_id": 2}]},
+                {"candidates": [{"candidate_id": 3}]},
+            ],
+        }
+
+    monkeypatch.setattr(VulnResearchEngine, "audit_discovered", fake_audit)
+    db, pid = _db()
+    engine = WorkflowEngine.for_program(db, pid)
+    out = asyncio.run(engine.run(stages=("detect",)))
+
+    assert out["stages"]["detect"] == {
+        "status": "ok",
+        "findings": 3,
+        "discovered": 2,
+        "skipped": 1,
+    }
     db.close()

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import httpx
 
-from scanner.core.db import SCHEMA_VERSION, Database
+from scanner.core.db import SCHEMA_VERSION
 from scanner.platform.vuln.application_understanding import (
     classify_endpoint,
     profile_endpoint,

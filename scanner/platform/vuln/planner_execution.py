@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...core.db import Database
-from .hypotheses import TestPlanner, generate_hypotheses
+from .hypotheses import TestPlanner
 
 _ACCESS_KINDS = {"idor", "bola", "vertical", "horizontal"}
 _STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}

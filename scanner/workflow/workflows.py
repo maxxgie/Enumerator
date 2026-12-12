@@ -613,7 +613,7 @@ async def validate(ctx: WorkflowContext) -> dict:
     """Aggregate validation state for stored candidates (offline)."""
     from ..platform.vuln import ValidationEngine
     engine = ValidationEngine.for_program(ctx.db, ctx.program_id, ctx.cfg_dict,
-                                          scope=ctx.scope)
+                                          scope=getattr(ctx, "scope", None))
     out = engine.validate_run()
     return {"count": out.get("count", 0)}
 
@@ -637,7 +637,8 @@ async def active_confirm(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
     settings = ctx.cfg_dict.get("settings", {}) if isinstance(ctx.cfg_dict, dict) else {}
     limit = int(settings.get("active_limit", 100))
-    engine = VulnResearchEngine.for_program(db, pid, ctx.cfg_dict, scope=ctx.scope)
+    engine = VulnResearchEngine.for_program(db, pid, ctx.cfg_dict,
+                                            scope=getattr(ctx, "scope", None))
     out = await _asyncio.to_thread(engine.audit_discovered, limit=limit)
     candidates = db.list_vuln_candidates(pid, None, None, 1000)
     confirmed = sum(1 for c in candidates
@@ -648,7 +649,7 @@ async def active_confirm(ctx: WorkflowContext) -> dict:
             and settings.get("enable_validation", True):
         from ..platform.vuln import ValidationEngine
         validator = ValidationEngine.for_program(db, pid, ctx.cfg_dict,
-                                                 scope=ctx.scope)
+                                                 scope=getattr(ctx, "scope", None))
         seen_ids: set[int] = set()
         for result in out.get("results") or []:
             for cand in result.get("candidates") or []:

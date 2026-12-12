@@ -13,13 +13,18 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, unquote_plus, urlparse
 
+import httpx
+
 from scanner.core.scope import ProgramScope, Scope, host_of, path_of, resolve_scope
 from scanner.main import _normalize_target, _prioritize_hosts, read_targets
 from scanner.platform.auth.authorization import Authorization
+from scanner.platform.vuln.role_matrix import Identity, RoleMatrixEngine
 from scanner.platform.vuln.validation import ValidationEngine
 from scanner.platform.vuln.vuln_research import (
     VulnResearchEngine,
+    _allowed_host,
     _NoRedirectHandler,
+    _param_value,
     request_shape,
 )
 
@@ -1338,4 +1343,148 @@ def test_ssti_blind_error_echo_is_not_eval(fresh_db, program_id):
     assert by_id["ssti_err_erb"]["triggered"] is False
     assert out["candidate_id"] is None
     fresh_db.close()
+
+
+# ---- detector round 4: SSRF allowlist forms + stored pair ------------------
+
+def test_ssrf_allowlist_forms_require_known_allowed_host(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    plain = {p["id"]: p["value"]
+             for p in engine._payloads("ssrf", "unknown", "balanced", MARKER)}
+    assert "ssrf_metadata_userinfo" not in plain
+    assert "ssrf_metadata_userinfo_int" not in plain
+    assert "ssrf_metadata_scheme_rel" not in plain
+
+    with_host = {p["id"]: p["value"] for p in engine._payloads(
+        "ssrf", "unknown", "balanced", MARKER,
+        allowed_host="https://example.com/img.png")}
+    assert with_host["ssrf_metadata_userinfo"] == \
+        "http://example.com@169.254.169.254/latest/meta-data/"
+    assert with_host["ssrf_metadata_userinfo_int"] == \
+        "http://example.com@2852039166/latest/meta-data/"
+    assert with_host["ssrf_metadata_scheme_rel"] == \
+        "//example.com@169.254.169.254/latest/meta-data/"
+
+    safe = engine._payloads("ssrf", "unknown", "safe", MARKER,
+                            allowed_host="example.com")
+    assert [p["id"] for p in safe] == ["ssrf_marker"]
+
+    assert _allowed_host("http://169.254.169.254/latest/meta-data/") is None
+    assert _allowed_host("") is None
+    assert _allowed_host("test") is None
+    assert _allowed_host("example.com:8443/x") == "example.com:8443"
+    assert _param_value("url", "url=https%3A%2F%2Fcdn.example.com%2Fa.png",
+                        "body", "https://example.com/fetch") == \
+        "https://cdn.example.com/a.png"
+    assert _param_value("url", '{"url": "https://cdn.example.com/a.png"}',
+                        "json", "https://example.com/fetch") == \
+        "https://cdn.example.com/a.png"
+    fresh_db.close()
+
+
+def _ssrf_param_value(url, body):
+    vals = parse_qs(urlparse(url).query).get("url") or []
+    if not vals and body:
+        vals = parse_qs(str(body)).get("url") or []
+    return vals[0] if vals else ""
+
+
+def test_ssrf_allowlist_bypass_oracle_fires_on_metadata_content(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def allowlist_fetcher(method, url, body, headers):
+        value = _ssrf_param_value(url, body)
+        if "@169.254.169.254" in value or "@2852039166" in value:
+            return _resp(200, "ami-id\ni-0123456789abcdef0\ninstance-id")
+        return _resp(200, "fetched ok")
+
+    out = engine.scan(
+        "ssrf",
+        "https://example.com/fetch?url="
+        "https%3A%2F%2Fexample.com%2Fimg.png",
+        param="url", baseline=_resp(200, "fetched ok"),
+        requester=allowlist_fetcher, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["ssrf_metadata"]["triggered"] is False
+    assert by_id["ssrf_metadata_userinfo"]["triggered"] is True
+    assert by_id["ssrf_metadata_userinfo"]["reason"] == \
+        "cloud_metadata_disclosure"
+    assert by_id["ssrf_metadata_scheme_rel"]["triggered"] is True
+    assert out["candidate_id"] is not None
+
+    def echoer(method, url, body, headers):
+        return _resp(200, f"echo {_ssrf_param_value(url, body)}")
+
+    out2 = engine.scan(
+        "ssrf",
+        "https://example.com/fetch?url="
+        "https%3A%2F%2Fexample.com%2Fimg.png",
+        param="url", baseline=_resp(200, "fetched ok"),
+        requester=echoer, marker=MARKER)
+    by_id2 = {r["payload_id"]: r for r in out2["results"]}
+    assert "ssrf_metadata_userinfo" in by_id2
+    assert by_id2["ssrf_metadata_userinfo"]["triggered"] is False
+    assert out2["candidate_id"] is None
+    fresh_db.close()
+
+
+def _stored_pair_engine(handler, **kwargs):
+    return RoleMatrixEngine(
+        db=None, identities=[Identity("alice", "user", "alice"),
+                             Identity("bob", "user", "bob")],
+        transport=httpx.MockTransport(handler), **kwargs)
+
+
+def test_role_matrix_stored_pair_gating():
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, text="ok")
+
+    engine = _stored_pair_engine(handler)
+    write = {"url": "https://example.com/notes", "method": "POST",
+             "body": "note=storedmark123"}
+    read = {"url": "https://example.com/notes", "method": "GET"}
+    out = engine.run_stored_pair(write, read, marker="storedmark123")
+    assert out["skipped"] is True
+    assert out["reason"] == "stored_pair_requires_authorization"
+    assert calls == []
+
+    out2 = engine.run_stored_pair(write, read, marker="missing-marker",
+                                  authorized=True)
+    assert out2["skipped"] is True
+    assert out2["reason"] == "marker_not_in_write_spec"
+    assert calls == []
+
+
+def test_role_matrix_stored_pair_detects_cross_identity_read():
+    state = {"stored": ""}
+
+    def handler(request):
+        if request.url.path == "/notes" and request.method == "POST":
+            state["stored"] = request.content.decode()
+            return httpx.Response(201, text="created")
+        return httpx.Response(200, text=f"notes: {state['stored']}")
+
+    engine = _stored_pair_engine(handler)
+    write = {"url": "https://example.com/notes", "method": "POST",
+             "body": "note=storedmark123"}
+    read = {"url": "https://example.com/notes", "method": "GET"}
+    out = engine.run_stored_pair(write, read, marker="storedmark123",
+                                 authorized=True)
+    assert out["writer"] == "alice"
+    assert out["reads"]["bob"]["marker_visible"] is True
+    assert [i["kind"] for i in out["issues"]] == \
+        ["cross_identity_stored_access"]
+    assert out["issues"][0]["identity"] == "bob"
+
+    def quiet_handler(request):
+        return httpx.Response(200, text="notes: empty")
+
+    quiet = _stored_pair_engine(quiet_handler)
+    out2 = quiet.run_stored_pair(write, read, marker="storedmark123",
+                                 authorized=True)
+    assert out2["issues"] == []
+    assert out2["reads"]["bob"]["marker_visible"] is False
 

@@ -18,11 +18,14 @@ and, when a scan id is available, issues become candidate findings.
 Request execution is the caller's responsibility to authorize: the
 workflow wrapper only sends traffic when ``authorized`` is set.
 
-Stored (second-order) injection is deliberately not handled here: the
-matrix sends one spec per identity and discards response bodies, and
-endpoint profiles carry no write/read pairing. Cross-request read-back
-with payload/context adjudication belongs to ``VulnResearchEngine``;
-the planner records stored steps as manual for the same reason.
+Stored (second-order) flows are handled by a bounded opt-in pair API,
+:meth:`run_stored_pair`: an authorized write under one identity and a
+read-back under others, adjudicated by a caller-supplied unique marker
+that must appear in the write spec and be absent from each reader's
+pre-write baseline. Without ``authorized=True`` — or without the marker
+in the write spec — the pair is skipped and nothing is sent.
+Payload/context adjudication for stored injection still belongs to
+``VulnResearchEngine``; the planner records stored steps as manual.
 """
 
 from __future__ import annotations
@@ -109,7 +112,8 @@ class RoleMatrixEngine:
         return cls(db, program_id, cfg, transport, identities, scan_id)
 
     # -- transport ------------------------------------------------------
-    def _send(self, spec: dict, identity: Identity) -> dict:
+    def _send(self, spec: dict, identity: Identity,
+              include_body: bool = False) -> dict:
         url = spec["url"]
         method = (spec.get("method") or "GET").upper()
         headers = dict(identity.headers)
@@ -131,7 +135,8 @@ class RoleMatrixEngine:
                                     timing_ms=elapsed)
         return {"identity": identity.name, "role": identity.role,
                 "user_ref": identity.user_ref, "status": resp.status_code,
-                "analysis": analysis, "body_length": len(body)}
+                "analysis": analysis, "body_length": len(body),
+                "body": body if include_body else ""}
 
     @staticmethod
     def _succeeded(result: dict) -> bool:
@@ -251,6 +256,86 @@ class RoleMatrixEngine:
             by_kind[iss["kind"]] = by_kind.get(iss["kind"], 0) + 1
         return {"tested": len(specs), "issues": issues,
                 "by_kind": by_kind, "outcomes": outcomes}
+
+    def run_stored_pair(self, write_spec: dict, read_spec: dict, *,
+                        writer: Identity | None = None,
+                        readers: list[Identity] | None = None,
+                        marker: str = "",
+                        authorized: bool = False) -> dict:
+        if not authorized:
+            return {"skipped": True,
+                    "reason": "stored_pair_requires_authorization",
+                    "tested": 0, "issues": []}
+        haystack = " ".join(str(write_spec.get(k) or "")
+                            for k in ("url", "params", "body"))
+        if not marker or marker not in haystack:
+            return {"skipped": True, "reason": "marker_not_in_write_spec",
+                    "tested": 0, "issues": []}
+        if writer is None:
+            writer = min(self.identities, key=lambda i: i.rank) \
+                if self.identities else ANON
+        if readers is None:
+            readers = [i for i in self.identities
+                       if i.name != writer.name] or [ANON]
+        pre: dict[str, bool] = {}
+        for identity in readers:
+            res = self._send(read_spec, identity, include_body=True)
+            pre[identity.name] = marker in (res.get("body") or "")
+        write_res = self._send(write_spec, writer, include_body=True)
+        issues: list[dict] = []
+        reads: dict[str, dict] = {}
+        read_results: dict[str, dict] = {}
+        for identity in readers:
+            res = self._send(read_spec, identity, include_body=True)
+            read_results[identity.name] = res
+            seen = marker in (res.get("body") or "")
+            reads[identity.name] = {
+                "status": res["status"], "role": identity.role,
+                "marker_visible": seen,
+                "summary": summarize_response(res["analysis"])}
+            if seen and not pre.get(identity.name) \
+                    and identity.name != writer.name:
+                issues.append({
+                    "kind": "cross_identity_stored_access",
+                    "url": read_spec["url"],
+                    "write_url": write_spec["url"],
+                    "identity": identity.name, "role": identity.role,
+                    "severity": "high",
+                    "evidence":
+                        f"Marker written by {writer.name!r} "
+                        f"({writer.role}) became visible to "
+                        f"{identity.name!r} ({identity.role}) on "
+                        f"read-back (HTTP {res['status']})."})
+        if self.db is not None:
+            sent = [(writer, write_spec, write_res, "stored_pair_write")]
+            sent += [(identity, read_spec, read_results[identity.name],
+                      "stored_pair_read") for identity in readers]
+            for identity, spec, res, kind in sent:
+                diff = diff_responses(write_res["analysis"],
+                                      res["analysis"])
+                self.db.record_mutation(
+                    self.program_id, spec["url"], kind,
+                    description=f"identity={identity.name} "
+                                f"role={identity.role} marker={marker}",
+                    request_summary={"url": spec["url"],
+                                     "method": spec.get("method", "GET")},
+                    response_summary=res["analysis"],
+                    diff_summary=diff,
+                    behavior_changed=bool(diff.get("behavior_changed")))
+        if self.db is not None and self.scan_id:
+            for iss in issues:
+                self.db.record_finding(
+                    self.scan_id,
+                    {"subdomain": read_spec.get("host", ""),
+                     "title": f"{iss['kind'].replace('_', ' ')}: "
+                              f"{read_spec['url']}",
+                     "class": iss["kind"], "target": read_spec["url"],
+                     "severity": iss["severity"],
+                     "status": "needs_manual_verification",
+                     "evidence": iss["evidence"]},
+                    program_id=self.program_id)
+        return {"tested": 1, "issues": issues, "writer": writer.name,
+                "write_status": write_res["status"], "reads": reads}
 
     def specs_from_profiles(self, rules: tuple = ("administration",
                                                   "authentication",

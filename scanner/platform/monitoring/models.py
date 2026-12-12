@@ -19,7 +19,7 @@ class ScanScheduleModel(Base):
     last_run = Column(Float, nullable=True)
     next_run = Column(Float, nullable=True)
     run_count = Column(Integer, default=0)
-    metadata = Column(JSON, nullable=True)
+    meta_data = Column("metadata", JSON, nullable=True)
     created_at = Column(Float, default=0)
     updated_at = Column(Float, default=0)
 

@@ -3597,12 +3597,14 @@ def validate_candidate(program_id: int, candidate_id: int, config: str,
 @validate.command("run")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--status", default=None)
+@click.option("--config", default="scanner/config.yaml")
 @click.option("--db", default="scanner.db")
-def validate_run(program_id: int, status: str | None, db: str) -> None:
+def validate_run(program_id: int, status: str | None, config: str, db: str) -> None:
     """List validations and their replay runs for a program."""
     from .platform.vuln.validation import ValidationEngine
     database = Database(db)
-    engine = ValidationEngine.for_program(database, program_id)
+    cfg = load_config(config).model_dump()
+    engine = ValidationEngine.for_program(database, program_id, cfg)
     console.print(json.dumps(engine.validate_run(status=status),
                              indent=2, default=str))
     database.close()

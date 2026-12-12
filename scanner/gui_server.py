@@ -377,7 +377,7 @@ def create_gui_app(
     persisted_settings = _load_gui_settings(config_path)
 
     # Create the base API app
-    api_app = create_app(database, auth, audit)
+    api_app = create_app(database, auth, audit, cfg=cfg)
 
     # --- Real session auth (cookie + RBAC), shared with the platform Auth ----
     def _current_user(request: Request) -> dict | None:
@@ -1118,7 +1118,7 @@ def create_gui_app(
         authorized = bool(body.get("authorized"))
         try:
             if engine_name == "vuln":
-                engine = VulnResearchEngine.for_program(database, int(pid))
+                engine = VulnResearchEngine.for_program(database, int(pid), cfg.model_dump())
                 classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe", "xss", "traversal"))
                 if body.get("location"):
                     result = await _call(engine.audit, str(body["location"]), param=body.get("param"), classes=classes)
@@ -1304,7 +1304,7 @@ def create_gui_app(
         if pid is None:
             return {"status": "ok", "candidates": []}
         try:
-            engine = ValidationEngine.for_program(database, pid)
+            engine = ValidationEngine.for_program(database, pid, cfg.model_dump())
             result = await asyncio.to_thread(engine.validate_run, None, status)
         except Exception as exc:
             return {"status": "error", "error": str(exc), "candidates": []}
@@ -1324,7 +1324,7 @@ def create_gui_app(
         if pid is None or cid is None:
             return {"status": "error", "error": "program_id and candidate_id required"}
         try:
-            engine = ValidationEngine.for_program(database, int(pid))
+            engine = ValidationEngine.for_program(database, int(pid), cfg.model_dump())
             result = await asyncio.to_thread(engine.validate_candidate, int(cid))
         except Exception as exc:
             return {"status": "error", "error": str(exc)}

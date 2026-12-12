@@ -122,6 +122,27 @@ SSTI_ORACLES = {
     "ssti_razor": ("49", ("@(7*7)", "7*7")),
 }
 
+# Blind/error-based SSTI oracles: probe_id -> (source expression, error
+# texts). Compiled-template engines raise instead of emitting output, so
+# the signal is an error differential (error text or a fresh 5xx) with the
+# literal source expression absent from the response.
+SSTI_ERROR_ORACLES = {
+    "ssti_err_jinja": ("{{7/0}}", ("zerodivisionerror", "division by zero")),
+    "ssti_err_erb": ("<%= 1/0 %>", ("zerodivisionerror", "divided by 0")),
+    "ssti_err_smarty": ("{1/0}", ("division by zero",)),
+}
+
+# Extensions whose acceptance into web-accessible storage is itself the
+# finding (server-side code execution or stored-XSS content types). Any
+# dot-segment of the stored filename matching counts, catching both the
+# plain form (`x.php`) and the double-extension form (`x.php.txt`).
+DANGEROUS_UPLOAD_EXTS = {
+    "php", "php3", "php4", "php5", "phtml", "phar",
+    "asp", "aspx", "asa", "cer", "cdx",
+    "jsp", "jspx", "jsw", "jsv", "jspa", "cfm",
+    "html", "htm", "shtml", "xhtml", "svg",
+}
+
 _SENSITIVE_KEY_RE = re.compile(r"(?i)(pass|secret|token|api[_-]?key|credential)")
 
 
@@ -547,6 +568,11 @@ class VulnResearchEngine:
                             "value": "#set($x=7*7)$x"})
                 out.append({"id": "ssti_smarty", "value": "{7*7}"})
                 out.append({"id": "ssti_razor", "value": "@(7*7)"})
+                # Blind engines raise on division by zero instead of
+                # emitting a result; the error oracle adjudicates these.
+                out.append({"id": "ssti_err_jinja", "value": "{{7/0}}"})
+                out.append({"id": "ssti_err_erb", "value": "<%= 1/0 %>"})
+                out.append({"id": "ssti_err_smarty", "value": "{1/0}"})
             return out
         if vuln_class == "nosql":
             out = [
@@ -660,6 +686,24 @@ class VulnResearchEngine:
             out = [{"id": "upload_marker", "value": marker,
                     "filename": f"{marker}.txt",
                     "content_type": "text/plain"}]
+            if level == "balanced":
+                # Extension/content-type bypass probes. File content stays
+                # the inert marker string: acceptance of a web-executable
+                # extension into storage is the oracle (see _evaluate).
+                for pid, suffix, ctype in (
+                        ("upload_php", ".php", "application/x-httpd-php"),
+                        ("upload_phtml", ".phtml", "application/x-httpd-php"),
+                        ("upload_php5", ".php5", "application/x-httpd-php"),
+                        ("upload_upper", ".PHP", "application/x-httpd-php"),
+                        ("upload_double_txt_php", ".txt.php", "text/plain"),
+                        ("upload_double_php_txt", ".php.txt", "text/plain"),
+                        ("upload_html", ".html", "text/html"),
+                        ("upload_svg", ".svg", "image/svg+xml"),
+                        ("upload_aspx", ".aspx", "text/plain"),
+                        ("upload_jsp", ".jsp", "text/plain")):
+                    out.append({"id": pid, "value": marker,
+                                "filename": f"{marker}{suffix}",
+                                "content_type": ctype})
             return out
         if vuln_class == "traversal":
             out = [{"id": "traversal_marker",
@@ -749,9 +793,36 @@ class VulnResearchEngine:
 
     def _build_request(self, base_url: str, param: str | None, method: str,
                        body: str | None, value: str,
-                       input_location: str = "query") -> tuple[str, str, dict]:
+                       input_location: str = "query",
+                       filename: str | None = None,
+                       content_type: str | None = None) -> tuple[str, str, dict]:
         method = (method or "GET").upper()
         loc = (input_location or "query").lower()
+        if filename:
+            # Real multipart upload: the payload filename/content_type were
+            # previously dropped, so upload probes degraded to plain field
+            # substitution and never exercised the file path. Sibling form
+            # fields from the body template ride along as plain parts; the
+            # file content is the inert marker value only.
+            boundary = "----EnumeratorsBoundary7MA4YWxk"
+            chunks = []
+            if body:
+                for k, v in parse_qsl(body, keep_blank_values=True):
+                    if k != param:
+                        chunks.append(
+                            f"--{boundary}\r\n"
+                            f'Content-Disposition: form-data; name="{k}"'
+                            f"\r\n\r\n{v}\r\n")
+            chunks.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; '
+                f'name="{param or "file"}"; filename="{filename}"\r\n'
+                f"Content-Type: {content_type or 'application/octet-stream'}"
+                f"\r\n\r\n{value}\r\n")
+            chunks.append(f"--{boundary}--\r\n")
+            headers = {"Content-Type":
+                       f"multipart/form-data; boundary={boundary}"}
+            return base_url, "".join(chunks), headers
         if loc in ("json", "xml", "form", "body", "urlencoded",
                    "header", "cookie", "path"):
             candidate = Candidate(name=param or "id", location=loc,
@@ -824,7 +895,8 @@ class VulnResearchEngine:
     # ---- analysis ----------------------------------------------------------
 
     def _evaluate(self, vuln_class: str, baseline: dict, marker: str,
-                  probe_id: str, probe: dict, payload_value=None) -> dict:
+                  probe_id: str, probe: dict, payload_value=None,
+                  filename=None) -> dict:
         baseline = self.normalizer.normalize(baseline)
         probe = self.normalizer.normalize(probe)
         diff = _diff(baseline, probe)
@@ -894,17 +966,35 @@ class VulnResearchEngine:
                                 diff["status_changed"]):
                 triggered, reason = True, "payload_syntax_reflected"
         elif vuln_class == "ssti":
-            # Fires only when the expected result appears AND the source
-            # expression does not: a page merely containing "49" (prices,
-            # ids) or echoing the literal payload is not template eval.
-            oracle = SSTI_ORACLES.get(probe_id)
-            if oracle is None and probe_id not in SSTI_ORACLES:
-                oracle = ("49", ("7*7", "7 * 7"))
-            if oracle is not None:
-                expected, exprs = oracle
-                if (expected in body and expected not in _body(baseline)
-                        and not any(e in body for e in exprs)):
-                    triggered, reason = True, "template_eval_marker"
+            err_oracle = SSTI_ERROR_ORACLES.get(probe_id)
+            if err_oracle is not None:
+                # Blind path: the engine raised instead of emitting output.
+                # Error text (or a fresh 5xx) with the literal source
+                # expression absent proves evaluation; an echoed payload
+                # or a baseline that already errors proves nothing.
+                expr, error_texts = err_oracle
+                lowered = body.lower()
+                base_lowered = _body(baseline).lower()
+                error_seen = (
+                    (diff["probe_status"] >= 500
+                     and diff["baseline_status"] < 500)
+                    or any(t in lowered for t in error_texts))
+                if (error_seen and expr not in body
+                        and not any(t in base_lowered for t in error_texts)
+                        and diff["baseline_status"] < 500):
+                    triggered, reason = True, "template_error_differential"
+            else:
+                # Fires only when the expected result appears AND the source
+                # expression does not: a page merely containing "49" (prices,
+                # ids) or echoing the literal payload is not template eval.
+                oracle = SSTI_ORACLES.get(probe_id)
+                if oracle is None and probe_id not in SSTI_ORACLES:
+                    oracle = ("49", ("7*7", "7 * 7"))
+                if oracle is not None:
+                    expected, exprs = oracle
+                    if (expected in body and expected not in _body(baseline)
+                            and not any(e in body for e in exprs)):
+                        triggered, reason = True, "template_eval_marker"
         elif vuln_class == "ssrf" and probe_id in SSRF_ORACLES:
             markers = SSRF_ORACLES[probe_id]
             base_body = _body(baseline)
@@ -941,8 +1031,22 @@ class VulnResearchEngine:
             if marker_seen and location:
                 triggered, reason = True, "redirect_marker_in_location"
         elif vuln_class == "upload":
-            if marker_seen and (diff["body_changed"] or
-                                diff["length_changed"]):
+            segments = (filename or "").lower().split(".")[1:]
+            lowered = body.lower()
+            rejected = diff["probe_status"] >= 400 or any(
+                t in lowered for t in ("not allowed", "invalid file",
+                                       "file extension", "forbidden",
+                                       "upload rejected", "rejected"))
+            dangerous = bool(segments) and any(
+                s in DANGEROUS_UPLOAD_EXTS for s in segments)
+            if (dangerous and filename and filename.lower() in lowered
+                    and not rejected):
+                # Server stored (and reports) the file under a
+                # web-executable name: extension validation bypassed.
+                # A rejection page echoing the name is excluded above.
+                triggered, reason = True, "dangerous_extension_stored"
+            elif (marker_seen and not (dangerous and rejected)
+                    and (diff["body_changed"] or diff["length_changed"])):
                 triggered, reason = True, "upload_metadata_reflected"
         elif vuln_class == "xxe":
             # Marker reflection + diff. SSRF deliberately has no such
@@ -1067,7 +1171,8 @@ class VulnResearchEngine:
             else:
                 url, new_body, headers = self._build_request(
                     location, param, method, body, str(payload["value"]),
-                    input_location)
+                    input_location, filename=payload.get("filename"),
+                    content_type=payload.get("content_type"))
                 probe = requester(method, url, new_body, headers)
                 requests_sent += 1
                 if payload["id"] in TIME_PROBE_IDS and self._time_repeats() > 1:
@@ -1078,7 +1183,8 @@ class VulnResearchEngine:
             payloads_by_id[payload["id"]] = str(payload["value"])
             results.append(self._evaluate(vuln_class, baseline, marker,
                                           payload["id"], probe,
-                                          payload_value=str(payload["value"])))
+                                          payload_value=str(payload["value"]),
+                                          filename=payload.get("filename")))
             results[-1]["payload"] = payload
         if vuln_class == "sqli":
             results = self._adjudicate_sqli_boolean_pair(

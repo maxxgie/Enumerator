@@ -163,11 +163,13 @@ class RateLimiter:
 class API:
     """Framework-agnostic router (used directly by tests)."""
 
-    def __init__(self, db: Database, auth, audit=None, limiter: RateLimiter | None = None):
+    def __init__(self, db: Database, auth, audit=None, limiter: RateLimiter | None = None,
+                 cfg=None):
         self.db = db
         self.auth = auth
         self.audit = audit
         self.limiter = limiter or RateLimiter()
+        self.cfg = cfg.model_dump() if hasattr(cfg, "model_dump") else cfg
 
     @staticmethod
     def _program_id(method: str, path: str, query: dict,
@@ -854,7 +856,7 @@ class API:
             from ..vuln.vuln_research import VulnResearchEngine
             b = body or {}
             engine = VulnResearchEngine.for_program(
-                self.db, int(b["program_id"]))
+                self.db, int(b["program_id"]), self.cfg)
             try:
                 result = engine.scan(
                     str(b["class"]), str(b["location"]),
@@ -872,7 +874,7 @@ class API:
             pid = int((query.get("program_id") or ["0"])[0])
             status = (query.get("status") or [None])[0]
             from ..vuln.validation import ValidationEngine
-            engine = ValidationEngine.for_program(self.db, pid)
+            engine = ValidationEngine.for_program(self.db, pid, self.cfg)
             return 200, engine.validate_run(status=status)
         if method == "POST" and path == "/api/validate":
             if not self.auth.has_permission(role, "scan:run"):
@@ -881,7 +883,7 @@ class API:
             from ..vuln.validation import ValidationEngine
             b = body or {}
             engine = ValidationEngine.for_program(
-                self.db, int(b["program_id"]))
+                self.db, int(b["program_id"]), self.cfg)
             try:
                 result = engine.validate_candidate(int(b["candidate_id"]))
             except (ValueError, ScopeError) as exc:
@@ -1110,11 +1112,12 @@ class API:
 
 def create_app(db: Database, auth, audit=None,
                rate_limit: int = 120, rate_window: float = 60.0,
-               telemetry=None, sso=None) -> FastAPI:
+               telemetry=None, sso=None, cfg=None) -> FastAPI:
     app = FastAPI(title="Subdomain Takeover Scanner API", version="0.5",
                   description="Professional subdomain takeover platform API")
 
-    api = API(db, auth, audit, RateLimiter(rate_limit, rate_window))
+    cfg = cfg.model_dump() if hasattr(cfg, "model_dump") else cfg
+    api = API(db, auth, audit, RateLimiter(rate_limit, rate_window), cfg=cfg)
 
     @app.middleware("http")
     async def _security_headers(request, call_next):
@@ -2153,7 +2156,7 @@ def create_app(db: Database, auth, audit=None,
     def vuln_scan(body: dict, user=Depends(require_perm("scan:run"))):
         from ...core.scope import ScopeError
         from ..vuln import VulnResearchEngine
-        engine = VulnResearchEngine.for_program(db, int(body["program_id"]))
+        engine = VulnResearchEngine.for_program(db, int(body["program_id"]), cfg)
         try:
             return {"result": engine.scan(
                 str(body["class"]), str(body["location"]),
@@ -2174,14 +2177,14 @@ def create_app(db: Database, auth, audit=None,
                       status: str | None = Query(default=None),
                       user=Depends(require_key)):
         from ..vuln import ValidationEngine
-        engine = ValidationEngine.for_program(db, program_id)
+        engine = ValidationEngine.for_program(db, program_id, cfg)
         return engine.validate_run(status=status)
 
     @app.post("/validate")
     def validate_candidate(body: dict, user=Depends(require_perm("scan:run"))):
         from ...core.scope import ScopeError
         from ..vuln import ValidationEngine
-        engine = ValidationEngine.for_program(db, int(body["program_id"]))
+        engine = ValidationEngine.for_program(db, int(body["program_id"]), cfg)
         try:
             return {"result": engine.validate_candidate(
                 int(body["candidate_id"]))}

@@ -17,6 +17,12 @@ and unit-testable. Every run is recorded via ``Database.record_mutation``
 and, when a scan id is available, issues become candidate findings.
 Request execution is the caller's responsibility to authorize: the
 workflow wrapper only sends traffic when ``authorized`` is set.
+
+Stored (second-order) injection is deliberately not handled here: the
+matrix sends one spec per identity and discards response bodies, and
+endpoint profiles carry no write/read pairing. Cross-request read-back
+with payload/context adjudication belongs to ``VulnResearchEngine``;
+the planner records stored steps as manual for the same reason.
 """
 
 from __future__ import annotations
@@ -97,7 +103,7 @@ class RoleMatrixEngine:
     @classmethod
     def for_program(cls, db, program_id: int, cfg: dict | None = None,
                     transport=None, identities: list[Identity] | None = None,
-                    scan_id: int | None = None) -> "RoleMatrixEngine":
+                    scan_id: int | None = None) -> RoleMatrixEngine:
         if identities is None:
             identities = identities_for_program(db, program_id)
         return cls(db, program_id, cfg, transport, identities, scan_id)

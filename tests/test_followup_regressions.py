@@ -1171,3 +1171,171 @@ def test_traversal_abs_path_oracle(fresh_db, program_id):
     assert out["candidate_id"] is not None
     fresh_db.close()
 
+
+# ---- API router scope parity (cfg threaded like workflow/main paths) ---------
+
+def test_api_router_cfg_scope_parity(fresh_db):
+    from sqlalchemy import select
+
+    from scanner.core.db import User
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
+
+    pid = fresh_db.create_program("parity")  # no DB scope rules: fail-closed
+    auth = Auth(fresh_db)
+    auth.create_user("parity", "parity@example.com", "Str0ng!Passw0rd",
+                     role="admin")
+    with fresh_db.session() as s:
+        key = s.execute(select(User.api_key).where(
+            User.username == "parity")).scalar_one()
+    headers = {"X-API-Key": key}
+    body = {"program_id": pid, "class": "xss",
+            "location": "https://example.com/q", "param": "q",
+            "marker": "kiloTest",
+            "baseline": {"status": 200, "body": "home", "body_size": 4},
+            "probes": {"xss_ctx": {"status": 200, "body": "<i>kiloTest</i>",
+                                   "body_size": 15},
+                       "negative_control": {"status": 200, "body": "kiloTest",
+                                            "body_size": 8}}}
+    status, _ = API(fresh_db, auth).handle("POST", "/api/vuln/scan", headers, body)
+    assert status == 400
+    status, out = API(fresh_db, auth,
+                      cfg={"scope": {"allow": ["example.com"]}}).handle(
+        "POST", "/api/vuln/scan", headers, body)
+    assert status == 200
+    assert out["result"]["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_api_cfg_normalizes_settings_object(fresh_db):
+    from scanner.platform.api.api import API
+    from scanner.platform.auth.auth import Auth
+
+    class FakeSettings:
+        def model_dump(self):
+            return {"scope": {"allow": ["example.com"]}}
+
+    api = API(fresh_db, Auth(fresh_db), cfg=FakeSettings())
+    assert api.cfg == {"scope": {"allow": ["example.com"]}}
+    assert API(fresh_db, Auth(fresh_db)).cfg is None
+    fresh_db.close()
+
+
+# ---- research round 3: upload bypasses + blind (error-based) SSTI ----------
+
+def test_round3_payload_ids_present(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def ids(cls, lvl="balanced"):
+        return {p["id"] for p in engine._payloads(cls, "unknown", lvl, MARKER)}
+
+    assert {"upload_php", "upload_phtml", "upload_php5", "upload_upper",
+            "upload_double_txt_php", "upload_double_php_txt", "upload_html",
+            "upload_svg", "upload_aspx",
+            "upload_jsp"} <= ids("upload")
+    assert ids("upload", "safe") == {"upload_marker"}
+    assert {"ssti_err_jinja", "ssti_err_erb",
+            "ssti_err_smarty"} <= ids("ssti")
+    assert not ({"ssti_err_jinja", "ssti_err_erb", "ssti_err_smarty"}
+                & ids("ssti", "safe"))
+    fresh_db.close()
+
+
+def _upload_app(store_any=True, seen=None):
+    import re
+
+    def app(method, url, body, headers):
+        if seen is not None:
+            seen.append((str((headers or {}).get("Content-Type", "")),
+                         body or ""))
+        match = re.search(r'filename="([^"]+)"', body or "")
+        if not match:
+            return _resp(200, "<html>upload form</html>")
+        fn = match.group(1)
+        exts = fn.lower().split(".")[1:]
+        dangerous = any(e in {"php", "phtml", "php5", "aspx", "jsp", "html",
+                              "svg"} for e in exts)
+        if dangerous and not store_any:
+            return _resp(400, f"File type not allowed: {fn}")
+        return _resp(200, f'{{"stored": "/uploads/{fn}"}}')
+
+    return app
+
+
+def test_upload_extension_bypass_oracle(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    seen = []
+    out = engine.scan("upload", "https://example.com/upload", param="file",
+                      method="POST", body="file=test&title=x",
+                      input_location="body", baseline=_resp(200, "form"),
+                      requester=_upload_app(store_any=True, seen=seen),
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["upload_php"]["triggered"] is True
+    assert by_id["upload_php"]["reason"] == "dangerous_extension_stored"
+    assert by_id["upload_double_php_txt"]["triggered"] is True
+    assert by_id["upload_double_php_txt"]["reason"] == \
+        "dangerous_extension_stored"
+    assert by_id["upload_upper"]["triggered"] is True
+    assert by_id["upload_upper"]["reason"] == "dangerous_extension_stored"
+    assert by_id["upload_marker"]["triggered"] is True
+    assert by_id["upload_marker"]["reason"] == "upload_metadata_reflected"
+    assert out["candidate_id"] is not None
+    assert any(ct.startswith("multipart/form-data") and ".php" in b
+               for ct, b in seen)
+    fresh_db.close()
+
+
+def test_upload_rejection_is_not_a_bypass(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    out = engine.scan("upload", "https://example.com/upload", param="file",
+                      method="POST", body="file=test&title=x",
+                      input_location="body", baseline=_resp(200, "form"),
+                      requester=_upload_app(store_any=False), marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["upload_php"]["triggered"] is False
+    assert by_id["upload_html"]["triggered"] is False
+    assert by_id["upload_marker"]["triggered"] is True
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_ssti_blind_error_oracle(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def blind(method, url, body, headers):
+        value = _query_value(url, "q")
+        if value == "{{7/0}}":
+            return _resp(500, "ZeroDivisionError: division by zero")
+        if value == "<%= 1/0 %>":
+            return _resp(500, "ZeroDivisionError: divided by 0")
+        return _resp(200, f"<p>{value}</p>")
+
+    out = engine.scan("ssti", "https://example.com/render", param="q",
+                      baseline=_resp(200, "clean"), requester=blind,
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["ssti_err_jinja"]["triggered"] is True
+    assert by_id["ssti_err_jinja"]["reason"] == "template_error_differential"
+    assert by_id["ssti_err_erb"]["triggered"] is True
+    assert by_id["ssti_err_erb"]["reason"] == "template_error_differential"
+    assert by_id["ssti_jinja"]["triggered"] is False
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_ssti_blind_error_echo_is_not_eval(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def echo(method, url, body, headers):
+        return _resp(200, f"<p>{_query_value(url, 'q')}</p>")
+
+    out = engine.scan("ssti", "https://example.com/render", param="q",
+                      baseline=_resp(200, "clean"), requester=echo,
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["ssti_err_jinja"]["triggered"] is False
+    assert by_id["ssti_err_erb"]["triggered"] is False
+    assert out["candidate_id"] is None
+    fresh_db.close()
+

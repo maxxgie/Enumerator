@@ -11,10 +11,12 @@ import json
 from importlib import metadata
 from pathlib import Path
 
+from ...version import VERSION
+
 
 class SBOM:
     def __init__(self, component: str = "subdomain-takeover-scanner",
-                 version: str = "0.5"):
+                 version: str = VERSION):
         self.component = component
         self.version = version
 

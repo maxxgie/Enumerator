@@ -37,7 +37,7 @@ class PassiveSourceEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "PassiveSourceEngine":
+                    cfg: dict | None = None) -> PassiveSourceEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {})
 
     def _audit(self) -> AuditLog:

@@ -9,6 +9,8 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from ..version import USER_AGENT
+
 VALID_CONFIDENCE = {"high", "medium", "low"}
 VALID_SPEED = {"fast", "normal", "deep"}
 
@@ -24,7 +26,7 @@ class Settings(BaseModel):
     resume: bool = True
     passive_only: bool = False
     verify_ssl: bool = True
-    user_agent: str = "subdomain-takeover-scanner/0.2"
+    user_agent: str = USER_AGENT
     wordlist_file: str | None = None
     report_dir: str = "reports"
     audit_log: str = "reports/audit.jsonl"
@@ -291,6 +293,28 @@ class DashboardConfig(BaseModel):
     exposure_weight: int = Field(8, ge=0)
 
 
+class UpdateConfig(BaseModel):
+    """Manual update behaviour. Updates are never applied automatically:
+    ``check-update``/``update`` are explicit user actions, and the optional
+    background notice only *reports* availability when ``auto_check`` is on.
+    """
+
+    enabled: bool = True
+    auto_check: bool = False
+    provider: str = "github"
+    channel: str = "stable"
+    repository: str = "maxxgie/Enumerator"
+    manifest_url: str | None = None
+    manifest_public_key: str | None = None
+    timeout_seconds: float = Field(30.0, gt=0.0)
+    retries: int = Field(2, ge=0, le=10)
+    allow_downgrade: bool = False
+    # Require a valid detached signature over the manifest when a public
+    # key is configured; unsigned release manifests are rejected unless
+    # this is explicitly relaxed for a self-hosted/private channel.
+    require_signature: bool = True
+
+
 class Config(BaseModel):
     settings: Settings = Field(default_factory=Settings)
     scope: ScopeConfig = Field(default_factory=ScopeConfig)
@@ -306,6 +330,7 @@ class Config(BaseModel):
     tech: TechConfig = Field(default_factory=TechConfig)
     kb: KBConfig = Field(default_factory=KBConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
+    update: UpdateConfig = Field(default_factory=UpdateConfig)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

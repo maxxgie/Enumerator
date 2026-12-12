@@ -13,6 +13,7 @@ import httpx
 from ...core.audit import AuditLog
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..infra import EgressGuard
 
 SENSITIVE_HEADERS = {"authorization", "cookie", "set-cookie", "proxy-authorization"}
@@ -288,7 +289,7 @@ class HttpAnalysisEngine:
                         "error": f"egress guard blocked {host}"}
             try:
                 resp = await client.get(current, headers={"User-Agent": self.cfg.get(
-                    "user_agent", "takeover-scanner/0.5")})
+                    "user_agent", USER_AGENT)})
             except Exception as exc:
                 return {"status": 0, "headers": {}, "body": "",
                         "chain": chain or [current], "final_url": current,
@@ -325,7 +326,7 @@ class HttpAnalysisEngine:
                 follow_redirects=False, transport=self.transport,
                 verify=bool(self.cfg.get("verify_ssl", True)),
                 headers={"User-Agent": self.cfg.get(
-                    "user_agent", "takeover-scanner/0.5")},
+                    "user_agent", USER_AGENT)},
                 limits=limits) as client:
             observations = 0
             baselines = 0

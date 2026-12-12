@@ -10,6 +10,8 @@ from xml.sax.saxutils import escape
 
 from jinja2 import Template
 
+from ..version import VERSION
+
 MARKDOWN_TEMPLATE = """# Subdomain Takeover Scan Report
 
 **Root(s):** {{ roots | join(", ") }}
@@ -255,7 +257,7 @@ class Report:
             "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
             "runs": [{
                 "tool": {"driver": {"name": "subdomain-takeover-scanner",
-                                    "version": "0.3",
+                                    "version": VERSION,
                                     "rules": [{"id": r, "name": r} for r in rules]}},
                 "results": results,
                 "invocations": [{"executionSuccessful": True}],

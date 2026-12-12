@@ -28,6 +28,7 @@ import httpx
 from ...core.audit import AuditLog
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..infra import EgressGuard
 from ..vuln.vuln_lifecycle import META_HOSTS
 
@@ -341,7 +342,7 @@ class CloudStorageEngine:
         async with httpx.AsyncClient(
                 timeout=httpx.Timeout(10.0), follow_redirects=False,
                 transport=self.transport, verify=bool(self._conf("verify_ssl", True)),
-                headers={"User-Agent": self._conf("user_agent", "takeover-scanner/0.5")},
+                headers={"User-Agent": self._conf("user_agent", USER_AGENT)},
                 limits=limits) as client:
             base = await self._get(client, url)
             # Negative control: a random path must not be publicly listable.

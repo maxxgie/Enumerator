@@ -42,10 +42,18 @@ from .cli.operations import (
     timeline,
     vuln_chain,
 )
+from .cli.update_cli import (
+    check_update_cmd,
+    maybe_notify_update,
+    rollback_cmd,
+    update_cmd,
+    version_cmd,
+)
 from .core.audit import AuditLog
 from .core.config import load_config
 from .core.db import Database, ProgramStatusError
 from .core.metrics import Metrics
+from .core.paths import default_config_path, default_db_path, is_frozen, user_log_dir
 from .core.scope import ProgramScope, Scope, ScopeError, host_of
 from .core.state import ScanState
 from .discovery.discovery import discover
@@ -64,6 +72,7 @@ from .verify.fingerprints import FingerprintDB
 from .verify.proof import ProofEngine
 from .verify.validate import Validator
 from .verify.verifier import Verifier
+from .version import VERSION
 
 console = Console()
 
@@ -3235,8 +3244,13 @@ def assess(target: str | None, config: str, db: str, program_id: int | None,
 
 
 @click.group()
+@click.version_option(VERSION, "--version", "-V", prog_name="enumerator")
 def cli() -> None:
-    """Subdomain Takeover Scanner — enterprise CLI."""
+    """Enumerator — subdomain takeover scanner enterprise CLI."""
+    ctx = click.get_current_context(silent=True)
+    invoked = ctx.invoked_subcommand if ctx is not None else None
+    if invoked not in (None, "check-update", "update", "version", "rollback"):
+        maybe_notify_update()
 
 
 @click.command()
@@ -3250,11 +3264,12 @@ def serve(db: str | None, host: str | None, port: int | None,
     from .platform.api.api import create_app
     from .platform.api.api import serve as serve_api
     from .platform.auth.auth import Auth
-    db = db or os.environ.get("SCANNER_DB", "scanner.db")
+    db = db or str(default_db_path())
     host = host or os.environ.get("SCANNER_HOST", "127.0.0.1")
     port = int(port or os.environ.get("SCANNER_PORT", "8088"))
     audit_log = audit_log or os.environ.get(
-        "SCANNER_AUDIT_LOG", "reports/audit.jsonl")
+        "SCANNER_AUDIT_LOG",
+        str(user_log_dir() / "audit.jsonl") if is_frozen() else "reports/audit.jsonl")
     rate_limit = int(os.environ.get("SCANNER_API_RATE_LIMIT", "120"))
     database = Database(db)
     app = create_app(database, Auth(database), AuditLog(audit_log),
@@ -3272,8 +3287,8 @@ def worker(db: str | None, config: str | None, worker_id: str | None,
            max_jobs: int) -> None:
     """Run a distributed worker that drains the queued scan jobs."""
     from .platform.infra.worker import Worker
-    db = db or os.environ.get("SCANNER_DB", "scanner.db")
-    config = config or os.environ.get("SCANNER_CONFIG", "scanner/config.yaml")
+    db = db or str(default_db_path())
+    config = config or str(default_config_path())
     cfg = load_config(config)
     cfg_dict = cfg.model_dump()
     audit = AuditLog(cfg.settings.audit_log)
@@ -3297,11 +3312,11 @@ def worker(db: str | None, config: str | None, worker_id: str | None,
 
 @click.command()
 @click.option("--db", default=None, help="Database path or server URL.")
-@click.option("--config", default="scanner/config.yaml", help="Config path.")
-def health(db: str | None, config: str) -> None:
+@click.option("--config", default=None, help="Config path.")
+def health(db: str | None, config: str | None) -> None:
     """Show local resource, database and schema health (no network)."""
     from .core.resources import ResourceMonitor
-    db = db or os.environ.get("SCANNER_DB", "scanner.db")
+    db = db or str(default_db_path())
     database = Database(db)
     mon = ResourceMonitor()
     sample = mon.sample()
@@ -3355,6 +3370,21 @@ def shell(config: str, engagement: str | None) -> None:
     from .cli.repl import run_repl
     cfg = f"scanner/configs/{engagement}.yaml" if engagement else config
     run_repl(cfg)
+
+
+@click.command("console")
+@click.option("--config", default=None, help="Config path (default: resolved default).")
+@click.option("--db", default=None, help="Database path (default: resolved default).")
+@click.option("--program", "program_id", type=int, default=None,
+              help="Active program context for the session.")
+@click.option("--user-id", type=int, default=None,
+              help="Active user context for the session.")
+def console_cmd(config: str | None, db: str | None, program_id: int | None,
+                user_id: int | None) -> None:
+    """Persistent interactive console: one session, config + DB + history."""
+    from .cli.console import run_console
+
+    run_console(config, db, program_id=program_id, user_id=user_id)
 
 
 @click.command()
@@ -4434,6 +4464,10 @@ from .cli.research_cli import research as _research_cli
 
 cli.add_command(_endpoint_cli)
 cli.add_command(_research_cli)
+cli.add_command(version_cmd)
+cli.add_command(check_update_cmd)
+cli.add_command(update_cmd)
+cli.add_command(rollback_cmd)
 
 cli.add_command(scan)
 cli.add_command(workflow)
@@ -4445,6 +4479,7 @@ cli.add_command(serve)
 cli.add_command(worker)
 cli.add_command(health)
 cli.add_command(interactive)
+cli.add_command(console_cmd)
 cli.add_command(repl)
 cli.add_command(shell)
 cli.add_command(reference)
@@ -4505,17 +4540,27 @@ cli.add_command(monitor)
 cli.add_command(hunt)
 
 
-if __name__ == "__main__":
+def entrypoint() -> None:
+    """Console entry point shared by ``python -m scanner.main`` and the
+    frozen ``Enumerator.exe`` launcher: known group names dispatch to the
+    Click group, a bare target runs the legacy full-scan command, and no
+    arguments opens the persistent interactive console session.
+    """
     import sys
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
-             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters",
-               "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "endpoint", "research"}
+              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters", "console",
+                "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:
         main()
     else:
-        from .cli.guide import run_guide
-        run_guide()
+        from .cli.console import run_console
+
+        run_console()
+
+
+if __name__ == "__main__":
+    entrypoint()

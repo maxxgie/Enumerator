@@ -15,6 +15,7 @@ import httpx
 from ...core.audit import AuditLog
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..infra import EgressGuard
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
@@ -357,7 +358,7 @@ async def verify_secrets(body: str, cfg: dict | None = None) -> dict:
         return {}
     timeout = float(cfg.get("secret_verify_timeout", 10.0))
     verify_ssl = bool(cfg.get("verify_ssl", True))
-    user_agent = cfg.get("user_agent", "takeover-scanner/0.5")
+    user_agent = cfg.get("user_agent", USER_AGENT)
     results: dict[str, dict] = {}
     seen: set[str] = set()
     limits = httpx.Limits(max_connections=4, max_keepalive_connections=4)
@@ -480,7 +481,7 @@ class JsAnalyzer:
                 async with client.stream(
                         "GET", current,
                         headers={"User-Agent": self.cfg.get(
-                            "user_agent", "takeover-scanner/0.5")}) as resp:
+                            "user_agent", USER_AGENT)}) as resp:
                     chain.append(str(resp.url))
                     status = resp.status_code
                     headers = {str(k).lower(): str(v)
@@ -619,7 +620,7 @@ class JsAnalyzer:
                 follow_redirects=False, transport=self.transport,
                 verify=bool(self.cfg.get("verify_ssl", True)),
                 headers={"User-Agent": self.cfg.get(
-                    "user_agent", "takeover-scanner/0.5")},
+                    "user_agent", USER_AGENT)},
                 limits=limits) as client:
             self._client = client
             for row in rows:
@@ -658,7 +659,7 @@ class JsAnalyzer:
                 follow_redirects=False, transport=self.transport,
                 verify=bool(self.cfg.get("verify_ssl", True)),
                 headers={"User-Agent": self.cfg.get(
-                    "user_agent", "takeover-scanner/0.5")},
+                    "user_agent", USER_AGENT)},
                 limits=limits) as client:
             self._client = client
             for file in files:

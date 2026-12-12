@@ -14,6 +14,7 @@ import httpx
 from ...core.audit import AuditLog
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..infra import EgressGuard
 from ..vuln.api_testing import (
     ID_PARAM_RE,
@@ -714,7 +715,7 @@ class AccessTestingEngine:
                 follow_redirects=False, transport=self.transport,
                 verify=bool(self._conf("verify_ssl", True)),
                 headers={"User-Agent": self._conf(
-                    "user_agent", "takeover-scanner/0.5")},
+                    "user_agent", USER_AGENT)},
                 limits=limits) as client:
             for endpoint in endpoints:
                 method = str(endpoint.get("method") or "GET").upper()

@@ -22,6 +22,7 @@ import httpx
 from ...core.audit import AuditLog
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..infra import EgressGuard
 from ..vuln.vuln_lifecycle import (
     META_HOSTS,
@@ -214,7 +215,7 @@ class BusinessLogicEngine:
                 timeout=httpx.Timeout(15.0), follow_redirects=False,
                 transport=self.transport, verify=bool(self._conf("verify_ssl", True)),
                 cookies=id_cookies or None,
-                headers={"User-Agent": self._conf("user_agent", "takeover-scanner/0.5"),
+                headers={"User-Agent": self._conf("user_agent", USER_AGENT),
                          **id_headers},
                 limits=limits) as client:
             baseline, tampered = [], []
@@ -368,7 +369,7 @@ class BusinessLogicEngine:
                 timeout=httpx.Timeout(15.0), follow_redirects=False,
                 transport=self.transport, verify=bool(self._conf("verify_ssl", True)),
                 cookies=id_cookies or None,
-                headers={"User-Agent": self._conf("user_agent", "takeover-scanner/0.5"),
+                headers={"User-Agent": self._conf("user_agent", USER_AGENT),
                          **id_headers}) as client:
             before = await client.get(url)
             body = {**(base_body or {}), **inject}
@@ -416,7 +417,7 @@ class BusinessLogicEngine:
                 timeout=httpx.Timeout(15.0), follow_redirects=False,
                 transport=self.transport, verify=bool(self._conf("verify_ssl", True)),
                 cookies=id_cookies or None,
-                headers={"User-Agent": self._conf("user_agent", "takeover-scanner/0.5"),
+                headers={"User-Agent": self._conf("user_agent", USER_AGENT),
                          **id_headers},
                 limits=httpx.Limits(max_connections=max(2, n),
                                     max_keepalive_connections=max(2, n))) as client:

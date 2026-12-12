@@ -23,7 +23,6 @@ __all__ = [
     "FindingRegressionTracker",
     "MonitoringBridge",
     "MonitoringEngine",
-    "finding_to_monitor_dict",
     "NotificationConfig",
     "NotificationEngine",
     "NotificationRecordModel",
@@ -31,4 +30,5 @@ __all__ = [
     "ScanScheduleModel",
     "ScanScheduler",
     "ScheduleConfig",
+    "finding_to_monitor_dict",
 ]

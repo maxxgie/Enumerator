@@ -1,3 +1,6 @@
-"""Subdomain Takeover Scanner — Phase 1 core engine."""
+"""Enumerator — self-hosted subdomain takeover scanner (authorized use)."""
 
-__version__ = "0.1.0"
+from .version import VERSION
+
+__version__ = VERSION
+__all__ = ["VERSION", "__version__"]

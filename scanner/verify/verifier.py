@@ -15,6 +15,7 @@ from ..platform.ops import (
     UserAgentRotator,
 )
 from ..reporting.screenshots import Screenshotter
+from ..version import USER_AGENT
 from . import tls as tls_mod
 from .fingerprints import STORAGE_TAKEOVER_FINGERPRINTS, FingerprintDB
 
@@ -60,7 +61,7 @@ class Verifier:
         self.concurrency = int(settings.get("concurrency", 50))
         self.timeout = float(settings.get("http_timeout", 10.0))
         self.verify_ssl = bool(settings.get("verify_ssl", True))
-        self.user_agent = settings.get("user_agent", "subdomain-takeover-scanner/0.3")
+        self.user_agent = settings.get("user_agent", USER_AGENT)
         self.per_request_delay = float(settings.get("per_request_delay", 0.0))
         self.max_retry_after = float(settings.get("max_retry_after", 120.0))
         self.proxy = settings.get("proxy")

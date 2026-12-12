@@ -24,13 +24,15 @@ from sqlalchemy import select
 
 from .core.audit import AuditLog
 from .core.config import Settings, load_config, validate_config
-from .core.db import Database, User
+from .core.db import SCHEMA_VERSION, Database, User
+from .core.paths import default_config_path, default_db_path, gui_dist_path
 from .gui import module_runner as gui_module_runner
 from .gui import workspace as gui_workspace
 from .platform.api.api import create_app
 from .platform.auth.auth import ROLES, Auth, hash_password
 from .platform.infra import TaskQueue
 from .platform.recon.recon_intel import ReconEngine
+from .version import VERSION
 
 
 def _utcnow() -> str:
@@ -357,11 +359,14 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
 
 
 def create_gui_app(
-    db_path: str = "scanner.db",
-    config_path: str = "scanner/config.yaml",
-    dist_dir: str = "gui/dist",
+    db_path: str | None = None,
+    config_path: str | None = None,
+    dist_dir: str | None = None,
 ) -> FastAPI:
     """Create the FastAPI app with GUI static files and WebSocket support."""
+    db_path = db_path or str(default_db_path())
+    config_path = config_path or str(default_config_path())
+    dist_dir = dist_dir or str(gui_dist_path())
 
     # Load config and init DB
     cfg = load_config(config_path)
@@ -1740,8 +1745,8 @@ def create_gui_app(
             "appearance": {},
             "advanced": {},
             "about": {
-                "version": "0.5.0",
-                "schema_version": 32,
+                "version": VERSION,
+                "schema_version": int(SCHEMA_VERSION),
             },
         }
 
@@ -1759,7 +1764,7 @@ def create_gui_app(
     # Create main app that mounts API and serves GUI
     app = FastAPI(
         title="Takeover Scanner GUI",
-        version="0.5.0",
+        version=VERSION,
         lifespan=lifespan,
         docs_url="/api/docs",
         redoc_url="/api/redoc",
@@ -1833,9 +1838,9 @@ def create_gui_app(
 async def serve_gui(
     host: str = "127.0.0.1",
     port: int = 8090,
-    db_path: str = "scanner.db",
-    config_path: str = "scanner/config.yaml",
-    dist_dir: str = "gui/dist",
+    db_path: str | None = None,
+    config_path: str | None = None,
+    dist_dir: str | None = None,
 ) -> None:
     """Run the GUI server."""
     import uvicorn
@@ -1878,9 +1883,9 @@ def main():
     parser = argparse.ArgumentParser(description="Takeover Scanner GUI Server")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
     parser.add_argument("--port", type=int, default=8090, help="Port to listen on")
-    parser.add_argument("--db", default="scanner.db", help="Database path")
-    parser.add_argument("--config", default="scanner/config.yaml", help="Config path")
-    parser.add_argument("--dist", default="gui/dist", help="GUI dist directory")
+    parser.add_argument("--db", default=str(default_db_path()), help="Database path")
+    parser.add_argument("--config", default=str(default_config_path()), help="Config path")
+    parser.add_argument("--dist", default=str(gui_dist_path()), help="GUI dist directory")
 
     args = parser.parse_args()
 

@@ -43,7 +43,7 @@ class CalibrationEngine:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "CalibrationEngine":
+                    cfg: dict | None = None) -> CalibrationEngine:
         return cls(db=db, program_id=program_id, cfg=cfg or {})
 
     def _assistant(self) -> ResearchAssistant:

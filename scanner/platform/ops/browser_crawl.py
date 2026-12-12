@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
-__all__ = ["BrowserCrawlEngine", "parse_har", "ingest_entries"]
+__all__ = ["BrowserCrawlEngine", "ingest_entries", "parse_har"]
 
 _STATIC_SUFFIXES = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif",
                     ".svg", ".ico", ".woff", ".woff2", ".ttf", ".map",
@@ -31,10 +31,7 @@ _SENSITIVE_HEADERS = {"cookie", "authorization"}
 def _header_names(headers) -> tuple[list[str], bool]:
     names, has_auth = [], False
     for h in headers or []:
-        if isinstance(h, dict):
-            name = str(h.get("name") or "")
-        else:
-            name = str(h).split(":", 1)[0]
+        name = str(h.get("name") or "") if isinstance(h, dict) else str(h).split(":", 1)[0]
         if not name:
             continue
         lname = name.lower()
@@ -142,7 +139,7 @@ class BrowserCrawlEngine:
 
     @classmethod
     def for_program(cls, db, program_id: int,
-                    cfg: dict | None = None) -> "BrowserCrawlEngine":
+                    cfg: dict | None = None) -> BrowserCrawlEngine:
         return cls(db, program_id, cfg)
 
     def crawl(self, seed_urls: list[str], max_pages: int = 25,

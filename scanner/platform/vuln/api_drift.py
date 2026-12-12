@@ -62,10 +62,7 @@ def path_template(raw: str) -> str:
 def _param_names(params) -> set[str]:
     names: set[str] = set()
     for param in params or []:
-        if isinstance(param, dict):
-            name = param.get("name")
-        else:
-            name = param
+        name = param.get("name") if isinstance(param, dict) else param
         if name:
             names.add(str(name))
     return names

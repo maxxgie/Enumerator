@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from ...core.db import AutoWorkflowRun, Database, Job, ProgramStatusError
+from ...version import VERSION
 
 
 class WebhookBody(BaseModel):
@@ -1113,7 +1114,7 @@ class API:
 def create_app(db: Database, auth, audit=None,
                rate_limit: int = 120, rate_window: float = 60.0,
                telemetry=None, sso=None, cfg=None) -> FastAPI:
-    app = FastAPI(title="Subdomain Takeover Scanner API", version="0.5",
+    app = FastAPI(title="Subdomain Takeover Scanner API", version=VERSION,
                   description="Professional subdomain takeover platform API")
 
     cfg = cfg.model_dump() if hasattr(cfg, "model_dump") else cfg

@@ -9,7 +9,7 @@ settings:
   resume: true
   passive_only: false
   verify_ssl: true
-  user_agent: subdomain-takeover-scanner/0.3
+  user_agent: enumerator/1.0.0
   wordlist_file: scanner/wordlist.txt
   report_dir: reports
   audit_log: reports/audit.jsonl
@@ -251,6 +251,18 @@ dashboard:
     medium: 10
     low: 3
     informational: 0
+update:
+  enabled: true
+  auto_check: false
+  provider: github
+  channel: stable
+  repository: maxxgie/Enumerator
+  manifest_url: null
+  manifest_public_key: null
+  timeout_seconds: 30.0
+  retries: 2
+  allow_downgrade: false
+  require_signature: true
 fingerprints:
 - service: AWS S3
   cname_pattern: s3.amazonaws.com

@@ -1,0 +1,94 @@
+name: release
+
+# Build and publish a signed Windows release when a vX.Y.Z tag is pushed
+# (or manually via workflow_dispatch).  The manifest is signed with the
+# Ed25519 private key stored in the ENUMERATOR_RELEASE_PRIVATE_KEY_PEM
+# repository secret; the matching public key must be installable via
+# update.manifest_public_key or a bundled update_public_key.pem.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release channel"
+        required: true
+        default: "stable"
+        type: choice
+        options: [stable, beta]
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt PyInstaller
+
+      - name: Determine version and channel
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME -replace '^v', ''
+            $channel = 'stable'
+          } else {
+            $version = (python -c "from scanner.version import VERSION; print(VERSION)").Trim()
+            $channel = '${{ inputs.channel }}'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "channel=$channel" >> $env:GITHUB_OUTPUT
+
+      - name: Write signing key (if configured)
+        shell: pwsh
+        env:
+          RELEASE_KEY_PEM: ${{ secrets.ENUMERATOR_RELEASE_PRIVATE_KEY_PEM }}
+        run: |
+          if ($env:RELEASE_KEY_PEM) {
+            Set-Content -LiteralPath "$env:RUNNER_TEMP\release-private.pem" -Value $env:RELEASE_KEY_PEM -Encoding ascii
+            "signing_key=$env:RUNNER_TEMP\release-private.pem" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Warning "ENUMERATOR_RELEASE_PRIVATE_KEY_PEM secret not set; manifest will be unsigned"
+            "signing_key=" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+
+      - name: Build release
+        shell: pwsh
+        run: .\scripts\build_release.ps1 -Channel '${{ steps.meta.outputs.channel }}' -SigningKeyPath '${{ steps.meta.outputs.signing_key }}'
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: Enumerator v${{ steps.meta.outputs.version }}
+          draft: ${{ steps.meta.outputs.channel != 'stable' }}
+          prerelease: ${{ steps.meta.outputs.channel != 'stable' }}
+          files: |
+            release/Enumerator-Setup-${{ steps.meta.outputs.version }}.exe
+            release/Enumerator-${{ steps.meta.outputs.version }}-win64.zip
+            release/manifest.json
+            release/manifest.json.sig
+            release/SHA256SUMS.txt
+          fail_on_unmatched_files: false

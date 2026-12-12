@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
 
+from ...version import USER_AGENT
+
 
 @dataclass
 class CrawlerConfig:
@@ -12,7 +14,7 @@ class CrawlerConfig:
     timeout: float = 15.0
     respect_robots: bool = True
     render_js: bool = False
-    user_agent: str = "takeover-scanner/0.5"
+    user_agent: str = USER_AGENT
 
     @classmethod
     def from_mapping(cls, data: dict | None) -> CrawlerConfig:

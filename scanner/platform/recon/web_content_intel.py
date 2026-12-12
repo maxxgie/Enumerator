@@ -19,6 +19,7 @@ import httpx
 
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..intel.intelligence import detect_technologies
 
 AUTH_HINTS = (
@@ -174,7 +175,7 @@ class WebContentIntelligenceEngine:
         base = _base_url(target)
         timeout = float(self.cfg.get("web_intel_timeout", 10.0))
         max_sitemap = int(self.cfg.get("web_intel_max_sitemap_urls", 500))
-        headers = {"User-Agent": "takeover-scanner/0.5"}
+        headers = {"User-Agent": USER_AGENT}
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True,
                                      headers=headers,
                                      transport=self.transport) as client:

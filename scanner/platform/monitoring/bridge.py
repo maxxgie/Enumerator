@@ -50,7 +50,7 @@ class MonitoringBridge:
 
     @classmethod
     def for_program(cls, db: Database, program_id: int,
-                    cfg: dict | None = None) -> "MonitoringBridge":
+                    cfg: dict | None = None) -> MonitoringBridge:
         return cls(db=db, program_id=program_id, cfg=cfg or {})
 
     # -- gathering ---------------------------------------------------------

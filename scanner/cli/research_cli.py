@@ -321,15 +321,12 @@ def research_role_matrix(program_id: int, url: str | None, execute: bool,
     database = _database(db)
     try:
         engine = RoleMatrixEngine.for_program(database, program_id)
-        if url:
-            specs = [{"url": url, "auth_required": True}]
-        else:
-            specs = engine.specs_from_profiles()
+        specs = [{"url": url, "auth_required": True}] if url else engine.specs_from_profiles()
         plan = engine.plan(specs)
         if not execute:
-            narrative = [f"Role-matrix plan: {plan['endpoints']} endpoints x "
+            narrative = [(f"Role-matrix plan: {plan['endpoints']} endpoints x "
                          f"{len(plan['identities'])} identities "
-                         f"({plan['runs']} runs); nothing sent.",
+                         f"({plan['runs']} runs); nothing sent."),
                          "Re-run with --execute --authorized to run it."]
             _emit({"plan": plan, "executed": False}, as_json, narrative)
             return
@@ -337,8 +334,8 @@ def research_role_matrix(program_id: int, url: str | None, execute: bool,
             raise click.ClickException(
                 "--execute requires --authorized")
         out = engine.run_matrix(specs)
-        narrative = [f"Role-matrix: tested {out['tested']} endpoints, "
-                     f"{len(out['issues'])} issues {out['by_kind']}."]
+        narrative = [(f"Role-matrix: tested {out['tested']} endpoints, "
+                     f"{len(out['issues'])} issues {out['by_kind']}.")]
         for iss in out["issues"]:
             narrative.append(f"  [{iss['kind']}] {iss['url']} "
                              f"as {iss['identity']} ({iss['role']})")
@@ -370,8 +367,8 @@ def research_browser_crawl(program_id: int, urls: tuple, max_pages: int,
     try:
         if not execute:
             _emit({"seeds": list(urls), "executed": False}, as_json,
-                  [f"Browser-crawl plan: {len(urls)} seed(s), "
-                   f"max {max_pages} pages; nothing launched.",
+                  [(f"Browser-crawl plan: {len(urls)} seed(s), "
+                   f"max {max_pages} pages; nothing launched."),
                    "Re-run with --execute --authorized to run it."])
             return
         if not authorized:
@@ -379,9 +376,9 @@ def research_browser_crawl(program_id: int, urls: tuple, max_pages: int,
         engine = BrowserCrawlEngine.for_program(database, program_id)
         out = engine.crawl(list(urls), max_pages=max_pages)
         _emit(out, as_json,
-              [f"Browser crawl: {out['pages']} pages, "
+              [(f"Browser crawl: {out['pages']} pages, "
                f"{out['endpoints']} endpoints ingested "
-               f"({out['static_assets']} static assets skipped)."])
+               f"({out['static_assets']} static assets skipped).")])
     finally:
         database.close()
 
@@ -403,11 +400,11 @@ def research_drift(program_id: int, record: bool, db: str,
             record=record)
         counts = out["counts"]
         _emit(out, as_json,
-              [f"API drift: {counts['matched']} matched, "
+              [(f"API drift: {counts['matched']} matched, "
                f"{counts['undocumented']} undocumented, "
                f"{counts['declared_not_observed']} declared-not-observed, "
                f"{counts['param_drift']} param-drift, "
-               f"{counts['method_drift']} method-drift."])
+               f"{counts['method_drift']} method-drift.")])
     finally:
         database.close()
 
@@ -434,8 +431,8 @@ def research_passive(program_id: int, roots: tuple, sources: tuple,
         if not execute:
             _emit({"roots": list(roots), "sources": list(chosen),
                    "executed": False}, as_json,
-                  [f"Passive plan: {len(roots)} root(s) via "
-                   f"{', '.join(chosen)}; nothing fetched.",
+                  [(f"Passive plan: {len(roots)} root(s) via "
+                   f"{', '.join(chosen)}; nothing fetched."),
                    "Re-run with --execute to query the archives."])
             return
         engine = PassiveSourceEngine.for_program(database, program_id)
@@ -473,19 +470,19 @@ def research_cloud(program_id: int, buckets: tuple, execute: bool,
             leaked = engine.leaked_credential_report()
             _emit({"candidates": candidates,
                    "leaked_credentials": leaked, "executed": False}, as_json,
-                  [f"Cloud plan: {len(candidates)} storage candidate(s), "
+                  [(f"Cloud plan: {len(candidates)} storage candidate(s), "
                    f"{len(leaked)} cloud-credential kind(s) in JS; "
-                   "nothing probed.",
+                   "nothing probed."),
                    "Re-run with --execute to probe listing endpoints."])
             return
         import asyncio
 
         out = asyncio.run(engine.run(record=True))
         _emit(out, as_json,
-              [f"Cloud probes: {out['tested']} tested, "
+              [(f"Cloud probes: {out['tested']} tested, "
                f"{out['exposures']} exposure(s), "
                f"{out['credential_recommendations']} credential "
-               "recommendation(s)."])
+               "recommendation(s).")])
     finally:
         database.close()
 
@@ -509,11 +506,11 @@ def research_monitor(program_id: int, record: bool, db: str,
             _emit(out, as_json, ["No recorded findings to diff."])
             return
         _emit(out, as_json,
-              [f"Delta {out.get('previous_scan_id')} -> {out.get('scan_id')}: "
-               f"{out['summary']}",
-               f"Regressions: {out['regressions']}; "
+              [(f"Delta {out.get('previous_scan_id')} -> {out.get('scan_id')}: "
+               f"{out['summary']}"),
+               (f"Regressions: {out['regressions']}; "
                f"hypotheses refreshed: {out['refreshed']['hypotheses']} "
-               f"for {out['refreshed']['endpoints']} endpoint(s).",
+               f"for {out['refreshed']['endpoints']} endpoint(s)."),
                "" if record else "Dry run: pass --record to persist."])
     finally:
         database.close()
@@ -603,10 +600,10 @@ def research_calibration(program_id: int, limit: int, db: str,
         engine = CalibrationEngine.for_program(database, program_id)
         out = engine.calibration_view(limit=limit)
         _emit(out, as_json,
-              [f"Findings: {out['findings_total']} "
+              [(f"Findings: {out['findings_total']} "
                f"(fp_confirmed={out['fp_confirmed']}, "
                f"fp_rate={out['fp_rate']}, "
-               f"validated_share={out['validated_share']})",
+               f"validated_share={out['validated_share']})"),
                f"Verdicts: {out['verdicts']}"])
     finally:
         database.close()
@@ -647,9 +644,9 @@ def research_ai_validate(program_id: int, finding_id: int, db: str,
         triage = AITriage.for_program(database, program_id)
         out = triage.validate_finding(finding_id)
         _emit(out, as_json,
-              [f"Verdict: {out.get('verdict')} "
+              [(f"Verdict: {out.get('verdict')} "
                f"(score={(out.get('assessment') or {}).get('score')}, "
-               f"source={out.get('source')})",
+               f"source={out.get('source')})"),
                out.get("llm_rationale") or "No LLM rationale (heuristic)."])
     finally:
         database.close()
@@ -739,12 +736,12 @@ def research_sla(program_id: int, apply: bool, db: str,
         out = engine.apply(record=True, assign_due=apply)
         report = out["report"]
         _emit(out, as_json,
-              [f"open={report['totals']['open']} "
+              [(f"open={report['totals']['open']} "
                f"breached={report['totals']['breached']} "
                f"due_soon={report['totals']['due_soon']} "
-               f"no_due={report['totals']['no_due']}",
-               f"assigned_due={len(out['assigned_due'])} "
-               f"recommendations={out['recommendations']}"])
+               f"no_due={report['totals']['no_due']}"),
+               (f"assigned_due={len(out['assigned_due'])} "
+               f"recommendations={out['recommendations']}")])
     finally:
         database.close()
 
@@ -807,9 +804,9 @@ def research_sync(program_id: int, finding_ids: tuple, system: str,
                              {"integrations": integ})
         out = syncer.sync(list(finding_ids), system=system,
                           push=not pull)
-        _emit(out, as_json, [f"pushed={out['pushed']} "
+        _emit(out, as_json, [(f"pushed={out['pushed']} "
                              f"pulled={out['pulled']} "
-                             f"errors={out['errors']}"])
+                             f"errors={out['errors']}")])
     finally:
         database.close()
 
@@ -836,10 +833,10 @@ def research_archival(program_id: int, strip_days: int, purge_days: int,
         out = engine.run(strip_days=strip_days, purge_days=purge_days,
                          execute=execute)
         _emit(out, as_json,
-              [f"strip_rows={out['strip_rows']} "
+              [(f"strip_rows={out['strip_rows']} "
                f"purge_urls={out['purge_urls']} "
                f"purge_params={out['purge_params']} "
-               f"purge_forms={out['purge_forms']}",
+               f"purge_forms={out['purge_forms']}"),
                "plan only; re-run with --execute to apply"
                if not execute else "archival applied"])
     finally:

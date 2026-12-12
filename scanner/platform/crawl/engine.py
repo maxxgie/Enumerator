@@ -16,6 +16,7 @@ from ...core.audit import AuditLog
 from ...core.crypto_store import load_key
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..auth.session_manager import SessionManager
 from ..crawl.canonical import canonicalize, has_query, is_api
 from ..crawl.priority import priority_for
@@ -312,7 +313,7 @@ class CrawlEngine:
                 client = httpx.AsyncClient(
                     timeout=timeout, follow_redirects=True, cookies=cookies,
                     headers={"User-Agent": self.cfg.get("user_agent",
-                                                    "takeover-scanner/0.5"),
+                                                    USER_AGENT),
                              **headers},
                     transport=self.transport)
             response = await self._get_raw_client(timeout, cookies, storage_state,
@@ -366,7 +367,7 @@ class CrawlEngine:
             client = httpx.AsyncClient(
                 timeout=timeout, follow_redirects=True, cookies=cookies,
                 headers={"User-Agent": self.cfg.get("user_agent",
-                                                "takeover-scanner/0.5"),
+                                                USER_AGENT),
                          **headers},
                 transport=self.transport)
 

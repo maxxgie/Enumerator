@@ -19,6 +19,7 @@ from ...core.hostname import valid_hostname
 from ...core.scope import ProgramScope, ScopeError
 from ...discovery.discovery import DEFAULT_WORDLIST, permutations
 from ...discovery.resolver import Resolver
+from ...version import USER_AGENT
 from ..auth.authorization import enforce
 from ..infra import EgressGuard, classify_ip
 from ..intel.intelligence import IntelStore
@@ -91,7 +92,7 @@ class ReconEngine:
             timeout=float(self.cfg.get("http_timeout", 20.0)),
             follow_redirects=True, transport=self.transport,
             headers={"User-Agent": self.cfg.get(
-                "user_agent", "takeover-scanner/0.5")})
+                "user_agent", USER_AGENT)})
 
     async def _p_crtsh(self, client: httpx.AsyncClient, root: str) -> set[str]:
         r = await client.get(f"https://crt.sh/?q=%25.{root}&output=json")

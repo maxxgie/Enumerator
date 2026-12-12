@@ -22,6 +22,7 @@ import httpx
 from ...core.audit import AuditLog
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from ...version import USER_AGENT
 from ..infra import EgressGuard
 from ..vuln.vuln_lifecycle import META_HOSTS, CandidateDiscovery
 
@@ -145,7 +146,7 @@ class SSRFEngine:
                 timeout=httpx.Timeout(10.0), follow_redirects=False,
                 transport=self.transport,
                 verify=bool(self._conf("verify_ssl", True)),
-                headers={"User-Agent": self._conf("user_agent", "takeover-scanner/0.5")},
+                headers={"User-Agent": self._conf("user_agent", USER_AGENT)},
                 limits=limits) as client:
             baseline = await (requester or self._replay)(client, target,
                                                          BENIGN_VALUES[0])

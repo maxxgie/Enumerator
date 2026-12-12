@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ...core.db import Database
+from ...version import VERSION
 
 
 def _now() -> str:
@@ -150,7 +151,7 @@ class OpsCenter:
 
     # ---- upgrade management ----
     def current_version(self) -> str:
-        return self._load(self.dir / "version.json", {}).get("version", "0.5")
+        return self._load(self.dir / "version.json", {}).get("version", VERSION)
 
     def apply_upgrade(self, version: str) -> dict:
         self._save(self.dir / "version.json",

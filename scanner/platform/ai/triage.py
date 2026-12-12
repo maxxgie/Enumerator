@@ -47,7 +47,7 @@ class AITriage:
     def for_program(cls, db: Database, program_id: int,
                     cfg: dict | None = None,
                     transport: httpx.BaseTransport | None = None
-                    ) -> "AITriage":
+                    ) -> AITriage:
         return cls(db=db, program_id=program_id, cfg=cfg or {},
                    transport=transport)
 

@@ -1024,3 +1024,150 @@ def test_xxe_file_and_winini_disclosure_oracles(fresh_db, program_id):
     assert out["candidate_id"] is not None
     fresh_db.close()
 
+
+# ---- research round 2: SSRF metadata, command, SSTI engines, LDAP ------------
+
+def test_round2_payload_ids_present(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    def ids(cls, lvl="balanced"):
+        return {p["id"] for p in engine._payloads(cls, "unknown", lvl, MARKER)}
+    assert {"ssrf_metadata", "ssrf_metadata_int"} <= ids("ssrf")
+    assert {"cmd_cat_passwd", "cmd_time_ifs"} <= ids("command")
+    assert {"cmd_amp", "cmd_pipe", "cmd_semicolon"} <= ids("command", "safe")
+    assert {"ssti_velocity", "ssti_smarty", "ssti_razor"} <= ids("ssti")
+    assert {"traversal_backslash", "traversal_abs"} <= ids("traversal")
+    assert {"xss_iframe_srcdoc", "xss_body_onload"} <= ids("xss")
+    assert {"xxe_decl"} <= ids("xxe")
+    assert {"sqli_case_true", "sqli_case_false"} <= ids("sqli")
+    assert {"ldap_bool_true", "ldap_bool_false"} <= ids("ldap")
+    fresh_db.close()
+
+
+def test_ssrf_metadata_oracle_requires_metadata_content(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    baseline = _resp(200, "fetched")
+    probes = {
+        "ssrf_metadata": _resp(200, "ami-id\nami-launch-index\ninstance-id"),
+        "ssrf_metadata_int": _resp(200, "ami-id"),
+        "negative_control": dict(baseline),
+    }
+    out = engine.scan("ssrf", "https://example.com/fetch", param="url",
+                      baseline=baseline, probes=probes, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["ssrf_metadata"]["triggered"] is True
+    assert by_id["ssrf_metadata"]["reason"] == "cloud_metadata_disclosure"
+    assert by_id["ssrf_metadata_int"]["triggered"] is True
+    assert out["candidate_id"] is not None
+
+    def echo_only(method, url, body, headers):
+        value = _query_value(url, "url")
+        return _resp(200, f"<html>you asked for {value}</html>")
+
+    out = engine.scan("ssrf", "https://example.com/fetch", param="url",
+                      baseline=dict(BASELINE), requester=echo_only,
+                      marker=MARKER)
+    assert out["candidate_id"] is None
+    fresh_db.close()
+
+
+def test_command_cat_passwd_and_ifs_timing(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced",
+                     time_threshold=2, time_repeats=2, time_delay=3)
+
+    def requester(method, url, body, headers):
+        value = _query_value(url, "host")
+        if "cat</etc/passwd" in value:
+            return {"status": 200,
+                    "body": "root:x:0:0:root:/root:/bin/sh",
+                    "body_size": 28, "elapsed_ms": 15}
+        slow = "sleep" in value
+        return {"status": 200, "body": "done", "body_size": 4,
+                "elapsed_ms": 3100 if slow else 15}
+
+    out = engine.scan("command", "https://example.com/diag", param="host",
+                      requester=requester, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["cmd_cat_passwd"]["triggered"] is True
+    assert by_id["cmd_cat_passwd"]["reason"] == "command_output_disclosure"
+    assert by_id["cmd_time_ifs"]["triggered"] is True
+    assert by_id["cmd_time_ifs"]["reason"] == "time_based_blind"
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_ssti_velocity_smarty_razor_oracles(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def evaluating(method, url, body, headers):
+        value = _query_value(url, "name")
+        rendered = (value.replace("#set($x=7*7)$x", "49")
+                    .replace("{7*7}", "49").replace("@(7*7)", "49"))
+        return _resp(200, f"<html><body>{rendered}</body></html>")
+
+    out = engine.scan("ssti", "https://example.com/greet", param="name",
+                      baseline=dict(BASELINE), requester=evaluating,
+                      marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    for pid in ("ssti_velocity", "ssti_smarty", "ssti_razor"):
+        assert by_id[pid]["triggered"] is True, pid
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_ldap_bool_pair_differential(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def directory(method, url, body, headers):
+        value = _query_value(url, "uid")
+        if "cn=*)" in value:
+            return _resp(200, "<html>entry: cn=alice, sn=admin</html>")
+        return _resp(200, "<html>no entries</html>")
+
+    out = engine.scan("ldap", "https://example.com/lookup", param="uid",
+                      baseline=_resp(200, "<html>no entries</html>"),
+                      requester=directory, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["ldap_bool_true"]["triggered"] is True
+    assert by_id["ldap_bool_true"]["reason"] == "boolean_differential"
+    assert by_id["ldap_bool_false"]["triggered"] is False
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_sqli_case_pair_differential(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+    baseline = _resp(200, "welcome")
+    probes = {
+        "sqli_quote": dict(baseline),
+        "sqli_case_true": _resp(500, ""),
+        "sqli_case_false": dict(baseline),
+        "negative_control": dict(baseline),
+    }
+    out = engine.scan("sqli", "https://example.com/doLogin", param="uid",
+                      method="POST", body="uid=jsmith&passw=test",
+                      baseline=baseline, probes=probes, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["sqli_case_true"]["triggered"] is True
+    assert by_id["sqli_case_true"]["reason"] == "boolean_differential"
+    assert by_id["sqli_case_false"]["triggered"] is False
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+
+
+def test_traversal_abs_path_oracle(fresh_db, program_id):
+    engine = _engine(fresh_db, program_id, payload_level="balanced")
+
+    def app(method, url, body, headers):
+        value = _query_value(url, "file")
+        if value.strip() == "/etc/passwd":
+            return _resp(200, "<html>root:x:0:0:root:/root:/bin/sh</html>")
+        return _resp(404, "<html>not found</html>")
+
+    out = engine.scan("traversal", "https://example.com/page", param="file",
+                      requester=app, marker=MARKER)
+    by_id = {r["payload_id"]: r for r in out["results"]}
+    assert by_id["traversal_abs"]["triggered"] is True
+    assert by_id["traversal_abs"]["reason"] == "passwd_disclosure"
+    assert out["candidate_id"] is not None
+    fresh_db.close()
+

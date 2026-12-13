@@ -78,17 +78,40 @@ function TabRow({ tabs, active, onPick, groups }: { tabs: Array<{ id: string; la
     <button key={t.id} className={t.id === active ? 'primary' : 'ghost'} onClick={() => onPick(t.id)}>{t.label}</button>
   )
   if (groups?.length) {
+    const resolved = groups.map((g) => ({
+      ...g,
+      tabs: g.ids.flatMap((id) => {
+        const t = tabs.find((x) => x.id === id)
+        return t ? [t] : []
+      }),
+    }))
+    const activeGroup = resolved.find((g) => g.tabs.some((t) => t.id === active)) ?? resolved[0]
     return (
       <div style={{ marginBottom: 10 }}>
-        {groups.map((g) => (
-          <div className="tabgroup-row" key={g.label}>
-            <span className="tabgroup-label">{g.label}</span>
-            {g.ids.flatMap((id) => {
-              const t = tabs.find((x) => x.id === id)
-              return t ? [t] : []
-            }).map(btn)}
-          </div>
-        ))}
+        <div className="tabgroup-tabs" role="tablist" aria-label="Tab groups">
+          {resolved.map((g) => {
+            const isActive = g.label === activeGroup.label
+            const target = g.tabs[0]
+            return (
+              <button
+                key={g.label}
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  if (isActive || !target) return
+                  onPick(target.id)
+                }}
+                className={isActive ? 'grouptab active' : 'grouptab'}
+              >
+                {g.label}
+                <span className="n">{g.tabs.length}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="tabgroup-row" role="tablist" aria-label="Tabs">
+          {activeGroup.tabs.map(btn)}
+        </div>
       </div>
     )
   }

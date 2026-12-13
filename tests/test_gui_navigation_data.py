@@ -136,3 +136,29 @@ def test_grouped_module_tabs_are_clickable_group_subtabs_and_wrap():
         "module rows must wrap so large groups fit the window")
     tabs_rule = re.search(r"\.modgroup-tabs \{[^}]*\}", css)
     assert tabs_rule and "flex-wrap: wrap" in tabs_rule.group(0)
+
+
+def test_intelligence_tabrow_groups_are_clickable_group_subtabs():
+    tier_a = (GUI_SRC / "components" / "TierAScreens.tsx").read_text(encoding="utf-8")
+    css = (GUI_SRC / "index.css").read_text(encoding="utf-8")
+    assert "tabgroup-tabs" in tier_a and "grouptab" in tier_a, (
+        "Intelligence group captions must render as clickable grouptab buttons")
+    assert "tabgroup-label" not in tier_a, "passive group captions must be gone"
+    assert ".tabgroup-label" not in css, "dead caption CSS must be removed"
+    assert "onPick(target.id)" in tier_a, (
+        "clicking a group subtab must land on its first tab")
+    row_rule = re.search(r"\.tabgroup-row \{[^}]*\}", css)
+    assert row_rule and "flex-wrap: wrap" in row_rule.group(0)
+    tabs_rule = re.search(r"\.tabgroup-tabs \{[^}]*\}", css)
+    assert tabs_rule and "flex-wrap: wrap" in tabs_rule.group(0)
+
+    tabs_block = tier_a.split("const INTEL_TABS", 1)[1].split("const INTEL_GROUPS", 1)[0]
+    tab_ids = re.findall(r"\{ id: '([^']+)', label:", tabs_block)
+    groups_block = tier_a.split("const INTEL_GROUPS", 1)[1].split(
+        "export function IntelligenceScreen", 1)[0]
+    grouped_ids = []
+    for _label, ids in re.findall(r"\{ label: '([^']+)', ids: \[([^\]]*)\] \}", groups_block):
+        grouped_ids.extend(re.findall(r"'([^']+)'", ids))
+    assert grouped_ids and len(grouped_ids) == len(set(grouped_ids)), "duplicate Intelligence group tab"
+    assert set(grouped_ids) == set(tab_ids), (
+        f"INTEL_GROUPS {sorted(set(grouped_ids) ^ set(tab_ids))} do not partition INTEL_TABS")

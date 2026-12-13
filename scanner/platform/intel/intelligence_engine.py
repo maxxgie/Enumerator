@@ -2382,6 +2382,29 @@ class ReasoningEngine:
             related_asset_ids=related_asset_ids,
         )
 
+    def add_reasoning(
+        self,
+        finding_id: int,
+        reasoning_type: str,
+        hypothesis: str,
+        evidence_ids: list[int] | None = None,
+        confidence: int = 50,
+    ) -> int:
+        """Record analyst reasoning against a finding.
+
+        Reasoning records are asset-scoped in this engine, so the finding
+        link is preserved as a ``finding:<id>`` tag.
+        """
+        return self.create_hypothesis(
+            title=(hypothesis or "Reasoning")[:200],
+            description=f"Reasoning for finding {finding_id}",
+            reasoning=hypothesis,
+            confidence=confidence,
+            supporting_evidence_ids=evidence_ids or [],
+            tags=[f"finding:{finding_id}"],
+            reasoning_type=reasoning_type or "hypothesis",
+        )
+
     def get_reasoning_for_asset(self, asset_id: int) -> list[dict]:
         """Get all reasoning records for an asset."""
         with self.db.session_factory() as session:
@@ -3956,6 +3979,33 @@ class EventSystem:
             confidence=75,
             possible_impact="Correlated findings may indicate attack chains or systemic issues",
         )
+
+    def get_events(self, event_type: str | None = None,
+                   limit: int = 100) -> list[dict]:
+        """Get events, optionally filtered by type."""
+        with self.db.session_factory() as session:
+            q = session.query(IntelEvent).filter(
+                IntelEvent.program_id == self.program_id)
+            if event_type:
+                q = q.filter(IntelEvent.event_type == event_type)
+            events = q.order_by(IntelEvent.id.desc()).limit(limit).all()
+            return [
+                {
+                    "id": e.id,
+                    "event_type": e.event_type,
+                    "title": e.title,
+                    "description": e.description,
+                    "asset_id": e.asset_id,
+                    "source_module": e.source_module,
+                    "related_asset_ids": json.loads(e.related_asset_ids) if e.related_asset_ids else [],
+                    "evidence": json.loads(e.evidence) if e.evidence else {},
+                    "confidence": e.confidence,
+                    "possible_impact": e.possible_impact,
+                    "processed": e.processed,
+                    "created_at": e.created_at,
+                }
+                for e in events
+            ]
 
     def get_events_by_type(self, event_type: str, limit: int = 100) -> list[dict]:
         """Get events by type."""

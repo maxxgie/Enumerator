@@ -282,14 +282,15 @@ class SessionManager:
 
         return True
 
-    async def login(self, profile_id: int) -> bool:
+    async def login(self, profile_id: int,
+                    login_url_override: str | None = None) -> bool:
         """Perform initial login using the profile's login configuration."""
         profile = self.db.get_robust_auth_profile(self.program_id, profile_id)
         if not profile:
             return False
 
         auth_type = profile.get("auth_type", "form")
-        login_url = profile.get("login_url", "")
+        login_url = login_url_override or profile.get("login_url", "")
 
         if not login_url:
             return False
@@ -630,7 +631,7 @@ class RoleBasedTester:
         return findings
 
 
-async def create_session_manager(
+def create_session_manager(
     db: Database,
     program_id: int,
     **kwargs,

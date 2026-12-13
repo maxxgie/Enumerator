@@ -1451,14 +1451,26 @@ def create_app(db: Database, auth, audit=None,
                               user=Depends(require_perm("scan:run"))):
         from ...platform.auth.session_manager import create_session_manager
         session_mgr = create_session_manager(db, program_id)
-        result = await session_mgr.test_login(profile_id, url)
-        return result
+        ok = await session_mgr.login(profile_id, url or None)
+        return {"ok": ok, "profile_id": profile_id, "url": url}
 
     @app.get("/auth/sessions")
     def auth_sessions_list(program_id: int = Query(...), user=Depends(require_key)):
-        from ...platform.auth.session_manager import create_session_manager
-        session_mgr = create_session_manager(db, program_id)
-        return {"sessions": session_mgr.list_sessions()}
+        sessions = []
+        for profile in db.list_robust_auth_profiles(program_id):
+            state = db.get_session_state(int(profile["id"])) or {}
+            sessions.append({
+                "id": state.get("id"),
+                "profile_id": profile["id"],
+                "profile_name": profile.get("name"),
+                "is_valid": bool(state.get("is_valid")),
+                "expires_at": state.get("expires_at"),
+                "last_used": state.get("last_used"),
+                "cookie_count": len(state.get("cookies") or {}),
+                "header_count": len(state.get("headers") or {}),
+                "token_count": len(state.get("tokens") or {}),
+            })
+        return {"sessions": sessions}
 
     @app.post("/auth/sessions/{session_id}/refresh")
     async def auth_session_refresh(program_id: int, session_id: int,
@@ -1550,14 +1562,10 @@ def create_app(db: Database, auth, audit=None,
         engine = IntelligenceEngine(db, program_id)
         scores = engine.scorer.score_all_assets()
         if asset_type:
-            scores = [s for s in scores if s.asset_type == asset_type]
+            scores = [s for s in scores if s.get("asset_type") == asset_type]
         if min_score > 0:
-            scores = [s for s in scores if s.composite_score >= min_score]
-        return {"scores": [
-            {"asset_id": s.asset_id, "asset_type": s.asset_type, "asset_value": s.asset_value,
-             "composite_score": s.composite_score, "risk_factors": s.risk_factors}
-            for s in scores
-        ]}
+            scores = [s for s in scores if s.get("total", 0) >= min_score]
+        return {"scores": scores}
 
     @app.post("/intelligence/snapshot")
     def intelligence_create_snapshot(program_id: int = Query(...),
@@ -1611,7 +1619,8 @@ def create_app(db: Database, auth, audit=None,
                                user=Depends(require_key)):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        evidence = engine.evidence.get_evidence(asset_id=asset_id, finding_id=finding_id)
+        evidence = engine.evidence.search_evidence(
+            asset_id=asset_id, finding_id=finding_id)
         return {"evidence": evidence}
 
     @app.post("/intelligence/evidence")
@@ -1864,7 +1873,7 @@ def create_app(db: Database, auth, audit=None,
                                user=Depends(require_key)):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        entities = engine.entity_resolver.get_entities(entity_type=entity_type)
+        entities = engine.resolver.get_entities(entity_type=entity_type)
         return {"entities": entities}
 
     @app.post("/intelligence/entities/resolve")
@@ -1872,7 +1881,7 @@ def create_app(db: Database, auth, audit=None,
                                        user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        result = engine.entity_resolver.resolve_all()
+        result = engine.resolver.resolve_all()
         return {"result": result}
 
     @app.get("/network/services")
@@ -2169,24 +2178,40 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/auth/analyze")
     def auth_analyze(body: dict, user=Depends(require_perm("scan:run"))):
+        if not body.get("program_id"):
+            raise HTTPException(status_code=400,
+                                detail="program_id is required")
+        from ...core.scope import ScopeError
         from ..vuln import AuthSecurityEngine
         engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
         raw_flow = body.get("flow")
-        if not raw_flow and body.get("flow_id"):
-            return {"result": engine.analyze_flow(int(body["flow_id"]))}
-        flow = raw_flow if isinstance(raw_flow, dict) else body
-        captured = engine.capture_flow(
-            str(flow.get("kind") or "login"),
-            str(flow.get("url") or ""),
-            list(flow.get("steps") or []))
-        return {"result": engine.analyze_flow(int(captured["id"]))}
+        try:
+            if not raw_flow and body.get("flow_id"):
+                return {"result": engine.analyze_flow(int(body["flow_id"]))}
+            flow = raw_flow if isinstance(raw_flow, dict) else body
+            captured = engine.capture_flow(
+                str(flow.get("kind") or "login"),
+                str(flow.get("url") or ""),
+                list(flow.get("steps") or []))
+            return {"result": engine.analyze_flow(int(captured["id"]))}
+        except ValueError as exc:
+            status = 404 if "unknown" in str(exc) else 400
+            raise HTTPException(status_code=status, detail=str(exc))
+        except ScopeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.post("/auth/jwt")
     def auth_jwt(body: dict, user=Depends(require_perm("scan:run"))):
+        if not body.get("program_id") or not str(body.get("token") or "").strip():
+            raise HTTPException(status_code=400,
+                                detail="program_id and token are required")
         from ..vuln import AuthSecurityEngine
         engine = AuthSecurityEngine.for_program(db, int(body["program_id"]))
-        return {"result": engine.analyze_jwt(
-            str(body["token"]), secret=body.get("secret"))}
+        try:
+            return {"result": engine.analyze_jwt(
+                str(body["token"]), secret=body.get("secret"))}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     @app.get("/vuln/candidates")
     def vuln_candidates(program_id: int = Query(...),

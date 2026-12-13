@@ -2714,8 +2714,9 @@ def auth_profile_test_login(db: str, program_id: int, profile_id: int, url: str)
     try:
         session_mgr = create_session_manager(database, program_id)
         import asyncio
-        result = asyncio.run(session_mgr.test_login(profile_id, url))
-        console.print_json(json.dumps(result, default=str))
+        result = asyncio.run(session_mgr.login(profile_id, url or None))
+        console.print_json(json.dumps(
+            {"ok": result, "profile_id": profile_id, "url": url}, default=str))
     finally:
         _close(database)
 

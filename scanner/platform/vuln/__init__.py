@@ -2,6 +2,7 @@
 
 from .access_control import *  # noqa: F403
 from .accuracy import *  # noqa: F403
+from .adaptive_reasoning import *  # noqa: F403
 from .api_drift import *  # noqa: F403
 from .api_testing import *  # noqa: F403
 from .application_understanding import *  # noqa: F403

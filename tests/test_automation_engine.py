@@ -13,7 +13,7 @@ def _db():
 
 
 def test_schema_version_is_28():
-    assert SCHEMA_VERSION == "37"
+    assert SCHEMA_VERSION == "38"
 
 
 def test_validate_linear():

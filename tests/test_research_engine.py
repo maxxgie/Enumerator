@@ -63,7 +63,7 @@ def _hyp_map(profile):
 # --------------------------------------------------------------------------
 
 def test_schema_version_36():
-    assert SCHEMA_VERSION == "37"
+    assert SCHEMA_VERSION == "38"
 
 
 def test_profile_hypothesis_mutation_persistence_roundtrip():

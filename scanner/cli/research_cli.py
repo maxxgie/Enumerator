@@ -609,6 +609,88 @@ def research_calibration(program_id: int, limit: int, db: str,
         database.close()
 
 
+@research.command("adaptive")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", type=int, default=20,
+              help="ranked actions to return")
+@click.option("--findings", type=int, default=100,
+              help="findings to stage this cycle")
+@click.option("--record", is_flag=True,
+              help="persist transitions, stages, learning and decisions")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_adaptive(program_id: int, limit: int, findings: int,
+                      record: bool, db: str, as_json: bool) -> None:
+    """Run one adaptive-reasoning cycle over stored research data."""
+    from ..platform.vuln import AdaptiveReasoningEngine
+
+    database = _database(db)
+    try:
+        engine = AdaptiveReasoningEngine.for_program(database, program_id)
+        out = engine.run_cycle(record=record, limit=limit,
+                               finding_limit=findings)
+        narrative = list(out.get("narrative") or [])
+        for item in out.get("ranked") or []:
+            narrative.append(
+                f"  [{item['score']}] {item['kind']} "
+                f"{item.get('category')} @ {item.get('url')} "
+                f"({item.get('status')})")
+        if not record:
+            narrative.append("Dry run: pass --record to persist.")
+        _emit(out, as_json, narrative)
+    finally:
+        database.close()
+
+
+@research.command("adaptive-chain")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--url", required=True)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_adaptive_chain(program_id: int, url: str, db: str,
+                            as_json: bool) -> None:
+    """Order one endpoint's hypotheses into an investigation chain."""
+    from ..platform.vuln import AdaptiveReasoningEngine
+
+    database = _database(db)
+    try:
+        out = AdaptiveReasoningEngine.for_program(
+            database, program_id).chain_for_url(url)
+        narrative = [
+            f"{i['step']}. [{i['priority']}] {i['category']}: "
+            f"{i['statement']}" for i in out.get("chain") or []
+        ] or ["No hypotheses for this endpoint."]
+        _emit(out, as_json, narrative)
+    finally:
+        database.close()
+
+
+@research.command("adaptive-decisions")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", default=None,
+              help="prioritization|hypothesis_transition|"
+                   "validation_stage|recommendation_closure")
+@click.option("--limit", type=int, default=100)
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_adaptive_decisions(program_id: int, kind: str | None,
+                                limit: int, db: str,
+                                as_json: bool) -> None:
+    """List the adaptive-reasoning decision ledger for a program."""
+    database = _database(db)
+    try:
+        rows = database.list_reasoning_decisions(program_id, kind=kind,
+                                                 limit=limit)
+        narrative = [
+            f"[{r['kind']}] {r['subject_kind']}:{r['subject_ref']} -> "
+            f"{r['decision']} (confidence {r['confidence']}): "
+            f"{r['rationale']}" for r in rows
+        ] or ["No reasoning decisions recorded."]
+        _emit({"decisions": rows}, as_json, narrative)
+    finally:
+        database.close()
+
+
 @research.command("ai-explain")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--finding", "finding_id", type=int, required=True)

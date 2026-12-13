@@ -2236,6 +2236,34 @@ class LearningRecord(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class ReasoningDecision(Base):
+    """Adaptive-reasoning decision ledger entry.
+
+    One row per explainable adaptive decision (prioritisation,
+    hypothesis transition, validation staging, recommendation closure):
+    what was decided, why, which evidence supported it, which
+    alternatives were rejected, and the confidence at decision time.
+    Append-only; downstream consumers read the latest entry per subject.
+    """
+    __tablename__ = "reasoning_decisions"
+    __table_args__ = (
+        Index("ix_reasoning_program_kind", "program_id", "kind"),
+        Index("ix_reasoning_program_subject", "program_id",
+              "subject_kind", "subject_ref"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String, default="")
+    subject_kind: Mapped[str] = mapped_column(String, default="")
+    subject_ref: Mapped[str] = mapped_column(String, default="")
+    decision: Mapped[str] = mapped_column(String, default="")
+    confidence: Mapped[int] = mapped_column(Integer, default=0)
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    evidence_refs: Mapped[str] = mapped_column(Text, default="[]")
+    alternatives: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 # =====================================================================
 # INTELLIGENCE LAYER MODELS
 # =====================================================================
@@ -2796,7 +2824,7 @@ class NotificationRecord(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "37"
+SCHEMA_VERSION = "38"
 
 
 class Database:
@@ -8354,6 +8382,53 @@ class Database:
             totals[rec["subject"]] = totals.get(rec["subject"], 0) + \
                 int(rec.get("delta") or 0)
         return {k: max(-clamp, min(clamp, v)) for k, v in totals.items()}
+
+    # ---- Adaptive reasoning decision ledger ----
+
+    def record_reasoning_decision(self, program_id: int, kind: str,
+                                  subject_kind: str, subject_ref: str,
+                                  decision: str, confidence: int = 0,
+                                  rationale: str = "",
+                                  evidence_refs: list | None = None,
+                                  alternatives: list | None = None) -> int:
+        with self.session() as s:
+            row = ReasoningDecision(
+                program_id=program_id, kind=kind,
+                subject_kind=subject_kind, subject_ref=subject_ref,
+                decision=decision,
+                confidence=max(0, min(100, int(confidence or 0))),
+                rationale=rationale,
+                evidence_refs=json.dumps(evidence_refs or []),
+                alternatives=json.dumps(alternatives or []))
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def list_reasoning_decisions(self, program_id: int,
+                                 kind: str | None = None,
+                                 subject_kind: str | None = None,
+                                 subject_ref: str | None = None,
+                                 limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(ReasoningDecision).where(
+                ReasoningDecision.program_id == program_id)
+            if kind:
+                stmt = stmt.where(ReasoningDecision.kind == kind)
+            if subject_kind:
+                stmt = stmt.where(
+                    ReasoningDecision.subject_kind == subject_kind)
+            if subject_ref:
+                stmt = stmt.where(
+                    ReasoningDecision.subject_ref == subject_ref)
+            rows = s.execute(stmt.order_by(ReasoningDecision.id.desc())
+                             .limit(limit)).scalars().all()
+            return [{"id": r.id, "program_id": r.program_id, "kind": r.kind,
+                     "subject_kind": r.subject_kind,
+                     "subject_ref": r.subject_ref, "decision": r.decision,
+                     "confidence": r.confidence, "rationale": r.rationale,
+                     "evidence_refs": json.loads(r.evidence_refs or "[]"),
+                     "alternatives": json.loads(r.alternatives or "[]"),
+                     "created_at": r.created_at} for r in rows]
 
     def get_job(self, job_id: int) -> dict | None:
         with self.session() as s:

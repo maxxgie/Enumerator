@@ -692,6 +692,29 @@ async def research(ctx: WorkflowContext) -> dict:
             "by_risk": out.get("by_risk", {})}
 
 
+async def adaptive_reasoning(ctx: WorkflowContext) -> dict:
+    """Run one adaptive-reasoning cycle over stored research data.
+
+    Stages findings, transitions hypotheses, closes resolved
+    recommendations, records idempotent learning and ranks next
+    actions (all persisted only when ``adaptive_record`` is set in
+    config; otherwise a dry-run computation). Sends no requests.
+    """
+    from ..platform.vuln import AdaptiveReasoningEngine
+    engine = AdaptiveReasoningEngine.for_program(ctx.db, ctx.program_id,
+                                                 ctx.cfg_dict)
+    out = engine.run_cycle(
+        record=bool(ctx.cfg_dict.get("adaptive_record")),
+        limit=int(ctx.cfg_dict.get("adaptive_limit") or 20),
+        finding_limit=int(ctx.cfg_dict.get("adaptive_findings") or 100))
+    return {"staged": len(out["stages"]),
+            "transitions": len(out["transitions"]),
+            "closed_recommendations": len(out["closed_recommendations"]),
+            "ranked": out["ranked"][:5],
+            "next_actions": out["next_actions"][:5],
+            "recorded": bool(ctx.cfg_dict.get("adaptive_record"))}
+
+
 async def role_matrix(ctx: WorkflowContext) -> dict:
     """Authenticated role-matrix differential tests.
 
@@ -941,6 +964,10 @@ MODULES = [
     ModuleSpec("research", "Profile applications, generate hypotheses and "
                "research recommendations from stored data.",
                ["parameters"], research),
+    ModuleSpec("adaptive", "Adaptive reasoning cycle: stage findings, "
+               "transition hypotheses, close stale recommendations and "
+               "rank next actions from correlated evidence and history.",
+               ["research"], adaptive_reasoning),
     ModuleSpec("role_matrix", "Run authenticated role-matrix differential "
                "tests across saved identities.",
                ["research"], role_matrix),

@@ -1184,3 +1184,75 @@ the phase's screens at `.\venv\Scripts\python.exe -m scanner.main gui
   only (§17).
 - Mobile/responsive layouts (desktop workstation idiom is the product).
 - Electron packaging changes.
+
+## 22. Quick-wins backlog — endpoints exist, UI not yet built
+
+Everything in this section can be implemented **without new backend
+endpoints** (exceptions noted). It is an implementation-ordered index;
+the normative per-control detail lives in the section referenced for
+each item. Build order within this tier: 22.7 → 22.6 → 22.4 → 22.5 →
+22.1 → 22.3 → 22.2 (matches §19 Phases 1–4).
+
+### 22.1 Intelligence module (Recon tab) — spec §8.2
+
+~55 `/api/intelligence/*` endpoints have no screen today. Add module
+`intelligence` under Recon with subtabs: summary, understand, ask,
+hypotheses, priorities, entities, correlations, reasoning, notes,
+pipelines, events, snapshots (+diff/compare), scores, records, evidence,
+graph, report — endpoints per §8.2. All POSTs take query parameters
+(existing backend contract).
+
+### 22.2 Audit Log, System Health, Providers (System tab) — spec §13
+
+- **Audit**: `GET /api/audit`, `GET /api/audit/security` tables.
+- **Health**: `GET /api/health`, `GET /api/version`, `GET /api/metrics`,
+  `GET /api/ws/info`, `GET /api/queue/stats` cards/panel.
+- **Providers**: `GET /api/providers` table.
+
+### 22.3 Browser Runs + HTTP Observations (Attack Surface) — spec §9
+
+- **Browser Runs**: `GET /api/browser/runs`, `POST /api/browser/run`.
+- **HTTP Observations** subtab: `GET /api/http/observations`,
+  `POST /api/http/analyze`.
+
+### 22.4 Twenty-two security modules missing from nav — spec §10.2
+
+Backend workspace already serves them generically; frontend navigation
+omits them. Add under Security with the §10.1 pattern:
+`library-cve`, `hostheader`, `crlf`, `cache-deception`, `graphql-depth`,
+`idor-scale`, `race`, `smuggling`, `websocket`, `upload-xss`,
+`openapi-ingest`, `content-discovery`, `cms-pack`, `pii-sweep`,
+`takeover-enrich`, `jwt-attacks`, `ssrf-depth`, `dns-deep`,
+`storage-probe`, `biz-logic`, `takeover-verify`, `dns-email`.
+
+### 22.5 Authentication deep-dive subtabs — spec §10.5
+
+Under `auth`: profiles CRUD (`/api/auth/profiles*`), sessions
+refresh/verify (`/api/auth/sessions*`), flows (`/api/auth/flows`),
+test-login (`POST /api/auth/test-login`), JWT/auth analyzers
+(`POST /api/auth/jwt`, `POST /api/auth/analyze`).
+
+### 22.6 Action buttons with live endpoints
+
+| Button/location | Endpoint | Spec |
+|---|---|---|
+| Asset drawer: Enrich, History, Relations, Export, Details | `POST /api/assets/enrich`, `GET /api/assets/{id}/history`, `…/relations`, `GET /api/assets/export`, `GET /api/assets/{id}` | §7 |
+| Finding drawer: Transition, Promote, evidence list | `POST /api/findings/{id}/transition`, `POST /api/findings/promote`, `GET /api/findings/{id}/evidence` | §11 |
+| Parameters: Collect (+stats) | `POST /api/parameters/collect`, `GET /api/parameters/stats` | §9 |
+| JavaScript: Collect, Analyze | `POST /api/js/collect`, `POST /api/js/analyze` | §9 |
+| Email: Run Email scan | `POST /api/email/scan` | §8.1 |
+| APIs `map` subtab: Rebuild | `POST /api/access/map` | §9 |
+| Program drawer: Notes add/list, Members add | `GET/POST /api/programs/{id}/notes`, `POST /api/programs/{id}/members` (members list = N4, §17) | §7 |
+| Reports: Bugcrowd generator panel | `GET /api/reports/bugcrowd` | §5.3 |
+| Tasks: New Scan + scans history | `POST /api/scans`, `GET /api/scans` | §5.4 |
+| Schedule: Runs history subtab | `GET /api/schedule/runs` | §5.5 |
+| Quality: Legal Hold per issue | `POST /api/quality/hold` (list/release = N11, §17) | §5.11 |
+
+### 22.7 Dashboard widgets — spec §5.19
+
+- **Activity feed**: `GET /api/gui/activity`
+- **Accuracy card**: `GET /api/gui/accuracy?program_id=`
+- **Priorities panel**: `GET /api/intelligence/priorities?program_id=&limit=`
+- Severity legend from `GET /api/severity`; fallback cards
+  `GET /api/stats`, `GET /api/dashboard`.
+

@@ -1298,3 +1298,77 @@ endpoint smoke script exercises every new route (updater status, catalog,
 reference, config versions, console, runs, jobs, screenshots, account,
 proxy/webhook validation, apiexplorer, backup, wordlist CRUD).
 
+## 24. Tier A implementation status (S22 backlog)
+
+Implemented on top of the same engines/database the CLI uses. The React
+screens authenticate with the `gui_token` cookie; a bridge in
+`scanner/gui_server.py` checks the caller's RBAC permission (`scan:read`
+for GET, `scan:run` for mutations) and forwards to the platform API
+with the provisioned system key via `_gui_proxy`:
+
+- `POST /gui/platform/call` - generic allowlisted bridge
+  (`/assets`, `/findings`, `/parameters`, `/js`, `/email`, `/access`,
+  `/auth`, `/programs`, `/scans`, `/schedule`, `/quality`,
+  `/reports/bugcrowd`, `/browser`, `/http`, `/intelligence`,
+  `/crawler`, `/evidence` prefixes). Body:
+  `{method, path, body?, query?}`; response envelope
+  `{status, http_status, result}`.
+- `GET /gui/audit?security=0|1&limit=` - audit trail / security events.
+- `GET /gui/health` - platform health + version + queue stats + task
+  stats + workers (shared database).
+- `GET /gui/providers`, `GET /gui/severity` - distributions.
+
+Frontend (`gui/src/components/TierAScreens.tsx`, hook helper
+`platformCall` in `useApi.ts`):
+
+| Screen (tab > module) | Subtabs / content |
+|---|---|
+| Intelligence > Intelligence (new top-level tab) | summary, understand, ask, hypotheses, priorities, entities (+resolve), correlations (+correlate), reasoning (+add), notes (+add), pipelines (+create/run/pause/resume), events, snapshots (+create/diff), scores, records, evidence, graph (+detailed toggle), report (+JSON download) |
+| Security > Auth Deep-Dive | profiles (+create/delete), sessions (+refresh/verify), flows, test-login, jwt, analyze |
+| Surface > Browser Runs | run workflow form (workflow_id/steps/session_id/secrets JSON) + previous runs |
+| Surface > HTTP Observations | re-analyze crawl job form + observations table |
+| System > Audit Log | audit trail / security events streams |
+| System > System Health | DB health, version, queue/task stats, workers, severity distribution |
+| System > Providers | provider distribution |
+
+The 22 security packs already served generically by
+`scanner/gui/workspace.py` now have navigation entries
+(`library-cve`, `hostheader`, `crlf`, `cache-deception`,
+`graphql-depth`, `idor-scale`, `race`, `smuggling`, `websocket`,
+`upload-xss`, `openapi-ingest`, `content-discovery`, `cms-pack`,
+`pii-sweep`, `takeover-enrich`, `jwt-attacks`, `ssrf-depth`,
+`dns-deep`, `storage-probe`, `biz-logic`, `takeover-verify`,
+`dns-email`) with Findings/Evidence subtabs and their workspace
+primary actions, so they run through the existing ModuleScreen
+start flow.
+
+S22.6 action buttons wired through the bridge: findings
+transition/promote, asset enrich, parameter collect, JS
+collect/analyze, email scan, access-map rebuild, recent scans,
+program notes add/load, Bugcrowd reports (ModuleScreen Actions
+panel); schedule recent-runs (ScheduleScreen); legal hold
+(QualityScreen). S22.7 severity/widget data is on System Health.
+
+Console (`POST /gui/console/exec`) gained read verbs `programs`,
+`targets`, `findings`, `queue` (before the `scan:run` gate for
+mutating verbs); existing verbs reuse `scanner.cli.repl.HELP`,
+`scanner.cli.reference`, `RunStore` and `gui_module_runner` - no
+separate command system.
+
+Adapter bug fixes in `scanner/platform/api/api.py` exposed by the
+bridge (routes previously called nonexistent methods):
+`/auth/profiles` CRUD now uses the robust profile store
+(`list/get/add/delete_robust_auth_profile`, matching
+`session_manager`), and `/intelligence/notes` GET/POST/PATCH use
+`search_notes`/`add_note("note", ...)`/direct row update.
+
+Verified: `npm run build` clean (99 modules);
+`ruff check scanner/gui_server.py scanner/platform/api/api.py`
+clean; `tests/test_gui_api.py` + `tests/test_scope_enforcement.py`
+(14 passed); targeted auth/intel crash regressions pass; endpoint
+smoke exercises platform/call (summary, records, scores, browser
+runs, http observations, schedule runs, auth profile CRUD,
+intelligence notes/snapshots, jwt analyze, quality hold,
+disallowed-prefix rejection), audit/health/providers/severity
+bridges, console read verbs, and library-cve/websocket module
+meta+data.

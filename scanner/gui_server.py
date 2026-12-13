@@ -2170,6 +2170,32 @@ def create_gui_app(
                     return {"status": "ok",
                             "output": json.dumps(task, indent=2, default=str)}
                 return _ops_error(f"unknown id: {args[0]}", 404)
+            if verb in ("programs", "targets", "findings", "queue"):
+                if verb == "programs":
+                    rows = await asyncio.to_thread(database.list_programs, None)
+                    out = "\n".join(
+                        f"{r.get('id')}  {r.get('name')}  {r.get('status')}"
+                        for r in (rows or []))
+                elif verb == "targets":
+                    if pid is None:
+                        return _ops_error("no program selected")
+                    rows = await asyncio.to_thread(
+                        database.list_targets, int(pid), None, 100)
+                    out = "\n".join(
+                        f"{r.get('id')}  {r.get('type')}  {r.get('value')}  "
+                        f"{r.get('criticality')}" for r in (rows or []))
+                elif verb == "findings":
+                    rows = await asyncio.to_thread(
+                        database.list_findings, 100, 0, None, None, None,
+                        int(pid) if pid is not None else None)
+                    out = "\n".join(
+                        f"{r.get('id')}  {r.get('severity')}  {r.get('status')}  "
+                        f"{r.get('title')}" for r in (rows or []))
+                else:
+                    stats = await asyncio.to_thread(database.task_stats)
+                    out = "\n".join(f"{k}: {v}" for k, v in
+                                    (stats or {}).items())
+                return {"status": "ok", "output": out or "(no rows)"}
             # Mutating verbs from here on require scan:run.
             _require(request, "scan:run")
             if pid is None:
@@ -2752,6 +2778,78 @@ def create_gui_app(
             audit.write("gui_finding_merge", actor=username,
                         target=f"keep={keep_id} duplicates={merged}")
         return {"status": "ok", "keep_id": keep_id, "merged": merged}
+
+    # --- Tier A bridges (spec S22): platform API via provisioned key -------
+    # The React screens authenticate with the gui_token cookie; these bridges
+    # check the caller's RBAC permission, then reuse the authenticated
+    # platform endpoints in-process through _gui_proxy (same engines and
+    # database the CLI uses — no duplicated logic).
+    _PLATFORM_PREFIXES = ("/assets", "/findings", "/parameters", "/js",
+                          "/email", "/access", "/auth", "/programs",
+                          "/scans", "/schedule", "/quality",
+                          "/reports/bugcrowd", "/browser", "/http",
+                          "/intelligence", "/crawler", "/evidence")
+
+    @api_app.post("/gui/platform/call")
+    async def gui_platform_call(request: Request):
+        body = await _ops_body(request)
+        method = str(body.get("method") or "GET").upper()
+        path = str(body.get("path") or "")
+        if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+            return _ops_error("unsupported method")
+        if not path.startswith("/") or ".." in path.split("/"):
+            return _ops_error("path must be an absolute API path")
+        base = path.split("?")[0].rstrip("/") or "/"
+        if not any(base == p or base.startswith(p + "/")
+                   for p in _PLATFORM_PREFIXES):
+            return _ops_error("path prefix not allowlisted")
+        _require(request, "scan:read" if method == "GET" else "scan:run")
+        query = body.get("query")
+        if isinstance(query, dict) and query:
+            from urllib.parse import urlencode
+            pairs: list[tuple] = []
+            for key, value in query.items():
+                if isinstance(value, (list, tuple)):
+                    pairs.extend((str(key), str(v)) for v in value)
+                elif value is not None:
+                    pairs.append((str(key), str(value)))
+            if pairs:
+                path += ("&" if "?" in path else "?") + urlencode(pairs)
+        payload = body.get("body") if method in ("POST", "PUT", "PATCH") else None
+        if payload is not None and not isinstance(payload, dict):
+            return _ops_error("body must be a JSON object")
+        return await _gui_proxy(method, path, payload)
+
+    @api_app.get("/gui/audit")
+    async def gui_audit_bridge(request: Request, security: int = 0,
+                               limit: int = 500):
+        _require(request, "scan:read")
+        cap = max(1, min(int(limit), 1000))
+        target = "/audit/security" if security else "/audit"
+        return await _gui_proxy("GET", f"{target}?limit={cap}")
+
+    @api_app.get("/gui/health")
+    async def gui_health_bridge(request: Request):
+        _require(request, "scan:read")
+        health = await _gui_proxy("GET", "/health")
+        version = await _gui_proxy("GET", "/version")
+        queue = await _gui_proxy("GET", "/queue/stats")
+        tasks = await asyncio.to_thread(database.task_stats)
+        workers = await asyncio.to_thread(database.list_workers)
+        return {"status": "ok", "health": health.get("result"),
+                "version": version.get("result"),
+                "queue_stats": queue.get("result"),
+                "tasks": tasks, "workers": workers}
+
+    @api_app.get("/gui/providers")
+    async def gui_providers_bridge(request: Request):
+        _require(request, "scan:read")
+        return await _gui_proxy("GET", "/providers")
+
+    @api_app.get("/gui/severity")
+    async def gui_severity_bridge(request: Request):
+        _require(request, "scan:read")
+        return await _gui_proxy("GET", "/severity")
 
     # WebSocket info endpoint
     @api_app.get("/ws/info")

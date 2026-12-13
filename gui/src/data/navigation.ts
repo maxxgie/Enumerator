@@ -76,7 +76,9 @@ export const navigation: NavItem[] = [
       { id: 'cloud', label: 'Cloud' },
       { id: 'storage', label: 'Storage' },
       { id: 'apiexplorer', label: 'API Explorer' },
-      { id: 'screenshots', label: 'Screenshots' }
+      { id: 'screenshots', label: 'Screenshots' },
+      { id: 'browser-runs', label: 'Browser Runs' },
+      { id: 'http-obs', label: 'HTTP Observations' }
     ]
   },
   {
@@ -98,7 +100,30 @@ export const navigation: NavItem[] = [
       { id: 'tls', label: 'TLS' },
       { id: 'csp', label: 'CSP' },
       { id: 'cors', label: 'CORS' },
-      { id: 'takeover', label: 'Takeover' }
+      { id: 'takeover', label: 'Takeover' },
+      { id: 'library-cve', label: 'Vulnerable Libraries' },
+      { id: 'hostheader', label: 'Host Header' },
+      { id: 'crlf', label: 'CRLF Injection' },
+      { id: 'cache-deception', label: 'Cache Deception' },
+      { id: 'graphql-depth', label: 'GraphQL Depth' },
+      { id: 'idor-scale', label: 'IDOR Readiness' },
+      { id: 'race', label: 'Race Conditions' },
+      { id: 'smuggling', label: 'Request Smuggling' },
+      { id: 'websocket', label: 'WebSocket CSWSH' },
+      { id: 'upload-xss', label: 'Upload Stored XSS' },
+      { id: 'openapi-ingest', label: 'OpenAPI Ingestion' },
+      { id: 'content-discovery', label: 'Content Discovery' },
+      { id: 'cms-pack', label: 'CMS / Framework Pack' },
+      { id: 'pii-sweep', label: 'PII Sweep' },
+      { id: 'takeover-enrich', label: 'Takeover Enrichment' },
+      { id: 'jwt-attacks', label: 'JWT Attacks' },
+      { id: 'ssrf-depth', label: 'SSRF Depth' },
+      { id: 'dns-deep', label: 'DNS Deep (AXFR)' },
+      { id: 'storage-probe', label: 'Storage Exposure' },
+      { id: 'biz-logic', label: 'Business Logic' },
+      { id: 'takeover-verify', label: 'Takeover Verify' },
+      { id: 'dns-email', label: 'Email Auth Depth' },
+      { id: 'auth-deep', label: 'Auth Deep-Dive' }
     ]
   },
   {
@@ -140,7 +165,17 @@ export const navigation: NavItem[] = [
       { id: 'account', label: 'Account & Security' },
       { id: 'updater', label: 'Updater' },
       { id: 'backup', label: 'Backup & Database' },
-      { id: 'tools', label: 'Tools' }
+      { id: 'tools', label: 'Tools' },
+      { id: 'audit', label: 'Audit Log' },
+      { id: 'health', label: 'System Health' },
+      { id: 'providers', label: 'Providers' }
+    ]
+  },
+  {
+    id: 'intelligence',
+    label: 'Intelligence',
+    modules: [
+      { id: 'intelligence', label: 'Intelligence' }
     ]
   }
 ]
@@ -1330,6 +1365,919 @@ export const modules: Module[] = [
           { key: 'created_at', label: 'Created' }
         ]
       }
+    ]
+  },
+  {
+    id: 'library-cve',
+    route: 'library-cve.html',
+    label: 'Vulnerable Libraries',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Known-CVE mapping for detected JavaScript libraries.',
+    primary_action: 'Run Library CVE Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'hostheader',
+    route: 'hostheader.html',
+    label: 'Host Header',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Host / X-Forwarded-Host injection check.',
+    primary_action: 'Run Host Header Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'crlf',
+    route: 'crlf.html',
+    label: 'CRLF Injection',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'CRLF / HTTP header injection check.',
+    primary_action: 'Run CRLF Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'cache-deception',
+    route: 'cache-deception.html',
+    label: 'Cache Deception',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Web cache deception exposure check.',
+    primary_action: 'Run Cache Deception Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'graphql-depth',
+    route: 'graphql-depth.html',
+    label: 'GraphQL Depth',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'GraphQL introspection and field-suggestion leak check.',
+    primary_action: 'Run GraphQL Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'idor-scale',
+    route: 'idor-scale.html',
+    label: 'IDOR Readiness',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Two-identity IDOR/BOLA readiness over stored auth profiles.',
+    primary_action: 'Run IDOR Readiness Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'race',
+    route: 'race.html',
+    label: 'Race Conditions',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Concurrency race probe (opt-in: ENUMERATOR_ENABLE_RACE=1).',
+    primary_action: 'Run Race Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'smuggling',
+    route: 'smuggling.html',
+    label: 'Request Smuggling',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'CL.TE request smuggling probe (opt-in: ENUMERATOR_ENABLE_SMUGGLING=1).',
+    primary_action: 'Run Smuggling Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'websocket',
+    route: 'websocket.html',
+    label: 'WebSocket CSWSH',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'WebSocket cross-origin handshake probe (opt-in: ENUMERATOR_ENABLE_WEBSOCKET=1).',
+    primary_action: 'Run WebSocket Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'upload-xss',
+    route: 'upload-xss.html',
+    label: 'Upload Stored XSS',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Benign upload to stored XSS probe (opt-in: ENUMERATOR_ENABLE_UPLOAD_XSS=1).',
+    primary_action: 'Run Upload XSS Check',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'openapi-ingest',
+    route: 'openapi-ingest.html',
+    label: 'OpenAPI Ingestion',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Ingest OpenAPI/Swagger specs into API + parameter intel.',
+    primary_action: 'Run OpenAPI Ingestion',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'content-discovery',
+    route: 'content-discovery.html',
+    label: 'Content Discovery',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Backup/source file probing with a 404 baseline.',
+    primary_action: 'Run Content Discovery',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'cms-pack',
+    route: 'cms-pack.html',
+    label: 'CMS / Framework Pack',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'CMS and framework exposure probes (wp-json, actuator, jenkins, grafana).',
+    primary_action: 'Run CMS Pack',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'pii-sweep',
+    route: 'pii-sweep.html',
+    label: 'PII Sweep',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Offline sweep of crawled content for PII and secrets.',
+    primary_action: 'Run PII Sweep',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'takeover-enrich',
+    route: 'takeover-enrich.html',
+    label: 'Takeover Enrichment',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Dangling-CNAME enrichment from DNS + certificate SANs.',
+    primary_action: 'Run Takeover Enrichment',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'jwt-attacks',
+    route: 'jwt-attacks.html',
+    label: 'JWT Attacks',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Offline JWT weak-HMAC cracking and untrusted header checks.',
+    primary_action: 'Run JWT Attacks',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'ssrf-depth',
+    route: 'ssrf-depth.html',
+    label: 'SSRF Depth',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Cloud-metadata SSRF canary probes (opt-in: ENUMERATOR_ENABLE_SSRF_DEPTH=1).',
+    primary_action: 'Run SSRF Depth',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'dns-deep',
+    route: 'dns-deep.html',
+    label: 'DNS Deep (AXFR)',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'DNS zone-transfer attempt (opt-in: ENUMERATOR_ENABLE_DNS_DEEP=1).',
+    primary_action: 'Run DNS Deep',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'storage-probe',
+    route: 'storage-probe.html',
+    label: 'Storage Exposure',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Public cloud-bucket probing (opt-in: ENUMERATOR_ENABLE_STORAGE_PROBE=1).',
+    primary_action: 'Run Storage Probe',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'biz-logic',
+    route: 'biz-logic.html',
+    label: 'Business Logic',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Price/quantity/coupon tampering probes (opt-in: ENUMERATOR_ENABLE_BIZ_LOGIC=1).',
+    primary_action: 'Run Business Logic',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'takeover-verify',
+    route: 'takeover-verify.html',
+    label: 'Takeover Verify',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Probes dangling CNAMEs for claimable services (opt-in: ENUMERATOR_ENABLE_TAKEOVER_VERIFY=1).',
+    primary_action: 'Run Takeover Verify',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'dns-email',
+    route: 'dns-email.html',
+    label: 'Email Auth Depth',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Scores missing/weak SPF, DMARC and DKIM records (opt-in: ENUMERATOR_ENABLE_DNS_EMAIL=1).',
+    primary_action: 'Run DNS Email Depth',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'findings',
+        label: 'Findings',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'title', label: 'Title' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'evidence',
+        label: 'Evidence',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'check_name', label: 'Check' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'description', label: 'Description' },
+          { key: 'created_at', label: 'Created' }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'intelligence',
+    route: 'intelligence.html',
+    label: 'Intelligence',
+    nav: 'intelligence',
+    nav_label: 'Intelligence',
+    description: 'Program understanding, scoring, correlations, reasoning and research notes.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      { id: 'summary', label: 'Summary', columns: [] },
+      { id: 'understand', label: 'Understand', columns: [] },
+      { id: 'ask', label: 'Ask', columns: [] },
+      { id: 'hypotheses', label: 'Hypotheses', columns: [] },
+      { id: 'priorities', label: 'Priorities', columns: [] },
+      { id: 'entities', label: 'Entities', columns: [] },
+      { id: 'correlations', label: 'Correlations', columns: [] },
+      { id: 'reasoning', label: 'Reasoning', columns: [] },
+      { id: 'notes', label: 'Notes', columns: [] },
+      { id: 'pipelines', label: 'Pipelines', columns: [] },
+      { id: 'events', label: 'Events', columns: [] },
+      { id: 'snapshots', label: 'Snapshots', columns: [] },
+      { id: 'scores', label: 'Scores', columns: [] },
+      { id: 'records', label: 'Records', columns: [] },
+      { id: 'evidence', label: 'Evidence', columns: [] },
+      { id: 'graph', label: 'Graph', columns: [] },
+      { id: 'report', label: 'Report', columns: [] },
+    ]
+  },
+  {
+    id: 'auth-deep',
+    route: 'auth-deep.html',
+    label: 'Auth Deep-Dive',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Auth profiles, sessions, flows, test-login and JWT analysis.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      { id: 'profiles', label: 'Auth Profiles', columns: [] },
+      { id: 'sessions', label: 'Sessions', columns: [] },
+      { id: 'flows', label: 'Auth Flows', columns: [] },
+      { id: 'test-login', label: 'Test Login', columns: [] },
+      { id: 'jwt', label: 'JWT Analyze', columns: [] },
+      { id: 'analyze', label: 'Analyze', columns: [] },
+    ]
+  },
+  {
+    id: 'browser-runs',
+    route: 'browser-runs.html',
+    label: 'Browser Runs',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Playwright browser automation runs and step results.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+    ]
+  },
+  {
+    id: 'http-obs',
+    route: 'http-obs.html',
+    label: 'HTTP Observations',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Stored HTTP observations and re-analysis jobs.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+    ]
+  },
+  {
+    id: 'audit',
+    route: 'audit.html',
+    label: 'Audit Log',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Immutable audit trail and security-event log.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+    ]
+  },
+  {
+    id: 'health',
+    route: 'health.html',
+    label: 'System Health',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Database health, queue stats, workers and severity distribution.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+    ]
+  },
+  {
+    id: 'providers',
+    route: 'providers.html',
+    label: 'Providers',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Recon provider distribution across assets.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
     ]
   },
   {

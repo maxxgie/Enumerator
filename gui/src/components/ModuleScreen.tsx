@@ -378,6 +378,9 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
           </div>
         </Panel>
       </div>
+      {ACTION_MODULES.has(moduleId) && (
+        <ModuleActions moduleId={moduleId} selected={selected} programId={activeProgramId} />
+      )}
       <div className="section-title">History</div>
       <DataTable
         columns={[
@@ -395,4 +398,103 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
 function RowDetail({ label, value }: { label: string; value: any }) {
   const text = value === null || value === undefined ? '(empty)' : typeof value === 'object' ? JSON.stringify(value) : String(value)
   return <><div>{label}</div><div>{text}</div></>
+}
+
+// §22.6 module action buttons: run through the platform bridge so GUI and
+// CLI execute the same engines against the same database.
+const ACTION_MODULES = new Set(['findings', 'assets', 'parameters', 'javascript', 'email', 'api', 'target', 'reports', 'security'])
+
+function ModuleActions({ moduleId, selected, programId }: { moduleId: string; selected: Record<string, any> | null; programId: number | null }) {
+  const { platformCall } = useApi()
+  const { notify } = useNotifyStore()
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<any>(null)
+  const [text, setText] = useState('')
+  const [numId, setNumId] = useState('')
+  const [targetState, setTargetState] = useState('confirmed')
+  const selectedId = selected?.id != null ? String(selected.id) : ''
+
+  const run = async (label: string, fn: () => Promise<any>) => {
+    setBusy(true)
+    try {
+      const r = await fn()
+      setResult(r)
+      if (r?.status === 'error') notify('error', label, r.error || 'Failed')
+      else notify('success', label, 'Done')
+    } catch (e: any) {
+      notify('error', label, e?.message || 'Failed')
+    } finally { setBusy(false) }
+  }
+
+  const pid = programId ?? undefined
+  const rowId = numId.trim() || selectedId
+
+  return (
+    <Panel title="Actions" subtitle="Same engines as the CLI, via the platform API">
+      <div className="formgrid">
+        {moduleId === 'findings' && (
+          <>
+            <label>Finding ID<input value={numId} onChange={(e) => setNumId(e.target.value)} placeholder={selectedId || '12'} /></label>
+            <label>Transition to<input value={targetState} onChange={(e) => setTargetState(e.target.value)} placeholder="confirmed | false_positive | duplicate" /></label>
+            <label>Candidate ID (promote)<input value={text} onChange={(e) => setText(e.target.value)} placeholder="candidate id" /></label>
+          </>
+        )}
+        {moduleId === 'assets' && (
+          <label>Root domain<input value={text} onChange={(e) => setText(e.target.value)} placeholder={String(selected?.value ?? selected?.asset ?? 'example.com')} /></label>
+        )}
+        {moduleId === 'email' && (
+          <label>Target domain<input value={text} onChange={(e) => setText(e.target.value)} placeholder={String(selected?.domain ?? 'example.com')} /></label>
+        )}
+        {(moduleId === 'javascript') && (
+          <label>Crawl job ID<input value={numId} onChange={(e) => setNumId(e.target.value)} placeholder="1" /></label>
+        )}
+        {moduleId === 'target' && (
+          <label>Program note<textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} /></label>
+        )}
+      </div>
+      <div className="rowfoot" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {moduleId === 'findings' && (
+          <>
+            <button className="primary" disabled={busy || !rowId} onClick={() => run('Transition Finding', () => platformCall('POST', `/findings/${rowId}/transition`, { body: { target: targetState } }))}>Transition</button>
+            <button className="ghost" disabled={busy || !text.trim()} onClick={() => run('Promote Candidate', () => platformCall('POST', '/findings/promote', { body: { program_id: pid, candidate_id: Number(text) } }))}>Promote Candidate</button>
+          </>
+        )}
+        {moduleId === 'assets' && (
+          <button className="primary" disabled={busy || !text.trim()} onClick={() => run('Enrich Asset', () => platformCall('POST', '/assets/enrich', { body: { program_id: pid, root: text.trim() } }))}>Enrich Asset</button>
+        )}
+        {moduleId === 'parameters' && (
+          <button className="primary" disabled={busy} onClick={() => run('Collect Parameters', () => platformCall('POST', '/parameters/collect', { body: { program_id: pid } }))}>Collect Parameters</button>
+        )}
+        {moduleId === 'javascript' && (
+          <>
+            <button className="primary" disabled={busy || !numId.trim()} onClick={() => run('Collect JS', () => platformCall('POST', '/js/collect', { body: { program_id: pid, job_id: Number(numId) } }))}>Collect from Job</button>
+            <button className="ghost" disabled={busy} onClick={() => run('Analyze JS', () => platformCall('POST', '/js/analyze', { body: { program_id: pid, job_id: numId.trim() ? Number(numId) : undefined } }))}>Analyze</button>
+          </>
+        )}
+        {moduleId === 'email' && (
+          <button className="primary" disabled={busy || !text.trim()} onClick={() => run('Email Scan', () => platformCall('POST', '/email/scan', { body: { program_id: pid, target: text.trim() } }))}>Scan Domain</button>
+        )}
+        {moduleId === 'api' && (
+          <button className="primary" disabled={busy} onClick={() => run('Rebuild Access Map', () => platformCall('POST', '/access/map', { body: { program_id: pid } }))}>Rebuild Permission Map</button>
+        )}
+        {moduleId === 'target' && (
+          <>
+            <button className="primary" disabled={busy || !text.trim() || pid == null} onClick={() => run('Add Program Note', () => platformCall('POST', `/programs/${pid}/notes`, { body: { body: text.trim(), tags: [] } }))}>Add Note</button>
+            <button className="ghost" disabled={busy || pid == null} onClick={() => run('Program Notes', () => platformCall('GET', `/programs/${pid}/notes`))}>Load Notes</button>
+          </>
+        )}
+        {moduleId === 'reports' && (
+          <button className="primary" disabled={busy} onClick={() => run('Bugcrowd Reports', () => platformCall('GET', '/reports/bugcrowd', { query: { program_id: pid } }))}>Load Bugcrowd Reports</button>
+        )}
+        {moduleId === 'security' && (
+          <button className="primary" disabled={busy} onClick={() => run('Recent Scans', () => platformCall('GET', '/scans', { query: { program_id: pid, limit: 50 } }))}>Load Recent Scans</button>
+        )}
+      </div>
+      {result != null && (
+        <pre style={{ marginTop: 10, whiteSpace: 'pre-wrap', maxHeight: 320, overflow: 'auto' }}>
+          {JSON.stringify(result?.result ?? result, null, 2)?.slice(0, 6000)}
+        </pre>
+      )}
+    </Panel>
+  )
 }

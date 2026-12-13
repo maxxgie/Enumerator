@@ -1367,11 +1367,11 @@ def create_app(db: Database, auth, audit=None,
     # ---- auth profile endpoints ----
     @app.get("/auth/profiles")
     def auth_profiles_list(program_id: int = Query(...), user=Depends(require_key)):
-        return {"profiles": db.list_auth_profiles(program_id)}
+        return {"profiles": db.list_robust_auth_profiles(program_id)}
 
     @app.get("/auth/profiles/{profile_id}")
     def auth_profile_get(program_id: int, profile_id: int, user=Depends(require_key)):
-        profile = db.get_auth_profile(program_id, profile_id)
+        profile = db.get_robust_auth_profile(program_id, profile_id)
         if not profile:
             raise HTTPException(status_code=404, detail="Profile not found")
         return profile
@@ -1379,33 +1379,67 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/auth/profiles", status_code=201)
     def auth_profile_create(program_id: int, body: AuthProfileIn,
                             user=Depends(require_perm("scan:run"))):
-        profile_id = db.create_auth_profile(
+        creds = body.credentials or {}
+        headers = body.refresh_headers or creds.get("headers") or {}
+        cookies = creds.get("cookies") or {}
+        profile_id = db.add_robust_auth_profile(
             program_id=program_id,
             name=body.name,
             auth_type=body.auth_type,
-            credentials=body.credentials,
-            refresh_url=body.refresh_url,
-            refresh_method=body.refresh_method,
-            refresh_body=body.refresh_body,
-            refresh_headers=body.refresh_headers,
+            username=str(creds.get("username") or ""),
+            password=str(creds.get("password") or ""),
+            headers=headers if isinstance(headers, dict) else {},
+            cookies=cookies if isinstance(cookies, dict) else {},
+            token_selector=str(creds.get("token_selector") or creds.get("token") or ""),
+            refresh_url=body.refresh_url or "",
+            refresh_method=body.refresh_method or "POST",
+            refresh_body=body.refresh_body or {},
         )
         return {"id": profile_id}
 
     @app.patch("/auth/profiles/{profile_id}")
     def auth_profile_update(program_id: int, profile_id: int, body: AuthProfileUpdate,
                             user=Depends(require_perm("scan:run"))):
+        import json as _json
+
+        from ...core.db import ScanAuthProfile as _SAP
         updates = body.model_dump(exclude_unset=True)
-        if "credentials" in updates:
-            updates["credentials"] = updates["credentials"]
-        ok = db.update_auth_profile(program_id, profile_id, **updates)
-        if not ok:
-            raise HTTPException(status_code=404, detail="Profile not found")
+        creds = updates.get("credentials") or {}
+        with db.session() as s:
+            row = s.query(_SAP).filter(
+                _SAP.program_id == program_id, _SAP.id == profile_id).first()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Profile not found")
+            if updates.get("name"):
+                row.name = updates["name"]
+            if "username" in creds:
+                row.username = str(creds.get("username") or "")
+            if "password" in creds:
+                row.password = str(creds.get("password") or "")
+            if isinstance(creds.get("cookies"), dict):
+                row.cookies = _json.dumps(creds["cookies"])
+            if isinstance(creds.get("headers"), dict):
+                merged = _json.loads(row.headers or "{}")
+                merged.update(creds["headers"])
+                row.headers = _json.dumps(merged)
+            if creds.get("token_selector") or creds.get("token"):
+                row.token_selector = str(creds.get("token_selector") or creds.get("token"))
+            if updates.get("refresh_headers"):
+                merged = _json.loads(row.headers or "{}")
+                merged.update(updates["refresh_headers"])
+                row.headers = _json.dumps(merged)
+            for field in ("refresh_url", "refresh_method"):
+                if updates.get(field):
+                    setattr(row, field, updates[field])
+            if updates.get("refresh_body") is not None:
+                row.refresh_body = _json.dumps(updates["refresh_body"] or {})
+            s.commit()
         return {"updated": True}
 
     @app.delete("/auth/profiles/{profile_id}")
     def auth_profile_delete(program_id: int, profile_id: int,
                             user=Depends(require_perm("scan:run"))):
-        ok = db.delete_auth_profile(program_id, profile_id)
+        ok = db.delete_robust_auth_profile(program_id, profile_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Profile not found")
         return {"deleted": True}
@@ -1638,7 +1672,8 @@ def create_app(db: Database, auth, audit=None,
                             user=Depends(require_key)):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        notes = engine.research.get_notes(finding_id=finding_id, tag=tag)
+        notes = engine.research.search_notes(
+            finding_id=finding_id, tags=[tag] if tag else None)
         return {"notes": notes}
 
     @app.post("/intelligence/notes")
@@ -1651,7 +1686,7 @@ def create_app(db: Database, auth, audit=None,
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
         note_id = engine.research.add_note(
-            title=title, content=content, finding_id=finding_id, tags=tags
+            "note", title=title, body=content, finding_id=finding_id, tags=tags
         )
         return {"note_id": note_id}
 
@@ -1661,9 +1696,18 @@ def create_app(db: Database, auth, audit=None,
                                   content: str = Query(...),
                                   tags: list[str] = Query(default=[]),
                                   user=Depends(require_perm("scan:run"))):
-        from ..intel.intelligence_engine import IntelligenceEngine
-        engine = IntelligenceEngine(db, program_id)
-        engine.research.update_note(note_id, content=content, tags=tags)
+        import json as _json
+
+        from ...core.db import IntelResearchNote as _IRN
+        with db.session() as s:
+            note = s.query(_IRN).filter(
+                _IRN.program_id == program_id, _IRN.id == note_id).first()
+            if note is None:
+                raise HTTPException(status_code=404, detail="Note not found")
+            note.body = content
+            if tags:
+                note.tags = _json.dumps(tags)
+            s.commit()
         return {"ok": True}
 
     @app.get("/intelligence/events")

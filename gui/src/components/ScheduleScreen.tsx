@@ -6,9 +6,10 @@ import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
 export function ScheduleScreen({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { listSchedule, createSchedule, runSchedule } = useApi()
+  const { listSchedule, createSchedule, runSchedule, platformCall } = useApi()
   const { notify } = useNotifyStore()
   const [rows, setRows] = useState<any[]>([])
+  const [runs, setRuns] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
@@ -29,6 +30,16 @@ export function ScheduleScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   }, [listSchedule])
 
   useEffect(() => { load() }, [load, refreshKey])
+
+  const loadRuns = useCallback(async () => {
+    try {
+      const r = await platformCall('GET', '/schedule/runs', { query: { limit: 100 } })
+      const list = r?.result?.runs ?? r?.runs ?? []
+      setRuns(Array.isArray(list) ? list : [])
+    } catch { setRuns([]) }
+  }, [platformCall])
+
+  useEffect(() => { loadRuns() }, [loadRuns, refreshKey])
 
   const create = async () => {
     if (!name.trim()) { notify('error', 'Schedule', 'Name required'); return }
@@ -114,6 +125,23 @@ export function ScheduleScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         data={rows}
         loading={loading}
       />
+
+      <div className="section-title">Recent Runs</div>
+      <DataTable
+        columns={[
+          { key: 'id', label: 'ID' },
+          { key: 'workflow_id', label: 'Workflow' },
+          { key: 'status', label: 'Status' },
+          { key: 'started_at', label: 'Started' },
+          { key: 'finished_at', label: 'Finished' },
+          { key: 'error', label: 'Error' }
+        ]}
+        data={runs}
+        loading={false}
+      />
+      <div className="rowfoot" style={{ marginTop: 8 }}>
+        <button className="ghost" onClick={loadRuns}>Reload Runs</button>
+      </div>
     </div>
   )
 }

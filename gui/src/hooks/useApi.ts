@@ -423,5 +423,14 @@ export function useApi() {
     return await r.json().catch(() => ({ status: 'error', error: `HTTP ${r.status}` }))
   }, [])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete }
+  // --- Tier A platform bridge (cookie-authenticated, server-side proxy) ---
+  // Calls the platform API through /gui/platform/call; the server checks the
+  // caller's RBAC permission and forwards with the provisioned system key.
+  // Response envelope: { status, http_status, result }.
+  const platformCall = useCallback(async (method: string, path: string,
+    opts?: { body?: Record<string, any>; query?: Record<string, any> }) => {
+    return guiPost('/gui/platform/call', { method, path, body: opts?.body, query: opts?.query })
+  }, [guiPost])
+
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall }
 }

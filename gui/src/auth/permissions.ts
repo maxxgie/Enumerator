@@ -43,7 +43,14 @@ const MODULE_PERMISSIONS: Record<string, string> = {
   runstore: 'scan:read',
   catalog: 'scan:read',
   reference: 'scan:read',
-  screenshots: 'scan:read'
+  screenshots: 'scan:read',
+  intelligence: 'scan:read',
+  'auth-deep': 'scan:read',
+  'browser-runs': 'scan:read',
+  'http-obs': 'scan:read',
+  audit: 'scan:read',
+  health: 'scan:read',
+  providers: 'scan:read'
 }
 
 // Per-subtab permission overrides, keyed "module/subtab".

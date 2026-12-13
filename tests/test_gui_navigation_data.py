@@ -1,0 +1,116 @@
+"""Static regression tests for the GUI navigation data and chrome wiring.
+
+The navigation reorganization (workflow-ordered tabs, grouped module bars,
+persistent per-project tab chrome) lives entirely in frontend source, so
+these tests pin the invariants directly against that source:
+
+- top-level tabs keep workflow order (later-stage outputs last);
+- grouped tabs partition their module list exactly (no dupes/omissions);
+- every navigation module has a definition in the modules array;
+- dedicated placeholder modules carry no dead subtabs;
+- App renders the module chrome for every screen while ModuleScreen does
+  not (avoids both missing and duplicate bars);
+- nav memory (including the cold-load ``__last__`` position) is persisted.
+"""
+
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+GUI_SRC = REPO / "gui" / "src"
+
+EXPECTED_TAB_ORDER = [
+    "overview", "target", "recon", "surface", "security",
+    "findings", "intelligence", "automation", "system",
+]
+
+# Modules rendered by dedicated screens that ignore subtab ids entirely;
+# a leftover single subtab would render a dead placeholder tab bar.
+NO_SUBTAB_MODULES = ["reports", "schedule", "integrations", "workers"]
+
+
+def _navigation_text() -> str:
+    text = (GUI_SRC / "data" / "navigation.ts").read_text(encoding="utf-8")
+    parts = text.split("export const modules", 1)
+    assert len(parts) == 2, "navigation.ts must export navigation then modules"
+    return parts[0], parts[1]
+
+
+def _tab_blocks(nav_text: str):
+    """Yield (tab_id, block_text) slices in declaration order."""
+    matches = list(re.finditer(r"(?m)^    id: '([^']+)',", nav_text))
+    blocks = []
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(nav_text)
+        blocks.append((m.group(1), nav_text[m.start():end]))
+    return blocks
+
+
+def _module_def_blocks(modules_text: str):
+    """Yield (module_id, block_text) slices in declaration order."""
+    matches = list(re.finditer(r"(?m)^    id: '([^']+)',", modules_text))
+    blocks = []
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(modules_text)
+        blocks.append((m.group(1), modules_text[m.start():end]))
+    return blocks
+
+
+def test_tab_order_is_workflow_ordered():
+    nav_text, _ = _navigation_text()
+    tab_ids = [tab_id for tab_id, _ in _tab_blocks(nav_text)]
+    assert tab_ids == EXPECTED_TAB_ORDER, tab_ids
+
+
+def test_groups_partition_each_tab_exactly():
+    nav_text, _ = _navigation_text()
+    for tab_id, block in _tab_blocks(nav_text):
+        tab_modules = re.findall(r"\{ id: '([^']+)'", block)
+        assert len(tab_modules) == len(set(tab_modules)), tab_id
+        grouped = []
+        for _label, ids in re.findall(
+                r"\{ label: '([^']+)', modules: \[([^\]]*)\] \}", block):
+            group_ids = re.findall(r"'([^']+)'", ids)
+            assert group_ids, (tab_id, _label)
+            grouped.extend(group_ids)
+        if grouped:
+            assert len(grouped) == len(set(grouped)), f"{tab_id}: duplicate grouped module"
+            assert set(grouped) == set(tab_modules), (
+                f"{tab_id}: groups {sorted(set(grouped) ^ set(tab_modules))} "
+                "do not partition the tab modules")
+
+
+def test_every_nav_module_has_a_definition():
+    nav_text, modules_text = _navigation_text()
+    nav_modules = set()
+    for _, block in _tab_blocks(nav_text):
+        nav_modules.update(re.findall(r"\{ id: '([^']+)'", block))
+    def_ids = [mid for mid, _ in _module_def_blocks(modules_text)]
+    # 'evidence' is intentionally defined twice (Findings + System alias);
+    # every other id must be unique, and every nav id must resolve.
+    dupes = {mid for mid in def_ids if def_ids.count(mid) > 1} - {"evidence"}
+    assert not dupes, f"duplicate module definitions: {sorted(dupes)}"
+    missing = nav_modules - set(def_ids)
+    assert not missing, f"nav modules without definitions: {sorted(missing)}"
+
+
+def test_dedicated_modules_have_no_dead_subtabs():
+    _, modules_text = _navigation_text()
+    defs = dict(_module_def_blocks(modules_text))
+    for mid in NO_SUBTAB_MODULES:
+        assert mid in defs, mid
+        assert "subtabs: []" in defs[mid], f"{mid} should have no subtabs"
+
+
+def test_module_chrome_owned_by_app_not_module_screen():
+    app_tsx = (GUI_SRC / "App.tsx").read_text(encoding="utf-8")
+    module_screen = (GUI_SRC / "components" / "ModuleScreen.tsx").read_text(encoding="utf-8")
+    assert "<ModuleTabs" in app_tsx, "App must render the module chrome above every screen"
+    assert "<ModuleTabs" not in module_screen, "ModuleScreen must not duplicate the chrome"
+
+
+def test_nav_memory_persisted_including_last_position():
+    store = (GUI_SRC / "store" / "appStore.ts").read_text(encoding="utf-8")
+    app_tsx = (GUI_SRC / "App.tsx").read_text(encoding="utf-8")
+    assert "navMemory: state.navMemory" in store, "navMemory must be in persist partialize"
+    assert "__last__" in app_tsx, "App must record/restore the last position for cold loads"

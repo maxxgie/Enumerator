@@ -58,6 +58,7 @@ function App() {
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
   const navProgramRef = useRef<number | null>(null)
+  const coldRestoreDoneRef = useRef(false)
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
   // Status bar values come from the dashboard module's live cards.
   useEffect(() => {
@@ -133,8 +134,29 @@ function App() {
       navProgramRef.current = activeProgramId
       return
     }
-    rememberNav(`${activeProgramId}:${mainTabId}`, moduleId, subtabId)
+    rememberNav(`${activeProgramId}:${mainTabId}`, moduleId, subtabId, mainTabId)
+    rememberNav(`${activeProgramId}:__last__`, moduleId, subtabId, mainTabId)
   }, [activeProgramId, mainTabId, moduleId, subtabId, rememberNav])
+
+  // Cold load at the root URL: restore the last position for the active
+  // project instead of landing on the default dashboard. Runs once per
+  // mount; an explicit project choice navigates to /overview/dashboard
+  // directly and is unaffected.
+  useEffect(() => {
+    if (coldRestoreDoneRef.current) return
+    if (!user || activeProgramId == null) return
+    if (location.pathname !== '/') { coldRestoreDoneRef.current = true; return }
+    const last = navMemory[`${activeProgramId}:__last__`]
+    coldRestoreDoneRef.current = true
+    if (!last?.mainTabId) return
+    const tab = navigation.find(n => n.id === last.mainTabId)
+    if (!tab) return
+    const validIds = tab.modules.map(m => m.id)
+    const targetModule = validIds.includes(last.moduleId) ? last.moduleId : validIds[0]
+    if (!targetModule) return
+    const sub = targetModule === last.moduleId ? last.subtabId : undefined
+    navigate(sub ? `/${last.mainTabId}/${targetModule}/${sub}` : `/${last.mainTabId}/${targetModule}`, { replace: true })
+  }, [user, activeProgramId, location.pathname, navMemory, navigate])
 
   // UI-level auth gate: unauthenticated users get the authentication page for
   // the tab/subtab they are trying to reach; authenticated users lacking the

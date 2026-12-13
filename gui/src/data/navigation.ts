@@ -2393,19 +2393,7 @@ export const modules: Module[] = [
     has_charts: false,
     has_graph: false,
     metrics: [],
-    subtabs: [
-      {
-        id: 'list',
-        label: 'Reports',
-        columns: [
-          { key: 'id', label: 'ID' },
-          { key: 'name', label: 'Name' },
-          { key: 'type', label: 'Type' },
-          { key: 'created_at', label: 'Created' },
-          { key: 'status', label: 'Status' }
-        ]
-      }
-    ]
+    subtabs: []
   },
   {
     id: 'workflows',
@@ -2455,19 +2443,7 @@ export const modules: Module[] = [
     has_charts: false,
     has_graph: false,
     metrics: [],
-    subtabs: [
-      {
-        id: 'pool',
-        label: 'Worker Pool',
-        columns: [
-          { key: 'id', label: 'ID' },
-          { key: 'name', label: 'Name' },
-          { key: 'status', label: 'Status' },
-          { key: 'jobs', label: 'Jobs' },
-          { key: 'capacity', label: 'Capacity' }
-        ]
-      }
-    ]
+    subtabs: []
   },
   {
     id: 'schedule',
@@ -2480,20 +2456,7 @@ export const modules: Module[] = [
     has_charts: false,
     has_graph: false,
     metrics: [],
-    subtabs: [
-      {
-        id: 'list',
-        label: 'Schedules',
-        columns: [
-          { key: 'id', label: 'ID' },
-          { key: 'name', label: 'Name' },
-          { key: 'cron', label: 'Cron' },
-          { key: 'task_name', label: 'Task' },
-          { key: 'next_run', label: 'Next Run' },
-          { key: 'enabled', label: 'Enabled' }
-        ]
-      }
-    ]
+    subtabs: []
   },
   {
     id: 'integrations',
@@ -2506,18 +2469,7 @@ export const modules: Module[] = [
     has_charts: false,
     has_graph: false,
     metrics: [],
-    subtabs: [
-      {
-        id: 'list',
-        label: 'Integrations',
-        columns: [
-          { key: 'id', label: 'ID' },
-          { key: 'name', label: 'Name' },
-          { key: 'type', label: 'Type' },
-          { key: 'status', label: 'Status' }
-        ]
-      }
-    ]
+    subtabs: []
   },
   {
     id: 'apikeys',

@@ -7,6 +7,7 @@ export interface User {
 }
 
 export interface NavMemoryEntry {
+  mainTabId?: string
   moduleId: string
   subtabId?: string
 }
@@ -20,7 +21,7 @@ export interface AppState {
   setUser: (user: User | null) => void
   setTheme: (theme: 'light' | 'dark') => void
   setActiveProgram: (id: number | null, name?: string | null) => void
-  rememberNav: (key: string, moduleId: string, subtabId?: string) => void
+  rememberNav: (key: string, moduleId: string, subtabId?: string, mainTabId?: string) => void
   initialize: () => void
 }
 
@@ -39,11 +40,11 @@ export const useAppStore = create<AppState>()(
           activeProgramId: id,
           activeProgramName: name !== undefined ? name : s.activeProgramName
         })),
-      rememberNav: (key, moduleId, subtabId) =>
+      rememberNav: (key, moduleId, subtabId, mainTabId) =>
         set((s) => {
           const prev = s.navMemory[key]
-          if (prev?.moduleId === moduleId && prev?.subtabId === subtabId) return s
-          return { navMemory: { ...s.navMemory, [key]: { moduleId, subtabId } } }
+          if (prev?.moduleId === moduleId && prev?.subtabId === subtabId && prev?.mainTabId === mainTabId) return s
+          return { navMemory: { ...s.navMemory, [key]: { mainTabId, moduleId, subtabId } } }
         }),
       initialize: () => {
         const savedUser = localStorage.getItem('user')

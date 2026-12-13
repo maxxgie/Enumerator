@@ -120,3 +120,19 @@ def test_nav_memory_persisted_including_last_position():
     app_tsx = (GUI_SRC / "App.tsx").read_text(encoding="utf-8")
     assert "navMemory: state.navMemory" in store, "navMemory must be in persist partialize"
     assert "__last__" in app_tsx, "App must record/restore the last position for cold loads"
+
+
+def test_grouped_module_tabs_are_clickable_group_subtabs_and_wrap():
+    tabs = (GUI_SRC / "components" / "ModuleTabs.tsx").read_text(encoding="utf-8")
+    css = (GUI_SRC / "index.css").read_text(encoding="utf-8")
+    assert "grouptab" in tabs, "group captions must render as clickable grouptab buttons"
+    assert "modgroup-tabs" in tabs and "modgroup-row" in tabs
+    assert "activeGroup" in tabs, "active group must derive from the active module"
+    assert tabs.count("onModuleChange(target.id)") == 1, (
+        "clicking a group subtab must land on its first accessible module")
+    assert "modgroup-label" not in tabs, "passive group captions must be gone"
+    row_rule = re.search(r"\.modgroup-row \{[^}]*\}", css)
+    assert row_rule and "flex-wrap: wrap" in row_rule.group(0), (
+        "module rows must wrap so large groups fit the window")
+    tabs_rule = re.search(r"\.modgroup-tabs \{[^}]*\}", css)
+    assert tabs_rule and "flex-wrap: wrap" in tabs_rule.group(0)

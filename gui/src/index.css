@@ -320,6 +320,10 @@ body[data-theme="dark"] ::-webkit-scrollbar-thumb {
   background: var(--chrome-2);
   border-bottom: 1px solid #0F0F0F;
   padding-top: 3px;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  row-gap: 3px;
+  padding-bottom: 3px;
 }
 
 .tabs.modtabs button {
@@ -344,12 +348,50 @@ body[data-theme="dark"] ::-webkit-scrollbar-thumb {
   box-shadow: inset 0 2px 0 var(--burp);
 }
 
-/* Grouped module strip: sections with captions instead of one long bar. */
+/* Grouped module strip: clickable group subtabs over the active group's
+   modules. Only the active group renders, and both rows wrap. */
 .tabs.modtabs.grouped {
-  flex-wrap: wrap;
+  display: block;
+  flex-wrap: nowrap;
   overflow-x: visible;
-  row-gap: 3px;
-  padding-bottom: 3px;
+  padding: 3px 4px;
+}
+
+.tabs.modtabs .modgroup-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  margin-bottom: 3px;
+}
+
+.tabs.modtabs .modgroup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+}
+
+.tabs.modtabs button.grouptab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  color: #9A9A9A;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  padding: 3px 8px;
+}
+
+.tabs.modtabs button.grouptab:hover {
+  background: var(--chrome-4);
+  color: #fff;
+}
+
+.tabs.modtabs button.grouptab.active {
+  background: var(--chrome-3);
+  border-color: #2A2A2A;
+  color: #fff;
+  box-shadow: inset 0 2px 0 var(--burp);
 }
 
 .tabs.modtabs .modgroup {

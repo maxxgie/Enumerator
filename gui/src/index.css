@@ -344,6 +344,47 @@ body[data-theme="dark"] ::-webkit-scrollbar-thumb {
   box-shadow: inset 0 2px 0 var(--burp);
 }
 
+/* Grouped module strip: sections with captions instead of one long bar. */
+.tabs.modtabs.grouped {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  row-gap: 3px;
+  padding-bottom: 3px;
+}
+
+.tabs.modtabs .modgroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 12px;
+}
+
+.tabs.modtabs .modgroup-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: #8F8F8F;
+  padding-right: 5px;
+  white-space: nowrap;
+}
+
+/* Grouped tab rows (Tier-A screens). */
+.tabgroup-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.tabgroup-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: #777777;
+  min-width: 78px;
+}
+
 /* ---------- Workspace ---------- */
 .workspace {
   flex: 1;

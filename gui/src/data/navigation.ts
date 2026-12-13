@@ -23,10 +23,16 @@ export interface Column {
   label: string
 }
 
+export interface NavGroup {
+  label: string
+  modules: string[]
+}
+
 export interface NavItem {
   id: string
   label: string
   modules: Array<{ id: string; label: string }>
+  groups?: NavGroup[]
 }
 
 export const navigation: NavItem[] = [
@@ -79,6 +85,11 @@ export const navigation: NavItem[] = [
       { id: 'screenshots', label: 'Screenshots' },
       { id: 'browser-runs', label: 'Browser Runs' },
       { id: 'http-obs', label: 'HTTP Observations' }
+    ],
+    groups: [
+      { label: 'Surface Mapping', modules: ['attack-surface', 'attack-paths', 'crawler', 'network', 'cloud', 'storage'] },
+      { label: 'APIs & Content', modules: ['api', 'graphql', 'parameters', 'javascript', 'apiexplorer'] },
+      { label: 'Observation', modules: ['screenshots', 'browser-runs', 'http-obs'] }
     ]
   },
   {
@@ -124,6 +135,12 @@ export const navigation: NavItem[] = [
       { id: 'takeover-verify', label: 'Takeover Verify' },
       { id: 'dns-email', label: 'Email Auth Depth' },
       { id: 'auth-deep', label: 'Auth Deep-Dive' }
+    ],
+    groups: [
+      { label: 'Core Checks', modules: ['security', 'active-confirm', 'detection', 'attackpath', 'validate', 'quality', 'claims'] },
+      { label: 'Auth & Access', modules: ['auth', 'authz', 'auth-deep', 'misconfig', 'disclosure', 'headers', 'tls', 'csp', 'cors', 'jwt-attacks', 'hostheader'] },
+      { label: 'Web Exploitation', modules: ['crlf', 'cache-deception', 'graphql-depth', 'idor-scale', 'race', 'smuggling', 'websocket', 'upload-xss', 'openapi-ingest', 'content-discovery', 'cms-pack', 'pii-sweep', 'biz-logic', 'ssrf-depth'] },
+      { label: 'Infrastructure & Takeover', modules: ['takeover', 'takeover-enrich', 'takeover-verify', 'library-cve', 'dns-deep', 'dns-email', 'storage-probe'] }
     ]
   },
   {
@@ -139,6 +156,13 @@ export const navigation: NavItem[] = [
     ]
   },
   {
+    id: 'intelligence',
+    label: 'Intelligence',
+    modules: [
+      { id: 'intelligence', label: 'Intelligence' }
+    ]
+  },
+  {
     id: 'automation',
     label: 'Automation',
     modules: [
@@ -151,6 +175,10 @@ export const navigation: NavItem[] = [
       { id: 'runstore', label: 'Run Store' },
       { id: 'catalog', label: 'Module Catalog' },
       { id: 'reference', label: 'CLI Reference' }
+    ],
+    groups: [
+      { label: 'Execution', modules: ['workflows', 'tasks', 'schedule', 'workers', 'jobs'] },
+      { label: 'Operator Library', modules: ['console', 'runstore', 'catalog', 'reference'] }
     ]
   },
   {
@@ -169,13 +197,11 @@ export const navigation: NavItem[] = [
       { id: 'audit', label: 'Audit Log' },
       { id: 'health', label: 'System Health' },
       { id: 'providers', label: 'Providers' }
-    ]
-  },
-  {
-    id: 'intelligence',
-    label: 'Intelligence',
-    modules: [
-      { id: 'intelligence', label: 'Intelligence' }
+    ],
+    groups: [
+      { label: 'Administration', modules: ['integrations', 'apikeys', 'users', 'account'] },
+      { label: 'Configuration', modules: ['settings', 'tools', 'updater', 'backup'] },
+      { label: 'Monitoring', modules: ['audit', 'health', 'providers', 'evidence'] }
     ]
   }
 ]

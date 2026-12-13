@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getModule } from '../data/navigation'
 import type { Column, Subtab } from '../data/navigation'
-import { ModuleTabs } from './ModuleTabs'
 import { SubTabs } from './SubTabs'
 import { Metrics } from './Metrics'
 import { DataTable } from './DataTable'
@@ -73,6 +72,25 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     setActiveSubtab(wanted)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta, moduleId])
+  // The component instance is reused across modules: reset the sub-tab on
+  // module change, then follow URL changes (back/forward, deep links,
+  // restored navigation memory) so the bar and panel never desync.
+  useEffect(() => {
+    const navSubs = module?.subtabs || []
+    setActiveSubtab(subtabId && navSubs.some((s) => s.id === subtabId) ? subtabId : navSubs[0]?.id || '')
+    // Never render the previous module's backend meta/subtabs under a new
+    // module: fall back to this module's navigation subtabs until its own
+    // meta arrives.
+    setMeta(null)
+    setRows([])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleId])
+  useEffect(() => {
+    if (subtabId && subtabId !== activeSubtab && subtabs.some((s) => s.id === subtabId)) {
+      setActiveSubtab(subtabId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subtabId, moduleId])
   const loadData = async (id: string) => {
     if (!id) return
     setLoading(true)
@@ -129,10 +147,6 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     setSelected(null)
     setActiveSubtab(id)
     navigate(`/${mainTabId}/${moduleId}/${id}`)
-  }
-  const selectModule = (id: string) => {
-    setSelected(null)
-    navigate(`/${mainTabId}/${id}`)
   }
   const runLabel: string | null = meta?.start?.label || module.primary_action || null
   const canRun = Boolean(meta?.start) || (meta === null && Boolean(module.primary_action))
@@ -231,7 +245,6 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       {subtabs.length > 0 && (
         <SubTabs subtabs={subtabs} activeId={activeSubtab} onChange={selectSubtab} moduleId={moduleId} />
       )}
-      <ModuleTabs mainTabId={mainTabId} activeModule={moduleId} onModuleChange={selectModule} />
       {cards.length > 0 && <Metrics metrics={cards} />}
       {moduleId === 'target' && activeSubtab === 'scope' && <ScopeEditor onRefresh={() => loadData(activeSubtab)} />}
       {loadError && (

@@ -6,14 +6,21 @@ export interface User {
   role: string
 }
 
+export interface NavMemoryEntry {
+  moduleId: string
+  subtabId?: string
+}
+
 export interface AppState {
   user: User | null
   theme: 'light' | 'dark'
   activeProgramId: number | null
   activeProgramName: string | null
+  navMemory: Record<string, NavMemoryEntry>
   setUser: (user: User | null) => void
   setTheme: (theme: 'light' | 'dark') => void
   setActiveProgram: (id: number | null, name?: string | null) => void
+  rememberNav: (key: string, moduleId: string, subtabId?: string) => void
   initialize: () => void
 }
 
@@ -24,6 +31,7 @@ export const useAppStore = create<AppState>()(
       theme: 'light',
       activeProgramId: null,
       activeProgramName: null,
+      navMemory: {},
       setUser: (user) => set({ user }),
       setTheme: (theme) => set({ theme }),
       setActiveProgram: (id, name) =>
@@ -31,6 +39,12 @@ export const useAppStore = create<AppState>()(
           activeProgramId: id,
           activeProgramName: name !== undefined ? name : s.activeProgramName
         })),
+      rememberNav: (key, moduleId, subtabId) =>
+        set((s) => {
+          const prev = s.navMemory[key]
+          if (prev?.moduleId === moduleId && prev?.subtabId === subtabId) return s
+          return { navMemory: { ...s.navMemory, [key]: { moduleId, subtabId } } }
+        }),
       initialize: () => {
         const savedUser = localStorage.getItem('user')
         if (savedUser) {
@@ -48,7 +62,8 @@ export const useAppStore = create<AppState>()(
         theme: state.theme,
         user: state.user,
         activeProgramId: state.activeProgramId,
-        activeProgramName: state.activeProgramName
+        activeProgramName: state.activeProgramName,
+        navMemory: state.navMemory
       })
     }
   )

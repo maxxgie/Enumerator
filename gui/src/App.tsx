@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { navigation, modules } from './data/navigation'
+import { navigation, modules, getModule } from './data/navigation'
 import { TitleBar } from './components/TitleBar'
 import { MenuBar } from './components/MenuBar'
 import { Toolbar } from './components/Toolbar'
@@ -8,6 +8,8 @@ import { Rail } from './components/Rail'
 import { LogDock } from './components/LogDock'
 import { StatusBar } from './components/StatusBar'
 import { ModuleScreen } from './components/ModuleScreen'
+import { ModuleTabs } from './components/ModuleTabs'
+import { SubTabs } from './components/SubTabs'
 import SettingsScreen from './components/SettingsScreen'
 import { ReportsScreen } from './components/ReportsScreen'
 import { TasksScreen } from './components/TasksScreen'
@@ -45,7 +47,7 @@ import { useApi } from './hooks/useApi'
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 
 function App() {
-  const { user, theme, setTheme, setUser, activeProgramId, activeProgramName, setActiveProgram } = useAppStore()
+  const { user, theme, setTheme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
   const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, me, logout } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
@@ -55,6 +57,7 @@ function App() {
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
+  const navProgramRef = useRef<number | null>(null)
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
   // Status bar values come from the dashboard module's live cards.
   useEffect(() => {
@@ -119,6 +122,19 @@ function App() {
 
   const mainTab = navigation.find(n => n.id === mainTabId)
   const module = moduleMap.get(moduleId)
+
+  // Remember where the operator was in each section (scoped per project) so
+  // leaving and returning to a top-level tab restores module and subtab.
+  // Recorded on navigation only: merely switching projects must not copy the
+  // previous project's position into the new project's memory.
+  useEffect(() => {
+    if (activeProgramId == null) return
+    if (navProgramRef.current !== activeProgramId) {
+      navProgramRef.current = activeProgramId
+      return
+    }
+    rememberNav(`${activeProgramId}:${mainTabId}`, moduleId, subtabId)
+  }, [activeProgramId, mainTabId, moduleId, subtabId, rememberNav])
 
   // UI-level auth gate: unauthenticated users get the authentication page for
   // the tab/subtab they are trying to reach; authenticated users lacking the
@@ -193,6 +209,19 @@ function App() {
           scopeCount={scopeCount}
         />
         <main className="content" role="main">
+          <ModuleTabs
+            mainTabId={mainTabId}
+            activeModule={moduleId}
+            onModuleChange={(id) => navigate(`/${mainTabId}/${id}`)}
+          />
+          {moduleId === 'tools' && (
+            <SubTabs
+              subtabs={getModule('tools')?.subtabs || []}
+              activeId={subtabId || 'proxy'}
+              onChange={(id) => navigate(`/system/tools/${id}`)}
+              moduleId="tools"
+            />
+          )}
           {moduleId === 'settings' ? (
             <SettingsScreen subtabId={subtabId} />
           ) : moduleId === 'pipeline' ? (
@@ -320,8 +349,15 @@ function App() {
   }
 
   function handleMainTabChange(tabId: string) {
-    const firstModule = navigation.find(n => n.id === tabId)?.modules[0]?.id || 'dashboard'
-    navigate(`/${tabId}/${firstModule}`)
+    const tab = navigation.find(n => n.id === tabId)
+    const validIds = tab?.modules.map((m) => m.id) || []
+    const mem = navMemory[`${activeProgramId ?? 0}:${tabId}`]
+    const targetModule = mem && validIds.includes(mem.moduleId) ? mem.moduleId : validIds[0] || 'dashboard'
+    if (mem && targetModule === mem.moduleId && mem.subtabId) {
+      navigate(`/${tabId}/${targetModule}/${mem.subtabId}`)
+    } else {
+      navigate(`/${tabId}/${targetModule}`)
+    }
   }
 
   function handleQuickLink(link: string) {

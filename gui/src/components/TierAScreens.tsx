@@ -73,12 +73,28 @@ function ResultView({ data, loading, keys = [] }: { data: any; loading: boolean;
   )
 }
 
-function TabRow({ tabs, active, onPick }: { tabs: Array<{ id: string; label: string }>; active: string; onPick: (id: string) => void }) {
+function TabRow({ tabs, active, onPick, groups }: { tabs: Array<{ id: string; label: string }>; active: string; onPick: (id: string) => void; groups?: Array<{ label: string; ids: string[] }> }) {
+  const btn = (t: { id: string; label: string }) => (
+    <button key={t.id} className={t.id === active ? 'primary' : 'ghost'} onClick={() => onPick(t.id)}>{t.label}</button>
+  )
+  if (groups?.length) {
+    return (
+      <div style={{ marginBottom: 10 }}>
+        {groups.map((g) => (
+          <div className="tabgroup-row" key={g.label}>
+            <span className="tabgroup-label">{g.label}</span>
+            {g.ids.flatMap((id) => {
+              const t = tabs.find((x) => x.id === id)
+              return t ? [t] : []
+            }).map(btn)}
+          </div>
+        ))}
+      </div>
+    )
+  }
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-      {tabs.map((t) => (
-        <button key={t.id} className={t.id === active ? 'primary' : 'ghost'} onClick={() => onPick(t.id)}>{t.label}</button>
-      ))}
+      {tabs.map(btn)}
     </div>
   )
 }
@@ -108,6 +124,13 @@ const INTEL_TABS: Array<{ id: string; label: string; path: string; keys: string[
   { id: 'evidence', label: 'Evidence', path: '/intelligence/evidence', keys: ['evidence'] },
   { id: 'graph', label: 'Graph', path: '/intelligence/graph', keys: [] },
   { id: 'report', label: 'Report', path: '/intelligence/report', keys: [] },
+]
+
+const INTEL_GROUPS: Array<{ label: string; ids: string[] }> = [
+  { label: 'Overview', ids: ['summary', 'understand', 'ask'] },
+  { label: 'Analysis', ids: ['hypotheses', 'priorities', 'entities', 'correlations', 'reasoning'] },
+  { label: 'Records', ids: ['notes', 'pipelines', 'events', 'snapshots', 'scores', 'records', 'evidence'] },
+  { label: 'Output', ids: ['graph', 'report'] },
 ]
 
 export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: string; refreshKey?: number }) {
@@ -152,6 +175,11 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
 
   useEffect(() => { load() }, [load, refreshKey])
 
+  // Follow URL changes (back/forward, restored navigation memory).
+  useEffect(() => {
+    if (subtabId && INTEL_TABS.some((t) => t.id === subtabId)) setTab(subtabId)
+  }, [subtabId])
+
   const pick = (id: string) => { setTab(id); setData(null); navigate(`/intelligence/intelligence/${id}`) }
 
   const act = async (label: string, fn: () => Promise<any>, reload = true) => {
@@ -178,7 +206,7 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
     <div>
       <PageHeader title="Intelligence" description="Program understanding, scoring, correlations, reasoning and research notes — computed by the same engine the CLI uses."
         meta={<div>Program: {pid ?? '—'}</div>} />
-      <TabRow tabs={INTEL_TABS} active={tab} onPick={pick} />
+      <TabRow tabs={INTEL_TABS} active={tab} onPick={pick} groups={INTEL_GROUPS} />
 
       {tab === 'ask' && (
         <Panel title="Ask a research question">
@@ -574,6 +602,11 @@ export function AuthDeepScreen({ subtabId, refreshKey = 0 }: { subtabId?: string
   }, [pid, tab, platformCall])
 
   useEffect(() => { load() }, [load, refreshKey])
+
+  // Follow URL changes (back/forward, restored navigation memory).
+  useEffect(() => {
+    if (subtabId && AUTH_TABS.some((t) => t.id === subtabId)) setTab(subtabId)
+  }, [subtabId])
 
   const pick = (id: string) => { setTab(id); setData(null); setResult(null); navigate(`/security/auth-deep/${id}`) }
 

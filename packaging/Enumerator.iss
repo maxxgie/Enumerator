@@ -13,7 +13,7 @@
   #define SourceDir "..\release\app"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.1"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\release"
@@ -48,7 +48,8 @@ RestartApplications=no
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "config\config.yaml"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "config\config.yaml,Updater.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\Updater.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace
 Source: "{#SourceDir}\config\config.yaml"; DestDir: "{app}\config"; Flags: onlyifdoesntexist
 
 [Dirs]

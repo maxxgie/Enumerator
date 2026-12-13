@@ -8,12 +8,22 @@ handling and clean shutdown — without any network use.
 
 from __future__ import annotations
 
+import io
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
-from scanner.cli.console import ConsoleSession, completions, run_console
+from scanner.cli.console import (
+    ANSI_GREEN,
+    ANSI_RESET,
+    ConsoleSession,
+    GreenTextWriter,
+    color_enabled_for,
+    completions,
+    run_console,
+)
 from scanner.core.config import load_config
 from scanner.core.db import Database
 from scanner.version import VERSION
@@ -255,3 +265,60 @@ class TestCompletions:
     def test_flag_completion(self):
         flags = completions("--d", ["db", "stats"])
         assert "--db" in flags
+
+
+class _FakeTty(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class TestGreenOutput:
+    def test_writer_colors_each_line(self):
+        raw = io.StringIO()
+        writer = GreenTextWriter(raw)
+        writer.write("hello\n")
+        writer.write("wor")
+        writer.write("ld\nbye")
+        assert raw.getvalue() == (
+            f"{ANSI_GREEN}hello{ANSI_RESET}\n"
+            f"{ANSI_GREEN}world{ANSI_RESET}\n"
+            f"{ANSI_GREEN}bye"
+        )
+
+    def test_writer_reset_terminates_dangling_color(self):
+        raw = io.StringIO()
+        writer = GreenTextWriter(raw)
+        writer.write("partial")
+        writer.reset()
+        writer.reset()  # idempotent at line start
+        assert raw.getvalue() == f"{ANSI_GREEN}partial{ANSI_RESET}"
+
+    def test_color_enabled_precedence(self):
+        tty, pipe = _FakeTty(), io.StringIO()
+        assert color_enabled_for(tty, {}) is True
+        assert color_enabled_for(pipe, {}) is False
+        assert color_enabled_for(pipe, {"ENUMERATOR_COLOR": "always"}) is True
+        assert color_enabled_for(tty, {"ENUMERATOR_COLOR": "never"}) is False
+        assert color_enabled_for(pipe, {"FORCE_COLOR": "1"}) is True
+
+    def test_run_console_greens_tty_and_restores_stdout(self, tmp_path, monkeypatch):
+        fake = _FakeTty()
+        monkeypatch.setattr(sys, "stdout", fake)
+        monkeypatch.setenv("ENUMERATOR_COLOR", "always")
+        cfg_path = tmp_path / "cfg.yaml"
+        shutil.copy("scanner/config.yaml", cfg_path)
+        lines = iter(["status", "exit"])
+
+        def _input(prompt=""):
+            fake.write(prompt)
+            return next(lines)
+
+        run_console(cfg_path, str(tmp_path / "green.db"),
+                    input_func=_input,
+                    history_file=tmp_path / "history.txt")
+        text = fake.getvalue()
+        assert ANSI_GREEN in text
+        assert "Enumerator > " in text
+        assert "console session" in text
+        assert text.rstrip().endswith(ANSI_RESET) or ANSI_RESET in text
+        assert sys.stdout is fake  # writer unwrapped after the session

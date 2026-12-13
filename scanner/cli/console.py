@@ -77,9 +77,96 @@ every other line runs the real CLI with this session's --db/--config
   findings list
   tasks enqueue --name nightly --queue default
   check-update
-type 'reference' for the full command list, or '<command> --help'."""
+type 'reference' for the full command list, or '<command> --help'.
+output is green in interactive terminals (ENUMERATOR_COLOR=never disables,
+ENUMERATOR_COLOR=always forces; piped output is never colored)."""
 
 PROMPT = "Enumerator > "
+
+ANSI_GREEN = "\x1b[32m"
+ANSI_RESET = "\x1b[0m"
+
+
+def color_enabled_for(stream, env=None) -> bool:
+    """Whether interactive console output should be colored green.
+
+    ``ENUMERATOR_COLOR`` wins when set (``always``/``never`` and friends),
+    then ``FORCE_COLOR``, then the stream's own ``isatty()`` — so piped
+    or captured output stays plain unless explicitly forced.
+    """
+    env = os.environ if env is None else env
+    override = str(env.get("ENUMERATOR_COLOR", "")).strip().lower()
+    if override in ("always", "1", "true", "yes", "force"):
+        return True
+    if override in ("never", "0", "false", "no"):
+        return False
+    if env.get("FORCE_COLOR"):
+        return True
+    isatty = getattr(stream, "isatty", None)
+    try:
+        return bool(isatty()) if callable(isatty) else False
+    except Exception:
+        return False
+
+
+class GreenTextWriter:
+    """Wrap a text stream so every emitted line is green.
+
+    Inserts the green SGR code at each line start and a reset before
+    every newline; partial-line writes keep the color active across
+    calls.  ``reset()`` terminates a dangling color at session end.
+    All other attributes (``encoding``, ``buffer``, ...) delegate to
+    the wrapped stream.
+    """
+
+    def __init__(self, stream) -> None:
+        self._stream = stream
+        self._line_start = True
+
+    def write(self, text) -> int:
+        if isinstance(text, bytes):
+            return self._stream.write(text)
+        if not text:
+            return 0
+        chunks: list[str] = []
+        if self._line_start:
+            chunks.append(ANSI_GREEN)
+            self._line_start = False
+        body = text.replace("\n", ANSI_RESET + "\n" + ANSI_GREEN)
+        if body.endswith(ANSI_GREEN):
+            # Text ended at a newline: the reset is already emitted and
+            # no green should dangle into the next write.
+            body = body[: -len(ANSI_GREEN)]
+            self._line_start = True
+        chunks.append(body)
+        self._stream.write("".join(chunks))
+        return len(text)
+
+    def writelines(self, lines) -> None:
+        for line in lines:
+            self.write(line)
+
+    def flush(self) -> None:
+        flush = getattr(self._stream, "flush", None)
+        if callable(flush):
+            flush()
+
+    def isatty(self) -> bool:
+        isatty = getattr(self._stream, "isatty", None)
+        try:
+            return bool(isatty()) if callable(isatty) else False
+        except Exception:
+            return False
+
+    def reset(self) -> None:
+        """Terminate any dangling green so the terminal returns to normal."""
+        if not self._line_start:
+            self._stream.write(ANSI_RESET)
+            self._line_start = True
+            self.flush()
+
+    def __getattr__(self, name: str):
+        return getattr(self._stream, name)
 
 
 def _root_cli() -> click.Group:
@@ -449,14 +536,28 @@ def run_console(config_path: str | Path | None = None, db_path: str | None = Non
         user_id=user_id,
         history_file=history_file or (user_log_dir() / "console_history.txt"),
     )
-    session.loop(input_func=input_func, output_func=output_func)
+    stream = sys.stdout
+    if color_enabled_for(stream):
+        writer = GreenTextWriter(stream)
+        sys.stdout = writer
+        try:
+            session.loop(input_func=input_func, output_func=output_func)
+        finally:
+            sys.stdout = stream
+            writer.reset()
+    else:
+        session.loop(input_func=input_func, output_func=output_func)
     return session
 
 
 __all__ = [
+    "ANSI_GREEN",
+    "ANSI_RESET",
     "BUILTINS",
     "HELP",
     "ConsoleSession",
+    "GreenTextWriter",
+    "color_enabled_for",
     "completions",
     "run_console",
 ]

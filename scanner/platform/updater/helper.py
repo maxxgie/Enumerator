@@ -3,10 +3,11 @@
 This tiny program is built as a separate frozen executable so the
 running application can exit while the install is replaced:
 
-1. wait for the parent application PID to exit;
-2. run the downloaded installer silently (or restore a backup);
-3. record the outcome in a JSON state file;
-4. optionally relaunch the application.
+1. relocate itself out of the install tree (see ``_maybe_relocate``);
+2. wait for the parent application PID to exit;
+3. run the downloaded installer silently (or restore a backup);
+4. record the outcome in a JSON state file;
+5. optionally relaunch the application.
 
 It deliberately imports as little as possible and never touches the
 database or network.
@@ -18,13 +19,61 @@ import argparse
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 _STILL_ACTIVE = 259
+
+_RELOCATED_ENV = "ENUMERATOR_UPDATER_RELOCATED"
+
+
+def _maybe_relocate() -> bool:
+    """Re-exec a copy of this helper outside the install tree.
+
+    The frozen helper lives inside the tree the installer replaces;
+    a running executable locks its own image, so Restart Manager
+    would otherwise try to shut down this very process (deadlock:
+    it is the installer's parent) and abort with exit code 5.
+    Copying the binary to a temp path and re-running from there
+    removes the lock.  Returns True when the parent should exit
+    and let the relocated copy continue.
+    """
+    if os.environ.get(_RELOCATED_ENV) == "1":
+        return False
+    if not getattr(sys, "frozen", False):
+        return False
+    src = Path(sys.executable)
+    if not src.is_file():
+        return False
+    # PyInstaller onedir binaries load their payload from an
+    # ``_internal`` directory beside the exe, so relocate the whole
+    # runtime layout, not just the executable stub.
+    dest_dir = Path(tempfile.gettempdir()) / f"EnumeratorUpdater-{os.getpid()}"
+    dest = dest_dir / src.name
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        internal = src.parent / "_internal"
+        if internal.is_dir():
+            # A real copy, not a junction/symlink: the relocated
+            # helper loads its DLLs from beside its own exe, and a
+            # link back into the install tree would keep those exact
+            # files locked for the installer (verified: exit code 5).
+            shutil.copytree(internal, dest_dir / "_internal", dirs_exist_ok=True)
+    except OSError:
+        return False
+    env = dict(os.environ)
+    env[_RELOCATED_ENV] = "1"
+    try:
+        subprocess.Popen([str(dest), *sys.argv[1:]], env=env, close_fds=True)
+    except OSError:
+        return False
+    return True
 
 
 def _utcnow() -> str:
@@ -84,7 +133,8 @@ def _log(log_file: Path | None, message: str) -> None:
             pass
 
 
-def _installer_command(installer: Path, log_file: Path | None) -> list[str]:
+def _installer_command(installer: Path, log_file: Path | None,
+                       install_dir: str | Path | None = None) -> list[str]:
     suffix = installer.suffix.lower()
     if suffix == ".msi":
         cmd = ["msiexec", "/i", str(installer), "/qn", "/norestart"]
@@ -92,6 +142,9 @@ def _installer_command(installer: Path, log_file: Path | None) -> list[str]:
             cmd += ["/l*v", str(log_file)]
         return cmd
     cmd = [str(installer), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+    if install_dir:
+        # Install into the tree that was backed up, not the default dir.
+        cmd += [f"/DIR={install_dir}"]
     if log_file:
         cmd += [f"/LOG={log_file}"]
     return cmd
@@ -112,7 +165,7 @@ def run_install(args) -> int:
         _write_state(state_file, {"status": "failed", "reason": "installer missing",
                                   "installer": str(installer), "finished_at": _utcnow()})
         return 2
-    cmd = _installer_command(installer, log_file)
+    cmd = _installer_command(installer, log_file, args.install_dir or None)
     _log(log_file, f"running installer: {' '.join(cmd)}")
     try:
         result = subprocess.run(cmd, timeout=args.install_timeout, check=False)
@@ -176,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log-file", default="")
     parser.add_argument("--state-file", default="")
     args = parser.parse_args(argv)
+    if _maybe_relocate():
+        return 0
     if args.rollback:
         if not args.backup:
             parser.error("--backup is required for --rollback")

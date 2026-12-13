@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 0, 0, 0),
-    prodvers=(1, 0, 0, 0),
+    filevers=(1, 0, 1, 0),
+    prodvers=(1, 0, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -16,12 +16,12 @@ VSVersionInfo(
           '040904B0',
           [StringStruct('CompanyName', 'Enumerator'),
            StringStruct('FileDescription', 'Enumerator subdomain takeover scanner'),
-           StringStruct('FileVersion', '1.0.0'),
+           StringStruct('FileVersion', '1.0.1'),
            StringStruct('InternalName', 'Enumerator'),
            StringStruct('LegalCopyright', 'Proprietary'),
            StringStruct('OriginalFilename', 'Enumerator.exe'),
            StringStruct('ProductName', 'Enumerator'),
-           StringStruct('ProductVersion', '1.0.0')])
+           StringStruct('ProductVersion', '1.0.1')])
       ]
     ),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

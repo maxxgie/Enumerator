@@ -542,6 +542,57 @@ class TestInstallerHelpers:
         with pytest.raises(UpdateError):
             installer_mod.installer_command("payload.zip")
 
+    def test_helper_installer_command_targets_install_dir(self):
+        from pathlib import Path as _P
+
+        from scanner.platform.updater.helper import _installer_command
+
+        cmd = _installer_command(_P("setup.exe"), _P("u.log"), _P("some/dir"))
+        assert cmd[1:4] == ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        assert f"/DIR={_P('some/dir')}" in cmd
+        assert "/LOG=u.log" in cmd
+        plain = _installer_command(_P("setup.exe"), None)
+        assert not any(a.startswith("/DIR=") for a in plain)
+
+    def test_helper_relocates_frozen_self_to_temp(self, tmp_path, monkeypatch):
+        import sys as _sys
+
+        import scanner.platform.updater.helper as helper_mod
+
+        src = tmp_path / "Updater.exe"
+        src.write_bytes(b"fake-helper")
+        internal = tmp_path / "_internal"
+        internal.mkdir()
+        (internal / "payload.txt").write_text("payload", encoding="utf-8")
+        temproot = tmp_path / "temproot"
+        temproot.mkdir()
+        launched = {}
+
+        class _Proc:
+            pid = 4242
+
+        monkeypatch.setattr(_sys, "executable", str(src))
+        monkeypatch.setattr(_sys, "frozen", True, raising=False)
+        monkeypatch.setattr(_sys, "argv", ["Updater.exe", "--installer", "x.exe"])
+        monkeypatch.setattr(helper_mod.tempfile, "gettempdir", lambda: str(temproot))
+        monkeypatch.setattr(helper_mod.subprocess, "Popen",
+                            lambda cmd, **kw: launched.update(cmd=cmd, env=kw["env"]) or _Proc())
+        monkeypatch.delenv("ENUMERATOR_UPDATER_RELOCATED", raising=False)
+        assert helper_mod._maybe_relocate() is True
+        assert launched["cmd"][1:] == ["--installer", "x.exe"]
+        assert launched["env"]["ENUMERATOR_UPDATER_RELOCATED"] == "1"
+        copy_path = Path(launched["cmd"][0])
+        assert copy_path.is_file()  # the temp copy exists
+        assert copy_path.parent.parent == temproot  # outside the install tree
+        assert copy_path.parent.name.startswith("EnumeratorUpdater-")
+        # Onedir payload is copied beside the relocated exe (a link
+        # back into the install tree would keep its files locked).
+        payload = copy_path.parent / "_internal" / "payload.txt"
+        assert payload.is_file()
+        assert payload.read_text(encoding="utf-8") == "payload"
+        monkeypatch.setenv("ENUMERATOR_UPDATER_RELOCATED", "1")
+        assert helper_mod._maybe_relocate() is False  # no relocation loop
+
     def test_backup_excludes_user_state_and_restore(self, tmp_path):
         install = tmp_path / "install"
         (install / "bin").mkdir(parents=True)

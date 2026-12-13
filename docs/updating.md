@@ -57,11 +57,11 @@ Releases publish `manifest.json` next to the artifacts:
 ```json
 {
   "product": "Enumerator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "channel": "stable",
   "released_at": "2026-01-01T00:00:00+00:00",
   "artifacts": [
-    {"name": "Enumerator-Setup-1.0.0.exe", "kind": "installer",
+    {"name": "Enumerator-Setup-1.0.1.exe", "kind": "installer",
      "sha256": "<64 hex>", "size": 123456}
   ]
 }
@@ -76,7 +76,7 @@ when a trusted public key is present.
 Generate a manifest (+ optional signature) from built artifacts:
 
 ```powershell
-python packaging\make_manifest.py --version 1.0.0 --channel stable `
+python packaging\make_manifest.py --version 1.0.1 --channel stable `
     --output-dir release --sign-key release-private.pem
 ```
 

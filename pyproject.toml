@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "takeover-scanner"
 # Keep in sync with scanner/version.py VERSION (enforced by tests).
-version = "1.0.0"
+version = "1.0.1"
 description = "Self-hosted subdomain takeover scanner for authorized bug-bounty programs"
 readme = "docs/FEATURES.md"
 requires-python = ">=3.11"

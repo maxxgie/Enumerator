@@ -9,7 +9,7 @@ settings:
   resume: true
   passive_only: false
   verify_ssl: true
-  user_agent: enumerator/1.0.0
+  user_agent: enumerator/1.0.1
   wordlist_file: scanner/wordlist.txt
   report_dir: reports
   audit_log: reports/audit.jsonl

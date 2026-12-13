@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 
 PRODUCT_NAME = "Enumerator"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 # Default HTTP user agent for outbound scanner requests.
 USER_AGENT = f"enumerator/{VERSION}"

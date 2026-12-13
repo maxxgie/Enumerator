@@ -72,7 +72,7 @@ export const navigation: NavItem[] = [
     label: 'Attack Surface',
     modules: [
       { id: 'attack-surface', label: 'Attack Surface' },
-      { id: 'attack-paths', label: 'Attack Paths' },
+      { id: 'attack-paths', label: 'Attack Path Records' },
       { id: 'crawler', label: 'Web Crawler' },
       { id: 'api', label: 'APIs' },
       { id: 'graphql', label: 'GraphQL' },
@@ -188,7 +188,6 @@ export const navigation: NavItem[] = [
       { id: 'integrations', label: 'Integrations' },
       { id: 'apikeys', label: 'API Keys' },
       { id: 'users', label: 'Users' },
-      { id: 'evidence', label: 'Evidence' },
       { id: 'settings', label: 'Settings' },
       { id: 'account', label: 'Account & Security' },
       { id: 'updater', label: 'Updater' },
@@ -201,7 +200,7 @@ export const navigation: NavItem[] = [
     groups: [
       { label: 'Administration', modules: ['integrations', 'apikeys', 'users', 'account'] },
       { label: 'Configuration', modules: ['settings', 'tools', 'updater', 'backup'] },
-      { label: 'Monitoring', modules: ['audit', 'health', 'providers', 'evidence'] }
+      { label: 'Monitoring', modules: ['audit', 'health', 'providers'] }
     ]
   }
 ]
@@ -640,7 +639,7 @@ export const modules: Module[] = [
   {
     id: 'attack-paths',
     route: 'attack-paths.html',
-    label: 'Attack Paths',
+    label: 'Attack Path Records',
     nav: 'surface',
     nav_label: 'Attack Surface',
     description: 'Chained vulnerability paths and lateral movement.',
@@ -2571,19 +2570,6 @@ export const modules: Module[] = [
     primary_action: null,
     has_charts: false,
     has_graph: true,
-    metrics: [],
-    subtabs: []
-  },
-  {
-    id: 'evidence',
-    route: 'evidence.html',
-    label: 'Evidence',
-    nav: 'system',
-    nav_label: 'System',
-    description: 'Stored evidence integrity and provenance.',
-    primary_action: null,
-    has_charts: false,
-    has_graph: false,
     metrics: [],
     subtabs: []
   },

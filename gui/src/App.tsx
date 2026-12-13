@@ -127,16 +127,21 @@ function App() {
   // Remember where the operator was in each section (scoped per project) so
   // leaving and returning to a top-level tab restores module and subtab.
   // Recorded on navigation only: merely switching projects must not copy the
-  // previous project's position into the new project's memory.
+  // previous project's position into the new project's memory. The first
+  // position of a mount (cold load on a deep link) has no previous project
+  // in this session, so it is recorded as-is; the transient root URL is
+  // never recorded (the cold-load restore below owns it).
   useEffect(() => {
     if (activeProgramId == null) return
+    if (location.pathname === '/') return
     if (navProgramRef.current !== activeProgramId) {
+      const firstPositionThisMount = navProgramRef.current === null
       navProgramRef.current = activeProgramId
-      return
+      if (!firstPositionThisMount) return
     }
     rememberNav(`${activeProgramId}:${mainTabId}`, moduleId, subtabId, mainTabId)
     rememberNav(`${activeProgramId}:__last__`, moduleId, subtabId, mainTabId)
-  }, [activeProgramId, mainTabId, moduleId, subtabId, rememberNav])
+  }, [activeProgramId, location.pathname, mainTabId, moduleId, subtabId, rememberNav])
 
   // Cold load at the root URL: restore the last position for the active
   // project instead of landing on the default dashboard. Runs once per

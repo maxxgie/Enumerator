@@ -86,12 +86,18 @@ def test_every_nav_module_has_a_definition():
     for _, block in _tab_blocks(nav_text):
         nav_modules.update(re.findall(r"\{ id: '([^']+)'", block))
     def_ids = [mid for mid, _ in _module_def_blocks(modules_text)]
-    # 'evidence' is intentionally defined twice (Findings + System alias);
-    # every other id must be unique, and every nav id must resolve.
-    dupes = {mid for mid in def_ids if def_ids.count(mid) > 1} - {"evidence"}
-    assert not dupes, f"duplicate module definitions: {sorted(dupes)}"
+    assert len(def_ids) == len(set(def_ids)), "duplicate module definitions"
     missing = nav_modules - set(def_ids)
     assert not missing, f"nav modules without definitions: {sorted(missing)}"
+
+
+def test_no_duplicate_nav_ids_or_labels_across_tabs():
+    nav_text, _ = _navigation_text()
+    pairs = re.findall(r"\{ id: '([^']+)', label: '([^']+)' \}", nav_text)
+    ids = [mid for mid, _ in pairs]
+    labels = [label for _, label in pairs]
+    assert len(ids) == len(set(ids)), "a module id appears in more than one tab"
+    assert len(labels) == len(set(labels)), "two nav entries share one label"
 
 
 def test_dedicated_modules_have_no_dead_subtabs():

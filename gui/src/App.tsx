@@ -28,6 +28,11 @@ import { LoginDialog } from './components/LoginDialog'
 import { AccessDenied } from './components/AccessDenied'
 import { canAccess, requiredPermission } from './auth/permissions'
 import { PipelineScreen } from './components/PipelineScreen'
+import { UpdaterScreen, BackupScreen, ScreenshotsScreen } from './components/SystemOps'
+import { CatalogScreen, ReferenceScreen, ConsoleScreen, RunStoreScreen } from './components/CatalogScreens'
+import { AccountScreen } from './components/AccountScreen'
+import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
+import { ApiExplorerScreen, JobInspectorScreen, DedupeScreen } from './components/ExploreScreens'
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { Notifications, Toasts } from './components/Notifications'
@@ -145,7 +150,11 @@ function App() {
     )
   }
 
-  if (showProjectSelect || activeProgramId == null) {
+  // Global screens do not need an active program; self-service account and
+  // operator tools must stay reachable before/without project selection.
+  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'apiexplorer'].includes(moduleId)
+
+  if ((showProjectSelect || activeProgramId == null) && !programFree) {
     return (
       <ProjectSelect
         currentProgramId={activeProgramId}
@@ -217,6 +226,32 @@ function App() {
             <AttackPathScreen refreshKey={refreshKey} />
           ) : moduleId === 'evidence' ? (
             <EvidenceScreen refreshKey={refreshKey} />
+          ) : moduleId === 'updater' ? (
+            <UpdaterScreen />
+          ) : moduleId === 'backup' ? (
+            <BackupScreen refreshKey={refreshKey} />
+          ) : moduleId === 'screenshots' ? (
+            <ScreenshotsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'catalog' ? (
+            <CatalogScreen refreshKey={refreshKey} />
+          ) : moduleId === 'reference' ? (
+            <ReferenceScreen />
+          ) : moduleId === 'console' ? (
+            <ConsoleScreen />
+          ) : moduleId === 'runstore' ? (
+            <RunStoreScreen refreshKey={refreshKey} />
+          ) : moduleId === 'account' ? (
+            <AccountScreen refreshKey={refreshKey} />
+          ) : moduleId === 'tools' ? (
+            <ToolsScreen subtabId={subtabId} />
+          ) : moduleId === 'scope-tester' ? (
+            <ScopeTesterScreen />
+          ) : moduleId === 'apiexplorer' ? (
+            <ApiExplorerScreen refreshKey={refreshKey} />
+          ) : moduleId === 'jobs' ? (
+            <JobInspectorScreen refreshKey={refreshKey} />
+          ) : moduleId === 'dedupe' ? (
+            <DedupeScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}

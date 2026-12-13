@@ -44,7 +44,8 @@ export const navigation: NavItem[] = [
     label: 'Target',
     modules: [
       { id: 'target', label: 'Target' },
-      { id: 'assets', label: 'Assets' }
+      { id: 'assets', label: 'Assets' },
+      { id: 'scope-tester', label: 'Scope Tester' }
     ]
   },
   {
@@ -73,7 +74,9 @@ export const navigation: NavItem[] = [
       { id: 'javascript', label: 'JavaScript' },
       { id: 'network', label: 'Network' },
       { id: 'cloud', label: 'Cloud' },
-      { id: 'storage', label: 'Storage' }
+      { id: 'storage', label: 'Storage' },
+      { id: 'apiexplorer', label: 'API Explorer' },
+      { id: 'screenshots', label: 'Screenshots' }
     ]
   },
   {
@@ -106,7 +109,8 @@ export const navigation: NavItem[] = [
       { id: 'evidence', label: 'Evidence' },
       { id: 'timeline', label: 'Timeline' },
       { id: 'reports', label: 'Reports' },
-      { id: 'kb', label: 'Knowledge Base' }
+      { id: 'kb', label: 'Knowledge Base' },
+      { id: 'dedupe', label: 'Dedupe' }
     ]
   },
   {
@@ -116,7 +120,12 @@ export const navigation: NavItem[] = [
       { id: 'workflows', label: 'Workflows' },
       { id: 'tasks', label: 'Tasks' },
       { id: 'schedule', label: 'Schedule' },
-      { id: 'workers', label: 'Workers' }
+      { id: 'workers', label: 'Workers' },
+      { id: 'jobs', label: 'Job Inspector' },
+      { id: 'console', label: 'Console' },
+      { id: 'runstore', label: 'Run Store' },
+      { id: 'catalog', label: 'Module Catalog' },
+      { id: 'reference', label: 'CLI Reference' }
     ]
   },
   {
@@ -127,7 +136,11 @@ export const navigation: NavItem[] = [
       { id: 'apikeys', label: 'API Keys' },
       { id: 'users', label: 'Users' },
       { id: 'evidence', label: 'Evidence' },
-      { id: 'settings', label: 'Settings' }
+      { id: 'settings', label: 'Settings' },
+      { id: 'account', label: 'Account & Security' },
+      { id: 'updater', label: 'Updater' },
+      { id: 'backup', label: 'Backup & Database' },
+      { id: 'tools', label: 'Tools' }
     ]
   }
 ]
@@ -1770,6 +1783,179 @@ export const modules: Module[] = [
         label: 'About',
         columns: []
       }
+    ]
+  },
+  {
+    id: 'scope-tester',
+    route: 'scope-tester.html',
+    label: 'Scope Tester',
+    nav: 'target',
+    nav_label: 'Target',
+    description: 'Explain in/out-of-scope verdicts rule by rule.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'apiexplorer',
+    route: 'apiexplorer.html',
+    label: 'API Explorer',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Browse and call the live server route table.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'screenshots',
+    route: 'screenshots.html',
+    label: 'Screenshots',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Browser automation screenshot gallery.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'dedupe',
+    route: 'dedupe.html',
+    label: 'Dedupe',
+    nav: 'findings',
+    nav_label: 'Findings',
+    description: 'Group duplicate findings and merge into a keeper.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'jobs',
+    route: 'jobs.html',
+    label: 'Job Inspector',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Task queue inspector with retry and cancel.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'console',
+    route: 'console.html',
+    label: 'Console',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Typed-command console over the real engines.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'runstore',
+    route: 'runstore.html',
+    label: 'Run Store',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Persistent operator run history and resume state.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'catalog',
+    route: 'catalog.html',
+    label: 'Module Catalog',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Workflow modules, security checks and presets.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'reference',
+    route: 'reference.html',
+    label: 'CLI Reference',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Generated reference for every CLI command.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'account',
+    route: 'account.html',
+    label: 'Account & Security',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Profile, password, 2FA, sessions and login history.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'updater',
+    route: 'updater.html',
+    label: 'Updater',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Check, download, install and roll back releases.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'backup',
+    route: 'backup.html',
+    label: 'Backup & Database',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Database health, verified backups and config history.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'tools',
+    route: 'tools.html',
+    label: 'Tools',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Proxy tester, wordlist manager and webhook tester.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      { id: 'proxy', label: 'Proxy Tester', columns: [] },
+      { id: 'wordlists', label: 'Wordlists', columns: [] },
+      { id: 'webhook', label: 'Webhook Tester', columns: [] }
     ]
   }
 ]

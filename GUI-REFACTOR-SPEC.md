@@ -1256,3 +1256,45 @@ test-login (`POST /api/auth/test-login`), JWT/auth analyzers
 - Severity legend from `GET /api/severity`; fallback cards
   `GET /api/stats`, `GET /api/dashboard`.
 
+## 23. Bucket B/C implementation status (implemented)
+
+Implemented in `scanner/gui_server.py` (ops block after the module-run
+handler; helpers `_ops_body/_ops_error/_ops_username/_backups_dir/
+_backup_stamp/_list_backup_files/_updater_service/_screenshot_roots/
+_wordlist_dir`) and wired to dedicated screens. Guards mirror §4:
+`config:write` for admin mutations, `scan:run` for console/jobs/merge,
+self-service account under the caller's own session. Confirmation-required
+actions (`updater apply/rollback`, DB restore) require `{"confirm": true}`
+plus a `window.confirm` in the UI. Config POST now snapshots the outgoing
+config (`pre-gui-save`) via `ConfigVersionStore` before writing.
+
+| Screen (tab › module) | Frontend | Endpoints |
+|---|---|---|
+| System › Updater | `SystemOps.tsx` `UpdaterScreen` | `GET /gui/updater/status`, `POST /gui/updater/check` (checksum+signature verified), `POST /gui/updater/download` (verify-only), `POST /gui/updater/apply` (confirm; helper install + relaunch), `POST /gui/updater/rollback` (confirm) |
+| System › Backup & Database | `SystemOps.tsx` `BackupScreen` | `GET /gui/admin/db` (health + backups), `POST /gui/admin/backup`, `POST /gui/admin/restore` (confirm; pre-restore backup), `POST /gui/admin/vacuum`, `GET/POST /gui/config/versions`, `POST /gui/config/versions/restore` |
+| Automation › Run Store | `CatalogScreens.tsx` `RunStoreScreen` | `GET /gui/runs?program_id=&limit=`, `GET/DELETE /gui/runs/{id}` (detail includes pending modules) |
+| Automation › Module Catalog | `CatalogScreens.tsx` `CatalogScreen` | `GET /gui/catalog`, `POST /gui/catalog/expand` (preset → expanded modules) |
+| Automation › CLI Reference | `CatalogScreens.tsx` `ReferenceScreen` | `GET /gui/reference?section=` — generated from the live Click tree |
+| Automation › Console | `CatalogScreens.tsx` `ConsoleScreen` | `POST /gui/console/exec` — allowlisted verbs (`help`, `roots`, `history`, `health`, `show`, `reference`, `run`, `modules`, `resume`) plus module names via `gui_module_runner`; never shell |
+| Surface › Screenshots | `SystemOps.tsx` `ScreenshotsScreen` | `GET /gui/screenshots`, `GET /gui/screenshots/file?path=` (traversal-guarded to screenshot/report roots) |
+| System › Account & Security | `AccountScreen.tsx` | `GET /gui/account` (profile/sessions/history), `POST /gui/account/password` (revoke-all + relogin), `POST /gui/account/totp/setup` / `totp/confirm` / `totp/disable`, `POST /gui/account/sessions/revoke-all` |
+| Target › Scope Tester | `ToolsScreens.tsx` `ScopeTesterScreen` | `POST /gui/scope-test` — per-rule verdicts from `ProgramScope` |
+| System › Tools (proxy/wordlists/webhook) | `ToolsScreens.tsx` | `POST /gui/tools/proxy-test`, `GET /gui/tools/wordlists` + `preview?path=&limit=`, `POST /gui/tools/wordlists/upload`, `DELETE /gui/tools/wordlists?path=`, `POST /gui/tools/webhook-test` |
+| Surface › API Explorer | `ExploreScreens.tsx` `ApiExplorerScreen` | `GET /gui/apiexplorer/routes` (live route table), `POST /gui/apiexplorer/call` (in-process proxy; `config:write`) |
+| Automation › Job Inspector | `ExploreScreens.tsx` `JobInspectorScreen` | `GET /gui/jobs?status=&limit=`, `GET /gui/jobs/{id}/detail`, `POST /gui/jobs/{id}/retry` (dead→requeue; failed/cancelled→queued), `POST /gui/jobs/{id}/cancel` |
+| Findings › Dedupe | `ExploreScreens.tsx` `DedupeScreen` | `GET /gui/findings/duplicates?program_id=` (asset/service/class/title groups), `POST /gui/findings/merge` (`set_finding_duplicate`, audited) |
+
+Navigation entries added in `gui/src/data/navigation.ts`; routing in
+`gui/src/App.tsx` (global screens exempt from the project-select gate);
+permission overrides in `gui/src/auth/permissions.ts` (`account`,
+`jobs`, `dedupe`, `scope-tester`, `runstore`, `catalog`, `reference`,
+`screenshots` = `scan:read`; `console` = `scan:run`; `updater`, `backup`,
+`tools`, `apiexplorer` = `config:write`). Generic fetch helpers
+`guiGet/guiPost/guiDelete` live in `gui/src/hooks/useApi.ts`.
+
+Verified: `npm run build` (tsc+vite) clean; `ruff check scanner/gui_server.py`
+clean; `tests/test_gui_api.py` + `tests/test_scope_enforcement.py` pass;
+endpoint smoke script exercises every new route (updater status, catalog,
+reference, config versions, console, runs, jobs, screenshots, account,
+proxy/webhook validation, apiexplorer, backup, wordlist CRUD).
+

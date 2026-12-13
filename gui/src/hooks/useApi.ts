@@ -406,5 +406,22 @@ export function useApi() {
     return await r.json()
   }, [])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser }
+  // --- Generic GUI ops helpers (updater/backup/tools/etc. screens) ---
+  const guiGet = useCallback(async (path: string) => {
+    const r = await fetch(`${API_BASE}${path}`)
+    return await r.json().catch(() => ({ status: 'error', error: `HTTP ${r.status}` }))
+  }, [])
+  const guiPost = useCallback(async (path: string, body?: Record<string, any>) => {
+    const r = await fetch(`${API_BASE}${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {})
+    })
+    return await r.json().catch(() => ({ status: 'error', error: `HTTP ${r.status}` }))
+  }, [])
+  const guiDelete = useCallback(async (path: string) => {
+    const r = await fetch(`${API_BASE}${path}`, { method: 'DELETE' })
+    return await r.json().catch(() => ({ status: 'error', error: `HTTP ${r.status}` }))
+  }, [])
+
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete }
 }

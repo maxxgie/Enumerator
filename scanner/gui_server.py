@@ -1010,6 +1010,13 @@ def create_gui_app(
             return {"status": "error", "error": str(exc)}
         merged["settings"] = cfg.settings.model_dump()
         path.parent.mkdir(parents=True, exist_ok=True)
+        # Snapshot the outgoing config so it can be restored from the GUI
+        # config-history screen (best-effort; never block a save on it).
+        try:
+            from .core.config import ConfigVersionStore
+            ConfigVersionStore(path).save_version("pre-gui-save")
+        except Exception:
+            pass
         path.write_text(yaml.safe_dump(merged, sort_keys=False), encoding="utf-8")
         return {"status": "ok", "settings": cfg.settings.model_dump()}
 
@@ -1715,6 +1722,1036 @@ def create_gui_app(
         root = payload.get("root") or _default_root(database, pid)
         engine = ReconEngine.for_program(database, pid)
         return _a.run(engine.run(root, mode=payload.get("mode", "passive")))
+
+    # --- Bucket B/C ops tools ------------------------------------------------
+    # Updater, database backup/admin, config history, run store, module
+    # catalog, CLI reference/console, screenshot gallery, account security,
+    # proxy/wordlist/webhook testers, scope tester, API explorer, job
+    # inspector and finding de-duplication. Every handler here wraps an
+    # existing engine primitive; nothing is stubbed.
+
+    def _ops_error(message: str, status_code: int = 400):
+        return JSONResponse({"status": "error", "error": message},
+                            status_code=status_code)
+
+    async def _ops_body(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        return body if isinstance(body, dict) else {}
+
+    def _ops_username(user: dict) -> str:
+        return str(user.get("username") or user.get("sub") or "")
+
+    def _backups_dir() -> Path:
+        raw = str(getattr(database, "path", db_path) or db_path)
+        base = Path(raw) if "://" not in raw else Path(db_path)
+        return base.parent / "backups"
+
+    def _backup_stamp() -> str:
+        return datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+
+    def _list_backup_files() -> list[dict]:
+        directory = _backups_dir()
+        if not directory.is_dir():
+            return []
+        out = []
+        for p in sorted(directory.iterdir(), key=lambda x: x.stat().st_mtime,
+                        reverse=True):
+            if p.is_file():
+                out.append({"name": p.name, "size": p.stat().st_size,
+                            "modified": datetime.fromtimestamp(
+                                p.stat().st_mtime, UTC).isoformat()})
+        return out
+
+    # --- Updater (manual, confirmed; mirrors `enumerator update`) ----------
+    def _updater_service(channel=None, repository=None,
+                         allow_downgrade: bool = False):
+        from .cli.update_cli import _service
+        return _service(config_path, channel=channel,
+                        repository=repository,
+                        allow_downgrade=bool(allow_downgrade))
+
+    @api_app.get("/gui/updater/status")
+    async def gui_updater_status():
+        import sys as _sys
+
+        from .core.paths import describe_paths
+        try:
+            upd = (load_config(config_path).update)
+            upd_info = {
+                "enabled": getattr(upd, "enabled", None),
+                "auto_check": getattr(upd, "auto_check", None),
+                "channel": getattr(upd, "channel", None),
+                "repository": getattr(upd, "repository", None),
+                "allow_downgrade": getattr(upd, "allow_downgrade", None),
+            }
+        except Exception:
+            upd_info = {}
+        return {"status": "ok", "version": VERSION,
+                "python": _sys.version.split()[0],
+                "executable": _sys.executable,
+                "paths": {k: str(v) for k, v in describe_paths().items()},
+                "update": upd_info}
+
+    @api_app.post("/gui/updater/check")
+    async def gui_updater_check(request: Request):
+        _require(request, "config:write")
+        body = await _ops_body(request)
+        from .platform.updater.models import UpdateError
+        try:
+            service = _updater_service(body.get("channel") or None,
+                                       body.get("repository") or None)
+            info = await asyncio.to_thread(service.check)
+        except UpdateError as exc:
+            return _ops_error(str(exc), 502)
+        except Exception as exc:
+            return _ops_error(str(exc), 502)
+        return {"status": "ok", "update": info.to_dict()}
+
+    @api_app.post("/gui/updater/download")
+    async def gui_updater_download(request: Request):
+        _require(request, "config:write")
+        body = await _ops_body(request)
+        from .platform.updater.models import UpdateError
+
+        def _download():
+            service = _updater_service(body.get("channel") or None,
+                                       body.get("repository") or None)
+            info = service.check(artifact_name=body.get("artifact") or None)
+            if not info.update_available:
+                return info, None
+            return info, str(service.download(info))
+
+        try:
+            info, installer = await asyncio.to_thread(_download)
+        except UpdateError as exc:
+            return _ops_error(str(exc), 502)
+        except Exception as exc:
+            return _ops_error(str(exc), 502)
+        return {"status": "ok", "update": info.to_dict(),
+                "installer": installer,
+                "update_available": bool(info.update_available)}
+
+    @api_app.post("/gui/updater/apply")
+    async def gui_updater_apply(request: Request):
+        _require(request, "config:write")
+        body = await _ops_body(request)
+        if body.get("confirm") is not True:
+            return _ops_error("confirmation required: send {\"confirm\": true}")
+        from .platform.updater.models import UpdateError
+
+        def _apply():
+            service = _updater_service(body.get("channel") or None,
+                                       body.get("repository") or None,
+                                       bool(body.get("allow_downgrade")))
+            info = service.check(artifact_name=body.get("artifact") or None)
+            if not info.update_available:
+                return info, None
+            installer = service.download(info)
+            state = service.apply(info, installer)
+            return info, state
+
+        try:
+            info, state = await asyncio.to_thread(_apply)
+        except UpdateError as exc:
+            return _ops_error(str(exc), 502)
+        except Exception as exc:
+            return _ops_error(str(exc), 502)
+        if audit:
+            audit.write("gui_updater_apply", version=info.latest_version)
+        return {"status": "ok", "update": info.to_dict(), "state": state}
+
+    @api_app.post("/gui/updater/rollback")
+    async def gui_updater_rollback(request: Request):
+        _require(request, "config:write")
+        body = await _ops_body(request)
+        if body.get("confirm") is not True:
+            return _ops_error("confirmation required: send {\"confirm\": true}")
+        from .platform.updater.models import UpdateError
+        try:
+            result = await asyncio.to_thread(_updater_service().rollback)
+        except UpdateError as exc:
+            return _ops_error(str(exc), 502)
+        except Exception as exc:
+            return _ops_error(str(exc), 502)
+        if audit:
+            audit.write("gui_updater_rollback")
+        return {"status": "ok", "result": result}
+
+    # --- Database backup / admin -------------------------------------------
+    @api_app.get("/gui/admin/db")
+    async def gui_admin_db():
+        try:
+            health = await asyncio.to_thread(database.health_check)
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+        return {"status": "ok", "health": health,
+                "backups": _list_backup_files(),
+                "backups_dir": str(_backups_dir())}
+
+    @api_app.post("/gui/admin/backup")
+    async def gui_admin_backup(request: Request):
+        actor = _require(request, "config:write")
+        body = await _ops_body(request)
+        label = "".join(c if c.isalnum() or c in "-_" else "_"
+                        for c in str(body.get("label") or "backup"))[:40]
+        raw = str(getattr(database, "path", "") or "")
+        suffix = ".sql" if raw.startswith(("postgresql", "postgres")) else ".db"
+        dest = _backups_dir() / f"{label}-{_backup_stamp()}{suffix}"
+        try:
+            await asyncio.to_thread(database.backup, str(dest))
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+        if audit:
+            audit.write("gui_db_backup", actor=_ops_username(actor),
+                        target=str(dest))
+        return {"status": "ok", "backup": dest.name,
+                "backups": _list_backup_files()}
+
+    @api_app.post("/gui/admin/restore")
+    async def gui_admin_restore(request: Request):
+        actor = _require(request, "config:write")
+        body = await _ops_body(request)
+        name = str(body.get("backup") or "")
+        if not name or Path(name).name != name:
+            return _ops_error("backup must be a plain file name")
+        src = _backups_dir() / name
+        if not src.is_file():
+            return _ops_error("backup not found", 404)
+        if body.get("confirm") is not True:
+            return _ops_error("confirmation required: send {\"confirm\": true}")
+
+        def _restore():
+            pre = _backups_dir() / f"pre-restore-{_backup_stamp()}.db"
+            try:
+                database.backup(str(pre))
+            except Exception:
+                pass
+            database.restore(str(src))
+            return pre.name
+
+        try:
+            pre_name = await asyncio.to_thread(_restore)
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+        if audit:
+            audit.write("gui_db_restore", actor=_ops_username(actor),
+                        target=name)
+        return {"status": "ok", "restored": name, "pre_restore_backup": pre_name}
+
+    @api_app.post("/gui/admin/vacuum")
+    async def gui_admin_vacuum(request: Request):
+        _require(request, "config:write")
+        try:
+            await asyncio.to_thread(database.vacuum)
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+        return {"status": "ok"}
+
+    # --- Config version history --------------------------------------------
+    @api_app.get("/gui/config/versions")
+    async def gui_config_versions_list():
+        from .core.config import ConfigVersionStore
+        store = ConfigVersionStore(config_path)
+        versions = [{"name": v["name"], "size": v["size"],
+                     "modified": datetime.fromtimestamp(
+                         v["modified"], UTC).isoformat()}
+                    for v in store.list_versions()]
+        return {"status": "ok", "versions": versions}
+
+    @api_app.post("/gui/config/versions")
+    async def gui_config_versions_save(request: Request):
+        actor = _require(request, "config:write")
+        body = await _ops_body(request)
+        from .core.config import ConfigVersionStore
+        store = ConfigVersionStore(config_path)
+        saved = await asyncio.to_thread(
+            store.save_version, str(body.get("label") or "gui-save"))
+        if audit:
+            audit.write("gui_config_version_save",
+                        actor=_ops_username(actor), target=Path(saved).name)
+        return {"status": "ok", "version": Path(saved).name}
+
+    @api_app.post("/gui/config/versions/restore")
+    async def gui_config_versions_restore(request: Request):
+        actor = _require(request, "config:write")
+        body = await _ops_body(request)
+        name = str(body.get("name") or "")
+        if not name or Path(name).name != name:
+            return _ops_error("version name must be a plain file name")
+        from .core.config import ConfigVersionStore
+        store = ConfigVersionStore(config_path)
+        try:
+            await asyncio.to_thread(store.restore, name)
+        except FileNotFoundError:
+            return _ops_error("config version not found", 404)
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+        if audit:
+            audit.write("gui_config_version_restore",
+                        actor=_ops_username(actor), target=name)
+        return {"status": "ok", "restored": name}
+
+    # --- Run store ----------------------------------------------------------
+    @api_app.get("/gui/runs")
+    async def gui_runs_list(program_id: int | None = None, limit: int = 50):
+        from .cli.runstore import RunStore
+        store = RunStore(database)
+        pid = program_id if program_id is not None else default_program_id
+        rows = await asyncio.to_thread(store.list, pid, None,
+                                       max(1, min(int(limit), 500)))
+        return {"status": "ok", "runs": rows}
+
+    @api_app.get("/gui/runs/{run_id}")
+    async def gui_runs_detail(run_id: str):
+        from .cli.runstore import RunStore
+        store = RunStore(database)
+        record = await asyncio.to_thread(store.get, run_id)
+        if not record:
+            return _ops_error("run not found", 404)
+        pending = await asyncio.to_thread(store.pending, run_id)
+        return {"status": "ok", "run": record, "pending": pending}
+
+    @api_app.delete("/gui/runs/{run_id}")
+    async def gui_runs_delete(run_id: str, request: Request):
+        _require(request, "config:write")
+        from .cli.runstore import RunStore
+        cleared = await asyncio.to_thread(RunStore(database).clear, run_id)
+        if not cleared:
+            return _ops_error("run not found", 404)
+        return {"status": "ok"}
+
+    # --- Module catalog -----------------------------------------------------
+    @api_app.get("/gui/catalog")
+    async def gui_catalog():
+        from dataclasses import asdict
+
+        from .cli.catalog import PRESETS, all_cards
+
+        def _load():
+            cards = [asdict(c) for c in all_cards(database)]
+            presets = [{"name": p.name, "description": p.description,
+                        "modules": list(p.modules)} for p in PRESETS]
+            return cards, presets
+
+        cards, presets = await asyncio.to_thread(_load)
+        return {"status": "ok", "cards": cards, "presets": presets}
+
+    @api_app.post("/gui/catalog/expand")
+    async def gui_catalog_expand(request: Request):
+        body = await _ops_body(request)
+        selected = body.get("selected")
+        if not isinstance(selected, list) or not all(
+                isinstance(s, str) for s in selected):
+            return _ops_error("selected must be a list of module names")
+        from .cli.catalog import expand
+        expanded = await asyncio.to_thread(expand, list(selected), database)
+        return {"status": "ok", "expanded": expanded}
+
+    # --- CLI reference ------------------------------------------------------
+    @api_app.get("/gui/reference")
+    async def gui_reference(section: str | None = None):
+        from .cli import reference as cli_ref
+        from .main import cli as cli_group
+        groups = sorted(cli_group.commands)
+
+        def _entries():
+            if section:
+                target = cli_group.commands.get(section)
+                if target is None:
+                    return None
+                if isinstance(target, cli_group.__class__) or hasattr(
+                        target, "commands"):
+                    return [{"path": p, "command": cli_ref._full(p, c),
+                             "description": cli_ref._desc(c, p)}
+                            for p, c in cli_ref._iter_leaves(target, section)]
+                return [{"path": section,
+                         "command": cli_ref._full(section, target),
+                         "description": cli_ref._desc(target, section)}]
+            out = []
+            for name in groups:
+                cmd = cli_group.commands[name]
+                if hasattr(cmd, "commands"):
+                    out.append({"path": name,
+                                "command": f"{cli_ref.PROG} {name} [command]",
+                                "description": cli_ref._desc(cmd, name)})
+                else:
+                    out.append({"path": name,
+                                "command": cli_ref._full(name, cmd),
+                                "description": cli_ref._desc(cmd, name)})
+            return out
+
+        entries = await asyncio.to_thread(_entries)
+        if entries is None:
+            return _ops_error(f"unknown section: {section}", 404)
+        return {"status": "ok", "section": section or "",
+                "groups": groups, "entries": entries}
+
+    # --- Interactive console (allowlisted verbs, real engines) -------------
+    @api_app.post("/gui/console/exec")
+    async def gui_console_exec(request: Request):
+        import shlex as _shlex
+        body = await _ops_body(request)
+        line = str(body.get("line") or "").strip()
+        if not line:
+            return {"status": "ok", "output": ""}
+        try:
+            parts = _shlex.split(line)
+        except ValueError as exc:
+            return _ops_error(f"parse error: {exc}")
+        verb = parts[0].lower()
+        args = parts[1:]
+        pid = body.get("program_id") or default_program_id
+
+        def _submit(module_id: str, mode: str | None = None) -> dict:
+            root = _default_root(database, pid) or ""
+            task_id = gui_module_runner.submit(database, int(pid), module_id,
+                                               root, cfg, mode=mode)
+            return {"module": module_id, "task_id": task_id}
+
+        try:
+            if verb in ("exit", "quit"):
+                return {"status": "ok", "output": "bye", "exited": True}
+            if verb == "help":
+                from .cli.repl import HELP
+                return {"status": "ok", "output": HELP}
+            if verb in ("reference", "commands"):
+                from .cli import reference as cli_ref
+                text = await asyncio.to_thread(
+                    cli_ref.render, tuple(args[:1]))
+                return {"status": "ok", "output": text}
+            if verb == "roots":
+                if pid is None:
+                    return _ops_error("no program selected")
+                rules = await asyncio.to_thread(database.list_scope_rules,
+                                                int(pid))
+                roots = [r.get("value") for r in (rules or [])
+                         if r.get("kind") == "allow"]
+                return {"status": "ok",
+                        "output": "\n".join(roots) or "(no allow roots)"}
+            if verb == "health":
+                health = await asyncio.to_thread(database.health_check)
+                return {"status": "ok",
+                        "output": "\n".join(f"{k}: {v}" for k, v in
+                                             health.items())}
+            if verb == "history":
+                from .cli.runstore import RunStore
+                limit = 20
+                if args:
+                    try:
+                        limit = max(1, min(int(args[0]), 200))
+                    except ValueError:
+                        limit = 20
+                rows = await asyncio.to_thread(
+                    RunStore(database).list,
+                    int(pid) if pid is not None else None, None, limit)
+                out = "\n".join(
+                    f"{r.get('id')}  {r.get('status')}  {r.get('label')}  "
+                    f"{r.get('started_at')}" for r in rows)
+                return {"status": "ok", "output": out or "(no runs recorded)"}
+            if verb == "show":
+                if not args:
+                    return _ops_error("usage: show <run-or-task-id>")
+                from .cli.runstore import RunStore
+                record = await asyncio.to_thread(RunStore(database).get,
+                                                 args[0])
+                if record:
+                    return {"status": "ok", "output": json.dumps(record,
+                                                                  indent=2,
+                                                                  default=str)}
+                try:
+                    task = await asyncio.to_thread(database.task_status,
+                                                   int(args[0]))
+                except (TypeError, ValueError):
+                    task = None
+                if task:
+                    return {"status": "ok",
+                            "output": json.dumps(task, indent=2, default=str)}
+                return _ops_error(f"unknown id: {args[0]}", 404)
+            # Mutating verbs from here on require scan:run.
+            _require(request, "scan:run")
+            if pid is None:
+                return _ops_error("no program selected")
+            queued: list[dict] = []
+            if verb in ("run", "modules", "resume"):
+                if not args:
+                    return _ops_error(f"usage: {verb} <preset|module,...|run-id>")
+                if verb == "run":
+                    from .cli.catalog import expand as _expand
+                    from .cli.catalog import preset
+                    found = preset(args[0])
+                    if not found:
+                        return _ops_error(f"unknown preset: {args[0]}")
+                    names = await asyncio.to_thread(_expand,
+                                                    list(found.modules),
+                                                    database)
+                elif verb == "modules":
+                    names = [n.strip() for n in args[0].split(",") if n.strip()]
+                else:
+                    from .cli.runstore import RunStore
+                    names = await asyncio.to_thread(
+                        RunStore(database).pending, args[0])
+                    if not names:
+                        return _ops_error(f"no pending modules for run {args[0]}")
+                skipped = []
+                for name in names:
+                    try:
+                        queued.append(await asyncio.to_thread(_submit, name))
+                    except (KeyError, ValueError):
+                        skipped.append(name)
+                out = "\n".join(f"queued {q['module']} as task {q['task_id']}"
+                                for q in queued)
+                if skipped:
+                    out += f"\nskipped (no runnable handler): {', '.join(skipped)}"
+                return {"status": "ok", "output": out or "(nothing queued)",
+                        "queued": queued}
+            module_alias = {"crawl": "crawler", "web": "web",
+                            "api": "api", "dns": "dns", "email": "email",
+                            "network": "network", "takeover": "takeover"}
+            module_id = module_alias.get(verb, verb)
+            if module_id in gui_workspace.MODULE_BY_ID:
+                mode = args[0] if verb == "recon" and args else None
+                item = await asyncio.to_thread(_submit, module_id, mode)
+                return {"status": "ok",
+                        "output": f"queued {module_id} as task {item['task_id']}",
+                        "queued": [item]}
+            return _ops_error(
+                "unknown or read-only command; use: help, reference, roots, "
+                "history, health, show, run, modules, resume, or a runnable "
+                "module name (recon, crawl, takeover, dns, email, network)")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+
+    # --- Screenshot gallery -------------------------------------------------
+    def _screenshot_roots() -> list[tuple[str, Path]]:
+        roots: list[tuple[str, Path]] = []
+        seen: set[str] = set()
+
+        def _add(label: str, raw: Any) -> None:
+            if not raw:
+                return
+            p = Path(str(raw))
+            key = str(p.resolve()) if p.exists() else str(p)
+            if key not in seen:
+                seen.add(key)
+                roots.append((label, p))
+
+        browser_dir = getattr(getattr(cfg, "browser", None),
+                              "screenshot_dir", None)
+        if browser_dir is None:
+            browser_dir = getattr(getattr(getattr(cfg, "settings", None),
+                                          "browser", None),
+                                  "screenshot_dir", None)
+        _add("browser", browser_dir or "reports/browser")
+        report_dir = getattr(getattr(cfg, "settings", None), "report_dir", None)
+        _add("reports", Path(str(report_dir or "reports")) / "screenshots")
+        _add("reports", Path("reports") / "screenshots")
+        return roots
+
+    @api_app.get("/gui/screenshots")
+    async def gui_screenshots_list():
+        exts = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+        out = []
+        for label, root in _screenshot_roots():
+            if not root.is_dir():
+                continue
+            for p in sorted(root.rglob("*"), key=lambda x: x.stat().st_mtime,
+                            reverse=True):
+                if p.is_file() and p.suffix.lower() in exts:
+                    try:
+                        rel = p.resolve().relative_to(Path.cwd().resolve())
+                        rel_text = rel.as_posix()
+                    except ValueError:
+                        rel_text = str(p)
+                    out.append({"name": p.name, "path": rel_text,
+                                "dir": label, "size": p.stat().st_size,
+                                "modified": datetime.fromtimestamp(
+                                    p.stat().st_mtime, UTC).isoformat()})
+                if len(out) >= 500:
+                    break
+            if len(out) >= 500:
+                break
+        return {"status": "ok", "screenshots": out}
+
+    @api_app.get("/gui/screenshots/file")
+    async def gui_screenshots_file(path: str):
+        target = Path(path)
+        if not target.is_absolute():
+            target = Path.cwd() / target
+        resolved = target.resolve()
+        for _label, root in _screenshot_roots():
+            root_resolved = root.resolve()
+            if resolved == root_resolved or root_resolved in resolved.parents:
+                if resolved.is_file():
+                    return FileResponse(resolved)
+                return _ops_error("screenshot not found", 404)
+        return _ops_error("path outside screenshot directories", 403)
+
+    # --- Account & security (self-service) ----------------------------------
+    @api_app.get("/gui/account")
+    async def gui_account(request: Request):
+        user = _current_user(request)
+        if not user:
+            return JSONResponse({"status": "error", "error": "unauthorized"},
+                                status_code=401)
+        username = _ops_username(user)
+        row = auth.get_user(username)
+        info = _serialize_user(row) if row is not None else {
+            "username": username, "role": user.get("role", "")}
+        try:
+            sessions = await asyncio.to_thread(auth.list_sessions, username)
+        except Exception:
+            sessions = []
+        try:
+            history = await asyncio.to_thread(auth.login_history,
+                                              username, 20)
+        except Exception:
+            history = []
+        return {"status": "ok", "account": info, "sessions": sessions,
+                "login_history": history}
+
+    @api_app.post("/gui/account/password")
+    async def gui_account_password(request: Request):
+        user = _current_user(request)
+        if not user:
+            return JSONResponse({"status": "error", "error": "unauthorized"},
+                                status_code=401)
+        username = _ops_username(user)
+        body = await _ops_body(request)
+        current = str(body.get("current_password") or "")
+        new_password = str(body.get("new_password") or "")
+        from .platform.auth.auth import validate_password_policy, verify_password
+        row = auth.get_user(username)
+        if row is None or not verify_password(current, row.password_hash):
+            return _ops_error("current password is incorrect", 401)
+        problems = validate_password_policy(new_password)
+        if problems:
+            return _ops_error("; ".join(problems))
+        with database.session() as s:
+            db_user = s.get(User, row.id)
+            db_user.password_hash = hash_password(new_password)
+            db_user.password_changed_at = _utcnow()
+            db_user.failed_attempts = 0
+            db_user.locked_until = None
+            s.commit()
+        revoked = await asyncio.to_thread(auth.revoke_all_sessions, username)
+        if audit:
+            audit.write("gui_password_change", actor=username)
+        return {"status": "ok", "sessions_revoked": revoked, "relogin": True}
+
+    @api_app.post("/gui/account/totp/setup")
+    async def gui_account_totp_setup(request: Request):
+        user = _require(request, "scan:read")
+        username = _ops_username(user)
+        try:
+            enrolled = await asyncio.to_thread(auth.enroll_totp, username)
+        except Exception as exc:
+            return _ops_error(str(exc), 500)
+        if audit:
+            audit.write("gui_totp_enroll", actor=username)
+        return {"status": "ok", "secret": enrolled["secret"],
+                "uri": enrolled["uri"]}
+
+    @api_app.post("/gui/account/totp/confirm")
+    async def gui_account_totp_confirm(request: Request):
+        user = _require(request, "scan:read")
+        username = _ops_username(user)
+        body = await _ops_body(request)
+        code = str(body.get("code") or "")
+        from .platform.auth.auth import verify_totp
+        row = auth.get_user(username)
+        if row is None or not getattr(row, "totp_secret", None):
+            return _ops_error("no pending TOTP enrolment; run setup first")
+        if not verify_totp(row.totp_secret, code):
+            return _ops_error("invalid TOTP code", 401)
+        if audit:
+            audit.write("gui_totp_confirm", actor=username)
+        return {"status": "ok", "totp_enabled": True}
+
+    @api_app.post("/gui/account/totp/disable")
+    async def gui_account_totp_disable(request: Request):
+        user = _require(request, "scan:read")
+        username = _ops_username(user)
+        body = await _ops_body(request)
+        from .platform.auth.auth import verify_password
+        row = auth.get_user(username)
+        if row is None or not verify_password(
+                str(body.get("password") or ""), row.password_hash):
+            return _ops_error("password is incorrect", 401)
+        await asyncio.to_thread(auth.disable_totp, username)
+        if audit:
+            audit.write("gui_totp_disable", actor=username)
+        return {"status": "ok", "totp_enabled": False}
+
+    @api_app.post("/gui/account/sessions/revoke-all")
+    async def gui_account_sessions_revoke_all(request: Request):
+        user = _require(request, "scan:read")
+        username = _ops_username(user)
+        revoked = await asyncio.to_thread(auth.revoke_all_sessions, username)
+        if audit:
+            audit.write("gui_sessions_revoke_all", actor=username)
+        return {"status": "ok", "sessions_revoked": revoked, "relogin": True}
+
+    # --- Scope tester --------------------------------------------------------
+    @api_app.post("/gui/scope-test")
+    async def gui_scope_test(request: Request):
+        body = await _ops_body(request)
+        from .core.scope import ProgramScope, host_of
+        pid = body.get("program_id") or default_program_id
+        if pid is None:
+            return _ops_error("no program selected")
+        rules = await asyncio.to_thread(database.list_scope_rules, int(pid))
+        scope = ProgramScope.from_rules(list(rules or []))
+        host = host_of(str(body.get("host") or ""))
+        verdicts = []
+        for rule in (rules or []):
+            verdicts.append({
+                "kind": rule.get("kind"), "target_type": rule.get("target_type"),
+                "value": rule.get("value"),
+                "matched": bool(host) and bool(scope._match(host, rule))})
+        return {"status": "ok", "host": host, "program_id": int(pid),
+                "in_scope": bool(host) and scope.is_in_scope(host),
+                "verdicts": verdicts}
+
+    # --- Proxy tester ---------------------------------------------------------
+    @api_app.post("/gui/tools/proxy-test")
+    async def gui_proxy_test(request: Request):
+        _require(request, "config:write")
+        import time as _time
+        from urllib.parse import urlparse as _urlparse
+        body = await _ops_body(request)
+        proxy = str(body.get("proxy") or "").strip()
+        url = str(body.get("url") or "https://api.ipify.org/?format=json")
+        if _urlparse(proxy).scheme not in ("http", "https", "socks5", "socks5h"):
+            return _ops_error("proxy must be an http/https/socks5 URL")
+        if _urlparse(url).scheme not in ("http", "https"):
+            return _ops_error("url must be http or https")
+        started = _time.monotonic()
+        try:
+            try:
+                client = httpx.AsyncClient(proxy=proxy, timeout=15.0,
+                                           follow_redirects=True)
+            except TypeError:
+                client = httpx.AsyncClient(proxies=proxy, timeout=15.0,
+                                           follow_redirects=True)
+            async with client:
+                resp = await client.get(url)
+        except Exception as exc:
+            return _ops_error(f"proxy request failed: {exc}", 502)
+        return {"status": "ok", "proxy": proxy, "url": url,
+                "status_code": resp.status_code,
+                "elapsed_ms": round((_time.monotonic() - started) * 1000, 1),
+                "body": resp.text[:2000]}
+
+    # --- Wordlist manager -----------------------------------------------------
+    def _wordlist_dir() -> Path:
+        return Path.cwd() / "wordlists"
+
+    def _wordlist_files() -> list[tuple[Path, bool]]:
+        out: list[tuple[Path, bool]] = []
+        seen: set[str] = set()
+        managed = _wordlist_dir()
+        if managed.is_dir():
+            for p in sorted(managed.glob("*.txt")):
+                if p.is_file():
+                    seen.add(str(p.resolve()))
+                    out.append((p, True))
+        for raw in (getattr(cfg.settings, "wordlist_file", None),
+                    getattr(cfg.settings, "permutation_wordlist", None),
+                    getattr(cfg.settings, "cloud_wordlist", None)):
+            if raw:
+                p = Path(str(raw))
+                if p.is_file() and str(p.resolve()) not in seen:
+                    seen.add(str(p.resolve()))
+                    out.append((p, managed in p.resolve().parents))
+        return out
+
+    @api_app.get("/gui/tools/wordlists")
+    async def gui_wordlists_list():
+        out = []
+        for p, managed in _wordlist_files():
+            lines = 0
+            try:
+                with p.open("rb") as fh:
+                    while chunk := fh.read(1024 * 1024):
+                        lines += chunk.count(b"\n")
+            except OSError:
+                pass
+            try:
+                rel = p.resolve().relative_to(Path.cwd().resolve()).as_posix()
+            except ValueError:
+                rel = str(p)
+            out.append({"name": p.name, "path": rel, "managed": managed,
+                        "size": p.stat().st_size, "lines": lines,
+                        "modified": datetime.fromtimestamp(
+                            p.stat().st_mtime, UTC).isoformat()})
+        return {"status": "ok", "wordlists": out,
+                "wordlists_dir": str(_wordlist_dir())}
+
+    @api_app.get("/gui/tools/wordlists/preview")
+    async def gui_wordlists_preview(path: str, limit: int = 100):
+        target = Path(path)
+        if not target.is_absolute():
+            target = Path.cwd() / target
+        resolved = target.resolve()
+        allowed = {p.resolve() for p, _m in _wordlist_files()}
+        if resolved not in allowed:
+            return _ops_error("wordlist not in managed/configured locations", 403)
+        lines = []
+        with resolved.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                lines.append(line.rstrip("\n"))
+                if len(lines) >= max(1, min(int(limit), 1000)):
+                    break
+        return {"status": "ok", "path": path, "lines": lines}
+
+    @api_app.post("/gui/tools/wordlists/upload")
+    async def gui_wordlists_upload(request: Request):
+        actor = _require(request, "config:write")
+        body = await _ops_body(request)
+        name = Path(str(body.get("name") or "")).name
+        content = body.get("content")
+        if not name or not all(c.isalnum() or c in "._-" for c in name):
+            return _ops_error("invalid wordlist name")
+        if not isinstance(content, str):
+            return _ops_error("content must be text")
+        if len(content) > 5_000_000:
+            return _ops_error("wordlist exceeds 5 MB limit")
+        directory = _wordlist_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        dest = directory / name
+        await asyncio.to_thread(dest.write_text, content, encoding="utf-8")
+        if audit:
+            audit.write("gui_wordlist_upload", actor=_ops_username(actor),
+                        target=name)
+        return {"status": "ok", "name": name, "path": str(dest),
+                "lines": content.count("\n") + (1 if content else 0)}
+
+    @api_app.delete("/gui/tools/wordlists")
+    async def gui_wordlists_delete(request: Request, path: str):
+        actor = _require(request, "config:write")
+        target = Path(path)
+        if not target.is_absolute():
+            target = Path.cwd() / target
+        resolved = target.resolve()
+        managed = _wordlist_dir().resolve()
+        if managed not in resolved.parents:
+            return _ops_error("only managed wordlists can be deleted", 403)
+        if not resolved.is_file():
+            return _ops_error("wordlist not found", 404)
+        await asyncio.to_thread(resolved.unlink)
+        if audit:
+            audit.write("gui_wordlist_delete", actor=_ops_username(actor),
+                        target=resolved.name)
+        return {"status": "ok"}
+
+    # --- Webhook tester --------------------------------------------------------
+    @api_app.post("/gui/tools/webhook-test")
+    async def gui_webhook_test(request: Request):
+        _require(request, "config:write")
+        import time as _time
+        from urllib.parse import urlparse as _urlparse
+        body = await _ops_body(request)
+        url = str(body.get("url") or "").strip()
+        method = str(body.get("method") or "POST").upper()
+        if _urlparse(url).scheme not in ("http", "https"):
+            return _ops_error("url must be http or https")
+        if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+            return _ops_error("unsupported method")
+        headers = body.get("headers") or {}
+        if not isinstance(headers, dict) or not all(
+                isinstance(k, str) and isinstance(v, str)
+                for k, v in headers.items()):
+            return _ops_error("headers must be a string map")
+        payload = body.get("body")
+        started = _time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=15.0,
+                                         follow_redirects=True) as client:
+                if isinstance(payload, dict):
+                    resp = await client.request(method, url, headers=headers,
+                                                json=payload)
+                elif isinstance(payload, str) and payload:
+                    resp = await client.request(method, url, headers=headers,
+                                                content=payload)
+                else:
+                    resp = await client.request(method, url, headers=headers)
+        except Exception as exc:
+            return _ops_error(f"webhook request failed: {exc}", 502)
+        return {"status": "ok", "url": url, "method": method,
+                "status_code": resp.status_code,
+                "elapsed_ms": round((_time.monotonic() - started) * 1000, 1),
+                "response_headers": dict(resp.headers),
+                "body": resp.text[:4000]}
+
+    # --- API explorer -----------------------------------------------------------
+    @api_app.get("/gui/apiexplorer/routes")
+    async def gui_apiexplorer_routes():
+        seen: set[tuple[str, str]] = set()
+        routes = []
+        for route in api_app.routes:
+            methods = getattr(route, "methods", None)
+            path = getattr(route, "path", None)
+            if not methods or not path:
+                continue
+            for method in sorted(methods):
+                key = (method, path)
+                if key not in seen:
+                    seen.add(key)
+                    routes.append({"method": method, "path": path})
+        routes.sort(key=lambda r: (r["path"], r["method"]))
+        return {"status": "ok", "count": len(routes), "routes": routes}
+
+    @api_app.post("/gui/apiexplorer/call")
+    async def gui_apiexplorer_call(request: Request):
+        _require(request, "config:write")
+        body = await _ops_body(request)
+        method = str(body.get("method") or "GET").upper()
+        path = str(body.get("path") or "")
+        if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+            return _ops_error("unsupported method")
+        if not path.startswith("/") or ".." in path.split("/"):
+            return _ops_error("path must be an absolute API path")
+        payload = body.get("body") if method not in ("GET", "DELETE") else None
+        if payload is not None and not isinstance(payload, dict):
+            return _ops_error("body must be a JSON object")
+        return await _gui_proxy(method, path, payload)
+
+    # --- Job inspector ------------------------------------------------------------
+    @api_app.get("/gui/jobs/{job_id}/detail")
+    async def gui_job_detail(job_id: int):
+        from .core.db import Task as _Task
+
+        def _load():
+            with database.session() as s:
+                t = s.get(_Task, job_id)
+                if not t:
+                    return None
+                payload = t.payload
+                if isinstance(payload, str):
+                    try:
+                        payload = json.loads(payload)
+                    except Exception:
+                        payload = {"raw": payload}
+                result = t.result
+                if isinstance(result, str):
+                    try:
+                        result = json.loads(result)
+                    except Exception:
+                        result = {"raw": result}
+                return {"id": t.id, "name": t.name, "queue": t.queue,
+                        "status": t.status, "worker": t.worker,
+                        "attempts": t.attempts,
+                        "max_attempts": t.max_attempts, "payload": payload,
+                        "result": result, "error": t.error,
+                        "created_at": t.created_at, "updated_at": t.updated_at}
+
+        task = await asyncio.to_thread(_load)
+        if not task:
+            return _ops_error("job not found", 404)
+        return {"status": "ok", "job": task}
+
+    @api_app.get("/gui/jobs")
+    async def gui_jobs_list(status: str | None = None, limit: int = 100):
+        cap = max(1, min(int(limit), 500))
+
+        def _load():
+            return (database.list_tasks(cap, status or None),
+                    database.list_dead_tasks(limit=min(cap, 200)),
+                    database.task_stats())
+
+        tasks, dead, stats = await asyncio.to_thread(_load)
+        return {"status": "ok", "tasks": tasks, "dead": dead, "stats": stats}
+
+    @api_app.post("/gui/jobs/{job_id}/retry")
+    async def gui_jobs_retry(job_id: int, request: Request):
+        _require(request, "scan:run")
+        before = await asyncio.to_thread(database.task_status, job_id)
+        if not before:
+            return _ops_error("job not found", 404)
+        state = str(before.get("status") or "")
+        if state == "dead":
+            changed = await asyncio.to_thread(database.requeue_task, job_id)
+        elif state in ("failed", "cancelled"):
+            changed = await asyncio.to_thread(database.set_task_status,
+                                              job_id, "queued")
+        else:
+            return _ops_error(f"job in state {state!r} cannot be retried")
+        if not changed:
+            return _ops_error("job could not be requeued", 500)
+        return {"status": "ok", "job_id": job_id, "state": "queued"}
+
+    @api_app.post("/gui/jobs/{job_id}/cancel")
+    async def gui_jobs_cancel(job_id: int, request: Request):
+        _require(request, "scan:run")
+        body = await _ops_body(request)
+        changed = await asyncio.to_thread(database.cancel_task, job_id,
+                                          str(body.get("reason") or ""))
+        if not changed:
+            return _ops_error("job not found or already finished", 404)
+        return {"status": "ok", "job_id": job_id, "state": "cancelled"}
+
+    # --- Finding de-duplication ---------------------------------------------------
+    @api_app.get("/gui/findings/duplicates")
+    async def gui_findings_duplicates(program_id: int | None = None,
+                                      limit: int = 500):
+        pid = program_id if program_id is not None else default_program_id
+        cap = max(1, min(int(limit), 2000))
+        rows = await asyncio.to_thread(database.list_findings, cap, 0, None,
+                                       None, None, pid)
+        groups: dict[tuple, list[dict]] = {}
+        for r in rows or []:
+            key = ((r.get("subdomain") or r.get("target") or "").strip().lower(),
+                   (r.get("service") or "").strip().lower(),
+                   (r.get("class") or "").strip().lower(),
+                   (r.get("title") or "").strip().lower())
+            groups.setdefault(key, []).append(r)
+        out = []
+        for (asset, service, vuln_class, title), members in groups.items():
+            if len(members) < 2:
+                continue
+            out.append({
+                "asset": asset, "service": service, "class": vuln_class,
+                "title": title, "count": len(members),
+                "findings": [{"id": m.get("id"), "severity": m.get("severity"),
+                              "status": m.get("status"),
+                              "created_at": m.get("created_at"),
+                              "duplicate_of": m.get("duplicate_of")}
+                             for m in members]})
+        out.sort(key=lambda g: g["count"], reverse=True)
+        return {"status": "ok", "groups": out}
+
+    @api_app.post("/gui/findings/merge")
+    async def gui_findings_merge(request: Request):
+        actor = _require(request, "scan:run")
+        body = await _ops_body(request)
+        try:
+            keep_id = int(body.get("keep_id"))
+            duplicate_ids = [int(x) for x in (body.get("duplicate_ids") or [])]
+        except (TypeError, ValueError):
+            return _ops_error("keep_id and duplicate_ids must be integers")
+        if not duplicate_ids or keep_id in duplicate_ids:
+            return _ops_error("select at least one duplicate other than the keeper")
+        username = _ops_username(actor)
+
+        def _merge():
+            merged = []
+            for dup_id in duplicate_ids:
+                result = database.set_finding_duplicate(dup_id, keep_id,
+                                                        actor=username)
+                if result:
+                    merged.append(dup_id)
+            return merged
+
+        merged = await asyncio.to_thread(_merge)
+        if audit:
+            audit.write("gui_finding_merge", actor=username,
+                        target=f"keep={keep_id} duplicates={merged}")
+        return {"status": "ok", "keep_id": keep_id, "merged": merged}
 
     # WebSocket info endpoint
     @api_app.get("/ws/info")

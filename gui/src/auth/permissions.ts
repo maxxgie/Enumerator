@@ -28,7 +28,22 @@ const MODULE_PERMISSIONS: Record<string, string> = {
   apikeys: 'config:write',
   settings: 'config:write',
   integrations: 'config:write',
-  users: 'config:write'
+  users: 'config:write',
+  updater: 'config:write',
+  backup: 'config:write',
+  tools: 'config:write',
+  apiexplorer: 'config:write',
+  // Self-service / read-only inspector screens: any signed-in role may view;
+  // mutating actions still enforce scan:run / config:write on the server.
+  account: 'scan:read',
+  console: 'scan:run',
+  jobs: 'scan:read',
+  dedupe: 'scan:read',
+  'scope-tester': 'scan:read',
+  runstore: 'scan:read',
+  catalog: 'scan:read',
+  reference: 'scan:read',
+  screenshots: 'scan:read'
 }
 
 // Per-subtab permission overrides, keyed "module/subtab".

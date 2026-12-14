@@ -18,7 +18,7 @@ def _copy_legacy_orgs(bind) -> None:
     """Best-effort copy of legacy ``orgs`` rows into ``organizations``."""
     try:
         rows = bind.exec_driver_sql("SELECT name FROM orgs").fetchall()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return
     for row in rows:
         name = row[0]

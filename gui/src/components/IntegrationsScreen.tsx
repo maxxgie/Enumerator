@@ -44,8 +44,8 @@ export function IntegrationsScreen({ refreshKey = 0 }: { refreshKey?: number }) 
       } else {
         notify('error', 'Integrations', r?.error || 'Failed to save integration')
       }
-    } catch (e: any) {
-      notify('error', 'Integrations', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'Integrations', (e as Error)?.message || 'Failed')
     } finally {
       setBusy(false)
     }

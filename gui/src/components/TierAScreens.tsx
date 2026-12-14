@@ -189,8 +189,8 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
     try {
       const path = tab === 'graph' && detailed ? '/intelligence/graph/detailed' : cfg.path
       setData(await platformCall('GET', path, { query: { program_id: pid } }))
-    } catch (e: any) {
-      setData({ status: 'error', error: e?.message || 'backend unreachable' })
+    } catch (e) {
+      setData({ status: 'error', error: (e as Error)?.message || 'backend unreachable' })
     } finally {
       setLoading(false)
     }
@@ -212,8 +212,8 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
       if (r?.status === 'error') notify('error', label, r.error || 'Failed')
       else { notify('success', label, 'Done'); if (reload) await load() }
       return r
-    } catch (e: any) {
-      notify('error', label, e?.message || 'Failed')
+    } catch (e) {
+      notify('error', label, (e as Error)?.message || 'Failed')
     } finally { setBusy(false) }
   }
 
@@ -356,7 +356,7 @@ export function AuditScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const load = useCallback(async () => {
     setLoading(true)
     try { setData(await guiGet(`/gui/audit?security=${security ? 1 : 0}&limit=500`)) }
-    catch (e: any) { setData({ status: 'error', error: e?.message || 'backend unreachable' }) }
+    catch (e) { setData({ status: 'error', error: (e as Error)?.message || 'backend unreachable' }) }
     finally { setLoading(false) }
   }, [guiGet, security])
 
@@ -385,7 +385,7 @@ export function HealthScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   const load = useCallback(async () => {
     setLoading(true)
-    try { setData(await guiGet('/gui/health')) } catch (e: any) { setData({ status: 'error', error: e?.message || 'unreachable' }) }
+    try { setData(await guiGet('/gui/health')) } catch (e) { setData({ status: 'error', error: (e as Error)?.message || 'unreachable' }) }
     try { setSeverity(await guiGet('/gui/severity')) } catch { setSeverity(null) }
     setLoading(false)
   }, [guiGet])
@@ -446,7 +446,7 @@ export function ProvidersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const load = useCallback(async () => {
     setLoading(true)
     try { setData(await guiGet('/gui/providers')) }
-    catch (e: any) { setData({ status: 'error', error: e?.message || 'unreachable' }) }
+    catch (e) { setData({ status: 'error', error: (e as Error)?.message || 'unreachable' }) }
     finally { setLoading(false) }
   }, [guiGet])
 
@@ -479,7 +479,7 @@ export function BrowserRunsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
     if (pid == null) return
     setLoading(true)
     try { setData(await platformCall('GET', '/browser/runs', { query: { program_id: pid } })) }
-    catch (e: any) { setData({ status: 'error', error: e?.message || 'unreachable' }) }
+    catch (e) { setData({ status: 'error', error: (e as Error)?.message || 'unreachable' }) }
     finally { setLoading(false) }
   }, [pid, platformCall])
 
@@ -501,7 +501,7 @@ export function BrowserRunsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       if (r?.status === 'error') notify('error', 'Browser Run', r.error || 'Failed')
       else notify('success', 'Browser Run', 'Run submitted')
       await load()
-    } catch (e: any) { notify('error', 'Browser Run', e?.message || 'Failed') }
+    } catch (e) { notify('error', 'Browser Run', (e as Error)?.message || 'Failed') }
     finally { setBusy(false) }
   }
 
@@ -541,7 +541,7 @@ export function HttpObsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
     if (pid == null) return
     setLoading(true)
     try { setData(await platformCall('GET', '/http/observations', { query: { program_id: pid, limit: 500 } })) }
-    catch (e: any) { setData({ status: 'error', error: e?.message || 'unreachable' }) }
+    catch (e) { setData({ status: 'error', error: (e as Error)?.message || 'unreachable' }) }
     finally { setLoading(false) }
   }, [pid, platformCall])
 
@@ -555,7 +555,7 @@ export function HttpObsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       if (r?.status === 'error') notify('error', 'Analyze', r.error || 'Failed')
       else notify('success', 'Analyze', 'Analysis complete')
       await load()
-    } catch (e: any) { notify('error', 'Analyze', e?.message || 'Failed') }
+    } catch (e) { notify('error', 'Analyze', (e as Error)?.message || 'Failed') }
     finally { setBusy(false) }
   }
 
@@ -620,7 +620,7 @@ export function AuthDeepScreen({ subtabId, refreshKey = 0 }: { subtabId?: string
       else if (tab === 'sessions') setData(await platformCall('GET', '/auth/sessions', { query: { program_id: pid } }))
       else if (tab === 'flows') setData(await platformCall('GET', '/auth/flows', { query: { program_id: pid } }))
       else setData(null)
-    } catch (e: any) { setData({ status: 'error', error: e?.message || 'unreachable' }) }
+    } catch (e) { setData({ status: 'error', error: (e as Error)?.message || 'unreachable' }) }
     finally { setLoading(false) }
   }, [pid, tab, platformCall])
 
@@ -641,7 +641,7 @@ export function AuthDeepScreen({ subtabId, refreshKey = 0 }: { subtabId?: string
       if (r?.status === 'error') notify('error', label, r.error || 'Failed')
       else { notify('success', label, 'Done'); if (reload) await load() }
       return r
-    } catch (e: any) { notify('error', label, e?.message || 'Failed') }
+    } catch (e) { notify('error', label, (e as Error)?.message || 'Failed') }
     finally { setBusy(false) }
   }
 

@@ -56,8 +56,8 @@ export function ReportsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Generate', res?.error || 'Report generation failed')
       }
-    } catch (e: any) {
-      notify('error', 'Generate', e?.message || 'Report generation failed')
+    } catch (e) {
+      notify('error', 'Generate', (e as Error)?.message || 'Report generation failed')
     } finally {
       setGenerating(false)
     }

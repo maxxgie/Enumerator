@@ -23,7 +23,7 @@ export function CatalogScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const [cards, setCards] = useState<any[]>([])
   const [presets, setPresets] = useState<any[]>([])
   const [filter, setFilter] = useState('')
-  const [expanded, setExpanded] = useState<any>(null)
+  const [expanded, setExpanded] = useState<{ preset: string; modules: string[] } | null>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -43,7 +43,7 @@ export function CatalogScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const expandPreset = async (p: any) => {
+  const expandPreset = async (p: { name: string; modules: unknown }) => {
     setBusy(true)
     try {
       const r = await guiPost('/gui/catalog/expand', { selected: p.modules })
@@ -52,8 +52,8 @@ export function CatalogScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Catalog', r?.error || 'Expansion failed')
       }
-    } catch (e: any) {
-      notify('error', 'Catalog', e?.message || 'Expansion failed')
+    } catch (e) {
+      notify('error', 'Catalog', (e as Error)?.message || 'Expansion failed')
     } finally {
       setBusy(false)
     }
@@ -199,8 +199,8 @@ export function ConsoleScreen() {
       } else {
         setTurns((t) => [...t, { line: cmd, output: '', error: r?.error || 'Command failed' }])
       }
-    } catch (e: any) {
-      notify('error', 'Console', e?.message || 'Command failed')
+    } catch (e) {
+      notify('error', 'Console', (e as Error)?.message || 'Command failed')
     } finally {
       setBusy(false)
     }
@@ -280,8 +280,8 @@ export function RunStoreScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Run Store', r?.error || 'Run not found')
       }
-    } catch (e: any) {
-      notify('error', 'Run Store', e?.message || 'Failed to load run')
+    } catch (e) {
+      notify('error', 'Run Store', (e as Error)?.message || 'Failed to load run')
     }
   }
 
@@ -297,8 +297,8 @@ export function RunStoreScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Run Store', r?.error || 'Delete failed')
       }
-    } catch (e: any) {
-      notify('error', 'Run Store', e?.message || 'Delete failed')
+    } catch (e) {
+      notify('error', 'Run Store', (e as Error)?.message || 'Delete failed')
     } finally {
       setBusy(false)
     }
@@ -333,7 +333,7 @@ export function RunStoreScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           )
         }))}
         loading={loading}
-        onRowClick={(row: any) => open(row.id)}
+        onRowClick={(row) => open(String(row.id))}
       />
       {selected && (
         <Panel title={`Run ${selected.id}`}>

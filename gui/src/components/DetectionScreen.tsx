@@ -58,7 +58,7 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       setResult(r)
       if (r?.status === 'ok') { notify('success', 'Detection', `${engine} scan complete`); await load() }
       else notify('error', 'Detection', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Detection', e?.message || 'Failed') } finally { setBusy(false) }
+    } catch (e) { notify('error', 'Detection', (e as Error)?.message || 'Failed') } finally { setBusy(false) }
   }
 
   const runFlow = async () => {
@@ -67,7 +67,7 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await runWorkflow(activeProgramId ?? undefined)
       if (r?.status === 'ok') notify('info', 'Workflow', `Workflow queued (job #${r.job_id})`)
       else notify('error', 'Workflow', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Workflow', e?.message || 'Failed') } finally { setBusy(false) }
+    } catch (e) { notify('error', 'Workflow', (e as Error)?.message || 'Failed') } finally { setBusy(false) }
   }
 
   return (

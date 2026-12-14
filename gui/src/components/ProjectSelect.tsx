@@ -7,9 +7,17 @@ interface ProjectSelectProps {
   currentProgramId?: number | null
 }
 
+interface ProgramRow {
+  id: number
+  name: string
+  platform?: string
+  url?: string
+  [k: string]: unknown
+}
+
 export function ProjectSelect({ onChoose, onCancel, currentProgramId }: ProjectSelectProps) {
   const { listPrograms, createProgram, deleteProgram, addScopeRule } = useApi()
-  const [programs, setPrograms] = useState<any[]>([])
+  const [programs, setPrograms] = useState<ProgramRow[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,22 +55,22 @@ export function ProjectSelect({ onChoose, onCancel, currentProgramId }: ProjectS
         try { await addScopeRule(pid, { kind: 'deny', target_type: 'domain', value, source: 'manual' }) } catch { /* skip bad rule */ }
       }
       onChoose(pid, name.trim())
-    } catch (e: any) {
-      setError(e?.message || 'Failed to create project')
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Failed to create project')
     } finally {
       setBusy(false)
     }
   }
 
-  const removeProject = async (e: MouseEvent, p: any) => {
+  const removeProject = async (e: MouseEvent, p: ProgramRow) => {
     e.stopPropagation()
     if (!window.confirm(`Delete project "${p.name}" (#${p.id})? This permanently removes all of its data.`)) return
     setBusy(true); setError(null)
     try {
       await deleteProgram(p.id)
       setPrograms((cur) => cur.filter((x) => x.id !== p.id))
-    } catch (err: any) {
-      setError(err?.message || 'Failed to delete project')
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed to delete project')
     } finally {
       setBusy(false)
     }

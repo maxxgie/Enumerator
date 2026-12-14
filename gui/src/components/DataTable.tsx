@@ -3,9 +3,9 @@ import { Column } from '../data/navigation'
 
 interface DataTableProps {
   columns: Column[]
-  data: any[]
+  data: Array<Record<string, unknown>>
   loading?: boolean
-  onRowClick?: (row: any) => void
+  onRowClick?: (row: Record<string, unknown>) => void
 }
 
 export function DataTable({ columns, data, loading, onRowClick }: DataTableProps) {
@@ -45,7 +45,7 @@ export function DataTable({ columns, data, loading, onRowClick }: DataTableProps
         <tbody>
           {rows.map((row, rowIndex) => (
             <tr
-              key={row.id || rowIndex}
+              key={row.id != null ? String(row.id) : rowIndex}
               className={selectedRow === rowIndex ? 'selected' : ''}
               onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }}
             >
@@ -62,7 +62,7 @@ export function DataTable({ columns, data, loading, onRowClick }: DataTableProps
   )
 }
 
-function renderCell(value: any, key: string) {
+function renderCell(value: unknown, key: string) {
   if (value === null || value === undefined) return <span style={{ color: 'var(--muted)' }}>(empty)</span>
   if (React.isValidElement(value)) return value
   if (typeof value === 'object') return <code>{JSON.stringify(value)}</code>

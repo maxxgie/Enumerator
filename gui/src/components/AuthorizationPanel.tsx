@@ -17,11 +17,11 @@ export function AuthorizationPanel({ programId, onStatus }: AuthorizationPanelPr
     if (programId == null) { setRoots([]); return }
     try {
       const rules = await listScopeRules(programId)
-      const auth = rules.filter((r: any) => String(r.kind) === 'authorize' && r.value)
+      const auth = rules.filter((r) => String(r.kind) === 'authorize' && r.value)
       setRoots(auth)
       onStatus?.(auth.length > 0)
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load authorization')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to load authorization')
     }
   }
 
@@ -36,8 +36,8 @@ export function AuthorizationPanel({ programId, onStatus }: AuthorizationPanelPr
       await addScopeRule(programId, { kind: 'authorize', target_type: 'domain', value: v, source: 'authorization' })
       setValue('')
       await load()
-    } catch (e: any) {
-      setError(e?.message || 'Failed to authorize')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to authorize')
     } finally { setBusy(false) }
   }
 
@@ -47,8 +47,8 @@ export function AuthorizationPanel({ programId, onStatus }: AuthorizationPanelPr
     try {
       await removeScopeRule(programId, id)
       await load()
-    } catch (e: any) {
-      setError(e?.message || 'Failed to remove')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to remove')
     } finally { setBusy(false) }
   }
 

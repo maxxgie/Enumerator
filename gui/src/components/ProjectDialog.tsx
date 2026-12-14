@@ -26,8 +26,8 @@ export function ProjectDialog({ onCreated, onCancel }: ProjectDialogProps) {
         try { await addScopeRule(pid as number, { kind: 'allow', target_type: 'domain', value, source: 'manual' }) } catch { /* skip bad rule */ }
       }
       onCreated(pid, name.trim())
-    } catch (e: any) {
-      setError(e?.message || 'Failed to create project')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to create project')
     } finally {
       setBusy(false)
     }

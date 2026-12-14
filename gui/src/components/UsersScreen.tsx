@@ -37,8 +37,8 @@ export function UsersScreen() {
       const r = await listUsers()
       if (r?.status === 'error') throw new Error(r.error || 'failed')
       setUsers(Array.isArray(r?.users) ? r.users : [])
-    } catch (e: any) {
-      notify('error', 'Users', e?.message || 'Failed to load users')
+    } catch (e) {
+      notify('error', 'Users', (e as Error)?.message || 'Failed to load users')
     } finally {
       setLoading(false)
     }
@@ -64,8 +64,8 @@ export function UsersScreen() {
       setForm({ username: '', email: '', password: '', role: 'viewer' })
       setShowCreate(false)
       await load()
-    } catch (e: any) {
-      notify('error', 'New User', e?.message || 'Failed to create user')
+    } catch (e) {
+      notify('error', 'New User', (e as Error)?.message || 'Failed to create user')
     } finally {
       setCreating(false)
     }
@@ -78,8 +78,8 @@ export function UsersScreen() {
       if (r?.status === 'error') throw new Error(r.error || 'failed')
       notify('success', 'Users', `${u.username} is now ${role}`)
       await load()
-    } catch (e: any) {
-      notify('error', 'Users', e?.message || 'Failed to update role')
+    } catch (e) {
+      notify('error', 'Users', (e as Error)?.message || 'Failed to update role')
     } finally {
       setBusyId(null)
     }
@@ -92,8 +92,8 @@ export function UsersScreen() {
       if (r?.status === 'error') throw new Error(r.error || 'failed')
       notify('success', 'Users', `${u.username} ${u.active ? 'disabled' : 'enabled'}`)
       await load()
-    } catch (e: any) {
-      notify('error', 'Users', e?.message || 'Failed to change status')
+    } catch (e) {
+      notify('error', 'Users', (e as Error)?.message || 'Failed to change status')
     } finally {
       setBusyId(null)
     }
@@ -110,8 +110,8 @@ export function UsersScreen() {
       setResetFor(null)
       setResetPw('')
       await load()
-    } catch (e: any) {
-      notify('error', 'Reset Password', e?.message || 'Failed to reset password')
+    } catch (e) {
+      notify('error', 'Reset Password', (e as Error)?.message || 'Failed to reset password')
     } finally {
       setBusyId(null)
     }
@@ -125,8 +125,8 @@ export function UsersScreen() {
       if (r?.status === 'error') throw new Error(r.error || 'failed')
       notify('success', 'Users', `Deleted ${u.username}`)
       await load()
-    } catch (e: any) {
-      notify('error', 'Users', e?.message || 'Failed to delete user')
+    } catch (e) {
+      notify('error', 'Users', (e as Error)?.message || 'Failed to delete user')
     } finally {
       setBusyId(null)
     }

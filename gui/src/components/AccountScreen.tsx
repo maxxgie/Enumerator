@@ -61,8 +61,8 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Account', r?.error || 'Password change failed')
       }
-    } catch (e: any) {
-      notify('error', 'Account', e?.message || 'Password change failed')
+    } catch (e) {
+      notify('error', 'Account', (e as Error)?.message || 'Password change failed')
     } finally {
       setBusy(false)
     }
@@ -80,8 +80,8 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Account', r?.error || 'TOTP setup failed')
       }
-    } catch (e: any) {
-      notify('error', 'Account', e?.message || 'TOTP setup failed')
+    } catch (e) {
+      notify('error', 'Account', (e as Error)?.message || 'TOTP setup failed')
     } finally {
       setBusy(false)
     }
@@ -98,8 +98,8 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Account', r?.error || 'Confirmation failed')
       }
-    } catch (e: any) {
-      notify('error', 'Account', e?.message || 'Confirmation failed')
+    } catch (e) {
+      notify('error', 'Account', (e as Error)?.message || 'Confirmation failed')
     } finally {
       setBusy(false)
     }
@@ -116,8 +116,8 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Account', r?.error || 'Disable failed')
       }
-    } catch (e: any) {
-      notify('error', 'Account', e?.message || 'Disable failed')
+    } catch (e) {
+      notify('error', 'Account', (e as Error)?.message || 'Disable failed')
     } finally {
       setBusy(false)
     }
@@ -133,8 +133,8 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Account', r?.error || 'Revoke failed')
       }
-    } catch (e: any) {
-      notify('error', 'Account', e?.message || 'Revoke failed')
+    } catch (e) {
+      notify('error', 'Account', (e as Error)?.message || 'Revoke failed')
     } finally {
       setBusy(false)
     }
@@ -246,7 +246,7 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           { key: 'success', label: 'Success' },
           { key: 'created_at', label: 'Time' }
         ]}
-        data={history.map((h: any) => ({
+        data={history.map((h) => ({
           username: h.username ?? '',
           ip: h.ip ?? h.ip_address ?? '',
           success: h.success == null ? (h.status ?? '') : String(h.success),

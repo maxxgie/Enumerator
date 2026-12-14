@@ -41,8 +41,8 @@ export function QualityScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       setHoldResult(r)
       if (r?.status === 'error') notify('error', 'Legal Hold', r.error || 'Failed')
       else notify('success', 'Legal Hold', `Hold placed (id ${r?.result?.hold_id ?? ''})`)
-    } catch (e: any) {
-      notify('error', 'Legal Hold', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'Legal Hold', (e as Error)?.message || 'Failed')
     } finally { setHoldBusy(false) }
   }
 

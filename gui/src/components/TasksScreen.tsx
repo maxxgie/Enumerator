@@ -42,8 +42,8 @@ export function TasksScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       await queueControl(action)
       notify('info', 'Queue', action === 'pause' ? 'Queue paused' : action === 'resume' ? 'Queue resumed' : 'Cancelled queued jobs')
       await load()
-    } catch (e: any) {
-      notify('error', 'Queue', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'Queue', (e as Error)?.message || 'Failed')
     } finally {
       setBusy(false)
     }

@@ -25,13 +25,13 @@ export function EvidenceScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const openDetail = async (id: any) => {
+  const openDetail = async (id: number) => {
     setDetailBusy(true)
     try {
       const r = await getEvidenceItem(id)
       setSelected(r?.evidence ?? r)
-    } catch (e: any) {
-      notify('error', 'Evidence', e?.message || 'Failed to load evidence')
+    } catch (e) {
+      notify('error', 'Evidence', (e as Error)?.message || 'Failed to load evidence')
     } finally {
       setDetailBusy(false)
     }

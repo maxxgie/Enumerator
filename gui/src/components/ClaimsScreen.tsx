@@ -30,7 +30,7 @@ export function ClaimsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await initClaim({ host: host.trim(), service: service || null })
       if (r?.status === 'ok') { setInstructions(r.instructions); notify('success', 'Claims', `Claim created for ${host}`); await load() }
       else notify('error', 'Claims', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Claims', e?.message || 'Failed') } finally { setBusy(false) }
+    } catch (e) { notify('error', 'Claims', (e as Error)?.message || 'Failed') } finally { setBusy(false) }
   }
 
   const verify = async (h: string) => {
@@ -39,7 +39,7 @@ export function ClaimsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await verifyClaim({ host: h })
       if (r?.status === 'ok') { notify(r.claim?.status === 'confirmed' ? 'success' : 'info', 'Claims', `${h}: ${r.claim?.status}`); await load() }
       else notify('error', 'Claims', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Claims', e?.message || 'Failed') } finally { setBusy(false) }
+    } catch (e) { notify('error', 'Claims', (e as Error)?.message || 'Failed') } finally { setBusy(false) }
   }
 
   return (

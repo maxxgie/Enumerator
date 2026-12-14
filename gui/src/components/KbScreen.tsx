@@ -33,7 +33,7 @@ export function KbScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await addKb({ program_id: activeProgramId ?? undefined, kind, title: title.trim(), body })
       if (r?.status === 'ok') { notify('success', 'Knowledge Base', 'Entry added'); setTitle(''); setBody(''); await load() }
       else notify('error', 'Knowledge Base', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Knowledge Base', e?.message || 'Failed') } finally { setBusy(false) }
+    } catch (e) { notify('error', 'Knowledge Base', (e as Error)?.message || 'Failed') } finally { setBusy(false) }
   }
 
   return (

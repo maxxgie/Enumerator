@@ -2,6 +2,10 @@ import { useCallback } from 'react'
 
 const API_BASE = '/api'
 
+function errorMessage(error: unknown, fallback = 'backend unreachable'): string {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
 export function useApi() {
   const fetchModuleData = useCallback(async (moduleId: string, subtabId: string, programId?: number | null) => {
     const qs = programId != null ? `?program_id=${programId}` : ''
@@ -17,14 +21,14 @@ export function useApi() {
         live: true as const,
         error: payload?.meta?.error as string | undefined
       }
-    } catch (error: any) {
+    } catch (error) {
       // Never invent rows: an unreachable backend must look empty and say why.
       return {
-        rows: [] as any[],
-        columns: [] as any[],
+        rows: [],
+        columns: [],
         empty: '',
         live: false as const,
-        error: error?.message || 'backend unreachable'
+        error: errorMessage(error)
       }
     }
   }, [])
@@ -36,8 +40,8 @@ export function useApi() {
       const response = await fetch(`${API_BASE}/modules/${moduleId}/config${qs}`)
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return await response.json()
-    } catch (error: any) {
-      return { error: error?.message || 'backend unreachable' }
+    } catch (error) {
+      return { error: errorMessage(error) }
     }
   }, [])
 
@@ -61,9 +65,9 @@ export function useApi() {
     }
   }, [])
 
-  const runModuleAction = useCallback(async (moduleId: string, action: string, programId?: number | null, extra?: Record<string, any>) => {
+  const runModuleAction = useCallback(async (moduleId: string, action: string, programId?: number | null, extra?: Record<string, unknown>) => {
     try {
-      const body: Record<string, any> = { action, ...(extra || {}) }
+      const body: Record<string, unknown> = { action, ...(extra || {}) }
       if (programId != null) body.program_id = programId
       const response = await fetch(`${API_BASE}/modules/${moduleId}/run`, {
         method: 'POST',
@@ -163,7 +167,7 @@ export function useApi() {
     return Array.isArray(payload?.integrations) ? payload.integrations : []
   }, [])
 
-  const saveIntegration = useCallback(async (body: { name: string; type?: string; [k: string]: any }) => {
+  const saveIntegration = useCallback(async (body: { name: string; type?: string; [k: string]: unknown }) => {
     const response = await fetch(`${API_BASE}/gui/integrations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -182,7 +186,7 @@ export function useApi() {
     return Array.isArray(rows) ? rows : []
   }, [])
 
-  const createSchedule = useCallback(async (body: { name: string; cron?: string; task_name?: string; payload?: Record<string, any>; next_run?: string | null }) => {
+  const createSchedule = useCallback(async (body: { name: string; cron?: string; task_name?: string; payload?: Record<string, unknown>; next_run?: string | null }) => {
     const response = await fetch(`${API_BASE}/gui/schedule`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -211,7 +215,7 @@ export function useApi() {
     return await response.json()
   }, [])
 
-  const saveConfig = useCallback(async (settings: Record<string, any>) => {
+  const saveConfig = useCallback(async (settings: Record<string, unknown>) => {
     const response = await fetch(`${API_BASE}/gui/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -317,7 +321,7 @@ export function useApi() {
     const q = programId ? `?program_id=${programId}` : ''
     const r = await fetch(`${API_BASE}/gui/detect/candidates${q}`); return await r.json()
   }, [])
-  const runDetection = useCallback(async (body: { engine: string; program_id?: number | null; kind?: string; authorized?: boolean; limit?: number; classes?: string[]; location?: string; param?: string; token?: string; discover?: boolean; profile_names?: string[]; identities?: string[]; scenario?: any }) => {
+  const runDetection = useCallback(async (body: { engine: string; program_id?: number | null; kind?: string; authorized?: boolean; limit?: number; classes?: string[]; location?: string; param?: string; token?: string; discover?: boolean; profile_names?: string[]; identities?: string[]; scenario?: unknown }) => {
     const r = await fetch(`${API_BASE}/gui/detect/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
   }, [])
   const getEvidence = useCallback(async (programId?: number | null, kind?: string) => {
@@ -365,8 +369,8 @@ export function useApi() {
       if (!r.ok || p?.status === 'error') return { ok: false, error: p?.error || `HTTP ${r.status}` }
       const u = p?.user
       return { ok: true, user: { name: String(u?.username ?? u?.sub ?? username), role: String(u?.role ?? 'viewer') } }
-    } catch (error: any) {
-      return { ok: false, error: error?.message || 'backend unreachable' }
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) }
     }
   }, [])
 
@@ -381,8 +385,8 @@ export function useApi() {
       if (!r.ok || p?.status === 'error') return { ok: false, error: p?.error || `HTTP ${r.status}` }
       const u = p?.user
       return { ok: true, user: { name: String(u?.username ?? u?.sub ?? username), role: String(u?.role ?? 'admin') } }
-    } catch (error: any) {
-      return { ok: false, error: error?.message || 'backend unreachable' }
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) }
     }
   }, [])
 
@@ -421,7 +425,7 @@ export function useApi() {
     const r = await fetch(`${API_BASE}${path}`)
     return await r.json().catch(() => ({ status: 'error', error: `HTTP ${r.status}` }))
   }, [])
-  const guiPost = useCallback(async (path: string, body?: Record<string, any>) => {
+  const guiPost = useCallback(async (path: string, body?: Record<string, unknown>) => {
     const r = await fetch(`${API_BASE}${path}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body ?? {})
@@ -438,7 +442,7 @@ export function useApi() {
   // caller's RBAC permission and forwards with the provisioned system key.
   // Response envelope: { status, http_status, result }.
   const platformCall = useCallback(async (method: string, path: string,
-    opts?: { body?: Record<string, any>; query?: Record<string, any> }) => {
+    opts?: { body?: Record<string, unknown>; query?: Record<string, unknown> }) => {
     return guiPost('/gui/platform/call', { method, path, body: opts?.body, query: opts?.query })
   }, [guiPost])
 

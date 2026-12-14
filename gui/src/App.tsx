@@ -46,13 +46,25 @@ import { useApi } from './hooks/useApi'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 
+interface ProgramRow {
+  id: number
+  name: string
+  platform?: string
+  url?: string
+  [k: string]: unknown
+}
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
 function App() {
   const { user, theme, setTheme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
   const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, me, logout } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
   const navigate = useNavigate()
-  const [programs, setPrograms] = useState<any[]>([])
+  const [programs, setPrograms] = useState<ProgramRow[]>([])
   const [showProjectSelect, setShowProjectSelect] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
@@ -65,7 +77,7 @@ function App() {
   // status bar shows an em dash until the first successful read.
   useEffect(() => {
     let cancelled = false
-    fetchHealth().then((h: any) => {
+    fetchHealth().then((h) => {
       if (!cancelled) setSchemaVersion(Number(h?.schema_version ?? 0) || 0)
     })
     return () => { cancelled = true }
@@ -74,9 +86,9 @@ function App() {
   useEffect(() => {
     if (activeProgramId == null) return
     let cancelled = false
-    fetchModuleMeta('dashboard', activeProgramId).then((m: any) => {
+    fetchModuleMeta('dashboard', activeProgramId).then((m) => {
       if (cancelled) return
-      const cards: Array<{ label: string; value: any }> = Array.isArray(m?.cards) ? m.cards : []
+      const cards: Array<{ label: string; value: unknown }> = Array.isArray(m?.cards) ? m.cards : []
       const pick = (label: string) => Number(cards.find((c) => c.label === label)?.value ?? 0)
       setStatus({
         state: m?.status?.state || 'idle',
@@ -450,24 +462,24 @@ function App() {
         a.click()
         URL.revokeObjectURL(url)
         notify('success', 'Export', `Exported ${activeProgramName || 'project'}`)
-      } catch (e: any) {
-        notify('error', 'Export', e?.message || 'Export failed')
+      } catch (e) {
+        notify('error', 'Export', errorText(e, 'Export failed'))
       }
       return
     }
     if (action === 'Pause') {
       try { await queueControl('pause'); notify('info', 'Pause', 'Queue paused') }
-      catch (e: any) { notify('error', 'Pause', e?.message || 'Failed') }
+      catch (e) { notify('error', 'Pause', errorText(e, 'Failed')) }
       return
     }
     if (action === 'Resume') {
       try { await queueControl('resume'); notify('info', 'Resume', 'Queue resumed') }
-      catch (e: any) { notify('error', 'Resume', e?.message || 'Failed') }
+      catch (e) { notify('error', 'Resume', errorText(e, 'Failed')) }
       return
     }
     if (action === 'Stop') {
       try { await queueControl('cancel'); notify('warning', 'Stop', 'Cancelled queued jobs') }
-      catch (e: any) { notify('error', 'Stop', e?.message || 'Failed') }
+      catch (e) { notify('error', 'Stop', errorText(e, 'Failed')) }
       setRefreshKey((k) => k + 1)
       return
     }
@@ -480,8 +492,8 @@ function App() {
         else if (res?.status === 'unsupported') notify('warning', act, 'No backend action configured')
         else notify('error', act, `Failed (HTTP ${res?.http_status ?? 'error'})`)
         setRefreshKey((k) => k + 1)
-      } catch (e: any) {
-        notify('error', act, e?.message || 'Action failed')
+      } catch (e) {
+        notify('error', act, errorText(e, 'Action failed'))
       }
       return
     }

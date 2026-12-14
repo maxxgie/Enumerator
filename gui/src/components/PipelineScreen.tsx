@@ -83,8 +83,8 @@ export function PipelineScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         notify('error', 'Pipeline', res?.error || `Failed (HTTP ${res?.http_status ?? 'error'})`)
         setLastRun('failed')
       }
-    } catch (e: any) {
-      notify('error', 'Pipeline', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'Pipeline', (e as Error)?.message || 'Failed')
       setLastRun('failed')
     } finally { setRunning(false) }
   }

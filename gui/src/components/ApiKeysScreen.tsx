@@ -44,8 +44,8 @@ export function ApiKeysScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'API Keys', r?.error || 'Failed to issue key')
       }
-    } catch (e: any) {
-      notify('error', 'API Keys', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'API Keys', (e as Error)?.message || 'Failed')
     } finally {
       setBusy(false)
     }
@@ -61,8 +61,8 @@ export function ApiKeysScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'API Keys', r?.error || 'Failed to revoke')
       }
-    } catch (e: any) {
-      notify('error', 'API Keys', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'API Keys', (e as Error)?.message || 'Failed')
     } finally {
       setBusy(false)
     }

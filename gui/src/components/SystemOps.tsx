@@ -48,7 +48,7 @@ export function UpdaterScreen() {
   useEffect(() => { load() }, [load])
 
   const run = async (action: string) => {
-    const body: Record<string, any> = {}
+    const body: Record<string, unknown> = {}
     if (channel.trim()) body.channel = channel.trim()
     if (repository.trim()) body.repository = repository.trim()
     if (action === 'apply' || action === 'rollback') {
@@ -65,8 +65,8 @@ export function UpdaterScreen() {
       } else {
         notify('error', 'Updater', r?.error || `Update ${action} failed`)
       }
-    } catch (e: any) {
-      notify('error', 'Updater', e?.message || 'Request failed')
+    } catch (e) {
+      notify('error', 'Updater', (e as Error)?.message || 'Request failed')
     } finally {
       setBusy(false)
     }
@@ -170,8 +170,8 @@ export function BackupScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         notify('error', 'Database Admin', r?.error || 'Operation failed')
       }
       return r
-    } catch (e: any) {
-      notify('error', 'Database Admin', e?.message || 'Operation failed')
+    } catch (e) {
+      notify('error', 'Database Admin', (e as Error)?.message || 'Operation failed')
       return null
     } finally {
       setBusy(false)
@@ -282,8 +282,8 @@ export function ScreenshotsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         setError(r?.error || 'Failed to load screenshots')
       }
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load screenshots')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to load screenshots')
     } finally {
       setLoading(false)
     }

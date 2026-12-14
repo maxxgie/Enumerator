@@ -87,8 +87,8 @@ export function ScopeEditor({ onRefresh }: ScopeEditorProps) {
       await loadPrograms()
       setNotice('Project created')
       onRefresh?.()
-    } catch (e: any) {
-      setError(e?.message || 'Failed to create project')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to create project')
     } finally { setBusy(false) }
   }
 
@@ -102,8 +102,8 @@ export function ScopeEditor({ onRefresh }: ScopeEditorProps) {
       await loadRules(activeProgramId)
       setNotice('Scope rule added')
       onRefresh?.()
-    } catch (e: any) {
-      setError(e?.message || 'Failed to add scope rule')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to add scope rule')
     } finally { setBusy(false) }
   }
 
@@ -115,8 +115,8 @@ export function ScopeEditor({ onRefresh }: ScopeEditorProps) {
       await loadRules(activeProgramId)
       setNotice('Scope rule removed')
       onRefresh?.()
-    } catch (e: any) {
-      setError(e?.message || 'Failed to remove scope rule')
+    } catch (e) {
+      setError((e as Error)?.message || 'Failed to remove scope rule')
     } finally { setBusy(false) }
   }
 

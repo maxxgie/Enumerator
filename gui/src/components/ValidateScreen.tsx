@@ -30,7 +30,7 @@ export function ValidateScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await runValidate({ program_id: activeProgramId ?? undefined, candidate_id: id })
       if (r?.status === 'ok') { notify('success', 'Validation', `Validated candidate #${id}`); await load() }
       else notify('error', 'Validation', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Validation', e?.message || 'Failed') } finally { setBusyId(null) }
+    } catch (e) { notify('error', 'Validation', (e as Error)?.message || 'Failed') } finally { setBusyId(null) }
   }
 
   return (

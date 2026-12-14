@@ -432,11 +432,14 @@ function normalizeSection(id: string | undefined): string {
 
 const CLEAR = '__enumerator_clear__'
 
-function getVal(settings: Record<string, any>, key: string): any {
+function getVal(settings: Record<string, unknown>, key: string): unknown {
   if (key.startsWith('notify.')) {
     const sub = key.slice('notify.'.length)
     const notify = settings.notify
-    return notify && typeof notify === 'object' ? notify[sub] ?? null : null
+    if (notify && typeof notify === 'object') {
+      return (notify as Record<string, unknown>)[sub] ?? null
+    }
+    return null
   }
   return settings[key] ?? null
 }
@@ -445,14 +448,14 @@ function sectionKeys(section: SectionDef): string[] {
   return section.groups.flatMap((g) => g.fields.map((f) => f.key))
 }
 
-function coerceList(text: string): any {
+function coerceList(text: string): Array<number | string> {
   const tokens = text.split('\n').map((t) => t.trim()).filter(Boolean)
   if (!tokens.length) return []
   if (tokens.every((t) => /^-?\d+$/.test(t))) return tokens.map(Number)
   return tokens
 }
 
-function toYaml(value: any, indent: number): string {
+function toYaml(value: unknown, indent: number): string {
   const pad = ' '.repeat(indent)
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return Object.entries(value)
@@ -470,8 +473,8 @@ function toYaml(value: any, indent: number): string {
 function SettingsScreen({ subtabId }: { subtabId?: string }) {
   const navigate = useNavigate()
   const { getConfig, saveConfig } = useApi()
-  const [settings, setSettings] = useState<Record<string, any>>({})
-  const [original, setOriginal] = useState<Record<string, any>>({})
+  const [settings, setSettings] = useState<Record<string, unknown>>({})
+  const [original, setOriginal] = useState<Record<string, unknown>>({})
   const [secretsConfigured, setSecretsConfigured] = useState<Record<string, boolean>>({})
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [isLoading, setIsLoading] = useState(true)
@@ -505,11 +508,13 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
     if (next !== activeSection) setActiveSection(next)
   }, [subtabId, activeSection])
 
-  const setVal = useCallback((key: string, value: any) => {
+  const setVal = useCallback((key: string, value: unknown) => {
     setSettings((prev) => {
       if (key.startsWith('notify.')) {
         const sub = key.slice('notify.'.length)
-        const notify = prev.notify && typeof prev.notify === 'object' ? prev.notify : {}
+        const notify = (prev.notify && typeof prev.notify === 'object'
+          ? prev.notify
+          : {}) as Record<string, unknown>
         return { ...prev, notify: { ...notify, [sub]: value } }
       }
       return { ...prev, [key]: value }
@@ -544,9 +549,9 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
       await load()
       setSaveStatus('success')
       setTimeout(() => setSaveStatus('idle'), 3000)
-    } catch (e: any) {
+    } catch (e) {
       setSaveStatus('error')
-      setSaveError(e?.message || 'Failed to save settings')
+      setSaveError(e instanceof Error && e.message ? e.message : 'Failed to save settings')
       setTimeout(() => setSaveStatus('idle'), 8000)
     } finally {
       setIsSaving(false)
@@ -581,7 +586,7 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
           <input
             id={key}
             type={revealed[key] ? 'text' : 'password'}
-            value={isClear ? '' : (value ?? '')}
+            value={isClear ? '' : ((value ?? '') as string | number)}
             placeholder={configured && !hasTyped ? 'Configured — type to replace' : 'Not set — paste value'}
             autoComplete="off"
             onChange={(e) => setVal(key, e.target.value)}
@@ -604,7 +609,7 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
   const renderField = (field: FieldDef) => {
     const { key } = field
     const value = getVal(settings, key)
-    const set = (v: any) => setVal(key, v)
+    const set = (v: unknown) => setVal(key, v)
     if (field.type === 'password') return renderSecret(field)
     if (field.type === 'toggle') {
       return (
@@ -634,7 +639,7 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
       return (
         <div key={key} className="settings-field">
           <label htmlFor={key}>{field.label}</label>
-          <select id={key} value={value ?? ''} onChange={(e) => set(e.target.value)}>
+          <select id={key} value={String(value ?? '')} onChange={(e) => set(e.target.value)}>
             {(field.options ?? []).map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
@@ -650,7 +655,7 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
           <label htmlFor={key}>{field.label}</label>
           <div className="number-row">
             <input type="number" id={key} step={step} placeholder={field.placeholder}
-              value={value ?? ''}
+              value={(value ?? '') as string | number}
               onChange={(e) => set(e.target.value === '' ? (field.nullable ? null : 0) : Number(e.target.value))} />
             {field.unit && <span className="field-unit">{field.unit}</span>}
           </div>
@@ -661,7 +666,7 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
     return (
       <div key={key} className={`settings-field ${field.wide ? 'wide' : ''}`}>
         <label htmlFor={key}>{field.label}</label>
-        <input type="text" id={key} value={value ?? ''} placeholder={field.placeholder}
+        <input type="text" id={key} value={(value ?? '') as string | number} placeholder={field.placeholder}
           onChange={(e) => set(e.target.value)} />
         {field.help && <span className="field-help">{field.help}</span>}
       </div>

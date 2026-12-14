@@ -58,8 +58,8 @@ export function ScheduleScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Schedule', r?.error || 'Failed to create schedule')
       }
-    } catch (e: any) {
-      notify('error', 'Schedule', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'Schedule', (e as Error)?.message || 'Failed')
     } finally {
       setBusy(false)
     }
@@ -76,8 +76,8 @@ export function ScheduleScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Schedule', r?.error || 'Failed to run due schedules')
       }
-    } catch (e: any) {
-      notify('error', 'Schedule', e?.message || 'Failed')
+    } catch (e) {
+      notify('error', 'Schedule', (e as Error)?.message || 'Failed')
     } finally {
       setBusy(false)
     }

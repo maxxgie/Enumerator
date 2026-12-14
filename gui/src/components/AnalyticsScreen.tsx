@@ -44,7 +44,7 @@ export function AnalyticsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await getAnalytics(undefined, metric.trim())
       if (r?.status === 'ok') { setTrend(r.analytics); notify('info', 'Analytics', `Trend: ${metric}`) }
       else notify('error', 'Analytics', r?.error || 'Failed')
-    } catch (e: any) { notify('error', 'Analytics', e?.message || 'Failed') }
+    } catch (e) { notify('error', 'Analytics', (e as Error)?.message || 'Failed') }
   }
 
   return (

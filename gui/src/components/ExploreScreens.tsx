@@ -1,4 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
+
+interface FindingRow {
+  id: number
+  duplicate_of?: unknown
+  [k: string]: unknown
+}
 import { useApi } from '../hooks/useApi'
 import { useAppStore } from '../store/appStore'
 import { useNotifyStore } from '../store/notifyStore'
@@ -52,9 +58,9 @@ export function ApiExplorerScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const pick = (row: any) => {
-    setMethod(row.method || 'GET')
-    setPath(row.path || '')
+  const pick = (row: Record<string, unknown>) => {
+    setMethod(typeof row.method === 'string' && row.method ? row.method : 'GET')
+    setPath(typeof row.path === 'string' ? row.path : '')
   }
 
   const call = async () => {
@@ -72,8 +78,8 @@ export function ApiExplorerScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       const r = await guiPost('/gui/apiexplorer/call', { method, path: path.trim(), body })
       setResult(r)
       if (r?.status !== 'ok') notify('error', 'API Explorer', r?.error || 'Call failed')
-    } catch (e: any) {
-      notify('error', 'API Explorer', e?.message || 'Call failed')
+    } catch (e) {
+      notify('error', 'API Explorer', (e as Error)?.message || 'Call failed')
     } finally {
       setBusy(false)
     }
@@ -177,8 +183,8 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
       } else {
         notify('error', 'Job Inspector', r?.error || 'Job not found')
       }
-    } catch (e: any) {
-      notify('error', 'Job Inspector', e?.message || 'Failed to load job')
+    } catch (e) {
+      notify('error', 'Job Inspector', (e as Error)?.message || 'Failed to load job')
     }
   }
 
@@ -193,8 +199,8 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
       } else {
         notify('error', 'Job Inspector', r?.error || 'Retry failed')
       }
-    } catch (e: any) {
-      notify('error', 'Job Inspector', e?.message || 'Retry failed')
+    } catch (e) {
+      notify('error', 'Job Inspector', (e as Error)?.message || 'Retry failed')
     } finally {
       setBusy(false)
     }
@@ -212,8 +218,8 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
       } else {
         notify('error', 'Job Inspector', r?.error || 'Cancel failed')
       }
-    } catch (e: any) {
-      notify('error', 'Job Inspector', e?.message || 'Cancel failed')
+    } catch (e) {
+      notify('error', 'Job Inspector', (e as Error)?.message || 'Cancel failed')
     } finally {
       setBusy(false)
     }
@@ -238,9 +244,9 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
     ...t,
     actions: (
       <span>
-        <button className="ghost" onClick={(e: any) => { e.stopPropagation(); open(t.id) }}>Detail</button>{' '}
-        <button className="ghost" onClick={(e: any) => { e.stopPropagation(); retry(t.id) }} disabled={busy}>Retry</button>{' '}
-        <button className="ghost" onClick={(e: any) => { e.stopPropagation(); cancel(t.id) }} disabled={busy}>Cancel</button>
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); open(t.id) }}>Detail</button>{' '}
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); retry(t.id) }} disabled={busy}>Retry</button>{' '}
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); cancel(t.id) }} disabled={busy}>Cancel</button>
       </span>
     )
   }))
@@ -268,11 +274,11 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
         </div>
       </Panel>
       <div className="section-title">Tasks</div>
-      <DataTable columns={columns} data={withActions(tasks)} loading={loading} onRowClick={(row: any) => open(row.id)} />
+      <DataTable columns={columns} data={withActions(tasks)} loading={loading} onRowClick={(row) => open(Number(row.id))} />
       {dead.length > 0 && (
         <>
           <div className="section-title">Dead-Letter Jobs</div>
-          <DataTable columns={columns} data={withActions(dead)} loading={loading} onRowClick={(row: any) => open(row.id)} />
+          <DataTable columns={columns} data={withActions(dead)} loading={loading} onRowClick={(row) => open(Number(row.id))} />
         </>
       )}
       {selected && (
@@ -320,8 +326,8 @@ export function DedupeScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const merge = async (group: any, keepId: number) => {
-    const dupIds = (group.findings ?? []).map((f: any) => f.id).filter((id: any) => id !== keepId)
+  const merge = async (group: { findings?: FindingRow[] }, keepId: number) => {
+    const dupIds = (group.findings ?? []).map((f) => f.id).filter((id) => id !== keepId)
     if (dupIds.length === 0) return
     if (!window.confirm(`Merge ${dupIds.length} duplicate(s) into finding ${keepId}? Duplicates will be marked duplicate_of ${keepId}.`)) return
     setBusy(true)
@@ -333,8 +339,8 @@ export function DedupeScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       } else {
         notify('error', 'Dedupe', r?.error || 'Merge failed')
       }
-    } catch (e: any) {
-      notify('error', 'Dedupe', e?.message || 'Merge failed')
+    } catch (e) {
+      notify('error', 'Dedupe', (e as Error)?.message || 'Merge failed')
     } finally {
       setBusy(false)
     }
@@ -370,7 +376,7 @@ export function DedupeScreen({ refreshKey = 0 }: { refreshKey?: number }) {
               { key: 'duplicate_of', label: 'Duplicate Of' },
               { key: 'actions', label: '' }
             ]}
-            data={(g.findings ?? []).map((f: any) => ({
+            data={(g.findings ?? []).map((f: FindingRow) => ({
               ...f,
               duplicate_of: f.duplicate_of ?? '',
               actions: <button className="ghost" onClick={() => merge(g, f.id)} disabled={busy}>Keep This One</button>

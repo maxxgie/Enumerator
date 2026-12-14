@@ -55,8 +55,8 @@ function ProxyPanel() {
       const r = await guiPost('/gui/tools/proxy-test', { proxy: proxy.trim(), url: url.trim() })
       setResult(r)
       if (r?.status !== 'ok') notify('error', 'Proxy Tester', r?.error || 'Proxy test failed')
-    } catch (e: any) {
-      notify('error', 'Proxy Tester', e?.message || 'Proxy test failed')
+    } catch (e) {
+      notify('error', 'Proxy Tester', (e as Error)?.message || 'Proxy test failed')
     } finally {
       setBusy(false)
     }
@@ -116,8 +116,8 @@ function WordlistPanel() {
       } else {
         notify('error', 'Wordlists', r?.error || 'Upload failed')
       }
-    } catch (e: any) {
-      notify('error', 'Wordlists', e?.message || 'Upload failed')
+    } catch (e) {
+      notify('error', 'Wordlists', (e as Error)?.message || 'Upload failed')
     } finally {
       setBusy(false)
     }
@@ -127,8 +127,8 @@ function WordlistPanel() {
     try {
       const r = await guiGet(`/gui/tools/wordlists/preview?path=${encodeURIComponent(path)}&limit=100`)
       setPreview(r?.status === 'ok' ? r : { status: 'error', error: r?.error || 'Preview failed' })
-    } catch (e: any) {
-      notify('error', 'Wordlists', e?.message || 'Preview failed')
+    } catch (e) {
+      notify('error', 'Wordlists', (e as Error)?.message || 'Preview failed')
     }
   }
 
@@ -144,8 +144,8 @@ function WordlistPanel() {
       } else {
         notify('error', 'Wordlists', r?.error || 'Delete failed')
       }
-    } catch (e: any) {
-      notify('error', 'Wordlists', e?.message || 'Delete failed')
+    } catch (e) {
+      notify('error', 'Wordlists', (e as Error)?.message || 'Delete failed')
     } finally {
       setBusy(false)
     }
@@ -236,8 +236,8 @@ function WebhookPanel() {
       })
       setResult(r)
       if (r?.status !== 'ok') notify('error', 'Webhook Tester', r?.error || 'Webhook test failed')
-    } catch (e: any) {
-      notify('error', 'Webhook Tester', e?.message || 'Webhook test failed')
+    } catch (e) {
+      notify('error', 'Webhook Tester', (e as Error)?.message || 'Webhook test failed')
     } finally {
       setBusy(false)
     }
@@ -286,8 +286,8 @@ export function ScopeTesterScreen() {
       const r = await guiPost('/gui/scope-test', { program_id: activeProgramId, host: host.trim() })
       setResult(r)
       if (r?.status !== 'ok') notify('error', 'Scope Tester', r?.error || 'Scope test failed')
-    } catch (e: any) {
-      notify('error', 'Scope Tester', e?.message || 'Scope test failed')
+    } catch (e) {
+      notify('error', 'Scope Tester', (e as Error)?.message || 'Scope test failed')
     } finally {
       setBusy(false)
     }
@@ -324,7 +324,7 @@ export function ScopeTesterScreen() {
           { key: 'value', label: 'Rule' },
           { key: 'matched', label: 'Matched' }
         ]}
-        data={(result?.verdicts ?? []).map((v: any) => ({ ...v, matched: String(v.matched) }))}
+        data={(result?.verdicts ?? []).map((v: Record<string, unknown>) => ({ ...v, matched: String(v.matched) }))}
       />
     </div>
   )

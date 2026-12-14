@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 
 type WebSocketMessage = {
   type: string
-  data?: any
+  data?: unknown
   timestamp?: string
   level?: 'info' | 'warn' | 'error' | 'debug'
   message?: string
@@ -74,7 +74,7 @@ export function useWebSocket(url: string, options: UseWebSocketOptions = {}) {
     setConnected(false)
   }, [])
 
-  const send = useCallback((message: any) => {
+  const send = useCallback((message: unknown) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(message))
     }
@@ -104,8 +104,9 @@ export function useLogWebSocket() {
         return newLogs
       })
     } else if (message.type === 'log_batch' && Array.isArray(message.data)) {
+      const batch = message.data as string[]
       setLogs((prev) => {
-        const newLogs = [...prev, ...message.data!]
+        const newLogs = [...prev, ...batch]
         if (newLogs.length > maxLogs) {
           return newLogs.slice(-maxLogs)
         }

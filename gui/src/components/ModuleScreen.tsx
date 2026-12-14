@@ -19,20 +19,38 @@ interface ModuleScreenProps {
   mainTabId: string
   refreshKey?: number
 }
+type RowData = Record<string, unknown>
+
+interface ModuleMeta {
+  subtabs?: Array<{ id: string; label: string }>
+  start?: { label?: string } | null
+  cards?: Array<{ label: string; value: number | string }>
+  status?: { state?: string; progress?: number; jobs_running?: number; task_id?: number | string }
+  config?: { target?: string; scope?: string; depth?: string | number; timeout?: string | number; concurrency?: string | number }
+  description?: string
+  history?: RowData[]
+  evidence?: RowData[]
+  [k: string]: unknown
+}
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
 const PAGE_SIZE = 25
 const TERMINAL = ['done', 'completed', 'failed', 'cancelled', 'dead']
 export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: ModuleScreenProps) {
   const module = getModule(moduleId)
   const navigate = useNavigate()
-  const [meta, setMeta] = useState<any>(null)
+  const [meta, setMeta] = useState<ModuleMeta | null>(null)
   const [activeSubtab, setActiveSubtab] = useState(subtabId || module?.subtabs[0]?.id || '')
-  const [rows, setRows] = useState<any[]>([])
+  const [rows, setRows] = useState<RowData[]>([])
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
-  const [selected, setSelected] = useState<Record<string, any> | null>(null)
+  const [selected, setSelected] = useState<RowData | null>(null)
   const [page, setPage] = useState(0)
   const [actionBusy, setActionBusy] = useState(false)
   const [showNewProject, setShowNewProject] = useState(false)
@@ -99,16 +117,16 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       const result = await fetchModuleData(moduleId, id, activeProgramId)
       setRows(result.rows)
       setColumns(
-        (result.columns as any[]).map((c: any) =>
+        (result.columns as unknown[]).map((c: unknown) =>
           Array.isArray(c) ? { key: String(c[0]), label: String(c[1]) } : (c as Column)
         )
       )
       setEmptyText(result.empty || '')
       if (!result.live) setLoadError(result.error || 'Backend unreachable')
       else if (result.error) setLoadError(result.error)
-    } catch (e: any) {
+    } catch (e) {
       setRows([])
-      setLoadError(e?.message || 'Failed to load rows')
+      setLoadError(errorText(e, 'Failed to load rows'))
     } finally {
       setLoading(false)
     }
@@ -153,7 +171,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   // Run an action, optionally targeting a different module and/or passing a
   // recon mode (passive/active/full). Used by the Recon mode selector and the
   // per-subtab run buttons.
-  const runAction = async (runModuleId: string, label: string, extra?: Record<string, any>) => {
+  const runAction = async (runModuleId: string, label: string, extra?: Record<string, unknown>) => {
     const reqMode = extra?.mode
     if (runModuleId === 'recon' && (reqMode === 'active' || reqMode === 'full') && !authorized) {
       notify('warning', label, 'Authorize the target root first — use the Active-scan authorization panel below.')
@@ -184,8 +202,8 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       const next = await fetchModuleMeta(moduleId, activeProgramId)
       setMeta(next)
       await loadData(activeSubtab)
-    } catch (e: any) {
-      notify('error', label, e?.message || 'Action failed')
+    } catch (e) {
+      notify('error', label, errorText(e, 'Action failed'))
     } finally {
       setRunning(false)
     }
@@ -216,8 +234,8 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       if (created?.id) useAppStore.getState().setActiveProgram(created.id, created.name)
       notify('success', 'New Project', `Created ${created?.name || newName}`)
       await loadData(activeSubtab)
-    } catch (e: any) {
-      notify('error', 'New Project', e?.message || 'Failed to create project')
+    } catch (e) {
+      notify('error', 'New Project', errorText(e, 'Failed to create project'))
     } finally { setActionBusy(false) }
   }
   const currentSubtab = subtabs.find((s) => s.id === activeSubtab)
@@ -228,8 +246,8 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     Array.isArray(meta?.cards) && meta.cards.length ? meta.cards : module.metrics
   const status = meta?.status || {}
   const config = meta?.config || {}
-  const history: any[] = Array.isArray(meta?.history) ? meta.history : []
-  const evidence: any[] = Array.isArray(meta?.evidence) ? meta.evidence : []
+  const history: RowData[] = Array.isArray(meta?.history) ? meta.history : []
+  const evidence: RowData[] = Array.isArray(meta?.evidence) ? meta.evidence : []
   return (
     <div>
       <PageHeader
@@ -263,7 +281,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
           <span>Configuration</span>
           {moduleId === 'recon' && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <select value={reconMode} onChange={(e) => setReconMode(e.target.value as any)}>
+              <select value={reconMode} onChange={(e) => setReconMode(e.target.value as 'passive' | 'active' | 'full')}>
                 <option value="passive">Passive</option>
                 <option value="active">Active</option>
                 <option value="full">Full</option>
@@ -408,7 +426,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     </div>
   )
 }
-function RowDetail({ label, value }: { label: string; value: any }) {
+function RowDetail({ label, value }: { label: string; value: unknown }) {
   const text = value === null || value === undefined ? '(empty)' : typeof value === 'object' ? JSON.stringify(value) : String(value)
   return <><div>{label}</div><div>{text}</div></>
 }
@@ -417,25 +435,25 @@ function RowDetail({ label, value }: { label: string; value: any }) {
 // CLI execute the same engines against the same database.
 const ACTION_MODULES = new Set(['findings', 'assets', 'parameters', 'javascript', 'email', 'api', 'target', 'reports', 'security'])
 
-function ModuleActions({ moduleId, selected, programId }: { moduleId: string; selected: Record<string, any> | null; programId: number | null }) {
+function ModuleActions({ moduleId, selected, programId }: { moduleId: string; selected: RowData | null; programId: number | null }) {
   const { platformCall } = useApi()
   const { notify } = useNotifyStore()
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [text, setText] = useState('')
   const [numId, setNumId] = useState('')
   const [targetState, setTargetState] = useState('confirmed')
   const selectedId = selected?.id != null ? String(selected.id) : ''
 
-  const run = async (label: string, fn: () => Promise<any>) => {
+  const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(true)
     try {
-      const r = await fn()
+      const r = (await fn()) as { status?: string; error?: string } | null
       setResult(r)
       if (r?.status === 'error') notify('error', label, r.error || 'Failed')
       else notify('success', label, 'Done')
-    } catch (e: any) {
-      notify('error', label, e?.message || 'Failed')
+    } catch (e) {
+      notify('error', label, errorText(e, 'Failed'))
     } finally { setBusy(false) }
   }
 
@@ -505,7 +523,7 @@ function ModuleActions({ moduleId, selected, programId }: { moduleId: string; se
       </div>
       {result != null && (
         <pre style={{ marginTop: 10, whiteSpace: 'pre-wrap', maxHeight: 320, overflow: 'auto' }}>
-          {JSON.stringify(result?.result ?? result, null, 2)?.slice(0, 6000)}
+          {JSON.stringify((result as { result?: unknown } | null)?.result ?? result, null, 2)?.slice(0, 6000)}
         </pre>
       )}
     </Panel>

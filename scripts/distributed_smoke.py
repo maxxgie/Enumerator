@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from scanner.platform.distributed import Coordinator, shard_hosts
+from scanner.platform.infra.distributed import Coordinator, shard_hosts
 
 
 def main() -> int:

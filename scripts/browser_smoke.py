@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from scanner.platform.browser_automation import PlaywrightDriver  # noqa: E402
+from scanner.platform.ops.browser_automation import PlaywrightDriver  # noqa: E402
 
 HTML = ("data:text/html,<html><body><h1 id=t>smoke-ok</h1>"
         "<script>document.title='pw';</script></body></html>")

@@ -16,9 +16,11 @@ from scanner.platform.network import (
     NetworkEventBus,
     PortScanner,
     attach_timeline_sink,
+    detach_timeline_sink,
     parse_port_spec,
     resolve_port_profile,
 )
+from scanner.platform.network.events import HOST_DISCOVERED
 from scanner.platform.network.port_scanner import _udp_payload
 from scanner.platform.network.protocols import detect as detect_service
 from scanner.platform.network.scanner import NetworkScanner
@@ -370,7 +372,41 @@ def test_timeline_sink_persists_without_duplicates():
     row = next(t for t in timeline if t["event"] == "service_identified")
     assert "os=windows" in (row.get("new_value") or "")
 
-    assert attach_timeline_sink(bus, db, key=pid) is None  # idempotent
+    sink = attach_timeline_sink(bus, db, key=pid)
+    assert sink is not None
+    assert attach_timeline_sink(bus, db, key=pid) is sink  # idempotent
+    db.close()
+
+
+def test_timeline_sink_pruned_when_db_dies(tmp_path):
+    import gc
+
+    bus = NetworkEventBus()
+    db = Database(str(tmp_path / "sink.db"))
+    pid = db.create_program("p")
+    sink = attach_timeline_sink(bus, db, key=pid)
+    assert sink.db is db
+    db.close()
+    del db
+    gc.collect()
+    # Weakref callback pruned the sink: no leak, no writes to a dead db.
+    assert sink.db is None
+    assert not bus._sinks
+    delivered = bus.emit(NetworkEvent(
+        HOST_DISCOVERED, pid, "x.example.com", {"ip": "1.2.3.4"}))
+    assert delivered == 0
+    assert bus.errors == []
+
+
+def test_detach_timeline_sink_stops_persistence():
+    db, pid = _db()
+    bus = NetworkEventBus()
+    attach_timeline_sink(bus, db, key=pid)
+    assert detach_timeline_sink(bus, db, key=pid) is True
+    assert detach_timeline_sink(bus, db, key=pid) is False
+    bus.emit(NetworkEvent(
+        HOST_DISCOVERED, pid, "x.example.com", {"ip": "1.2.3.4"}))
+    assert db.list_network_timeline(pid) == []
     db.close()
 
 

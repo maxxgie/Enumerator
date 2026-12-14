@@ -7,6 +7,7 @@ from .events import (
     NetworkEventBus,
     TimelineSink,
     attach_timeline_sink,
+    detach_timeline_sink,
 )
 from .network_risk import NetworkRiskEngine
 from .port_scanner import (
@@ -34,6 +35,7 @@ __all__ = [
     "ServiceDetector",
     "TimelineSink",
     "attach_timeline_sink",
+    "detach_timeline_sink",
     "detect",
     "parse_port_spec",
     "resolve_port_profile",

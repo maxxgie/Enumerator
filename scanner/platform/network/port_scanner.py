@@ -17,6 +17,7 @@ progress reporting, cooperative cancellation, and resume via ``skip``.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import struct
 import threading
@@ -140,17 +141,22 @@ def _ssdp_search() -> bytes:
             b"MX: 1\r\nST: ssdp:all\r\n\r\n")
 
 
-def _sip_options() -> bytes:
-    return (b"OPTIONS sip:probe@example.com SIP/2.0\r\n"
-            b"Via: SIP/2.0/UDP 127.0.0.1:5060;branch=z9hG4bK-probe\r\n"
-            b"From: <sip:probe@example.com>;tag=1\r\n"
-            b"To: <sip:probe@example.com>\r\n"
-            b"Call-ID: probe-1@example.com\r\n"
-            b"CSeq: 1 OPTIONS\r\n"
-            b"Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n")
+def _sip_options(host: str = "") -> bytes:
+    target = re.sub(r"[^A-Za-z0-9.\-:[\]]", "", host or "")
+    if not target:
+        target = "127.0.0.1"
+    if ":" in target and not target.startswith("["):
+        target = f"[{target}]"
+    return (f"OPTIONS sip:probe@{target} SIP/2.0\r\n"
+            f"Via: SIP/2.0/UDP {target}:5060;branch=z9hG4bK-probe\r\n"
+            f"From: <sip:probe@{target}>;tag=1\r\n"
+            f"To: <sip:probe@{target}>\r\n"
+            f"Call-ID: probe-1@{target}\r\n"
+            "CSeq: 1 OPTIONS\r\n"
+            "Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n").encode("ascii", "replace")
 
 
-def _udp_payload(port: int) -> bytes:
+def _udp_payload(port: int, host: str = "") -> bytes:
     if port == 53:
         return _dns_query()
     if port == 67:
@@ -170,10 +176,255 @@ def _udp_payload(port: int) -> bytes:
     if port == 1900:
         return _ssdp_search()
     if port == 5060:
-        return _sip_options()
+        return _sip_options(host)
     if port == 5353:
         return _dns_query("_services._dns-sd._udp.local", qtype=12)
     return b""
+
+
+# -- UDP response parsers ------------------------------------------------------
+# Each returns structured fields ({} when the payload does not parse).
+# Parsers are shallow and defensive: they extract identity fields only,
+# never raise, and never trust lengths beyond the received bytes.
+
+_DHCP_MSG_TYPES = {1: "discover", 2: "offer", 3: "request", 4: "decline",
+                   5: "ack", 6: "nak", 7: "release", 8: "inform"}
+
+
+def _ip4(raw: bytes) -> str:
+    return ".".join(str(b) for b in raw)
+
+
+def _parse_dhcp(data: bytes) -> dict:
+    if len(data) < 240 or data[236:240] != b"\x63\x82\x53\x63":
+        return {}
+    out: dict = {"op": data[0],
+                 "message": _DHCP_MSG_TYPES.get(data[0], "")}
+    yiaddr = data[16:20]
+    if yiaddr != b"\x00\x00\x00\x00":
+        out["yiaddr"] = _ip4(yiaddr)
+    pos = 240
+    options: dict[int, bytes] = {}
+    while pos + 2 <= len(data):
+        code = data[pos]
+        if code == 0xFF:
+            break
+        if code == 0x00:
+            pos += 1
+            continue
+        size = data[pos + 1]
+        if pos + 2 + size > len(data):
+            break
+        options[code] = data[pos + 2:pos + 2 + size]
+        pos += 2 + size
+    msg = options.get(53)
+    if msg:
+        out["message"] = _DHCP_MSG_TYPES.get(msg[0], f"type{msg[0]}")
+    if options.get(54) and len(options[54]) >= 4:
+        out["server_id"] = _ip4(options[54][:4])
+    if options.get(51) and len(options[51]) >= 4:
+        out["lease_seconds"] = struct.unpack("!I", options[51][:4])[0]
+    if options.get(1) and len(options[1]) >= 4:
+        out["subnet"] = _ip4(options[1][:4])
+    if options.get(3) and len(options[3]) >= 4:
+        out["router"] = _ip4(options[3][:4])
+    if options.get(6):
+        out["dns"] = [_ip4(options[6][i:i + 4])
+                      for i in range(0, len(options[6]) - 3, 4)]
+    if options.get(12):
+        out["hostname"] = options[12].decode("utf-8", "replace").strip("\x00")
+    if options.get(15):
+        out["domain"] = options[15].decode("utf-8", "replace").strip("\x00")
+    return out
+
+
+def _parse_headers(text: str) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for line in text.splitlines()[1:]:
+        name, sep, value = line.partition(":")
+        if sep:
+            headers[name.strip().lower()] = value.strip()
+    return headers
+
+
+def _parse_ssdp(text: str) -> dict:
+    first = text.splitlines()[0] if text.splitlines() else ""
+    headers = _parse_headers(text)
+    out: dict = {"status_line": first[:80]}
+    for key in ("server", "location", "st", "usn"):
+        if headers.get(key):
+            out[key] = headers[key]
+    return out
+
+
+def _parse_sip(text: str) -> dict:
+    lines = text.splitlines()
+    first = lines[0] if lines else ""
+    headers = _parse_headers(text)
+    out: dict = {"status_line": first[:80]}
+    for key in ("server", "user-agent", "allow"):
+        if headers.get(key):
+            out[key] = headers[key]
+    auth = headers.get("www-authenticate", "")
+    match = re.search(r'realm="([^"]*)"', auth)
+    if match:
+        out["realm"] = match.group(1)
+    return out
+
+
+_IKE_EXCHANGES = {0: "none", 1: "base", 2: "main-mode", 4: "aggressive",
+                  5: "informational", 32: "initial"}
+
+
+def _parse_ike(data: bytes) -> dict:
+    if len(data) < 28:
+        return {}
+    length = struct.unpack("!I", data[24:28])[0]
+    if length < 28 or length > len(data) + 8:
+        return {}
+    return {
+        "initiator_cookie": data[0:8].hex(),
+        "responder_cookie": data[8:16].hex(),
+        "next_payload": data[16],
+        "version": data[17] >> 4,
+        "exchange": _IKE_EXCHANGES.get(data[18], f"type{data[18]}"),
+        "message_length": length,
+    }
+
+
+def _nb_decode_name(region: bytes) -> str:
+    """Decode a first-level NetBIOS encoded name (32 chars -> 16 bytes)."""
+    chars = []
+    for i in range(0, min(len(region), 32), 2):
+        hi = region[i] - 0x41
+        lo = region[i + 1] - 0x41 if i + 1 < len(region) else 0
+        if 0 <= hi <= 15 and 0 <= lo <= 15:
+            chars.append(chr((hi << 4) | lo))
+    return "".join(chars)
+
+
+def _parse_netbios(data: bytes) -> dict:
+    if len(data) < 12:
+        return {}
+    counts = struct.unpack("!HHHHHH", data[:12])
+    qdcount, ancount = counts[2], counts[3]
+    pos = 12
+    for _ in range(qdcount):
+        if pos >= len(data):
+            return {}
+        if data[pos] & 0xC0 == 0xC0:
+            pos += 2
+        else:
+            while pos < len(data) and data[pos] != 0:
+                pos += data[pos] + 1
+            pos += 1
+        pos += 4  # QTYPE + QCLASS
+    names: list[str] = []
+    for _ in range(ancount):
+        if pos + 2 > len(data):
+            break
+        if data[pos] & 0xC0 == 0xC0:
+            pos += 2
+        else:
+            while pos < len(data) and data[pos] != 0:
+                pos += data[pos] + 1
+            pos += 1
+        if pos + 10 > len(data):
+            break
+        rtype = struct.unpack("!H", data[pos:pos + 2])[0]
+        pos += 4  # TYPE + CLASS
+        rdlen = struct.unpack("!H", data[pos + 6:pos + 8])[0]
+        pos += 6  # TTL + RDLENGTH
+        rdata = data[pos:pos + rdlen]
+        pos += rdlen
+        if rtype == 0x21 and rdata:  # NBSTAT
+            count = rdata[0]
+            for i in range(count):
+                entry = rdata[1 + i * 18:1 + (i + 1) * 18]
+                if len(entry) < 18:
+                    break
+                name = entry[:15].decode("utf-8", "replace").strip()
+                if name:
+                    names.append(f"{name}<{entry[15]:02X}>")
+    return {"names": names} if names else {}
+
+
+def _parse_rip(data: bytes) -> dict:
+    if len(data) < 4 or data[0] != 2:  # response
+        return {}
+    routes = (len(data) - 4) // 20
+    out: dict = {"routes": routes}
+    if len(data) >= 12:
+        out["sample_network"] = _ip4(data[8:12])
+    return out
+
+
+def _parse_udp_response(port: int, data: bytes) -> dict:
+    try:
+        if port == 67:
+            return _parse_dhcp(data)
+        if port == 1900:
+            return _parse_ssdp(data.decode("utf-8", "replace"))
+        if port == 5060:
+            return _parse_sip(data.decode("utf-8", "replace"))
+        if port in (500, 4500):
+            return _parse_ike(data)
+        if port == 137:
+            return _parse_netbios(data)
+        if port == 520:
+            return _parse_rip(data)
+    except (struct.error, IndexError, ValueError):
+        return {}
+    return {}
+
+
+def _parsed_summary(port: int, parsed: dict) -> str:
+    if not parsed:
+        return ""
+    if port == 67:
+        parts = [f"DHCP {parsed.get('message') or 'packet'}"]
+        for key in ("yiaddr", "server_id", "subnet", "router"):
+            if parsed.get(key):
+                parts.append(f"{key}={parsed[key]}")
+        if parsed.get("lease_seconds") is not None:
+            parts.append(f"lease={parsed['lease_seconds']}")
+        if parsed.get("hostname"):
+            parts.append(f"hostname={parsed['hostname']}")
+        if parsed.get("dns"):
+            parts.append("dns=" + ",".join(parsed["dns"]))
+        return " ".join(parts)
+    if port == 1900:
+        parts = ["SSDP"]
+        for key in ("server", "location", "st"):
+            if parsed.get(key):
+                parts.append(f"{key}={parsed[key]}")
+        return " ".join(parts)
+    if port == 5060:
+        parts = ["SIP"]
+        for key in ("server", "user-agent", "realm"):
+            if parsed.get(key):
+                parts.append(f"{key}={parsed[key]}")
+        return " ".join(parts)
+    if port in (500, 4500):
+        return ("IKE exchange={exchange} version={version} "
+                "next_payload={next_payload} length={message_length}").format(
+                    **parsed)
+    if port == 137:
+        return "NBSTAT names=" + ",".join(parsed.get("names") or [])
+    if port == 520:
+        return f"RIP routes={parsed.get('routes')}"
+    return ""
+
+
+def _banner_with_summary(data: bytes, port: int, parsed: dict) -> str:
+    text = data.decode("utf-8", "replace")
+    summary = _parsed_summary(port, parsed)
+    if not summary:
+        return text
+    printable = sum(1 for ch in text if ch.isprintable() or ch in "\r\n\t")
+    if text and printable / max(len(text), 1) < 0.7:
+        return summary
+    return f"{text}\n{summary}" if text else summary
 
 
 def _tcp_state(result: dict) -> str:
@@ -215,11 +466,12 @@ class PortScanner:
             sock = socket.socket(family, socket.SOCK_DGRAM)
             sock.settimeout(timeout)
             sock.connect((ip, port))
-            sock.send(_udp_payload(port))
+            sock.send(_udp_payload(port, host=ip))
             data = sock.recv(4096)
-            return {"banner": data.decode("utf-8", "replace"),
+            parsed = _parse_udp_response(port, data)
+            return {"banner": _banner_with_summary(data, port, parsed),
                     "tls": {}, "response_hash": "", "error": "",
-                    "state": "open"}
+                    "state": "open", "parsed": parsed}
         except ConnectionRefusedError as exc:
             return {"banner": "", "tls": {}, "response_hash": "",
                     "error": str(exc), "state": "closed"}

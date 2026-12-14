@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import struct
 import tempfile
 import threading
 from pathlib import Path
@@ -21,7 +22,11 @@ from scanner.platform.network import (
     resolve_port_profile,
 )
 from scanner.platform.network.events import HOST_DISCOVERED
-from scanner.platform.network.port_scanner import _udp_payload
+from scanner.platform.network.port_scanner import (
+    _parse_udp_response,
+    _parsed_summary,
+    _udp_payload,
+)
 from scanner.platform.network.protocols import detect as detect_service
 from scanner.platform.network.scanner import NetworkScanner
 
@@ -332,6 +337,121 @@ def test_os_hint_detection():
     assert detect_service(22, "SSH-2.0-OpenSSH_8.9p1")["os_hint"] == ""
     assert detect_service(
         443, "HTTP/1.1 200 OK\r\nServer: nginx")["os_hint"] == ""
+
+
+def test_os_hint_ignores_body_text_and_substrings():
+    # OS words in non-identity headers / body text prove nothing.
+    assert detect_service(
+        80, "HTTP/1.1 200 OK\r\nServer: nginx\r\nX-Note: linux box"
+    )["os_hint"] == ""
+    assert detect_service(
+        80, "HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\nWelcome to windowsill"
+    )["os_hint"] == ""
+    # Needles inside unrelated words do not match (word boundaries).
+    assert detect_service(
+        22, "SSH-2.0-OpenSSH_8.9p1 windowsill")["os_hint"] == ""
+    # Identity header values still count, as whole tokens.
+    assert detect_service(
+        80, "HTTP/1.1 200 OK\r\nServer: Apache/2.4 (Debian)"
+    )["os_hint"] == "linux"
+
+
+def test_udp_numeric_version_not_extracted():
+    banner = "garbage 192.168.1.50 here"
+    assert detect_service(67, banner, protocol="udp")["version"] == ""
+    assert detect_service(67, banner, protocol="tcp")["version"] != ""
+
+
+def test_sip_probe_uses_target_host():
+    payload = _udp_payload(5060, host="10.0.0.5")
+    assert payload.startswith(b"OPTIONS sip:probe@10.0.0.5 ")
+    assert b"sip:probe@10.0.0.5" in payload
+    assert b"example.com" not in payload
+    assert b"example.com" not in _udp_payload(5060)
+    assert b"[::1]" in _udp_payload(5060, host="::1")
+
+
+def _dhcp_offer() -> bytes:
+    pkt = bytearray(_udp_payload(67))
+    pkt[0] = 2  # BOOTREPLY
+    pkt[16:20] = bytes([192, 168, 1, 50])  # yiaddr
+    opts = (b"\x35\x01\x02"                # message type: offer
+            b"\x36\x04\xc0\xa8\x01\x01"    # server id
+            b"\x33\x04\x00\x00\x0e\x10"    # lease 3600
+            b"\x01\x04\xff\xff\xff\x00"    # subnet
+            b"\x03\x04\xc0\xa8\x01\x01"    # router
+            b"\x06\x04\x08\x08\x08\x08"    # dns
+            b"\x0c\x04host"                # hostname
+            b"\xff")
+    return bytes(pkt[:240]) + opts
+
+
+def test_parse_dhcp_offer():
+    parsed = _parse_udp_response(67, _dhcp_offer())
+    assert parsed["message"] == "offer"
+    assert parsed["yiaddr"] == "192.168.1.50"
+    assert parsed["server_id"] == "192.168.1.1"
+    assert parsed["lease_seconds"] == 3600
+    assert parsed["router"] == "192.168.1.1"
+    assert parsed["dns"] == ["8.8.8.8"]
+    assert parsed["hostname"] == "host"
+    summary = _parsed_summary(67, parsed)
+    assert "yiaddr=192.168.1.50" in summary
+    assert _parse_udp_response(67, b"short") == {}
+
+
+def test_parse_ssdp_response():
+    text = ("HTTP/1.1 200 OK\r\n"
+            "SERVER: Linux/3.14 UPnP/1.0 ExampleRoot/1.0\r\n"
+            "LOCATION: http://192.168.1.1:5000/rootDesc.xml\r\n"
+            "ST: upnp:rootdevice\r\n\r\n")
+    parsed = _parse_udp_response(1900, text.encode())
+    assert parsed["server"].startswith("Linux/")
+    assert parsed["location"].endswith("/rootDesc.xml")
+    assert parsed["st"] == "upnp:rootdevice"
+
+
+def test_parse_sip_response():
+    text = ("SIP/2.0 200 OK\r\n"
+            "Server: ExamplePBX-2.0\r\n"
+            'WWW-Authenticate: Digest realm="pbx.example.com"\r\n'
+            "Allow: INVITE, ACK\r\n\r\n")
+    parsed = _parse_udp_response(5060, text.encode())
+    assert parsed["server"] == "ExamplePBX-2.0"
+    assert parsed["realm"] == "pbx.example.com"
+    assert "INVITE" in parsed["allow"]
+
+
+def test_parse_ike_response():
+    header = (b"\x01\x02\x03\x04\x05\x06\x07\x08" + b"\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+              + bytes([34, 0x10, 2, 0]) + struct.pack("!I", 0)
+              + struct.pack("!I", 28))
+    parsed = _parse_udp_response(500, header)
+    assert parsed["exchange"] == "main-mode"
+    assert parsed["version"] == 1
+    assert parsed["next_payload"] == 34
+    assert _parse_udp_response(500, b"\x00" * 10) == {}
+
+
+def test_parse_netbios_nbstat():
+    rdata = (bytes([2])
+             + b"HOSTNAME       " + b"\x00\x00\x00"
+             + b"FILESRV        " + b"\x20\x00\x00")
+    assert len(rdata) == 1 + 36
+    answer = (b"\xc0\x0c"
+              + struct.pack("!HHIH", 0x21, 1, 3600, len(rdata)) + rdata)
+    packet = struct.pack("!HHHHHH", 0x1234, 0x8500, 0, 1, 0, 0) + answer
+    parsed = _parse_udp_response(137, packet)
+    assert parsed["names"] == ["HOSTNAME<00>", "FILESRV<20>"]
+
+
+def test_parse_rip_response():
+    entry = struct.pack("!HH", 2, 0) + bytes([10, 0, 0, 0]) + b"\x00" * 8 \
+        + struct.pack("!I", 1)
+    packet = b"\x02\x02\x00\x00" + entry
+    parsed = _parse_udp_response(520, packet)
+    assert parsed["routes"] == 1
+    assert parsed["sample_network"] == "10.0.0.0"
 
 
 # -- persistent event sink + bounded history ---------------------------------------

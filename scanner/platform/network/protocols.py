@@ -48,31 +48,46 @@ NUMERIC_VERSION_RE = re.compile(r"\b([0-9]+\.[0-9]+(?:\.[0-9]+)?)\b")
 # Conservative banner-evidenced OS hints: (needles, hint, family).
 # A hint is only emitted when the banner/TLS text literally names the
 # platform or a platform-distinctive stack; ports alone prove nothing.
+# Matching is over structured evidence only (first line plus Server /
+# X-Powered-By / WWW-Authenticate header values) with word boundaries,
+# so body text or substrings inside unrelated words never produce hints.
 _OS_HINT_RULES = (
     (("microsoft-iis", "microsoft httpapi", "windows server"),
      "windows-iis", "windows"),
     (("windows",), "windows", "windows"),
-    (("cisco", "ios ", "routeros", "mikrotik", "junos"),
+    (("cisco", "ios", "routeros", "mikrotik", "junos"),
      "network-device", "network-device"),
     (("darwin", "macos", "mac os x"), "macos", "macos"),
     (("ubuntu",), "linux-ubuntu", "linux"),
     (("debian",), "linux-debian", "linux"),
     (("linux",), "linux", "linux"),
 )
+_EVIDENCE_HEADERS = ("server", "x-powered-by", "www-authenticate")
 
 
-def _os_hint(lowered: str, service: str) -> tuple[str, list[str]]:
-    """Return (os_hint, extra_hints) evidenced by banner text."""
+def _evidence_text(banner: str) -> str:
+    """Lowercased structured evidence: first line + identity headers."""
+    lines = (banner or "").splitlines()
+    if not lines:
+        return ""
+    parts = [lines[0]]
+    for line in lines[1:]:
+        name, sep, value = line.partition(":")
+        if sep and name.strip().lower() in _EVIDENCE_HEADERS:
+            parts.append(value.strip())
+    return " ".join(parts).lower()
+
+
+def _os_hint(evidence: str) -> tuple[str, list[str]]:
+    """Return (os_hint, extra_hints) evidenced by structured banner text."""
     hints: list[str] = []
     family = ""
     for needles, hint, fam in _OS_HINT_RULES:
-        if any(n in lowered for n in needles):
+        if any(re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])",
+                         evidence) for n in needles):
             hints.append(hint)
             family = fam
             break
-    if not family and service == "smb" and "windows" in lowered:
-        hints.append("windows")
-        family = "windows"
     return family, hints
 
 
@@ -102,7 +117,9 @@ def detect(port: int, banner: str = "", tls: dict | None = None,
         match = VERSION_RE.search(first)
         if match:
             version = match.group(1)
-    if not version:
+    if not version and protocol == "tcp":
+        # Bare dotted numbers in UDP payloads are addresses/leases, not
+        # service versions; structured parsers carry those as fields.
         match = NUMERIC_VERSION_RE.search(first)
         if match:
             version = match.group(1)
@@ -115,7 +132,7 @@ def detect(port: int, banner: str = "", tls: dict | None = None,
         hints.append("kubernetes")
     if service in ("elasticsearch", "kibana"):
         hints.append("elasticsearch")
-    os_hint, os_hints = _os_hint(banner.lower(), service)
+    os_hint, os_hints = _os_hint(_evidence_text(banner))
     for hint in os_hints:
         if hint not in hints:
             hints.append(hint)

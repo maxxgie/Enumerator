@@ -162,3 +162,62 @@ def test_intelligence_tabrow_groups_are_clickable_group_subtabs():
     assert grouped_ids and len(grouped_ids) == len(set(grouped_ids)), "duplicate Intelligence group tab"
     assert set(grouped_ids) == set(tab_ids), (
         f"INTEL_GROUPS {sorted(set(grouped_ids) ^ set(tab_ids))} do not partition INTEL_TABS")
+
+
+# Modules rendered by dedicated screens (App.tsx special cases) whose
+# subtab ids/columns are owned by the screen, not by ModuleScreen +
+# workspace.load. Exempt from nav<->backend parity.
+DEDICATED_PARITY_EXEMPT = set(NO_SUBTAB_MODULES) | {
+    "settings", "pipeline", "tasks", "evidence", "schedule",
+}
+
+
+def _nav_subtab_columns(block: str):
+    """(subtab_id -> [column keys]) for one module definition block."""
+    out = {}
+    for subtab_id, _label, cols in re.findall(
+            r"id: '([^']+)',\s*label: '([^']+)',\s*columns: \[([^\]]*)\]",
+            block, flags=re.DOTALL):
+        out[subtab_id] = re.findall(r"key: '([^']+)'", cols)
+    return out
+
+
+def test_nav_backend_subtab_column_parity():
+    """navigation.ts subtabs/columns must match workspace.load exactly.
+
+    ModuleScreen falls back to nav columns when the backend returns
+    none, so drift shows up as blank/wrong columns in the GUI. Every
+    workspace-registered module that ModuleScreen renders must agree.
+    """
+    import os
+    import tempfile
+
+    os.environ.setdefault("SCANNER_ENCRYPTION_KEY", "test-key")
+    from scanner.core.db import Database
+    from scanner.gui import workspace
+
+    _, modules_text = _navigation_text()
+    defs = dict(_module_def_blocks(modules_text))
+
+    db = Database(tempfile.mkdtemp() + "/parity.db")
+    try:
+        pid = db.create_program("parity")
+        mismatches = []
+        for spec in workspace.MODULES:
+            mid = spec["id"]
+            if mid in DEDICATED_PARITY_EXEMPT or mid not in defs:
+                continue
+            nav_tabs = _nav_subtab_columns(defs[mid])
+            payload = workspace.load(db, pid, None, mid, None)
+            backend_tabs = {
+                t["id"]: [c[0] for c in t["result"]["columns"]]
+                for t in payload.get("subtabs") or []
+            }
+            if nav_tabs != backend_tabs:
+                mismatches.append((mid, nav_tabs, backend_tabs))
+        assert not mismatches, (
+            "nav/backend subtab-column drift:\n" + "\n".join(
+                f"{mid}: nav={nav} backend={backend}"
+                for mid, nav, backend in mismatches))
+    finally:
+        db.close()

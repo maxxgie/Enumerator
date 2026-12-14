@@ -101,3 +101,78 @@ def test_api_quality_and_hold():
     assert status == 201 and body["hold_id"]
     assert db.is_legal_hold(pid)
     db.close()
+
+
+def _api_key(db, username="qu2"):
+    from sqlalchemy import select
+
+    from scanner.core.db import User
+    from scanner.platform.auth.auth import Auth
+
+    auth = Auth(db)
+    auth.create_user(username, f"{username}@example.com",
+                     "Str0ng!Passw0rd", role="admin")
+    with db.session() as s:
+        key = s.execute(select(User.api_key).where(
+            User.username == username)).scalar_one()
+    return auth, key
+
+
+def test_api_members_listing_and_hold_release_legacy():
+    from sqlalchemy import select
+
+    from scanner.core.db import User
+    from scanner.platform.api.api import API
+
+    db = _db()
+    pid = db.create_program("p")
+    auth, key = _api_key(db)
+    api = API(db, auth)
+    with db.session() as s:
+        uid = s.execute(select(User.id).where(
+            User.username == "qu2")).scalar_one()
+    db.add_program_member(pid, uid, "lead")
+    status, body = api.handle(
+        "GET", f"/api/programs/{pid}/members", {"X-API-Key": key}, None)
+    assert status == 200
+    assert body["members"] == [{"id": body["members"][0]["id"],
+                                "user_id": uid, "role": "lead"}]
+    hid = db.add_legal_hold(pid, "litigation")
+    status, body = api.handle(
+        "GET", f"/api/quality/holds?program_id={pid}",
+        {"X-API-Key": key}, None)
+    assert status == 200 and body["holds"][0]["id"] == hid
+    status, body = api.handle(
+        "DELETE", f"/api/quality/holds/{hid}", {"X-API-Key": key}, None)
+    assert status == 200 and body == {"released": True, "hold_id": hid}
+    assert not db.is_legal_hold(pid)
+    status, _ = api.handle(
+        "DELETE", f"/api/quality/holds/{hid}", {"X-API-Key": key}, None)
+    assert status == 404
+    db.close()
+
+
+def test_api_members_listing_and_hold_release_fastapi():
+    from fastapi.testclient import TestClient
+
+    from scanner.platform.api.api import create_app
+
+    db = _db()
+    pid = db.create_program("p")
+    auth, key = _api_key(db, "qu3")
+    db.add_program_member(pid, 1, "researcher")
+    hid = db.add_legal_hold(pid, "litigation")
+    client = TestClient(create_app(db, auth))
+    headers = {"X-API-Key": key}
+    r = client.get(f"/programs/{pid}/members", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["members"][0]["role"] == "researcher"
+    r = client.get(f"/quality/holds?program_id={pid}", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["holds"][0]["id"] == hid
+    r = client.delete(f"/quality/holds/{hid}", headers=headers)
+    assert r.status_code == 200 and r.json()["released"] is True
+    assert not db.is_legal_hold(pid)
+    r = client.delete(f"/quality/holds/{hid}", headers=headers)
+    assert r.status_code == 404
+    db.close()

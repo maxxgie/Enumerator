@@ -30,7 +30,7 @@ export function StatusBar({
       <span>Scope: <b>{scopeCount}</b></span>
       <span>Findings: <b>{findingsOpen}</b> open</span>
       <span className="grow">{modulePath}</span>
-      <span>Schema: <b>v{schemaVersion}</b></span>
+      <span>Schema: <b>v{schemaVersion > 0 ? schemaVersion : '—'}</b></span>
       <span>{now}</span>
     </div>
   )

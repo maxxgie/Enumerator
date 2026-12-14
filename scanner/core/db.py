@@ -6044,6 +6044,29 @@ class Database:
                           version=version, method=source,
                           confidence=int(confidence * 100))
             s.add(row)
+            # Keep the unified TechnologyStack projection in step: tech
+            # hits are the crawl/recon writers, stacks are what the
+            # Technologies module and reports read. Upsert here (same
+            # transaction) so the two stores cannot drift.
+            if technology and asset_value:
+                pct = int(confidence * 100)
+                stack = s.execute(select(TechnologyStack).where(
+                    TechnologyStack.program_id == program_id,
+                    TechnologyStack.asset_value == asset_value,
+                    TechnologyStack.name == technology,
+                    TechnologyStack.category == "framework")).scalar_one_or_none()
+                if stack is None:
+                    s.add(TechnologyStack(
+                        program_id=program_id, asset_value=asset_value,
+                        name=technology, category="framework",
+                        version=version, method=source,
+                        confidence=pct, source=source))
+                else:
+                    stack.version = version or stack.version
+                    stack.method = source or stack.method
+                    stack.confidence = pct or stack.confidence
+                    stack.source = source
+                    stack.last_seen = _now()
             s.commit()
             return row.id
 

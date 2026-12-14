@@ -91,19 +91,88 @@ def resolve_port_profile(profile: str | None,
     return list(COMMON_PORTS)
 
 
-def _dns_query(name: str = "example.com") -> bytes:
+def _dns_query(name: str = "example.com", qtype: int = 1) -> bytes:
     parts = name.split(".")
-    q = b"".join(bytes([len(p)]) + p.encode("ascii") for p in parts) + b"\x00"
-    return struct.pack("!HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0) + q + struct.pack("!HH", 1, 1)
+    encoded = b"".join(bytes([len(p)]) + p.encode("ascii") for p in parts) + b"\x00"
+    return struct.pack("!HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0) + encoded + struct.pack("!HH", qtype, 1)
+
+
+def _dhcp_discover() -> bytes:
+    header = struct.pack("!BBBBIHH", 1, 1, 6, 0, 0x3903F326, 0, 0x8000)
+    header += b"\x00" * 12  # ciaddr/yiaddr/siaddr
+    header += b"\x00" * 4  # giaddr
+    header += b"\x00\x26\xb6" + b"\x00" * 13  # chaddr (6) + padding (10)
+    header += b"\x00" * 64 + b"\x00" * 128  # sname + file
+    cookie = struct.pack("!I", 0x63825363)
+    options = b"\x35\x01\x01" + b"\x37\x04\x01\x03\x06\x0f" + b"\x39\x02\x05\xdc" + b"\xff"
+    packet = header + cookie + options
+    return packet + b"\x00" * max(0, 300 - len(packet))
+
+
+def _tftp_rrq() -> bytes:
+    return b"\x00\x01test\x00octet\x00"
+
+
+def _netbios_status_query() -> bytes:
+    header = struct.pack("!HHHHHH", 0, 0, 1, 0, 0, 0)
+    encoded = b"\x20CK" + b"A" * 30 + b"\x00"
+    return header + encoded + struct.pack("!HH", 0x0021, 0x0001)
+
+
+def _ike_probe() -> bytes:
+    transform = struct.pack("!BBHBBHH", 0, 0, 8, 1, 4, 0, 1)
+    proposal = struct.pack("!BBHBBBB", 0, 0, 16, 1, 1, 0, 1) + transform
+    sa_body = struct.pack("!BBH", 0, 0, 20) + proposal
+    header = (b"\x01\x02\x03\x04\x05\x06\x07\x08" + b"\x00" * 8
+              + struct.pack("!BBBBI", 4, 0x10, 2, 0, 0))
+    header += struct.pack("!I", len(header) + 4 + len(sa_body))
+    return header + sa_body
+
+
+def _rip_request() -> bytes:
+    return b"\x01\x02\x00\x00" + b"\x00\x02\x00\x00" + b"\x00" * 16
+
+
+def _ssdp_search() -> bytes:
+    return (b"M-SEARCH * HTTP/1.1\r\n"
+            b"HOST: 239.255.255.250:1900\r\n"
+            b'MAN: "ssdp:discover"\r\n'
+            b"MX: 1\r\nST: ssdp:all\r\n\r\n")
+
+
+def _sip_options() -> bytes:
+    return (b"OPTIONS sip:probe@example.com SIP/2.0\r\n"
+            b"Via: SIP/2.0/UDP 127.0.0.1:5060;branch=z9hG4bK-probe\r\n"
+            b"From: <sip:probe@example.com>;tag=1\r\n"
+            b"To: <sip:probe@example.com>\r\n"
+            b"Call-ID: probe-1@example.com\r\n"
+            b"CSeq: 1 OPTIONS\r\n"
+            b"Max-Forwards: 70\r\nContent-Length: 0\r\n\r\n")
 
 
 def _udp_payload(port: int) -> bytes:
     if port == 53:
         return _dns_query()
-    if port == 123:
+    if port == 67:
+        return _dhcp_discover()
+    if port == 69:
+        return _tftp_rrq()
+    if port in (123, 514):
         return b"\x1b" + 47 * b"\x00"
+    if port == 137:
+        return _netbios_status_query()
     if port == 161:
         return b"\x30\x26\x02\x01\x01\x04\x06public\xa0\x19\x02\x04\x00\x00\x00\x00\x02\x01\x00\x02\x01\x00\x30\x0b\x30\x09\x06\x05\x2b\x06\x01\x02\x01\x05\x00"
+    if port in (500, 4500):
+        return _ike_probe()
+    if port == 520:
+        return _rip_request()
+    if port == 1900:
+        return _ssdp_search()
+    if port == 5060:
+        return _sip_options()
+    if port == 5353:
+        return _dns_query("_services._dns-sd._udp.local", qtype=12)
     return b""
 
 

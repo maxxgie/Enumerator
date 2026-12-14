@@ -21,7 +21,7 @@ from ...core.scope import ProgramScope, ScopeError
 from ..infra.infrastructure import classify_ip
 from ..infra.security import EgressGuard
 from ..network.banner import BannerGrabber
-from ..network.events import DEFAULT_BUS, NetworkEvent, NetworkEventBus
+from ..network.events import DEFAULT_BUS, NetworkEvent, NetworkEventBus, attach_timeline_sink
 from ..network.network_risk import NetworkRiskEngine
 from ..network.port_scanner import PortScanner, resolve_port_profile
 from ..network.service_detector import ServiceDetector
@@ -66,6 +66,7 @@ class NetworkScanner:
     connector: Callable[[str, int, float], dict] | None = None
     authorized: bool | None = None
     events: NetworkEventBus | None = None
+    _persistence_attached: bool = field(default=False, repr=False)
 
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
@@ -133,6 +134,14 @@ class NetworkScanner:
                 "port scanning is not authorized for this program "
                 "(authorization does not include 'ports'); pass "
                 "authorized=True only with explicit permission")
+
+    def _ensure_event_persistence(self) -> None:
+        """Attach the persistent timeline sink once (bus-level dedupe)."""
+        if self._persistence_attached:
+            return
+        self._persistence_attached = True
+        bus = self.events or DEFAULT_BUS
+        attach_timeline_sink(bus, self.db, key=self.program_id)
 
     def _emit(self, kind: str, asset: str, **data: object) -> None:
         bus = self.events or DEFAULT_BUS
@@ -204,6 +213,7 @@ class NetworkScanner:
                       resume_ports: set[int] | None = None) -> dict:
         asset = self._guard(asset)
         self._require_ports_authorization()
+        self._ensure_event_persistence()
         if not self.cfg.get("network_enabled", True):
             return {"asset": asset, "skipped": True,
                     "reason": "network collection disabled"}
@@ -354,7 +364,8 @@ class NetworkScanner:
                                service=fact["service"],
                                category=fact["category"],
                                version=fact["version"],
-                               confidence=fact["confidence"])
+                               confidence=fact["confidence"],
+                               os_hint=fact.get("os_hint", ""))
                     self._emit("technology_detected", asset,
                                service=fact["service"],
                                category=fact["category"])

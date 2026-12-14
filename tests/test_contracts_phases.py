@@ -7,12 +7,16 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from scanner.core.db import Database
 from scanner.platform.contracts.events import PlatformEventBus
 from scanner.platform.contracts.intelligence import IntelligenceCorrelator
 from scanner.platform.contracts.knowledge import KnowledgeService
 from scanner.platform.contracts.reasoning import AssessmentReasoner
 from scanner.platform.contracts.registry import ModuleRegistry, ensure_builtins
+
+pytestmark = pytest.mark.slow
 
 
 def _db():

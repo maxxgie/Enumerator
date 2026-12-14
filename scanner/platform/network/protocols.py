@@ -6,12 +6,16 @@ import re
 
 SERVICE_BY_PORT = {
     21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "dns",
-    80: "http", 110: "pop3", 123: "ntp", 135: "msrpc", 139: "netbios",
+    67: "dhcp", 69: "tftp", 80: "http", 110: "pop3", 123: "ntp",
+    135: "msrpc", 137: "netbios", 138: "netbios-dgm", 139: "netbios",
     143: "imap", 161: "snmp", 389: "ldap", 443: "https", 445: "smb",
-    465: "smtps", 587: "submission", 636: "ldaps", 993: "imaps",
-    995: "pop3s", 1433: "mssql", 1521: "oracle", 2049: "nfs",
+    465: "smtps", 500: "ike", 520: "rip", 587: "submission", 636: "ldaps",
+    993: "imaps",
+    995: "pop3s", 1433: "mssql", 1521: "oracle", 1900: "ssdp", 2049: "nfs",
     2375: "docker", 2376: "docker-tls", 3306: "mysql", 3389: "rdp",
-    5432: "postgresql", 5601: "kibana", 5672: "amqp", 5900: "vnc",
+    4500: "ike-nat-t", 5060: "sip",
+    5432: "postgresql", 5353: "mdns", 5601: "kibana", 5672: "amqp",
+    5900: "vnc",
     6379: "redis", 6443: "kubernetes", 8080: "http-alt", 8443: "https-alt",
     9042: "cassandra", 9200: "elasticsearch", 9300: "elasticsearch",
     10250: "kubelet", 27017: "mongodb",
@@ -29,7 +33,9 @@ CATEGORY_BY_SERVICE = {
     "kubelet": "orchestration", "docker": "orchestration",
     "docker-tls": "orchestration", "ldap": "directory", "ldaps": "directory",
     "snmp": "management", "ntp": "management", "msrpc": "rpc",
-    "netbios": "file-sharing",
+    "netbios": "file-sharing", "dhcp": "management", "tftp": "file-transfer",
+    "ike": "vpn", "ike-nat-t": "vpn", "rip": "routing", "ssdp": "discovery",
+    "sip": "voice", "mdns": "discovery", "netbios-dgm": "file-sharing",
 }
 SENSITIVE_SERVICES = {
     "ftp", "ssh", "telnet", "smtp", "smb", "rdp", "mssql", "oracle",
@@ -38,6 +44,36 @@ SENSITIVE_SERVICES = {
 }
 VERSION_RE = re.compile(r"([A-Za-z][A-Za-z0-9_.-]*/[0-9][0-9A-Za-z_.-]*)")
 NUMERIC_VERSION_RE = re.compile(r"\b([0-9]+\.[0-9]+(?:\.[0-9]+)?)\b")
+
+# Conservative banner-evidenced OS hints: (needles, hint, family).
+# A hint is only emitted when the banner/TLS text literally names the
+# platform or a platform-distinctive stack; ports alone prove nothing.
+_OS_HINT_RULES = (
+    (("microsoft-iis", "microsoft httpapi", "windows server"),
+     "windows-iis", "windows"),
+    (("windows",), "windows", "windows"),
+    (("cisco", "ios ", "routeros", "mikrotik", "junos"),
+     "network-device", "network-device"),
+    (("darwin", "macos", "mac os x"), "macos", "macos"),
+    (("ubuntu",), "linux-ubuntu", "linux"),
+    (("debian",), "linux-debian", "linux"),
+    (("linux",), "linux", "linux"),
+)
+
+
+def _os_hint(lowered: str, service: str) -> tuple[str, list[str]]:
+    """Return (os_hint, extra_hints) evidenced by banner text."""
+    hints: list[str] = []
+    family = ""
+    for needles, hint, fam in _OS_HINT_RULES:
+        if any(n in lowered for n in needles):
+            hints.append(hint)
+            family = fam
+            break
+    if not family and service == "smb" and "windows" in lowered:
+        hints.append("windows")
+        family = "windows"
+    return family, hints
 
 
 def detect(port: int, banner: str = "", tls: dict | None = None,
@@ -79,6 +115,10 @@ def detect(port: int, banner: str = "", tls: dict | None = None,
         hints.append("kubernetes")
     if service in ("elasticsearch", "kibana"):
         hints.append("elasticsearch")
+    os_hint, os_hints = _os_hint(banner.lower(), service)
+    for hint in os_hints:
+        if hint not in hints:
+            hints.append(hint)
     return {
         "service": service or "unknown",
         "category": CATEGORY_BY_SERVICE.get(service, "other"),
@@ -86,6 +126,7 @@ def detect(port: int, banner: str = "", tls: dict | None = None,
         "protocol": protocol,
         "confidence": 80 if first else 40,
         "hints": hints,
+        "os_hint": os_hint,
         "sensitive": service in SENSITIVE_SERVICES,
         "tls": bool(tls and (tls.get("subject") or tls.get("issuer")
                              or tls.get("version"))),

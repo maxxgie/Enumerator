@@ -12,11 +12,15 @@ from scanner.core.db import Database
 from scanner.core.scope import ScopeError
 from scanner.platform.network import (
     PORT_PROFILES,
+    NetworkEvent,
     NetworkEventBus,
     PortScanner,
+    attach_timeline_sink,
     parse_port_spec,
     resolve_port_profile,
 )
+from scanner.platform.network.port_scanner import _udp_payload
+from scanner.platform.network.protocols import detect as detect_service
 from scanner.platform.network.scanner import NetworkScanner
 
 
@@ -276,6 +280,97 @@ def test_network_report_written(tmp_path):
     data = json.loads(Path(json_path).read_text(encoding="utf-8"))
     rows = data if isinstance(data, list) else data.get("rows", [])
     assert any(r.get("service") == "ssh" for r in rows)
+    db.close()
+
+
+# -- UDP probes ------------------------------------------------------------------
+
+def test_udp_payloads():
+    import struct as _struct
+
+    dhcp = _udp_payload(67)
+    assert len(dhcp) >= 300 and dhcp[0] == 1
+    assert dhcp[236:240] == b"\x63\x82\x53\x63"
+
+    assert _udp_payload(69) == b"\x00\x01test\x00octet\x00"
+
+    nb = _udp_payload(137)
+    assert _struct.unpack("!H", nb[4:6])[0] == 1  # QDCOUNT
+    assert nb[-4:] == b"\x00\x21\x00\x01"  # NBSTAT / IN
+
+    ike = _udp_payload(500)
+    assert ike[16] == 4 and ike[18] == 2  # SA payload, IKE exchange
+    assert int.from_bytes(ike[24:28], "big") == len(ike)
+    assert _udp_payload(4500) == ike
+
+    rip = _udp_payload(520)
+    assert rip[:4] == b"\x01\x02\x00\x00" and len(rip) == 24
+
+    assert _udp_payload(1900).startswith(b"M-SEARCH * HTTP/1.1")
+    assert _udp_payload(5060).startswith(b"OPTIONS sip:")
+
+    mdns = _udp_payload(5353)
+    assert b"_dns-sd" in mdns and mdns[-4:] == b"\x00\x0c\x00\x01"  # PTR
+
+    assert _udp_payload(53) and _udp_payload(123) and _udp_payload(161)
+    assert _udp_payload(9999) == b""
+
+
+# -- OS hints ---------------------------------------------------------------------
+
+def test_os_hint_detection():
+    assert detect_service(
+        80, "HTTP/1.1 200 OK\r\nServer: Microsoft-IIS/10.0")["os_hint"] == "windows"
+    assert "windows-iis" in detect_service(
+        80, "HTTP/1.1 200 OK\r\nServer: Microsoft-IIS/10.0")["hints"]
+    assert detect_service(
+        22, "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13")["os_hint"] == "linux"
+    assert detect_service(
+        22, "SSH-2.0-Cisco-1.25")["os_hint"] == "network-device"
+    assert detect_service(22, "SSH-2.0-OpenSSH_8.9p1")["os_hint"] == ""
+    assert detect_service(
+        443, "HTTP/1.1 200 OK\r\nServer: nginx")["os_hint"] == ""
+
+
+# -- persistent event sink + bounded history ---------------------------------------
+
+def test_event_bus_history_bounded():
+    bus = NetworkEventBus(_history_size=2)
+    for i in range(3):
+        bus.emit(NetworkEvent(kind="port_discovered", program_id=1,
+                              asset="a.example.com", data={"i": i}))
+    assert [e.data["i"] for e in bus.recent()] == [2, 1]
+    assert bus.recent(kind="service_identified") == []
+
+
+def test_timeline_sink_persists_without_duplicates():
+    db, pid = _db()
+    bus = NetworkEventBus()
+
+    def connector(ip, port, timeout):
+        if port == 80:
+            return {"banner": "HTTP/1.1 200 OK\r\nServer: Microsoft-IIS/10.0",
+                    "tls": {}, "response_hash": "iis", "error": ""}
+        return {"banner": "", "tls": {}, "response_hash": "", "error": "closed"}
+
+    engine = NetworkScanner.for_program(
+        db, pid, dict(CFG), connector=connector)
+    engine.events = bus
+    asyncio.run(engine.collect("www.example.com"))
+
+    timeline = db.list_network_timeline(pid)
+    kinds = [t["event"] for t in timeline]
+    assert kinds.count("port_observed") == 1  # scanner-written, not duplicated
+    assert kinds.count("service_identified") == 1  # sink-written
+    assert "host_discovered" in kinds
+    assert "discovery_completed" in kinds
+
+    ident = bus.recent("service_identified")
+    assert ident and ident[0].data["os_hint"] == "windows"
+    row = next(t for t in timeline if t["event"] == "service_identified")
+    assert "os=windows" in (row.get("new_value") or "")
+
+    assert attach_timeline_sink(bus, db, key=pid) is None  # idempotent
     db.close()
 
 

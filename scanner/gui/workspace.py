@@ -65,6 +65,11 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
     _module("email", "Email Intelligence", "Collection", "Mail routing, authentication and metadata.",
             {"kind": "workflow", "modules": ["email"], "label": "Run Email"}),
+    _module("metadata", "Domain Metadata", "Collection",
+            "Registrar, WHOIS and ASN metadata for collected domains.",
+            {"kind": "workflow", "modules": ["email"], "label": "Run Email"}),
+    _module("fingerprints", "Fingerprints", "Collection",
+            "Service and favicon fingerprint matches."),
     _module("historical", "Historical Data", "Application", "First/last seen web URLs and changes.",
             {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
     _module("security", "Security Checks", "Security", "Security check runs, evidence and findings.",
@@ -467,9 +472,9 @@ def _program_subdomains(db, pid: int | None, limit: int = 5000) -> list[dict]:
     """Subdomain rows scoped to one program (the Subdomain table is global).
 
     A row belongs to the program when its host is a program target or sits
-    under a program target/scope value. Programs with no targets and no
-    allow-domain scope rules yet fall back to the unscoped rows so freshly
-    seeded databases still render.
+    under a program target/scope value. A program with no targets and no
+    allow-domain scope rules owns no subdomains: return [] rather than
+    leaking other programs' rows into its views.
     """
     rows = db.list_subdomains(limit=limit)
     if not pid:
@@ -487,7 +492,7 @@ def _program_subdomains(db, pid: int | None, limit: int = 5000) -> list[dict]:
             values = []
     values = [v for v in values if v]
     if not values:
-        return rows
+        return []
 
     def _belongs(host: object) -> bool:
         h = str(host or "").strip().lower().rstrip(".")
@@ -631,34 +636,16 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
 
     if module_id == "discovery":
         subs = _filter(_program_subdomains(db, pid), s)
-        results = _program_rows(db, pid, "list_recon_results", limit=2000)
-        sources = _program_rows(db, pid, "list_recon_sources", limit=500)
-        kind_by_source = {x.get("id"): x.get("kind") for x in sources}
-        for r in results:
-            r["source_kind"] = ((r.get("raw") or {}).get("kind")
-                                or kind_by_source.get(r.get("source_id")))
-        # One row per (asset, source kind): the full discovery inventory,
-        # without the per-hit duplicates. The Recon module splits the same
-        # results by source kind; here they are the deduped union.
-        seen_keys: set[tuple[str, str]] = set()
-        inventory: list[dict] = []
-        for r in results:
-            key = (str(r.get("asset_value") or ""),
-                   str(r.get("source_kind") or ""))
-            if not key[0] or key in seen_keys:
-                continue
-            seen_keys.add(key)
-            inventory.append(r)
         # Discovered assets are targets beyond the seed domains (recon
-        # upserts subdomain/ip/url targets as it finds them).
+        # upserts subdomain/ip/url targets as it finds them). The raw
+        # per-source results inventory lives on the Recon module; this
+        # module keeps only the subdomain table and the promoted assets.
         targets = _filter(
             [t for t in _program_rows(db, pid, "list_targets", limit=2000)
              if t.get("type") != "domain"], s)
         out["subtabs"] = [
             _subtab("subdomains", "Subdomains",
                     [["host", "Host"], ["service", "Service"], ["status", "Status"], ["last_seen", "Last Seen"]], subs),
-            _subtab("recon", "Recon Assets",
-                    [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(inventory, s)),
             _subtab("assets", "Discovered Assets",
                     [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),
         ]
@@ -753,17 +740,15 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
 
         # DNS records are owned by the DNS module's Records subtab; the
         # Recon module no longer mirrors them here. Certificate
-        # transparency results (crtsh/cert/tls_sni) are surfaced on their
-        # own "Certificate Transparency" tab (hostnames seen in CT logs,
-        # not TLS certificates — those live in DNS > Certificates); the
-        # "Subdomains" tab shows the *other* discovery sources,
-        # de-duplicated by host so it reads as a clean asset list.
+        # transparency results (crtsh/cert/tls_sni) get their own
+        # "Certificate Transparency" tab (hostnames seen in CT logs, not
+        # TLS certificates — those live in DNS > Certificates) and are
+        # also folded into the "Subdomains" tab, which shows every
+        # discovery source de-duplicated by host as a clean asset list.
         cert_rows = _by_kinds(cert_kinds)
         seen_hosts: set[str] = set()
         subdomain_rows: list[dict] = []
         for r in results:
-            if r.get("source_kind") in cert_kinds:
-                continue
             host = str(r.get("asset_value") or "")
             if not host or host in seen_hosts:
                 continue
@@ -780,29 +765,18 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         ]
         return out
 
-    if module_id == "subdomains":
-        rows = _filter(_program_subdomains(db, pid), s)
-        out["subtabs"] = [_subtab("all", "Subdomains",
-            [["host", "Host"], ["service", "Service"], ["status", "Status"], ["severity", "Severity"], ["last_seen", "Last Seen"]], rows)]
-        return out
-
-    if module_id in ("dns", "certificates"):
+    if module_id == "dns":
         target_values = [t["value"] for t in _program_rows(db, pid, "list_targets", limit=500)]
         rows = db.list_dns_for_targets(target_values, limit=5000)
         certs = db.list_certs_for_targets(target_values, limit=5000)
-        if module_id == "dns":
-            out["subtabs"] = [
-                _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),
-                _subtab("certs", "Certificates", [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"]], _filter(certs, s)),
-            ]
-        else:
-            out["subtabs"] = [_subtab("certs", "Certificates",
-                [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"], ["sans", "SANs"]], _filter(certs, s))]
+        out["subtabs"] = [
+            _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),
+            _subtab("certs", "Certificates", [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"]], _filter(certs, s)),
+        ]
         return out
 
-    if module_id in ("network", "ports", "cloud", "storage"):
+    if module_id in ("network", "cloud", "storage"):
         assets = _filter(_program_rows(db, pid, "list_network_assets", limit=2000), s)
-        ports = _filter(_program_rows(db, pid, "list_port_observations", limit=2000), s)
         scans = _filter(_program_rows(db, pid, "list_port_scans", limit=5000), s)
         services = _filter(_program_rows(db, pid, "list_network_services", limit=2000), s)
         banners = _filter(_program_rows(db, pid, "list_banner_evidence", limit=2000), s)
@@ -824,12 +798,6 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 _subtab("banners", "Banners", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["protocol", "Protocol"], ["raw", "Banner"], ["digest", "Digest"]], banners),
                 _subtab("assets", "Network Assets", [["asset_value", "Asset"], ["ip", "IP"], ["asn", "ASN"], ["org", "Organization"]], assets),
                 _subtab("history", "History", [["created_at", "When"], ["event", "Event"], ["asset_value", "Asset"], ["new_value", "Detail"], ["source", "Source"]], history),
-            ]
-        elif module_id == "ports":
-            out["subtabs"] = [
-                _subtab("ports", "Open Ports", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["service", "Service"], ["version", "Version"]], ports),
-                _subtab("states", "Port States", scan_cols, scans),
-                _subtab("services", "Services", service_cols, services),
             ]
         elif module_id == "cloud":
             cloud = [a for a in assets if a.get("cloud")]
@@ -916,53 +884,56 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 [["url", "URL"], ["method", "Method"], ["status", "Status"], ["first_seen", "First Seen"], ["last_seen", "Last Seen"]], urls)]
         return out
 
-    if module_id in ("crawler", "robots"):
-        if module_id == "crawler":
-            jobs = _filter(_program_rows(db, pid, "list_crawl_jobs", limit=500), s)
-            urls = _filter(_program_rows(db, pid, "list_crawl_urls", limit=3000), s)
-            endpoints = _filter(_program_rows(db, pid, "list_endpoints", limit=2000), s)
-            params = _filter(_program_rows(db, pid, "list_parameters", limit=2000), s)
-            forms = _filter(_program_rows(db, pid, "list_crawl_forms", limit=1000), s)
-            js = _filter(_program_rows(db, pid, "list_js_files", limit=1000), s)
-            out["subtabs"] = [
-                _subtab("urls", "URLs", [["url", "URL"], ["method", "Method"], ["status", "Status"]], urls),
-                _subtab("endpoints", "Endpoints", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], endpoints),
-                _subtab("params", "Parameters", [["name", "Name"], ["location", "Location"], ["value", "Value"]], params),
-                _subtab("js", "JavaScript", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"]], js),
-                _subtab("forms", "Forms", [["url", "URL"], ["method", "Method"], ["action", "Action"]], forms),
-                _subtab("jobs", "Jobs", [["id", "ID"], ["seed", "Seed"], ["status", "Status"], ["pages", "Pages"]], jobs),
-            ]
-        else:
-            robots = _filter(_program_rows(db, pid, "list_robots_entries", limit=2000), s)
-            sitemaps = _filter(_program_rows(db, pid, "list_sitemap_urls", limit=3000), s)
-            out["subtabs"] = [
-                _subtab("robots", "Robots", [["asset_value", "Asset"], ["path", "Path"], ["entry_type", "Type"]], robots),
-                _subtab("sitemap", "Sitemap", [["asset_value", "Asset"], ["url", "URL"], ["priority", "Priority"], ["lastmod", "Last Mod"]], sitemaps),
-            ]
+    if module_id == "crawler":
+        jobs = _filter(_program_rows(db, pid, "list_crawl_jobs", limit=500), s)
+        urls = _filter(_program_rows(db, pid, "list_crawl_urls", limit=3000), s)
+        endpoints = _filter(_program_rows(db, pid, "list_endpoints", limit=2000), s)
+        params = _filter(_program_rows(db, pid, "list_parameters", limit=2000), s)
+        forms = _filter(_program_rows(db, pid, "list_crawl_forms", limit=1000), s)
+        js = _filter(_program_rows(db, pid, "list_js_files", limit=1000), s)
+        out["subtabs"] = [
+            _subtab("urls", "URLs", [["url", "URL"], ["method", "Method"], ["status", "Status"]], urls),
+            _subtab("endpoints", "Endpoints", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], endpoints),
+            _subtab("params", "Parameters", [["name", "Name"], ["location", "Location"], ["value", "Value"]], params),
+            _subtab("js", "JavaScript", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"]], js),
+            _subtab("forms", "Forms", [["url", "URL"], ["method", "Method"], ["action", "Action"]], forms),
+            _subtab("jobs", "Jobs", [["id", "ID"], ["seed", "Seed"], ["status", "Status"], ["pages", "Pages"]], jobs),
+        ]
         return out
 
     if module_id in ("metadata", "email"):
-        data = {
-            "infra": _program_rows(db, pid, "list_email_infrastructure", limit=1000),
-            "findings": _program_rows(db, pid, "list_mail_security_findings", limit=1000),
-            "meta": _program_rows(db, pid, "list_domain_metadata", limit=1000),
-            "whois": _program_rows(db, pid, "list_whois", limit=1000),
-        }
         if module_id == "metadata":
             out["subtabs"] = [
-                _subtab("meta", "Domain Metadata", [["domain", "Domain"], ["registrar", "Registrar"], ["country", "Country"], ["asn", "ASN"]], _filter(data["meta"], s)),
-                _subtab("whois", "WHOIS", [["domain", "Domain"], ["registrar", "Registrar"], ["registrant_org", "Registrant"]], _filter(data["whois"], s)),
+                _subtab("meta", "Domain Metadata", [["domain", "Domain"], ["registrar", "Registrar"], ["country", "Country"], ["asn", "ASN"]],
+                        _filter(_program_rows(db, pid, "list_domain_metadata", limit=1000), s)),
+                _subtab("whois", "WHOIS", [["domain", "Domain"], ["registrar", "Registrar"], ["registrant_org", "Registrant"]],
+                        _filter(_program_rows(db, pid, "list_whois", limit=1000), s)),
             ]
         else:
             out["subtabs"] = [
-                _subtab("infra", "Mail Infrastructure", [["domain", "Domain"], ["provider", "Provider"], ["mx", "MX"], ["spf", "SPF"], ["dmarc", "DMARC"]], _filter(data["infra"], s)),
-                _subtab("findings", "Mail Findings", [["domain", "Domain"], ["check", "Check"], ["severity", "Severity"], ["score", "Score"]], _filter(data["findings"], s)),
-                _subtab("meta", "Domain Metadata", [["domain", "Domain"], ["registrar", "Registrar"], ["country", "Country"], ["asn", "ASN"]], _filter(data["meta"], s)),
-                _subtab("whois", "WHOIS", [["domain", "Domain"], ["registrar", "Registrar"], ["registrant_org", "Registrant"]], _filter(data["whois"], s)),
+                _subtab("infra", "Mail Infrastructure", [["domain", "Domain"], ["provider", "Provider"], ["mx", "MX"], ["spf", "SPF"], ["dmarc", "DMARC"]],
+                        _filter(_program_rows(db, pid, "list_email_infrastructure", limit=1000), s)),
+                _subtab("findings", "Mail Findings", [["domain", "Domain"], ["check", "Check"], ["severity", "Severity"], ["score", "Score"]],
+                        _filter(_program_rows(db, pid, "list_mail_security_findings", limit=1000), s)),
             ]
         return out
 
-    if module_id in ("attack-paths", "asset-graph"):
+    if module_id == "fingerprints":
+        out["subtabs"] = [
+            _subtab("services", "Service Fingerprints",
+                    [["asset_value", "Asset"], ["port", "Port"],
+                     ["protocol", "Protocol"], ["service", "Service"],
+                     ["version", "Version"], ["confidence", "Confidence"]],
+                    _filter(_program_rows(db, pid, "list_service_fingerprints", limit=2000), s)),
+            _subtab("favicons", "Favicon Fingerprints",
+                    [["asset_value", "Asset"], ["url", "URL"],
+                     ["sha256", "SHA256"], ["size", "Size"],
+                     ["source", "Source"]],
+                    _filter(_program_rows(db, pid, "list_favicon_fingerprints", limit=2000), s)),
+        ]
+        return out
+
+    if module_id == "attack-paths":
         targets = _filter(_program_rows(db, pid, "list_targets", limit=2000), s)
         relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
         out["subtabs"] = [

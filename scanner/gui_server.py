@@ -658,204 +658,13 @@ def create_gui_app(
                     "subtabs": [{"id": t.get("id"), "label": t.get("label")}
                                 for t in tabs],
                     "meta": {"total": len(rows), "live": True}}
-        # Map (module_id, subtab_id) to actual API endpoints. Keys match the
-        # frontend navigation (gui/src/data/navigation.ts) exactly.
-        subtab_endpoints: dict[tuple[str, str], dict] = {
-            # Dashboard
-            ("dashboard", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("dashboard", "tasks"): {"path": "/queue/jobs", "params": {"limit": limit, "offset": offset}},
-
-            # Target
-            ("target", "programs"): {"path": "/programs", "params": {"limit": limit, "offset": offset}},
-            ("target", "targets"): {"path": "/assets", "params": {"limit": limit, "offset": offset}},
-            ("target", "scope"): {"path": (f"/programs/{pid}/scope" if pid else "/scope"), "params": {}},
-
-            # Assets
-            ("assets", "all"): {"path": "/assets", "params": {"limit": limit, "offset": offset}},
-
-            # Recon
-            ("recon", "passive"): {"path": "/recon/passive", "params": {"limit": limit, "offset": offset}},
-            ("recon", "active"): {"path": "/recon/active", "params": {"limit": limit, "offset": offset}},
-            ("recon", "dns"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
-            ("recon", "certs"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
-            ("recon", "subdomains"): {"path": "/assets", "params": {"type": "subdomain", "limit": limit, "offset": offset}},
-            ("recon", "tech"): {"path": "/web/technologies", "params": {"limit": limit, "offset": offset}},
-
-            # Discovery
-            ("discovery", "subdomains"): {"path": "/assets", "params": {"type": "subdomain", "limit": limit, "offset": offset}},
-            ("discovery", "recon"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
-            ("discovery", "assets"): {"path": "/assets", "params": {"limit": limit, "offset": offset}},
-
-            # DNS
-            ("dns", "records"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
-            ("dns", "certs"): {"path": "/intelligence/records", "params": {"limit": limit, "offset": offset}},
-
-            # Technologies
-            ("technologies", "stacks"): {"path": "/web/technologies", "params": {"limit": limit, "offset": offset}},
-
-            # Email
-            ("email", "infra"): {"path": "/email/infrastructure", "params": {"limit": limit, "offset": offset}},
-            ("email", "findings"): {"path": "/email/findings", "params": {"limit": limit, "offset": offset}},
-            ("email", "meta"): {"path": "/email/metadata", "params": {"limit": limit, "offset": offset}},
-            ("email", "whois"): {"path": "/email/whois-history", "params": {"limit": limit, "offset": offset}},
-
-            # Historical
-            ("historical", "historical"): {"path": "/crawl/urls", "params": {"limit": limit, "offset": offset}},
-
-            # Attack Surface
-            ("attack-surface", "domains"): {"path": "/assets", "params": {"type": "domain", "limit": limit, "offset": offset}},
-            ("attack-surface", "subdomains"): {"path": "/assets", "params": {"type": "subdomain", "limit": limit, "offset": offset}},
-            ("attack-surface", "applications"): {"path": "/intelligence/applications", "params": {"limit": limit, "offset": offset}},
-            ("attack-surface", "apis"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
-            ("attack-surface", "technologies"): {"path": "/web/technologies", "params": {"limit": limit, "offset": offset}},
-            ("attack-surface", "relationships"): {"path": "/assets/relations", "params": {"limit": limit, "offset": offset}},
-            ("attack-surface", "risk"): {"path": "/intelligence/scores", "params": {"limit": limit, "offset": offset}},
-
-            # Attack Paths
-            ("attack-paths", "paths"): {"path": "/intelligence/graph", "params": {}},
-
-            # Crawler
-            ("crawler", "urls"): {"path": "/crawl/urls", "params": {"limit": limit, "offset": offset}},
-            ("crawler", "endpoints"): {"path": "/crawl/endpoints", "params": {"limit": limit, "offset": offset}},
-            ("crawler", "params"): {"path": "/crawl/params", "params": {"limit": limit, "offset": offset}},
-            ("crawler", "js"): {"path": "/crawl/js", "params": {"limit": limit, "offset": offset}},
-            ("crawler", "forms"): {"path": "/crawl/forms", "params": {"limit": limit, "offset": offset}},
-            ("crawler", "jobs"): {"path": "/crawl/jobs", "params": {"limit": limit, "offset": offset}},
-
-            # APIs
-            ("api", "specs"): {"path": "/api/specs", "params": {"limit": limit, "offset": offset}},
-            ("api", "rest"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
-            ("api", "graphql"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
-            ("api", "tests"): {"path": "/api/tests", "params": {"limit": limit, "offset": offset}},
-            ("api", "profiles"): {"path": "/access/profiles", "params": {"limit": limit, "offset": offset}},
-            ("api", "access"): {"path": "/access/tests", "params": {"limit": limit, "offset": offset}},
-            ("api", "map"): {"path": "/access/map", "params": {"limit": limit, "offset": offset}},
-
-            # GraphQL
-            ("graphql", "endpoints"): {"path": "/api/endpoints", "params": {"limit": limit, "offset": offset}},
-            ("graphql", "schemas"): {"path": "/api/specs", "params": {"limit": limit, "offset": offset}},
-
-            # Parameters
-            ("parameters", "params"): {"path": "/parameters", "params": {"limit": limit, "offset": offset}},
-
-            # JavaScript
-            ("javascript", "files"): {"path": "/js/files", "params": {"limit": limit, "offset": offset}},
-            ("javascript", "endpoints"): {"path": "/js/endpoints", "params": {"limit": limit, "offset": offset}},
-            ("javascript", "secrets"): {"path": "/js/secrets", "params": {"limit": limit, "offset": offset}},
-            ("javascript", "libraries"): {"path": "/js/files", "params": {"limit": limit, "offset": offset}},
-
-            # Network
-            ("network", "ports"): {"path": "/recon/ports", "params": {"limit": limit, "offset": offset}},
-            ("network", "services"): {"path": "/network/services", "params": {"limit": limit, "offset": offset}},
-            ("network", "exposures"): {"path": "/network/exposures", "params": {"limit": limit, "offset": offset}},
-            ("network", "assets"): {"path": "/network/banners", "params": {"limit": limit, "offset": offset}},
-
-            # Cloud
-            ("cloud", "cloud"): {"path": "/network/banners", "params": {"limit": limit, "offset": offset}},
-
-            # Storage
-            ("storage", "storage"): {"path": "/network/exposures", "params": {"limit": limit, "offset": offset}},
-
-            # Security checks (findings/evidence are per-run; use global lists)
-            ("security", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("security", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("auth", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("auth", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("authz", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("authz", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("misconfig", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("misconfig", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("disclosure", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("disclosure", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("headers", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("headers", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("tls", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("tls", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("csp", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("csp", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("cors", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("cors", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("takeover", "findings"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("takeover", "evidence"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-
-            # Findings
-            ("findings", "all"): {"path": "/findings", "params": {"limit": limit, "offset": offset}},
-            ("evidence", "all"): {"path": "/evidence", "params": {"limit": limit, "offset": offset}},
-            ("timeline", "events"): {"path": "/intelligence/changes", "params": {"limit": limit, "offset": offset}},
-
-            # Reports
-            ("reports", "list"): {"path": "/reports", "params": {"limit": limit, "offset": offset}},
-
-            # Automation
-            ("workflows", "list"): {"path": "/schedule", "params": {"limit": limit, "offset": offset}},
-            ("workers", "pool"): {"path": "/queue/workers", "params": {}},
-
-            # Integrations
-            ("integrations", "list"): {"path": "/integrations", "params": {}},
-        }
-
-        key = (module_id, subtab_id)
-        endpoint_info = subtab_endpoints.get(key)
-
-        if not endpoint_info:
-            # Return empty data for unknown combinations
-            return {
-                "module_id": module_id,
-                "subtab_id": subtab_id,
-                "data": [],
-                "meta": {"total": 0, "limit": limit, "offset": offset},
-            }
-
-        # Build the upstream query string from the mapped params, injecting the
-        # resolved program id where the endpoint expects one.
-        params: dict[str, Any] = {}
-        for k, v in endpoint_info["params"].items():
-            if k == "program_id":
-                v = pid
-            if v is not None:
-                params[k] = v
-        # Endpoints that require a program scope get the resolved id; harmless
-        # (ignored) for endpoints that don't declare it.
-        if pid is not None:
-            params.setdefault("program_id", pid)
-
-        # Call the platform API in-process (no network, no port coupling) with
-        # the provisioned system key, then normalize the envelope to rows.
-        transport = httpx.ASGITransport(app=api_app, raise_app_exceptions=False)
-        async with httpx.AsyncClient(transport=transport,
-                                     base_url="http://gui-internal") as client:
-            try:
-                resp = await client.get(
-                    endpoint_info["path"], params=params,
-                    headers={"X-API-Key": system_key},
-                )
-            except Exception:
-                resp = None
-
-        if resp is None or resp.status_code >= 400:
-            return {
-                "module_id": module_id,
-                "subtab_id": subtab_id,
-                "backend_endpoint": endpoint_info["path"],
-                "data": [],
+        # Modules not registered in the workspace registry have no subtab
+        # data here; dedicated screens use their own bridge endpoints.
+        return {"module_id": module_id, "subtab_id": subtab_id,
+                "data": [], "columns": [],
                 "meta": {"total": 0, "limit": limit, "offset": offset,
-                         "error": getattr(resp, "status_code", "unreachable")},
-            }
-
-        try:
-            payload = resp.json()
-        except Exception:
-            payload = []
-
-        rows, total = _normalize_rows(payload)
-        return {
-            "module_id": module_id,
-            "subtab_id": subtab_id,
-            "backend_endpoint": endpoint_info["path"],
-            "data": rows,
-            "meta": {"total": total, "limit": limit, "offset": offset,
-                     "returned": len(rows)},
-        }
+                         "live": False,
+                         "error": "unknown module for subtab data"}}
 
     # The module registry, straight from the backend (the UI renders this).
     @api_app.get("/modules")
@@ -2847,7 +2656,8 @@ def create_gui_app(
         queue = await _gui_proxy("GET", "/queue/stats")
         tasks = await asyncio.to_thread(database.task_stats)
         workers = await asyncio.to_thread(database.list_workers)
-        return {"status": "ok", "health": health.get("result"),
+        return {"status": "ok", "schema_version": int(SCHEMA_VERSION),
+                "health": health.get("result"),
                 "version": version.get("result"),
                 "queue_stats": queue.get("result"),
                 "tasks": tasks, "workers": workers}

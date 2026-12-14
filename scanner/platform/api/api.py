@@ -254,6 +254,9 @@ class API:
             data = self.db.export_program(int(match.group(1)))
             return (200, data) if data else (404, {"error": "program not found"})
         match = re.match(r"^/api/programs/(\d+)/members$", path)
+        if match and method == "GET":
+            return 200, {"members": self.db.list_program_members(
+                int(match.group(1)))}
         if match and method == "POST":
             b = body or {}
             mid = self.db.add_program_member(int(match.group(1)),
@@ -514,6 +517,18 @@ class API:
                 int(b["program_id"]), str(b.get("reason") or ""),
                 b.get("asset_value"))
             return 201, {"hold_id": hid}
+        if method == "GET" and path == "/api/quality/holds":
+            raw_pid = (query.get("program_id") or [None])[0]
+            pid = int(raw_pid) if raw_pid else None
+            return 200, {"holds": self.db.list_legal_holds(pid)}
+        hold_match = re.match(r"^/api/quality/holds/(\d+)$", path)
+        if hold_match and method == "DELETE":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            if not self.db.remove_legal_hold(int(hold_match.group(1))):
+                return 404, {"error": "legal hold not found"}
+            return 200, {"released": True,
+                         "hold_id": int(hold_match.group(1))}
         if method == "GET" and path == "/api/intelligence/records":
             pid = int((query.get("program_id") or ["0"])[0])
             kind = (query.get("kind") or [None])[0]
@@ -1426,6 +1441,10 @@ def create_app(db: Database, auth, audit=None,
                        getattr(user, "username", "api"),
                        {"user_id": body.user_id, "role": body.role})
         return {"id": mid}
+
+    @app.get("/programs/{program_id}/members")
+    def program_members_list(program_id: int, user=Depends(require_key)):
+        return {"members": db.list_program_members(program_id)}
 
     # ---- auth profile endpoints ----
     @app.get("/auth/profiles")
@@ -2942,6 +2961,18 @@ def create_app(db: Database, auth, audit=None,
                                 str(body.get("reason") or ""),
                                 body.get("asset_value"))
         return {"hold_id": hid}
+
+    @app.get("/quality/holds")
+    def quality_holds_list(program_id: int | None = Query(default=None),
+                           user=Depends(require_key)):
+        return {"holds": db.list_legal_holds(program_id)}
+
+    @app.delete("/quality/holds/{hold_id}")
+    def quality_hold_release(hold_id: int,
+                             user=Depends(require_perm("scan:run"))):
+        if not db.remove_legal_hold(hold_id):
+            raise HTTPException(status_code=404, detail="legal hold not found")
+        return {"released": True, "hold_id": hold_id}
 
     @app.get("/scans")
     def scans(domain_id: int | None = Query(default=None),

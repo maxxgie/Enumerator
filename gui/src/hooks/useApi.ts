@@ -51,6 +51,16 @@ export function useApi() {
     }
   }, [])
 
+  const fetchHealth = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE}/gui/health`)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return await response.json()
+    } catch {
+      return {}
+    }
+  }, [])
+
   const runModuleAction = useCallback(async (moduleId: string, action: string, programId?: number | null, extra?: Record<string, any>) => {
     try {
       const body: Record<string, any> = { action, ...(extra || {}) }
@@ -432,5 +442,5 @@ export function useApi() {
     return guiPost('/gui/platform/call', { method, path, body: opts?.body, query: opts?.query })
   }, [guiPost])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall }
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall }
 }

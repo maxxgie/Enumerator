@@ -10,11 +10,14 @@ import os
 import shutil
 import tempfile
 
+import pytest
 import yaml
 from starlette.testclient import TestClient
 
 from scanner.gui import workspace
 from scanner.gui_server import create_gui_app
+
+pytestmark = pytest.mark.slow
 
 PASSWORD = "Password12345!"
 

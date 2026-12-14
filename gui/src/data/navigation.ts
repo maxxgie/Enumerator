@@ -64,6 +64,7 @@ export const navigation: NavItem[] = [
       { id: 'technologies', label: 'Technologies' },
       { id: 'fingerprints', label: 'Fingerprints' },
       { id: 'email', label: 'Email Intelligence' },
+      { id: 'metadata', label: 'Domain Metadata' },
       { id: 'historical', label: 'Historical Data' }
     ]
   },
@@ -309,6 +310,33 @@ export const modules: Module[] = [
           { key: 'type', label: 'Type' },
           { key: 'criticality', label: 'Criticality' }
         ]
+      },
+      {
+        id: 'network',
+        label: 'Network Assets',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'ip', label: 'IP' },
+          { key: 'asn', label: 'ASN' },
+          { key: 'org', label: 'Organization' }
+        ]
+      },
+      {
+        id: 'applications',
+        label: 'Applications',
+        columns: [
+          { key: 'name', label: 'Application' },
+          { key: 'asset_value', label: 'Asset' }
+        ]
+      },
+      {
+        id: 'relationships',
+        label: 'Relationships',
+        columns: [
+          { key: 'source', label: 'Source' },
+          { key: 'relation', label: 'Relation' },
+          { key: 'target', label: 'Target' }
+        ]
       }
     ]
   },
@@ -394,15 +422,6 @@ export const modules: Module[] = [
           { key: 'service', label: 'Service' },
           { key: 'status', label: 'Status' },
           { key: 'last_seen', label: 'Last Seen' }
-        ]
-      },
-      {
-        id: 'recon',
-        label: 'Recon Assets',
-        columns: [
-          { key: 'asset_value', label: 'Asset' },
-          { key: 'source_kind', label: 'Source' },
-          { key: 'confidence', label: 'Confidence' }
         ]
       },
       {
@@ -505,7 +524,21 @@ export const modules: Module[] = [
           { key: 'severity', label: 'Severity' },
           { key: 'score', label: 'Score' }
         ]
-      },
+      }
+    ]
+  },
+  {
+    id: 'metadata',
+    route: 'metadata.html',
+    label: 'Domain Metadata',
+    nav: 'recon',
+    nav_label: 'Recon',
+    description: 'Registrar, WHOIS and ASN metadata for collected domains.',
+    primary_action: 'Run Email',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
       {
         id: 'meta',
         label: 'Domain Metadata',
@@ -643,13 +676,21 @@ export const modules: Module[] = [
     metrics: [],
     subtabs: [
       {
-        id: 'paths',
-        label: 'Attack Paths',
+        id: 'graph',
+        label: 'Relationship Graph',
         columns: [
-          { key: 'id', label: 'ID' },
           { key: 'source', label: 'Source' },
-          { key: 'target', label: 'Target' },
-          { key: 'severity', label: 'Severity' }
+          { key: 'relation', label: 'Relation' },
+          { key: 'target', label: 'Target' }
+        ]
+      },
+      {
+        id: 'assets',
+        label: 'Assets',
+        columns: [
+          { key: 'value', label: 'Asset' },
+          { key: 'type', label: 'Type' },
+          { key: 'criticality', label: 'Criticality' }
         ]
       }
     ]
@@ -1270,6 +1311,17 @@ export const modules: Module[] = [
           { key: 'description', label: 'Description' },
           { key: 'created_at', label: 'Created' }
         ]
+      },
+      {
+        id: 'http',
+        label: 'HTTP',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'key', label: 'Header' },
+          { key: 'value', label: 'Value' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'rule_id', label: 'Rule' }
+        ]
       }
     ]
   },
@@ -1342,6 +1394,17 @@ export const modules: Module[] = [
           { key: 'description', label: 'Description' },
           { key: 'created_at', label: 'Created' }
         ]
+      },
+      {
+        id: 'http',
+        label: 'HTTP',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'key', label: 'Header' },
+          { key: 'value', label: 'Value' },
+          { key: 'severity', label: 'Severity' },
+          { key: 'rule_id', label: 'Rule' }
+        ]
       }
     ]
   },
@@ -1394,25 +1457,23 @@ export const modules: Module[] = [
     metrics: [],
     subtabs: [
       {
+        id: 'candidates',
+        label: 'Candidates',
+        columns: [
+          { key: 'host', label: 'Host' },
+          { key: 'service', label: 'Service' },
+          { key: 'status', label: 'Status' },
+          { key: 'severity', label: 'Severity' }
+        ]
+      },
+      {
         id: 'findings',
         label: 'Findings',
         columns: [
           { key: 'id', label: 'ID' },
-          { key: 'title', label: 'Title' },
-          { key: 'asset', label: 'Asset' },
+          { key: 'subdomain', label: 'Asset' },
           { key: 'severity', label: 'Severity' },
-          { key: 'confidence', label: 'Confidence' }
-        ]
-      },
-      {
-        id: 'evidence',
-        label: 'Evidence',
-        columns: [
-          { key: 'id', label: 'ID' },
-          { key: 'check_name', label: 'Check' },
-          { key: 'asset', label: 'Asset' },
-          { key: 'description', label: 'Description' },
-          { key: 'created_at', label: 'Created' }
+          { key: 'status', label: 'Status' }
         ]
       }
     ]
@@ -2422,15 +2483,19 @@ export const modules: Module[] = [
     metrics: [],
     subtabs: [
       {
-        id: 'all',
-        label: 'All Findings',
+        id: 'findings',
+        label: 'Findings',
         columns: [
           { key: 'id', label: 'ID' },
-          { key: 'title', label: 'Title' },
-          { key: 'asset', label: 'Asset' },
+          { key: 'subdomain', label: 'Asset' },
+          { key: 'service', label: 'Service' },
           { key: 'severity', label: 'Severity' },
+          { key: 'confidence', label: 'Confidence' },
           { key: 'status', label: 'Status' },
-          { key: 'check', label: 'Check' }
+          { key: 'assignee', label: 'Assignee' },
+          { key: 'evidence', label: 'Evidence' },
+          { key: 'created_at', label: 'Created' },
+          { key: 'updated_at', label: 'Updated' }
         ]
       }
     ]
@@ -2474,13 +2539,13 @@ export const modules: Module[] = [
     metrics: [],
     subtabs: [
       {
-        id: 'events',
-        label: 'Events',
+        id: 'timeline',
+        label: 'Timeline',
         columns: [
-          { key: 'timestamp', label: 'Time' },
-          { key: 'type', label: 'Type' },
-          { key: 'description', label: 'Description' },
-          { key: 'asset', label: 'Asset' }
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'event', label: 'Event' },
+          { key: 'source', label: 'Source' },
+          { key: 'created_at', label: 'Created' }
         ]
       }
     ]
@@ -2511,13 +2576,20 @@ export const modules: Module[] = [
     metrics: [],
     subtabs: [
       {
-        id: 'list',
-        label: 'Workflows',
+        id: 'states',
+        label: 'Run States',
         columns: [
-          { key: 'id', label: 'ID' },
-          { key: 'name', label: 'Name' },
+          { key: 'module', label: 'Module' },
+          { key: 'root', label: 'Target' },
           { key: 'status', label: 'Status' },
-          { key: 'last_run', label: 'Last Run' }
+          { key: 'finished_at', label: 'Finished' }
+        ]
+      },
+      {
+        id: 'modules',
+        label: 'Modules',
+        columns: [
+          { key: 'name', label: 'Module' }
         ]
       }
     ]
@@ -2624,7 +2696,31 @@ export const modules: Module[] = [
     has_charts: false,
     has_graph: false,
     metrics: [],
-    subtabs: []
+    subtabs: [
+      {
+        id: 'services',
+        label: 'Service Fingerprints',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'port', label: 'Port' },
+          { key: 'protocol', label: 'Protocol' },
+          { key: 'service', label: 'Service' },
+          { key: 'version', label: 'Version' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'favicons',
+        label: 'Favicon Fingerprints',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'url', label: 'URL' },
+          { key: 'sha256', label: 'SHA256' },
+          { key: 'size', label: 'Size' },
+          { key: 'source', label: 'Source' }
+        ]
+      }
+    ]
   },
   {
     id: 'active-confirm',

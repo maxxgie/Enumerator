@@ -48,7 +48,7 @@ const moduleMap = new Map(modules.map(m => [m.id, m]))
 
 function App() {
   const { user, theme, setTheme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
-  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, me, logout } = useApi()
+  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, me, logout } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
   const navigate = useNavigate()
@@ -60,6 +60,16 @@ function App() {
   const navProgramRef = useRef<number | null>(null)
   const coldRestoreDoneRef = useRef(false)
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
+  const [schemaVersion, setSchemaVersion] = useState(0)
+  // Backend schema version comes from /gui/health on load/refresh; the
+  // status bar shows an em dash until the first successful read.
+  useEffect(() => {
+    let cancelled = false
+    fetchHealth().then((h: any) => {
+      if (!cancelled) setSchemaVersion(Number(h?.schema_version ?? 0) || 0)
+    })
+    return () => { cancelled = true }
+  }, [fetchHealth, refreshKey])
   // Status bar values come from the dashboard module's live cards.
   useEffect(() => {
     if (activeProgramId == null) return
@@ -341,7 +351,7 @@ function App() {
         scopeCount={scopeCount}
         findingsOpen={status.findingsOpen}
         modulePath={`${mainTab?.label || 'Dashboard'} › ${module?.label || 'Dashboard'}`}
-        schemaVersion={32}
+        schemaVersion={schemaVersion}
       />
       <GlobalSearch />
       <Notifications />

@@ -35,9 +35,9 @@ export function FingerprintsScreen({ refreshKey = 0 }: { refreshKey?: number }) 
         </div>
       </Panel>
       <div className="section-title">Service Fingerprints</div>
-      <DataTable columns={[{ key: 'asset', label: 'Asset' }, { key: 'service', label: 'Service' }, { key: 'product', label: 'Product' }, { key: 'version', label: 'Version' }]} data={services} loading={loading} />
+      <DataTable columns={[{ key: 'asset_value', label: 'Asset' }, { key: 'port', label: 'Port' }, { key: 'protocol', label: 'Protocol' }, { key: 'service', label: 'Service' }, { key: 'version', label: 'Version' }, { key: 'confidence', label: 'Confidence' }]} data={services} loading={loading} />
       <div className="section-title">Favicon Fingerprints</div>
-      <DataTable columns={[{ key: 'asset', label: 'Asset' }, { key: 'hash', label: 'Hash' }, { key: 'product', label: 'Product' }]} data={favicons} loading={loading} />
+      <DataTable columns={[{ key: 'asset_value', label: 'Asset' }, { key: 'url', label: 'URL' }, { key: 'sha256', label: 'SHA256' }, { key: 'size', label: 'Size' }, { key: 'source', label: 'Source' }]} data={favicons} loading={loading} />
     </div>
   )
 }

@@ -1,5 +1,7 @@
 import os
+import re
 import tempfile
+import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -35,6 +37,26 @@ def test_docs_schema_version_current():
         docs / "UPGRADE.md").read_text(encoding="utf-8")
     assert f'SCHEMA_VERSION` is `"{v}"`' in (
         docs / "vulnerability_research_engine.md").read_text(encoding="utf-8")
+
+
+def _norm_dep(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def test_requirements_lock_covers_pyproject_dependencies():
+    root = Path(__file__).parent.parent
+    with open(root / "pyproject.toml", "rb") as fh:
+        deps = tomllib.load(fh)["project"]["dependencies"]
+    lock_names = set()
+    for line in (root / "requirements.lock").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "-")):
+            continue
+        name = re.split(r"[\[<>=!~; ]", line, maxsplit=1)[0]
+        lock_names.add(_norm_dep(name))
+    missing = {_norm_dep(re.split(r"[\[<>=!~; ]", dep, maxsplit=1)[0])
+               for dep in deps} - lock_names
+    assert not missing, f"requirements.lock missing pyproject deps: {sorted(missing)}"
 
 
 def test_quality_audit_runs():

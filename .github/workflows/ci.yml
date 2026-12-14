@@ -31,7 +31,16 @@ jobs:
         run: |
           pip install mypy
           python -m mypy scanner --ignore-missing-imports --no-error-summary || true
-      - run: python -m pytest tests/ -q
+      - name: Run tests (output captured for annotations)
+        run: |
+          python -m pytest tests/ -q 2>&1 | tee pytest-output.txt
+          exit ${PIPESTATUS[0]}
+      - name: Surface test failures as annotations
+        if: failure()
+        run: |
+          grep -E "^(FAILED|ERROR)" pytest-output.txt | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
+          echo "::error::--- pytest output tail ---"
+          tail -25 pytest-output.txt | while IFS= read -r line; do echo "::error::$line"; done || true
       - run: python -m compileall -q scanner tests
       - name: Alembic upgrade to head (temp DB)
         env:

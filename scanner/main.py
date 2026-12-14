@@ -1539,9 +1539,11 @@ def contracts_health(db: str) -> None:
         for name in sorted(health):
             info = health[name]
             console.print(
-                f"{name:<34} {info['status']:<10} "
+                f"{name:<34} {info['status']:<12} "
                 f"runs={info['executions']:<4} errors={info['errors']:<3} "
                 f"last={info['last_run'] or '-'}")
+            for reason in info.get("unreachable_reasons") or []:
+                console.print(f"{'':<34} ! {reason}")
     finally:
         database.close()
 

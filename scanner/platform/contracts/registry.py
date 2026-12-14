@@ -29,6 +29,49 @@ def _duration_seconds(start, end) -> float | None:
     return delta if delta >= 0 else None
 
 
+def _reachability(contracts) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """(unreachable_reasons, missing_kinds) keyed by module name.
+
+    A module is unreachable when one of its *required* knowledge kinds
+    has no producer in the registry, or when every producer of a
+    required kind is itself unreachable — propagated to a fixpoint so
+    dead chains surface at every dependent. Cycles whose external
+    dependencies are satisfiable stay reachable (matching the
+    planner's SCC condensation), and a kind with at least one reachable
+    producer satisfies its consumers.
+    """
+    by_kind: dict[str, list[str]] = {}
+    for contract in contracts:
+        for kind in contract.output_kinds:
+            by_kind.setdefault(kind, []).append(contract.name)
+    missing: dict[str, list[str]] = {}
+    reasons: dict[str, list[str]] = {}
+    for contract in contracts:
+        lacking = sorted({k for k in contract.required_kinds
+                          if k not in by_kind})
+        missing[contract.name] = lacking
+        if lacking:
+            reasons[contract.name] = [
+                f"no producer for kind '{kind}'" for kind in lacking]
+    changed = True
+    while changed:
+        changed = False
+        for contract in contracts:
+            if contract.name in reasons:
+                continue
+            contract_reasons = []
+            for kind in sorted(set(contract.required_kinds)):
+                producers = by_kind.get(kind) or []
+                if producers and all(p in reasons for p in producers):
+                    contract_reasons.append(
+                        f"kind '{kind}' produced only by unreachable "
+                        f"module(s): {', '.join(sorted(producers))}")
+            if contract_reasons:
+                reasons[contract.name] = contract_reasons
+                changed = True
+    return reasons, missing
+
+
 class ModuleRegistry:
     def __init__(self) -> None:
         self._contracts: dict[str, ModuleContract] = {}
@@ -105,7 +148,11 @@ class ModuleRegistry:
 
         Status is derived from observed job rows whose root/result text
         mentions the module (or its bare stage name), plus the latest
-        security run for ``security:<check>`` contracts. With no
+        security run for ``security:<check>`` contracts. A module whose
+        required kinds can never be supplied (no producer in the
+        registry, or producers that are themselves unreachable) reports
+        status ``unreachable`` with ``unreachable_reasons`` and
+        ``missing_kinds``; execution evidence is still counted. With no
         database the contract alone proves availability only.
         """
         result: dict[str, dict] = {}
@@ -120,7 +167,9 @@ class ModuleRegistry:
                 runs = db.list_security_runs(limit=500)
             except Exception:
                 runs = []
-        for contract in self.list():
+        contracts = self.list()
+        unreachable, missing = _reachability(contracts)
+        for contract in contracts:
             bare = contract.name.split(":", 1)[-1]
             matched = [j for j in jobs
                        if bare and bare in (
@@ -154,6 +203,8 @@ class ModuleRegistry:
                     errors += 1
             if errors:
                 status = "degraded"
+            elif contract.name in unreachable:
+                status = "unreachable"
             elif matched or check_runs:
                 status = "ok"
             else:
@@ -163,6 +214,9 @@ class ModuleRegistry:
                 "status": status,
                 "version": contract.version,
                 "available": True,
+                "reachable": contract.name not in unreachable,
+                "unreachable_reasons": unreachable.get(contract.name, []),
+                "missing_kinds": missing.get(contract.name, []),
                 "last_run": last_run,
                 "errors": errors,
                 "executions": executions,

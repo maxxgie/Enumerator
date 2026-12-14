@@ -16,6 +16,7 @@ from scanner.platform.contracts.knowledge import KnowledgeService, attach_intell
 from scanner.platform.contracts.lifecycle import FindingLifecycle
 from scanner.platform.contracts.model import (
     CONTRACT_VERSION,
+    InputSpec,
     ModuleContract,
     OutputSpec,
 )
@@ -82,7 +83,81 @@ def test_health_shape():
     assert health["recon"]["status"] in ("available", "ok", "degraded")
     assert health["recon"]["available"] is True
     assert "errors" in health["recon"]
+    assert health["recon"]["reachable"] is True
     db.close()
+
+
+def _contract(name, requires=(), produces=()):
+    return ModuleContract(
+        name, inputs=tuple(InputSpec(k) for k in requires),
+        outputs=tuple(OutputSpec(k) for k in produces))
+
+
+def test_health_unreachable_missing_producer():
+    reg = ModuleRegistry()
+    reg.register(_contract("orphan", requires=("asset",)))
+    info = reg.health()["orphan"]
+    assert info["reachable"] is False
+    assert info["status"] == "unreachable"
+    assert info["missing_kinds"] == ["asset"]
+    assert any("no producer" in r and "asset" in r
+               for r in info["unreachable_reasons"])
+
+
+def test_health_unreachable_transitive():
+    reg = ModuleRegistry()
+    reg.register(_contract("dead-source", requires=("ghost_kind",),
+                           produces=("asset",)))
+    reg.register(_contract("dependent", requires=("asset",),
+                           produces=("finding",)))
+    health = reg.health()
+    # Only producer chain dead -> dependent is unreachable too.
+    assert health["dead-source"]["reachable"] is False
+    assert health["dependent"]["reachable"] is False
+    assert any("unreachable" in r and "dead-source" in r
+               for r in health["dependent"]["unreachable_reasons"])
+
+
+def test_health_alternative_producer_keeps_consumer_reachable():
+    reg = ModuleRegistry()
+    reg.register(_contract("dead-source", requires=("ghost_kind",),
+                           produces=("asset",)))
+    reg.register(_contract("live-source", produces=("asset",)))
+    reg.register(_contract("saved", requires=("asset",)))
+    health = reg.health()
+    assert health["dead-source"]["reachable"] is False
+    assert health["live-source"]["reachable"] is True
+    assert health["saved"]["reachable"] is True
+    assert health["saved"]["unreachable_reasons"] == []
+
+
+def test_health_cycle_stays_reachable():
+    reg = ModuleRegistry()
+    reg.register(_contract("cycle-a", requires=("from_b",),
+                           produces=("from_a",)))
+    reg.register(_contract("cycle-b", requires=("from_a",),
+                           produces=("from_b",)))
+    health = reg.health()
+    assert health["cycle-a"]["reachable"] is True
+    assert health["cycle-b"]["reachable"] is True
+
+
+def test_health_unreachable_keeps_execution_evidence():
+    class _FakeDb:
+        def list_jobs(self, limit=500):
+            return [{"root": "orphan", "result": "", "status": "done",
+                     "created_at": "2026-01-01T00:00:00",
+                     "updated_at": "2026-01-01T00:01:00"}]
+
+        def list_security_runs(self, limit=500):
+            return []
+
+    reg = ModuleRegistry()
+    reg.register(_contract("orphan", requires=("asset",)))
+    info = reg.health(_FakeDb())["orphan"]
+    assert info["status"] == "unreachable"
+    assert info["executions"] == 1
+    assert info["last_run"] == "2026-01-01T00:01:00"
 
 
 # -- event bus -------------------------------------------------------------------

@@ -1142,47 +1142,470 @@ class WebSocketChecks(_Base):
                             findings=findings)
 
 
+_UPLOAD_REJECT_TOKENS = ("not allowed", "invalid file", "file extension",
+                         "forbidden", "upload rejected", "rejected",
+                         "unsupported file", "file type not allowed")
+
+_UPLOAD_DANGEROUS_SUFFIXES = (
+    ("upload_php", ".php", "application/x-httpd-php"),
+    ("upload_phtml", ".phtml", "application/x-httpd-php"),
+    ("upload_php5", ".php5", "application/x-httpd-php"),
+    ("upload_upper", ".PHP", "application/x-httpd-php"),
+    ("upload_double_txt_php", ".txt.php", "text/plain"),
+    ("upload_double_php_txt", ".php.txt", "text/plain"),
+    ("upload_aspx", ".aspx", "text/plain"),
+    ("upload_jsp", ".jsp", "text/plain"),
+)
+
+_UPLOAD_PAGE_TOKENS = ("upload", "avatar", "profile", "import", "media",
+                       "file", "attachment", "account", "edit", "new")
+
+
+def _upload_rejected(status: int, body: str) -> bool:
+    lowered = (body or "").lower()
+    return status >= 400 or any(t in lowered for t in _UPLOAD_REJECT_TOKENS)
+
+
+def _upload_accepted(status: int, body: str) -> bool:
+    return 0 < status < 400 and not _upload_rejected(status, body)
+
+
+def _upload_active_type(content_type: str) -> bool:
+    lowered = (content_type or "").lower()
+    return "html" in lowered or "svg" in lowered
+
+
+def _upload_dangerous(filename: str) -> bool:
+    from ..platform.vuln.vuln_research import DANGEROUS_UPLOAD_EXTS
+
+    segments = (filename or "").lower().split(".")[1:]
+    return any(s in DANGEROUS_UPLOAD_EXTS for s in segments)
+
+
+def _upload_fetch_candidates(resp, endpoint: str, filename: str) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(value) -> None:
+        if not value or not isinstance(value, str):
+            return
+        url = urljoin(endpoint, value.strip()).split("#", 1)[0]
+        if url and url not in seen and len(out) < 6:
+            seen.add(url)
+            out.append(url)
+
+    headers = getattr(resp, "headers", {}) or {}
+    _add(headers.get("location", "") if hasattr(headers, "get") else "")
+    body = getattr(resp, "text", "") or ""
+
+    def _walk(node) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(value, str) and (
+                        value.startswith(("http://", "https://", "/"))
+                        or filename.lower() in value.lower()
+                        or str(key).lower() in ("url", "path", "file",
+                                                 "location", "name")):
+                    _add(value)
+                _walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    try:
+        _walk(json.loads(body))
+    except Exception:
+        pass
+    for match in re.findall(r"https?://[^\s\"'<>\\]+", body):
+        _add(match)
+    for match in re.findall(r"/(?:uploads?|files|media|static)/[^\s\"'<>\\]+",
+                            body):
+        _add(match)
+    return out
+
+
+def _upload_probes(marker: str) -> list[dict]:
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg">'
+           f'<script>{marker}</script></svg>')
+    html = (f"<html><head><title>{marker}</title></head>"
+            f"<body><script>{marker}</script></body></html>")
+    probes = [
+        {"id": "benign_txt", "kind": "benign", "filename": f"{marker}.txt",
+         "content_type": "text/plain", "content": marker},
+        {"id": "upload_svg", "kind": "active", "filename": f"{marker}.svg",
+         "content_type": "image/svg+xml", "content": svg},
+        {"id": "upload_html", "kind": "active", "filename": f"{marker}.html",
+         "content_type": "text/html", "content": html},
+    ]
+    for pid, suffix, ctype in _UPLOAD_DANGEROUS_SUFFIXES:
+        probes.append({"id": pid, "kind": "dangerous",
+                       "filename": f"{marker}{suffix}",
+                       "content_type": ctype, "content": marker})
+    return probes
+
+
 class UploadXssChecks(_Base):
+    """File-upload probes over discovered upload endpoints.
+
+    Targets come from crawl forms with file inputs, file/upload parameter
+    intel, and file-upload pages fetched live -- never a single hardcoded
+    path (the historical ``/upload`` guess remains only as a last-resort
+    fallback when nothing was discovered). Each target receives an inert
+    benign upload first; active SVG/HTML payloads and dangerous-extension
+    bypass names (marker content only) run only when the endpoint accepted
+    something. Oracles mirror the vuln-research upload class: an active
+    payload served back under an html/svg content type is stored XSS, and
+    a dangerous extension echoed back (or retrievable) without rejection
+    is an extension-validation bypass. The probe uploads files, so it is
+    opt-in: enabled by ``ENUMERATOR_ENABLE_UPLOAD_XSS=1`` for full scans,
+    or automatically when a run explicitly selects ``upload-xss`` (the
+    GUI module button, a CLI/API check selection).
+    """
+
     rules = []
+    _MAX_TARGETS = 5
+    _MAX_PAGES = 8
+    _MAX_FETCHES = 4
+    _FILE_NAME_TOKENS = ("file", "upload", "avatar", "image", "photo",
+                         "picture", "document", "attachment", "media",
+                         "import")
 
     async def run(self, ctx, client):
-        if not _risky_enabled("upload-xss"):
-            return ModuleOutput(status="skipped", details={"reason": "disabled"})
-        base = f"https://{ctx.asset}/upload"
-        marker = "kilo" + secrets.token_hex(4)
-        svg = (f'<svg xmlns="http://www.w3.org/2000/svg">'
-               f'<script>{marker}</script></svg>')
-        evidence, findings = [], []
+        explicit = list(getattr(ctx, "explicit_checks", []) or [])
+        if not (_risky_enabled("upload-xss") or "upload-xss" in explicit):
+            return ModuleOutput(status="skipped", details={
+                "reason": "disabled",
+                "hint": "set ENUMERATOR_ENABLE_UPLOAD_XSS=1 or run the "
+                        "upload-xss check explicitly"})
+
+        ident = ctx.primary_identity
+        own_client = None
+        if ident is None:
+            pool = ctx.identity_pool
+            if pool is None:
+                try:
+                    from ..platform.auth.identity import IdentityPool
+
+                    pool = IdentityPool(ctx.db, ctx.program_id)
+                except Exception:
+                    pool = None
+            if pool is not None:
+                try:
+                    pool_identities = list(pool.list_identities())
+                except Exception:
+                    pool_identities = []
+                pool_identities.sort(
+                    key=lambda i: 0 if getattr(i, "source", "") == "robust" else 1)
+                ident = next((i for i in pool_identities
+                              if getattr(i, "cookies", None)
+                              or getattr(i, "headers", None)
+                              or getattr(i, "tokens", None)), None)
+                if ident is not None:
+                    try:
+                        await pool.ensure_session(ident)
+                    except Exception:
+                        pass
+        auth_client = client
+        if ident is not None and ident is not ctx.primary_identity and (
+                getattr(ident, "cookies", None) or getattr(ident, "headers", None)
+                or getattr(ident, "tokens", None)):
+            try:
+                auth_client = await ctx.client_for(ident)
+                own_client = auth_client
+            except Exception:
+                auth_client = client
+
+        evidence: list[dict] = []
+        findings: list[dict] = []
+        errors: list[dict] = []
+        probed = 0
+        asset_host = (ctx.asset or "").lower()
         try:
-            files = {"file": (f"{marker}.svg", svg, "image/svg+xml")}
-            r = await client.post(base, files=files)
-            evidence.append(_ev(base, "upload probe", (r.text or "")[:2000],
-                                {"status": r.status_code}, "info", 50))
-            location = r.headers.get("location", "")
-            if location:
-                g = await client.get(location)
-                ctype = g.headers.get("content-type", "")
-                active = "html" in ctype or "svg" in ctype
-                evidence.append(_ev(location, "uploaded file fetch", (g.text or "")[:2000],
-                                    {"status": g.status_code, "content_type": ctype,
-                                     "active": active},
-                                    "low" if active else "info",
-                                    70 if active else 50))
-                if active and marker in (g.text or ""):
-                    findings.append(_finding(
-                        "Upload leads to stored XSS",
-                        "An uploaded SVG/HTML is served with an active content type.",
-                        "high", 65, location, "434",
-                        "Force a safe Content-Type and serve uploads from a "
-                        "separate origin.",
-                        ["https://cwe.mitre.org/data/definitions/434.html"],
-                        len(evidence) - 1))
-        except Exception as exc:
-            evidence.append(_ev(base, "upload probe", str(exc)[:500],
-                                {"error": str(exc)[:200]}, "info", 50))
-        return ModuleOutput(status="completed", score=30 if findings else 0,
-                            details={"probed": 1}, evidence=evidence,
-                            findings=findings)
+            targets = await self._discover_targets(ctx, auth_client, asset_host)
+            summaries: list[dict] = []
+            for target in targets:
+                summary = await self._probe_target(
+                    ctx, auth_client, asset_host, target,
+                    evidence, findings, errors)
+                probed += summary.pop("probed", 0)
+                summaries.append(summary)
+            details = {
+                "probed": probed,
+                "targets": summaries,
+                "endpoints": len(summaries),
+                "identity": getattr(ident, "name", "") if ident else "",
+                "enabled_via": "env" if _risky_enabled("upload-xss") else "explicit",
+                "errors": errors[:10],
+            }
+            return ModuleOutput(status="completed",
+                                score=30 if findings else 0,
+                                details=details, evidence=evidence,
+                                findings=findings)
+        finally:
+            if own_client is not None:
+                try:
+                    await own_client.aclose()
+                except Exception:
+                    pass
+
+    async def _discover_targets(self, ctx, auth_client, asset_host: str) -> list[dict]:
+        from ..platform.auth.identity import _FormParser
+
+        targets: list[dict] = []
+        seen: set[tuple[str, str]] = set()
+
+        def _add_target(url, field, source, fields=None):
+            if not url or len(targets) >= self._MAX_TARGETS:
+                return
+            if url.startswith("/"):
+                url = f"https://{asset_host}{url}"
+            parts = urlparse(url)
+            if parts.scheme not in ("http", "https"):
+                return
+            if (parts.hostname or "").lower() != asset_host:
+                return
+            clean = url.split("#", 1)[0]
+            clean_parts = urlparse(clean)
+            key = (clean_parts.path, (field or "file").lower())
+            if key in seen:
+                return
+            seen.add(key)
+            targets.append({"url": clean, "field": field or "file",
+                            "source": source, "fields": list(fields or [])})
+
+        crawl_urls: list[str] = []
+        url_by_id: dict = {}
+        try:
+            for row in ctx.db.list_crawl_urls(ctx.program_id, limit=2000):
+                u = row.get("url") or ""
+                if (urlparse(u).hostname or "").lower() != asset_host:
+                    continue
+                crawl_urls.append(u)
+                url_by_id[row.get("id")] = u
+        except Exception:
+            pass
+
+        def _form_target(page_url, form, source):
+            fields = [f for f in (form.get("fields") or []) if isinstance(f, dict)]
+            file_fields = [f.get("name") for f in fields
+                           if (f.get("type") or "").lower() == "file"
+                           and f.get("name")]
+            if not file_fields:
+                return
+            action = form.get("action") or ""
+            if action.startswith(("http://", "https://")):
+                action_url = action
+            elif page_url:
+                action_url = urljoin(page_url, action) if action else page_url
+            else:
+                return
+            _add_target(action_url, file_fields[0], source, fields)
+
+        try:
+            for f in ctx.db.list_crawl_forms(ctx.program_id, limit=500):
+                _form_target(url_by_id.get(f.get("url_id")), f, "crawl-form")
+        except Exception:
+            pass
+
+        try:
+            for r in ctx.db.list_parameter_intel(ctx.program_id, limit=1000):
+                endpoint = r.get("endpoint") or ""
+                name = r.get("name") or ""
+                category = (r.get("category") or "").lower()
+                location = (r.get("location") or "").lower()
+                lname = name.lower()
+                relevant = (
+                    category in ("upload", "file_path")
+                    or location == "file"
+                    or any(t in lname for t in self._FILE_NAME_TOKENS))
+                method = (r.get("method") or "").upper()
+                if relevant and method in ("POST", ""):
+                    _add_target(endpoint, name or "file", "parameter-intel")
+        except Exception:
+            pass
+
+        if len(targets) < self._MAX_TARGETS:
+            queue: list[str] = []
+            queued: set[str] = set()
+
+            def _queue(url):
+                clean = (url or "").split("#", 1)[0]
+                if clean and clean not in queued:
+                    if (urlparse(clean).hostname or "").lower() == asset_host:
+                        queued.add(clean)
+                        queue.append(clean)
+
+            _queue(f"https://{ctx.asset}/")
+            for u in crawl_urls:
+                if any(t in urlparse(u).path.lower()
+                       for t in self._UPLOAD_PAGE_TOKENS):
+                    _queue(u)
+            for path in ("/upload", "/avatar", "/profile", "/import",
+                         "/media", "/files"):
+                _queue(f"https://{ctx.asset}{path}")
+            visited: set[str] = set()
+            fetched = 0
+            while queue and fetched < self._MAX_PAGES \
+                    and len(targets) < self._MAX_TARGETS:
+                page_url = queue.pop(0)
+                if page_url in visited:
+                    continue
+                visited.add(page_url)
+                try:
+                    resp = await auth_client.get(page_url)
+                except Exception:
+                    continue
+                if int(getattr(resp, "status_code", 0) or 0) >= 400:
+                    continue
+                fetched += 1
+                parser = _FormParser()
+                try:
+                    parser.feed(getattr(resp, "text", "") or "")
+                except Exception:
+                    continue
+                final_url = str(getattr(resp, "url", "") or page_url)
+                for pf in parser.forms:
+                    _form_target(final_url, pf, "live-form")
+                for href in parser.links:
+                    nxt = urljoin(final_url, href).split("#", 1)[0]
+                    if any(t in urlparse(nxt).path.lower()
+                           for t in self._UPLOAD_PAGE_TOKENS):
+                        _queue(nxt)
+
+        if not targets:
+            _add_target(f"https://{ctx.asset}/upload", "file", "fallback")
+        return targets
+
+    async def _probe_target(self, ctx, auth_client, asset_host, target,
+                            evidence, findings, errors) -> dict:
+        url = target["url"]
+        field = target["field"]
+        data = {}
+        for f in target.get("fields") or []:
+            name = f.get("name") or ""
+            if not name or name == field:
+                continue
+            if (f.get("type") or "").lower() in ("file", "submit", "button",
+                                                  "checkbox", "radio", "image"):
+                continue
+            data[name] = f.get("value") or ""
+        path = urlparse(url).path or url
+        summary = {"url": url, "field": field, "source": target["source"],
+                   "probed": 0, "accepted": False, "dangerous_accepted": []}
+        accepted_any = False
+        dangerous_hits: list[dict] = []
+        for probe in _upload_probes("kilo" + secrets.token_hex(4)):
+            if probe["kind"] == "dangerous" and not accepted_any:
+                continue
+            if probe["id"] == "upload_html" and not accepted_any:
+                continue
+            marker = probe["filename"].split(".", 1)[0]
+            try:
+                resp = await auth_client.post(
+                    url,
+                    files={field: (probe["filename"], probe["content"],
+                                   probe["content_type"])},
+                    data=data or None)
+            except Exception as exc:
+                errors.append({"endpoint": url, "probe_id": probe["id"],
+                               "error": str(exc)[:200]})
+                continue
+            summary["probed"] += 1
+            status = int(getattr(resp, "status_code", 0) or 0)
+            body = getattr(resp, "text", "") or ""
+            rejected = _upload_rejected(status, body)
+            accepted = _upload_accepted(status, body)
+            accepted_any = accepted_any or accepted
+            fetch = None
+            if probe["kind"] in ("active", "dangerous") and accepted:
+                candidates = _upload_fetch_candidates(resp, url,
+                                                      probe["filename"])
+                if not candidates:
+                    candidates = [
+                        urljoin(f"https://{ctx.asset}/",
+                                f"uploads/{probe['filename']}"),
+                        urljoin(f"https://{ctx.asset}/",
+                                f"upload/{probe['filename']}"),
+                    ]
+                for candidate in candidates[:self._MAX_FETCHES]:
+                    try:
+                        got = await auth_client.get(candidate)
+                    except Exception:
+                        continue
+                    if int(getattr(got, "status_code", 0) or 0) >= 400:
+                        continue
+                    if marker not in (getattr(got, "text", "") or ""):
+                        continue
+                    ctype = ""
+                    gheaders = getattr(got, "headers", {}) or {}
+                    if hasattr(gheaders, "get"):
+                        ctype = gheaders.get("content-type", "")
+                    fetch = {"url": candidate,
+                             "status": int(getattr(got, "status_code", 0) or 0),
+                             "content_type": ctype,
+                             "active": _upload_active_type(ctype)}
+                    break
+            ev_idx = len(evidence)
+            evidence.append(_ev(
+                url, f"upload probe {probe['id']} field={field}",
+                body[:2000],
+                {"probe_id": probe["id"], "kind": probe["kind"],
+                 "field": field, "filename": probe["filename"],
+                 "endpoint": url, "source": target["source"],
+                 "status": status, "accepted": accepted,
+                 "rejected": rejected,
+                 "marker_in_response": marker in body,
+                 "fetch_url": (fetch or {}).get("url", ""),
+                 "fetch_status": (fetch or {}).get("status", 0),
+                 "fetch_content_type": (fetch or {}).get("content_type", ""),
+                 "fetch_active": bool((fetch or {}).get("active")),
+                 "marker_in_fetch": fetch is not None,
+                 "identity": getattr(ctx.primary_identity, "name", "")},
+                "low" if (fetch or {}).get("active") else "info",
+                75 if (fetch or {}).get("active") else 55))
+            if probe["kind"] == "active" and fetch and fetch["active"]:
+                label = "SVG" if probe["id"] == "upload_svg" else "HTML"
+                findings.append(_finding(
+                    f"Upload leads to stored XSS ({label}) at {path}",
+                    f"An uploaded {label} file was served back from "
+                    f"{fetch['url']} with active content type "
+                    f"{fetch['content_type']!r} and the probe marker "
+                    f"intact (upload-xss probe {probe['id']}).",
+                    "high", 80, fetch["url"], "434",
+                    "Force a safe Content-Type (and Content-Disposition) "
+                    "for uploads and serve them from a separate origin.",
+                    ["https://cwe.mitre.org/data/definitions/434.html"],
+                    ev_idx,
+                    "5.4/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N"))
+            elif probe["kind"] == "dangerous" and accepted:
+                echoed = probe["filename"].lower() in body.lower()
+                if echoed or fetch:
+                    dangerous_hits.append({
+                        "probe_id": probe["id"],
+                        "filename": probe["filename"],
+                        "evidence_index": ev_idx,
+                        "fetch_url": (fetch or {}).get("url", ""),
+                        "echoed": echoed})
+        summary["accepted"] = accepted_any
+        if dangerous_hits:
+            summary["dangerous_accepted"] = [h["probe_id"] for h in dangerous_hits]
+            names = ", ".join(h["filename"] for h in dangerous_hits)
+            fetched = [h for h in dangerous_hits if h["fetch_url"]]
+            findings.append(_finding(
+                f"Dangerous upload extensions accepted at {path}",
+                f"The upload endpoint accepted dangerous-extension "
+                f"filenames without rejection ({names}); "
+                f"{len(fetched)} were retrievable afterwards "
+                f"(upload-xss probes: "
+                f"{', '.join(h['probe_id'] for h in dangerous_hits)}).",
+                "high" if fetched else "medium",
+                75 if fetched else 65, url, "434",
+                "Allowlist safe extensions server-side, validate content "
+                "type against content, rename stored files, and serve "
+                "uploads from a non-executable origin.",
+                ["https://cwe.mitre.org/data/definitions/434.html"],
+                dangerous_hits[0]["evidence_index"]))
+        return summary
 
 
 class StoredXssChecks(_Base):
@@ -1788,7 +2211,7 @@ MODULES = [
                    ["http"], "injection", ["subdomain"], RequestSmugglingChecks()),
     SecurityModule("websocket", "WebSocket CSWSH probe (opt-in)", "1.0", [], ["http"],
                    "authorization", ["subdomain"], WebSocketChecks()),
-    SecurityModule("upload-xss", "Upload stored-XSS probe (opt-in)", "1.0", [], ["http"],
+    SecurityModule("upload-xss", "Upload stored-XSS and dangerous-extension probe (opt-in)", "1.1", [], ["http"],
                    "injection", ["subdomain"], UploadXssChecks()),
     SecurityModule("reflected-xss", "Reflected XSS probe (discovered GET parameters)", "1.0",
                    [], ["http"], "injection", ["subdomain"], ReflectedXssChecks()),

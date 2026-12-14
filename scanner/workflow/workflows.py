@@ -501,7 +501,8 @@ async def security(ctx: WorkflowContext) -> dict:
         return {"skipped": True, "reason": "security runs exist"}
     checks = ctx.checks or None
     engine = SecurityEngine(db, pid, ctx.root)
-    results = await engine.run(checks or list(engine.modules), None, None, ctx.force)
+    results = await engine.run(checks or list(engine.modules), None, None, ctx.force,
+                               explicit_checks=list(ctx.checks or []))
     return {"runs": len(results), "checks": checks or "all",
             "findings": len(db.list_security_findings()),
             "evidence": len(db.list_security_evidence())}

@@ -45,6 +45,7 @@ class SecurityContext:
     identities: list = field(default_factory=list)
     identity_pool: object | None = None
     primary_identity: object | None = None
+    explicit_checks: list = field(default_factory=list)
 
     async def client_for(self, identity, timeout: float | None = None,
                          extra_headers: dict | None = None,
@@ -237,8 +238,10 @@ class SecurityEngine:
     async def run(self, check_names: list[str], assets: list[str] | None = None,
                   transport=None, force: bool = False,
                   auth_profile_id: int | None = None,
-                  identity_names: list[str] | None = None) -> list[dict]:
+                  identity_names: list[str] | None = None,
+                  explicit_checks: list[str] | None = None) -> list[dict]:
         self.db.ensure_program_active(self.program_id)
+        explicit = list(explicit_checks or [])
         self._identities, self.identity_pool, self._primary_identity = \
             self._resolve_identities(auth_profile_id, identity_names)
         if self._primary_identity is not None and self.identity_pool is not None:
@@ -270,7 +273,8 @@ class SecurityEngine:
                                     "status": "skipped"})
                     continue
                 results.append(await self._run_one(module, asset, scan_id,
-                                                   transport))
+                                                   transport,
+                                                   explicit_checks=explicit))
         return results
 
     async def _invoke(self, module: SecurityModule, ctx: SecurityContext,
@@ -285,14 +289,15 @@ class SecurityEngine:
             await client.aclose()
 
     async def _run_one(self, module: SecurityModule, asset: str, scan_id: int,
-                       transport) -> dict:
+                       transport, explicit_checks: list[str] | None = None) -> dict:
         run_id = self.db.create_security_run(module.name, self.program_id,
                                              self.root, asset)
         ctx = SecurityContext(self.db, self.program_id, self.root, asset,
                               run_id, scan_id, transport,
                               identities=list(self._identities),
                               identity_pool=self.identity_pool,
-                              primary_identity=self._primary_identity)
+                              primary_identity=self._primary_identity,
+                              explicit_checks=list(explicit_checks or []))
         try:
             out = await self._invoke(module, ctx, asset, transport)
         except Exception as exc:
@@ -398,9 +403,13 @@ def run_security_checks(db: Database, program_id: int, root: str,
                         assets: list[str] | None = None,
                         transport=None, force: bool = False,
                         auth_profile_id: int | None = None,
-                        identity_names: list[str] | None = None) -> list[dict]:
+                        identity_names: list[str] | None = None,
+                        explicit_checks: list[str] | None = None) -> list[dict]:
     engine = SecurityEngine(db, program_id, root)
+    if explicit_checks is None:
+        explicit_checks = list(checks) if checks else []
     return asyncio.run(engine.run(checks or list(engine.modules), assets,
                                   transport, force,
                                   auth_profile_id=auth_profile_id,
-                                  identity_names=identity_names))
+                                  identity_names=identity_names,
+                                  explicit_checks=explicit_checks))

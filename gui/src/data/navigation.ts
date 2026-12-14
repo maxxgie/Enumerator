@@ -1722,7 +1722,7 @@ export const modules: Module[] = [
     label: 'Upload Stored XSS',
     nav: 'security',
     nav_label: 'Security',
-    description: 'Benign upload to stored XSS probe (opt-in: ENUMERATOR_ENABLE_UPLOAD_XSS=1).',
+    description: 'Discovered-endpoint upload probes: stored SVG/HTML XSS and dangerous-extension acceptance. GUI runs enable the probe explicitly; full scans need ENUMERATOR_ENABLE_UPLOAD_XSS=1.',
     primary_action: 'Run Upload XSS Check',
     has_charts: false,
     has_graph: false,
@@ -1737,6 +1737,35 @@ export const modules: Module[] = [
           { key: 'asset', label: 'Asset' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'endpoints',
+        label: 'Endpoints',
+        columns: [
+          { key: 'endpoint', label: 'Endpoint' },
+          { key: 'field', label: 'Field' },
+          { key: 'source', label: 'Source' },
+          { key: 'probes', label: 'Probes' },
+          { key: 'accepted', label: 'Accepted' },
+          { key: 'active_served', label: 'Active Served' },
+          { key: 'dangerous_accepted', label: 'Dangerous Accepted' }
+        ]
+      },
+      {
+        id: 'probes',
+        label: 'Probes',
+        columns: [
+          { key: 'id', label: 'ID' },
+          { key: 'probe_id', label: 'Probe' },
+          { key: 'endpoint', label: 'Endpoint' },
+          { key: 'field', label: 'Field' },
+          { key: 'filename', label: 'Filename' },
+          { key: 'status', label: 'Status' },
+          { key: 'accepted', label: 'Accepted' },
+          { key: 'fetch_url', label: 'Fetched URL' },
+          { key: 'fetch_content_type', label: 'Fetch Content-Type' },
+          { key: 'marker_in_fetch', label: 'Marker Retrieved' }
         ]
       },
       {

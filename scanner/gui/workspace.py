@@ -133,7 +133,9 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             {"kind": "workflow", "modules": ["security"], "checks": ["websocket"],
              "label": "Run WebSocket Check"}),
     _module("upload-xss", "Upload Stored XSS", "Security",
-            "Benign upload → stored XSS probe (opt-in: ENUMERATOR_ENABLE_UPLOAD_XSS=1).",
+            "Discovered-endpoint upload probes: stored SVG/HTML XSS and "
+            "dangerous-extension acceptance. GUI runs enable the probe "
+            "explicitly; full scans need ENUMERATOR_ENABLE_UPLOAD_XSS=1.",
             {"kind": "workflow", "modules": ["security"], "checks": ["upload-xss"],
              "label": "Run Upload XSS Check"}),
     _module("openapi-ingest", "OpenAPI Ingestion", "Security",
@@ -402,9 +404,61 @@ def _security_rows(db, pid: int | None, check: str | None = None) -> tuple[list[
     findings = db.list_security_findings(limit=1000, program_id=pid)
     if check:
         evidence = [e for e in evidence if e.get("check_name") == check]
-        findings = [f for f in findings if check in str(f.get("title", "")).lower()
+        try:
+            run_ids = {r["id"] for r in db.list_security_runs(
+                pid, None, check, limit=1000)}
+        except Exception:
+            run_ids = set()
+        findings = [f for f in findings if f.get("run_id") in run_ids
+                    or check in str(f.get("title", "")).lower()
                     or check in str(f.get("description", "")).lower()]
     return evidence, findings
+
+
+def _upload_probe_rows(evidence: list[dict]) -> list[dict]:
+    """Flatten upload-xss evidence parsed_data into display rows."""
+    rows: list[dict] = []
+    for e in evidence or []:
+        parsed = e.get("parsed_data") or {}
+        if not isinstance(parsed, dict) or "probe_id" not in parsed:
+            continue
+        rows.append({
+            "id": e.get("id"), "probe_id": parsed.get("probe_id", ""),
+            "kind": parsed.get("kind", ""),
+            "endpoint": parsed.get("endpoint") or e.get("url", ""),
+            "field": parsed.get("field", ""), "source": parsed.get("source", ""),
+            "filename": parsed.get("filename", ""),
+            "status": parsed.get("status", 0),
+            "accepted": bool(parsed.get("accepted")),
+            "rejected": bool(parsed.get("rejected")),
+            "fetch_url": parsed.get("fetch_url", ""),
+            "fetch_content_type": parsed.get("fetch_content_type", ""),
+            "fetch_active": bool(parsed.get("fetch_active")),
+            "marker_in_fetch": bool(parsed.get("marker_in_fetch")),
+            "created_at": e.get("created_at", "")})
+    return rows
+
+
+def _upload_endpoint_rows(evidence: list[dict]) -> list[dict]:
+    """Aggregate upload-xss probe rows per endpoint+field."""
+    agg: dict[tuple[str, str], dict] = {}
+    for row in _upload_probe_rows(evidence):
+        key = (row["endpoint"], row["field"])
+        entry = agg.setdefault(key, {
+            "endpoint": row["endpoint"], "field": row["field"],
+            "source": row["source"], "probes": 0, "accepted": False,
+            "active_served": False, "dangerous_accepted": []})
+        entry["probes"] += 1
+        entry["accepted"] = entry["accepted"] or row["accepted"]
+        entry["active_served"] = entry["active_served"] or row["fetch_active"]
+        if row["kind"] == "dangerous" and row["accepted"]:
+            entry["dangerous_accepted"].append(row["probe_id"])
+    out: list[dict] = []
+    for entry in agg.values():
+        out.append({**entry,
+                    "dangerous_accepted": ", ".join(
+                        sorted(set(entry["dangerous_accepted"])))})
+    return out
 
 
 def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
@@ -831,6 +885,32 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 "created_at": r.get("created_at", ""),
                 "raw": json.dumps(r.get("evidence") or {}, default=str)[:2000]}
                 for r in http_rows)
+        if check == "upload-xss":
+            findings_tab, evidence_tab = out["subtabs"][0], out["subtabs"][1]
+            out["subtabs"] = [
+                findings_tab,
+                _subtab("endpoints", "Endpoints",
+                        [["endpoint", "Endpoint"], ["field", "Field"],
+                         ["source", "Source"], ["probes", "Probes"],
+                         ["accepted", "Accepted"],
+                         ["active_served", "Active Served"],
+                         ["dangerous_accepted", "Dangerous Accepted"]],
+                        _upload_endpoint_rows(evidence),
+                        "No upload endpoints probed yet. Running the check "
+                        "discovers endpoints from crawl forms, parameter "
+                        "intel, and upload pages."),
+                _subtab("probes", "Probes",
+                        [["id", "ID"], ["probe_id", "Probe"],
+                         ["endpoint", "Endpoint"], ["field", "Field"],
+                         ["filename", "Filename"], ["status", "Status"],
+                         ["accepted", "Accepted"],
+                         ["fetch_url", "Fetched URL"],
+                         ["fetch_content_type", "Fetch Content-Type"],
+                         ["marker_in_fetch", "Marker Retrieved"]],
+                        _upload_probe_rows(evidence),
+                        "No upload probes yet. Run the Upload XSS Check."),
+                evidence_tab,
+            ]
         out["evidence"] = [{"kind": "security", "asset": e.get("asset", ""),
                             "detail": e.get("description", ""), "source": e.get("check_name", "security"),
                             "created_at": e.get("created_at", ""), "raw": e.get("raw_data", "")[:2000]}

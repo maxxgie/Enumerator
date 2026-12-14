@@ -339,25 +339,16 @@ export const modules: Module[] = [
         label: 'Active Discovery',
         columns: [
           { key: 'asset_value', label: 'Asset' },
-          { key: 'source_id', label: 'Source' },
-          { key: 'confidence', label: 'Confidence' }
-        ]
-      },
-      {
-        id: 'dns',
-        label: 'DNS',
-        columns: [
-          { key: 'asset_value', label: 'Asset' },
-          { key: 'source_id', label: 'Source' },
+          { key: 'source_kind', label: 'Source' },
           { key: 'confidence', label: 'Confidence' }
         ]
       },
       {
         id: 'certs',
-        label: 'Certificates',
+        label: 'Certificate Transparency',
         columns: [
           { key: 'asset_value', label: 'Asset' },
-          { key: 'source_id', label: 'Source' },
+          { key: 'source_kind', label: 'Source' },
           { key: 'confidence', label: 'Confidence' }
         ]
       },
@@ -366,7 +357,7 @@ export const modules: Module[] = [
         label: 'Subdomains',
         columns: [
           { key: 'asset_value', label: 'Asset' },
-          { key: 'source_id', label: 'Source' },
+          { key: 'source_kind', label: 'Source' },
           { key: 'confidence', label: 'Confidence' }
         ]
       },
@@ -376,7 +367,9 @@ export const modules: Module[] = [
         columns: [
           { key: 'asset_value', label: 'Asset' },
           { key: 'technology', label: 'Technology' },
-          { key: 'version', label: 'Version' }
+          { key: 'version', label: 'Version' },
+          { key: 'source', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
         ]
       }
     ]
@@ -408,7 +401,7 @@ export const modules: Module[] = [
         label: 'Recon Assets',
         columns: [
           { key: 'asset_value', label: 'Asset' },
-          { key: 'source_id', label: 'Source' },
+          { key: 'source_kind', label: 'Source' },
           { key: 'confidence', label: 'Confidence' }
         ]
       },

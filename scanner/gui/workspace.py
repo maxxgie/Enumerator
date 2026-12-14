@@ -463,6 +463,39 @@ def _upload_endpoint_rows(evidence: list[dict]) -> list[dict]:
     return out
 
 
+def _program_subdomains(db, pid: int | None, limit: int = 5000) -> list[dict]:
+    """Subdomain rows scoped to one program (the Subdomain table is global).
+
+    A row belongs to the program when its host is a program target or sits
+    under a program target/scope value. Programs with no targets and no
+    allow-domain scope rules yet fall back to the unscoped rows so freshly
+    seeded databases still render.
+    """
+    rows = db.list_subdomains(limit=limit)
+    if not pid:
+        return rows
+    values = [str(t.get("value") or "").strip().lower().rstrip(".")
+              for t in _program_rows(db, pid, "list_targets", limit=5000)]
+    values = [v for v in values if v]
+    if not values:
+        try:
+            values = [str(r.get("value") or "").strip().lower().rstrip(".")
+                      for r in db.list_scope_rules(int(pid))
+                      if r.get("target_type") == "domain"
+                      and (r.get("kind") or "allow") == "allow"]
+        except Exception:
+            values = []
+    values = [v for v in values if v]
+    if not values:
+        return rows
+
+    def _belongs(host: object) -> bool:
+        h = str(host or "").strip().lower().rstrip(".")
+        return any(h == v or h.endswith("." + v) for v in values)
+
+    return [r for r in rows if _belongs(r.get("host"))]
+
+
 def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
          scope: str | None = None) -> dict:
     if module_id not in MODULE_BY_ID:
@@ -597,14 +630,35 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         return out
 
     if module_id == "discovery":
-        subs = _filter(db.list_subdomains(limit=5000), s)
-        results = _filter(_program_rows(db, pid, "list_recon_results", limit=2000), s)
-        targets = _filter(_program_rows(db, pid, "list_targets", limit=2000), s)
+        subs = _filter(_program_subdomains(db, pid), s)
+        results = _program_rows(db, pid, "list_recon_results", limit=2000)
+        sources = _program_rows(db, pid, "list_recon_sources", limit=500)
+        kind_by_source = {x.get("id"): x.get("kind") for x in sources}
+        for r in results:
+            r["source_kind"] = ((r.get("raw") or {}).get("kind")
+                                or kind_by_source.get(r.get("source_id")))
+        # One row per (asset, source kind): the full discovery inventory,
+        # without the per-hit duplicates. The Recon module splits the same
+        # results by source kind; here they are the deduped union.
+        seen_keys: set[tuple[str, str]] = set()
+        inventory: list[dict] = []
+        for r in results:
+            key = (str(r.get("asset_value") or ""),
+                   str(r.get("source_kind") or ""))
+            if not key[0] or key in seen_keys:
+                continue
+            seen_keys.add(key)
+            inventory.append(r)
+        # Discovered assets are targets beyond the seed domains (recon
+        # upserts subdomain/ip/url targets as it finds them).
+        targets = _filter(
+            [t for t in _program_rows(db, pid, "list_targets", limit=2000)
+             if t.get("type") != "domain"], s)
         out["subtabs"] = [
             _subtab("subdomains", "Subdomains",
                     [["host", "Host"], ["service", "Service"], ["status", "Status"], ["last_seen", "Last Seen"]], subs),
             _subtab("recon", "Recon Assets",
-                    [["asset_value", "Asset"], ["source_id", "Source"], ["confidence", "Confidence"]], results),
+                    [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(inventory, s)),
             _subtab("assets", "Discovered Assets",
                     [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),
         ]
@@ -612,7 +666,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
 
     if module_id == "attack-surface":
         targets = _filter(_program_rows(db, pid, "list_targets", limit=5000), s)
-        subs = _filter(db.list_subdomains(limit=5000), s)
+        subs = _filter(_program_subdomains(db, pid), s)
         apps = _filter(_program_rows(db, pid, "list_applications", limit=2000), s)
         apis = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
         tech = _filter(_program_rows(db, pid, "list_technology_stacks", limit=3000), s)
@@ -689,23 +743,21 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         for r in results:
             r["source_kind"] = ((r.get("raw") or {}).get("kind")
                                 or kind_by_source.get(r.get("source_id")))
-        active_kinds = {"wordlist", "permutation", "vhost", "asn", "tls_sni"}
+        # tls_sni results are grouped under Certificate Transparency below,
+        # not Active Discovery, so no result appears on two subtabs.
+        active_kinds = {"wordlist", "permutation", "vhost", "asn"}
         cert_kinds = {"crtsh", "cert", "tls_sni"}
 
         def _by_kinds(kinds: set[str]) -> list[dict]:
             return [r for r in results if r.get("source_kind") in kinds]
 
-        # DNS records live in the dns module's store, not in recon results, so
-        # aggregate them here to make the Recon "DNS" subtab populate after a
-        # DNS run. One bulk query over the program's target values avoids a
-        # per-target query storm (hundreds of round-trips for no rows).
-        target_values = [t["value"] for t in _program_rows(db, pid, "list_targets", limit=500)]
-        dns_rows = db.list_dns_for_targets(target_values, limit=5000)
-
-        # Subdomains and Certificates must not show the same rows. Certificate
-        # transparency results (crtsh/cert/tls_sni) are surfaced on their own
-        # "Certificates" tab; the "Subdomains" tab shows the *other* discovery
-        # sources, de-duplicated by host so it reads as a clean asset list.
+        # DNS records are owned by the DNS module's Records subtab; the
+        # Recon module no longer mirrors them here. Certificate
+        # transparency results (crtsh/cert/tls_sni) are surfaced on their
+        # own "Certificate Transparency" tab (hostnames seen in CT logs,
+        # not TLS certificates — those live in DNS > Certificates); the
+        # "Subdomains" tab shows the *other* discovery sources,
+        # de-duplicated by host so it reads as a clean asset list.
         cert_rows = _by_kinds(cert_kinds)
         seen_hosts: set[str] = set()
         subdomain_rows: list[dict] = []
@@ -722,15 +774,14 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("passive", "Passive Discovery", [["id", "ID"], ["kind", "Kind"], ["query", "Query"], ["status", "Status"]], _filter(sources, s)),
             _subtab("active", "Active Discovery", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(_by_kinds(active_kinds), s),
                     "No active discovery results yet. Authorize the target root, then run Active or Full."),
-            _subtab("dns", "DNS", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(dns_rows, s)),
-            _subtab("certs", "Certificates", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(cert_rows, s)),
+            _subtab("certs", "Certificate Transparency", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(cert_rows, s)),
             _subtab("subdomains", "Subdomains", [["asset_value", "Host"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(subdomain_rows, s)),
-            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"]], _filter(_program_rows(db, pid, "list_tech_hits", limit=1000), s)),
+            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"], ["source", "Source"], ["confidence", "Confidence"]], _filter(_program_rows(db, pid, "list_tech_hits", limit=1000), s)),
         ]
         return out
 
     if module_id == "subdomains":
-        rows = _filter(db.list_subdomains(limit=5000), s)
+        rows = _filter(_program_subdomains(db, pid), s)
         out["subtabs"] = [_subtab("all", "Subdomains",
             [["host", "Host"], ["service", "Service"], ["status", "Status"], ["severity", "Severity"], ["last_seen", "Last Seen"]], rows)]
         return out

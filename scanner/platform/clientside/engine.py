@@ -603,7 +603,7 @@ class BrowserVulnScanner:
                         return {{error: e.message}};
                     }}
                 """)
-                if result.get("polluted"):
+                if isinstance(result, dict) and result.get("polluted"):
                     findings.append(PrototypePollutionFinding(
                         payload=payload,
                         affected_object="Object.prototype",
@@ -628,7 +628,7 @@ class BrowserVulnScanner:
                         return {{error: e.message}};
                     }}
                 """)
-                if result.get("polluted"):
+                if isinstance(result, dict) and result.get("polluted"):
                     findings.append(PrototypePollutionFinding(
                         payload=payload,
                         affected_object="Object.prototype via Object.assign",

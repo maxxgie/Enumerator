@@ -22,7 +22,7 @@ dependencies = [
 sso = ["signxml", "fido2"]
 redis = ["redis"]
 otel = ["opentelemetry-api", "opentelemetry-sdk"]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist"]
+dev = ["pytest", "pytest-asyncio", "pytest-xdist", "pytest-cov"]
 
 [project.scripts]
 takeover-scanner = "scanner.main:cli"
@@ -36,6 +36,7 @@ scanner = ["config.yaml", "wordlist.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "fast: pure/unit tests with no DB or network (seconds)",
     "db: tests using a templated Database copy (see tests/conftest.py)",

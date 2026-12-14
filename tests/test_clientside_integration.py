@@ -1,6 +1,6 @@
 """Integration tests for Client-Side Vulnerability Detection (Category 7)."""
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -190,6 +190,12 @@ class TestClientSideEngineMock:
             mock_browser.new_context = AsyncMock(return_value=mock_context)
             mock_context.new_page = AsyncMock(return_value=mock_page)
             mock_browser.close = AsyncMock()
+            # Synchronous Playwright page APIs must stay sync mocks,
+            # otherwise they leak unawaited coroutines.
+            mock_page.set_default_timeout = Mock()
+            mock_page.on = Mock()
+            mock_page.remove_listener = Mock()
+            mock_page.url = "https://example.com/"
 
             engine = ClientSideEngine(headless=True)
             await engine.start()
@@ -217,6 +223,11 @@ class TestClientSideEngineMock:
             mock_browser.close = AsyncMock()
             mock_page.goto = AsyncMock()
             mock_page.wait_for_load_state = AsyncMock()
+            mock_page.set_default_timeout = Mock()
+            mock_page.on = Mock()
+            mock_page.remove_listener = Mock()
+            mock_page.url = "https://example.com/"
+            mock_page.evaluate = AsyncMock(return_value=[])
 
             engine = ClientSideEngine(headless=True)
             await engine.start()
@@ -254,6 +265,9 @@ class TestSPACrawlerMock:
             mock_page.wait_for_load_state = AsyncMock()
             mock_page.evaluate = AsyncMock(return_value=["/home", "/about", "/contact"])
             mock_page.query_selector_all = AsyncMock(return_value=[])
+            mock_page.on = Mock()
+            mock_page.remove_listener = Mock()
+            mock_page.main_frame = Mock()
 
             routes = await crawler.discover_routes("https://example.com/")
 

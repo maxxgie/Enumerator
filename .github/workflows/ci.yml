@@ -1,22 +1,26 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  test:
+  test-fast:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.lock
       - run: pip install -r requirements.lock
       - run: pip install -e ".[dev]"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
       - name: Lint and build GUI (gui/dist is gitignored; tests serve it)
         working-directory: gui
         run: |
@@ -31,9 +35,11 @@ jobs:
         run: |
           pip install mypy
           python -m mypy scanner --ignore-missing-imports --no-error-summary || true
-      - name: Run tests (output captured for annotations)
+      - name: Run fast tests (output captured for annotations)
+        env:
+          COV_ARGS: ${{ matrix.python-version == '3.12' && '--cov=scanner --cov-report=term-missing:skip-covered --cov-report=xml:coverage.xml' || '' }}
         run: |
-          python -m pytest tests/ -q 2>&1 | tee pytest-output.txt
+          python -m pytest tests/ -q -n auto --dist loadfile -m "not slow" $COV_ARGS 2>&1 | tee pytest-output.txt
           exit ${PIPESTATUS[0]}
       - name: Surface test failures as annotations
         if: failure()
@@ -41,6 +47,13 @@ jobs:
           grep -E "^(FAILED|ERROR)" pytest-output.txt | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
           echo "::error::--- pytest output tail ---"
           tail -25 pytest-output.txt | while IFS= read -r line; do echo "::error::$line"; done || true
+      - name: Upload coverage XML
+        if: matrix.python-version == '3.12' && hashFiles('coverage.xml') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
       - run: python -m compileall -q scanner tests
       - name: Alembic upgrade to head (temp DB)
         env:
@@ -52,9 +65,42 @@ jobs:
           python -m playwright install --with-deps chromium
           python scripts/browser_smoke.py
       - run: python scripts/distributed_smoke.py
+  test-slow:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - run: pip install -r requirements.lock
+      - run: pip install -e ".[dev]"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+      - name: Lint and build GUI (gui/dist is gitignored; tests serve it)
+        working-directory: gui
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+      - name: Run slow tests (output captured for annotations)
+        run: |
+          python -m pytest tests/ -q -n auto --dist loadfile -m "slow" 2>&1 | tee pytest-output.txt
+          exit ${PIPESTATUS[0]}
+      - name: Surface test failures as annotations
+        if: failure()
+        run: |
+          grep -E "^(FAILED|ERROR)" pytest-output.txt | head -40 | while IFS= read -r line; do echo "::error::$line"; done || true
+          echo "::error::--- pytest output tail ---"
+          tail -25 pytest-output.txt | while IFS= read -r line; do echo "::error::$line"; done || true
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -f deploy/Dockerfile -t takeover-scanner:ci .
       - run: docker run --rm takeover-scanner:ci --help

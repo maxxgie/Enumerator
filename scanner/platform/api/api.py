@@ -613,10 +613,39 @@ class API:
                 return 403, {"error": "forbidden"}
             import asyncio
 
+            from ...core.scope import ScopeError
+            from ..network.port_scanner import parse_port_spec
             from ..network.scanner import NetworkScanner
             b = body or {}
-            engine = NetworkScanner.for_program(self.db, int(b["program_id"]))
-            result = asyncio.run(engine.collect(b["target"]))
+            cfg: dict = {}
+            if b.get("timeout") is not None:
+                cfg["network_timeout"] = float(b["timeout"])
+            if b.get("concurrency") is not None:
+                cfg["network_concurrency"] = int(b["concurrency"])
+            if b.get("udp") is not None:
+                cfg["udp_enabled"] = bool(b["udp"])
+            if b.get("udp_ports"):
+                cfg["network_udp_ports"] = list(b["udp_ports"])
+            engine = NetworkScanner.for_program(
+                self.db, int(b["program_id"]), cfg,
+                authorized=True if b.get("authorize_ports") else None)
+            kwargs: dict = {}
+            if b.get("profile"):
+                kwargs["profile"] = str(b["profile"])
+            if b.get("ports"):
+                ports = b["ports"]
+                kwargs["ports"] = (parse_port_spec(ports)
+                                   if isinstance(ports, str)
+                                   else [int(p) for p in ports])
+            if b.get("resume_ports"):
+                resume = b["resume_ports"]
+                kwargs["resume_ports"] = set(
+                    parse_port_spec(resume) if isinstance(resume, str)
+                    else [int(p) for p in resume])
+            try:
+                result = asyncio.run(engine.collect(b["target"], **kwargs))
+            except ScopeError:
+                return 403, {"error": "scope or authorization refusal"}
             return 200, {"result": result}
         if method == "GET" and path == "/api/email/infrastructure":
             pid = int((query.get("program_id") or ["0"])[0])

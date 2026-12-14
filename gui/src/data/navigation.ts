@@ -948,8 +948,11 @@ export const modules: Module[] = [
           { key: 'asset_value', label: 'Asset' },
           { key: 'ip', label: 'IP' },
           { key: 'port', label: 'Port' },
+          { key: 'protocol', label: 'Protocol' },
+          { key: 'state', label: 'State' },
           { key: 'service', label: 'Service' },
-          { key: 'version', label: 'Version' }
+          { key: 'version', label: 'Version' },
+          { key: 'last_seen', label: 'Last Seen' }
         ]
       },
       {
@@ -957,9 +960,14 @@ export const modules: Module[] = [
         label: 'Services',
         columns: [
           { key: 'asset_value', label: 'Asset' },
+          { key: 'ip', label: 'IP' },
           { key: 'port', label: 'Port' },
+          { key: 'protocol', label: 'Protocol' },
           { key: 'service', label: 'Service' },
-          { key: 'banner', label: 'Banner' }
+          { key: 'category', label: 'Category' },
+          { key: 'version', label: 'Version' },
+          { key: 'risk_level', label: 'Risk' },
+          { key: 'confidence', label: 'Confidence' }
         ]
       },
       {
@@ -973,6 +981,18 @@ export const modules: Module[] = [
         ]
       },
       {
+        id: 'banners',
+        label: 'Banners',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'ip', label: 'IP' },
+          { key: 'port', label: 'Port' },
+          { key: 'protocol', label: 'Protocol' },
+          { key: 'raw', label: 'Banner' },
+          { key: 'digest', label: 'Digest' }
+        ]
+      },
+      {
         id: 'assets',
         label: 'Network Assets',
         columns: [
@@ -980,6 +1000,17 @@ export const modules: Module[] = [
           { key: 'ip', label: 'IP' },
           { key: 'asn', label: 'ASN' },
           { key: 'org', label: 'Organization' }
+        ]
+      },
+      {
+        id: 'history',
+        label: 'History',
+        columns: [
+          { key: 'created_at', label: 'When' },
+          { key: 'event', label: 'Event' },
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'new_value', label: 'Detail' },
+          { key: 'source', label: 'Source' }
         ]
       }
     ]

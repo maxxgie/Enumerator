@@ -1303,6 +1303,15 @@ class ModuleNormalizer:
                 data=service,
                 confidence=70,
             ))
+            self.graph.relate_by_value(
+                "host", asset, "service",
+                f"{asset}:{service.get('port', '')}", "exposes", 70,
+                source_module=source)
+            ip_value = service.get("ip")
+            if ip_value and str(ip_value) != asset:
+                self.graph.relate_by_value(
+                    "host", asset, "ip", str(ip_value), "resolves_to", 80,
+                    source_module=source)
         
         # Add port observations
         for port in _rows("ports"):

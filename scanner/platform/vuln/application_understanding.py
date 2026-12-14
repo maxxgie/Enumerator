@@ -505,6 +505,16 @@ class ApplicationUnderstandingEngine:
                     cfg: dict | None = None) -> ApplicationUnderstandingEngine:
         return cls(db, program_id, cfg)
 
+    def _services_for_host(self, host: str) -> list[dict]:
+        """Discovered network services for a host (port discovery)."""
+        if not host:
+            return []
+        try:
+            return self.db.list_network_services(
+                self.program_id, host, limit=200)
+        except Exception:
+            return []
+
     def _gather(self, limit: int) -> dict[tuple[str, str], dict]:
         """Merge (url, method) -> raw observation from all stored sources."""
         merged: dict[tuple[str, str], dict] = {}
@@ -564,6 +574,18 @@ class ApplicationUnderstandingEngine:
                                             "location": "api"})
         except Exception:
             pass
+        try:
+            by_host: dict[str, list[dict]] = {}
+            for row in self.db.list_network_services(
+                    self.program_id, limit=limit):
+                by_host.setdefault(row.get("asset_value", ""),
+                                   []).append(row)
+            for b in merged.values():
+                host = urlsplit(b["url"]).hostname or ""
+                if host in by_host:
+                    b["services"] = by_host[host]
+        except Exception:
+            pass
         return merged
 
     def build_profiles(self, limit: int = 2000) -> dict:
@@ -577,6 +599,7 @@ class ApplicationUnderstandingEngine:
                 obs["url"], obs["method"], obs["content_type"],
                 obs["params"], obs["forms"])
             profile["source"] = obs["source"]
+            profile["services"] = obs.get("services") or []
             self.db.upsert_endpoint_profile(self.program_id, profile["url"],
                                             profile["method"], profile)
             built += 1
@@ -592,8 +615,12 @@ class ApplicationUnderstandingEngine:
         key = endpoint_key(url)
         stored = self.db.get_endpoint_profile(self.program_id, key, method)
         if stored:
+            stored["services"] = self._services_for_host(
+                urlsplit(url).hostname or "")
             return stored
         profile = profile_endpoint(url, method)
+        profile["services"] = self._services_for_host(
+            urlsplit(url).hostname or "")
         if persist:
             pid = self.db.upsert_endpoint_profile(
                 self.program_id, profile["url"], profile["method"], profile)

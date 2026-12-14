@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 from ...core.db import Database
 from .application_understanding import endpoint_key
@@ -260,6 +261,16 @@ class AdaptiveReasoningEngine:
                 limit=limit).get("gaps") or [])
         except Exception:
             auth_gaps = []
+        net_services: list[dict] = []
+        net_exposures: list[dict] = []
+        try:
+            host = urlparse(url).hostname if url else None
+            net_services = self.db.list_network_services(
+                self.program_id, host, limit=limit)
+            net_exposures = self.db.list_network_exposures(
+                self.program_id, host, limit=limit)
+        except Exception:
+            net_services, net_exposures = [], []
         return {
             "program_id": self.program_id,
             "url": url,
@@ -275,6 +286,14 @@ class AdaptiveReasoningEngine:
                 self.program_id, status="open", limit=1000)),
             "adjustments": self.normalized_adjustments(),
             "auth_gaps": auth_gaps[:20],
+            "network_services": len(net_services),
+            "network_exposures": len(net_exposures),
+            "network_high_risk_services": sum(
+                1 for s in net_services
+                if s.get("risk_level") in ("high", "critical")),
+            "network_service_names": sorted(
+                {s.get("service") for s in net_services
+                 if s.get("service")})[:20],
         }
 
     # -- validation staging ---------------------------------------------------
@@ -500,6 +519,22 @@ class AdaptiveReasoningEngine:
                 factors.append(factor("profile risk", 10, "critical profile"))
             elif risk == "high":
                 factors.append(factor("profile risk", 5, "high profile"))
+            host = urlparse(url).hostname or ""
+            if host:
+                try:
+                    exposures = self.db.list_network_exposures(
+                        self.program_id, host, limit=50)
+                except Exception:
+                    exposures = []
+                if exposures:
+                    max_score = max(int(e.get("score") or 0)
+                                    for e in exposures)
+                    points = min(25, max_score // 4)
+                    if points:
+                        factors.append(factor(
+                            "network exposure", points,
+                            f"max exposure score {max_score} on {host} "
+                            f"({len(exposures)} exposed service(s))"))
             if status in {"investigating", "validating"}:
                 factors.append(factor("in motion", 5,
                                       f"already '{status}'"))

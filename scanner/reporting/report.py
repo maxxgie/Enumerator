@@ -377,6 +377,34 @@ class Report:
         return self._save_rows_report("js", f"JavaScript Analysis {program_id}",
                                       rows, out_dir)
 
+    def save_network_report(self, db, program_id: int,
+                            out_dir: str | Path | None = None) -> dict:
+        """Write the port-discovery service inventory (JSON + Markdown)."""
+        rows = db.list_network_services(program_id, limit=100000)
+        scores: dict[tuple[str, int], int] = {}
+        try:
+            for exp in db.list_network_exposures(program_id, limit=100000):
+                evidence = exp.get("evidence") or {}
+                if isinstance(evidence, str):
+                    try:
+                        evidence = json.loads(evidence)
+                    except (TypeError, ValueError):
+                        evidence = {}
+                key = (exp.get("asset_value", ""),
+                       int(evidence.get("port") or 0))
+                scores[key] = max(scores.get(key, 0),
+                                  int(exp.get("score") or 0))
+        except Exception:
+            scores = {}
+        enriched = []
+        for row in rows:
+            item = dict(row)
+            item["exposure_score"] = scores.get(
+                (row.get("asset_value", ""), int(row.get("port") or 0)), 0)
+            enriched.append(item)
+        return self._save_rows_report(
+            "network", f"Network Services {program_id}", enriched, out_dir)
+
     def save_executive(self, roots: list[str], results: list[dict],
                        elapsed: float) -> str:
         """Write an executive (non-technical) summary report and return its path."""

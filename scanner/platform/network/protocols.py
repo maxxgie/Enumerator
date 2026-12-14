@@ -87,4 +87,6 @@ def detect(port: int, banner: str = "", tls: dict | None = None,
         "confidence": 80 if first else 40,
         "hints": hints,
         "sensitive": service in SENSITIVE_SERVICES,
+        "tls": bool(tls and (tls.get("subject") or tls.get("issuer")
+                             or tls.get("version"))),
     }

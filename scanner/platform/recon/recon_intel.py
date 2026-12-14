@@ -500,6 +500,7 @@ class ReconEngine:
             "rate_limit_global": rate,
             "rate_limit_per_host": rate,
             "egress_guard": True,
+            "ports_authorized": True,
         })
         from ..recon import NetworkEngine
         engine = NetworkEngine.for_program(self.db, self.program_id, cfg)

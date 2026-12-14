@@ -1342,19 +1342,52 @@ def network() -> None:
 @click.option("--target", required=True)
 @click.option("--queue/--no-queue", "use_queue", default=True,
               help="Use the durable DB queue and async worker path.")
+@click.option("--profile", default=None,
+              help="Port profile: fast | common | extended | full.")
+@click.option("--ports", default=None,
+              help="Custom port spec, e.g. '22,80,8000-8010'.")
+@click.option("--timeout", type=float, default=None)
+@click.option("--concurrency", type=int, default=None)
+@click.option("--udp/--no-udp", default=None, help="Enable UDP probing.")
+@click.option("--authorize-ports", is_flag=True, default=False,
+              help="Record explicit authorization for port scanning.")
+@click.option("--resume-from", default=None,
+              help="Port spec already probed in a prior run; skipped here.")
 @click.option("--config", default="scanner/config.yaml")
 @click.option("--db", default="scanner.db")
 def network_scan(program_id: int, target: str, use_queue: bool,
-                 config: str, db: str) -> None:
+                 profile: str | None, ports: str | None,
+                 timeout: float | None, concurrency: int | None,
+                 udp: bool | None, authorize_ports: bool,
+                 resume_from: str | None, config: str, db: str) -> None:
     """Run the full TCP/UDP network discovery engine."""
     from .platform.network import NetworkScanner
+    from .platform.network.port_scanner import parse_port_spec
     database = Database(db)
     cfg = load_config(config).model_dump()
-    engine = NetworkScanner.for_program(database, program_id, cfg)
+    overrides: dict = {}
+    if timeout is not None:
+        overrides["network_timeout"] = timeout
+    if concurrency is not None:
+        overrides["network_concurrency"] = concurrency
+    if udp is not None:
+        overrides["udp_enabled"] = udp
+    if overrides:
+        cfg = {**cfg, **overrides}
+    engine = NetworkScanner.for_program(
+        database, program_id, cfg,
+        authorized=True if authorize_ports else None)
+    collect_kwargs: dict = {}
+    if profile:
+        collect_kwargs["profile"] = profile
+    if ports:
+        collect_kwargs["ports"] = parse_port_spec(ports)
+    if resume_from:
+        collect_kwargs["resume_ports"] = set(parse_port_spec(resume_from))
     if use_queue:
-        out = asyncio.run(engine.collect_queued(target))
+        out = asyncio.run(engine.collect_queued(target, **collect_kwargs))
     else:
-        out = asyncio.run(engine.collect(target))
+        out = asyncio.run(engine.collect(target, **collect_kwargs))
     console.print(f"[green]Network scan collected: {out}[/green]")
     database.close()
 
@@ -1383,6 +1416,66 @@ def network_exposures(program_id: int, asset: str | None, db: str) -> None:
     for row in database.list_network_exposures(program_id, asset):
         console.print(f"{row['asset_value']:<32} {row['exposure_type']:<24} "
                       f"{row['severity']:<12} {row['score']}")
+    database.close()
+
+
+@network.command("ports")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def network_ports(program_id: int, asset: str | None, db: str) -> None:
+    """List latest recorded port states (open/closed/filtered)."""
+    database = Database(db)
+    for row in database.list_port_scans(program_id, asset):
+        console.print(f"{row['asset_value']:<32} {row['ip']:<16} "
+                      f"{row['port']}/{row['protocol']:<3} "
+                      f"{row['state']:<8} {row['service']:<14} "
+                      f"{row['version']}")
+    database.close()
+
+
+@network.command("assets")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def network_assets(program_id: int, asset: str | None, db: str) -> None:
+    """List discovered network hosts/IPs with first/last seen."""
+    database = Database(db)
+    rows = database.list_network_assets(program_id, limit=1000)
+    if asset:
+        rows = [r for r in rows if r.get("asset_value") == asset]
+    for row in rows:
+        console.print(f"{row['asset_value']:<32} {row['asset_type']:<6} "
+                      f"asn={row.get('asn') or '-'} "
+                      f"org={row.get('org') or '-'} "
+                      f"first={row.get('first_seen')} "
+                      f"last={row.get('last_seen')}")
+    database.close()
+
+
+@network.command("history")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--db", default="scanner.db")
+def network_history(program_id: int, asset: str | None, db: str) -> None:
+    """Show the discovery timeline and current per-port states."""
+    database = Database(db)
+    console.print("[green]Timeline[/green]")
+    for row in database.list_network_timeline(program_id, asset):
+        console.print(f"{row.get('created_at')} {row.get('event'):<18} "
+                      f"{row.get('new_value') or ''}")
+    latest: dict[tuple[str, str, int], dict] = {}
+    for row in database.list_port_scans(program_id, asset):
+        key = (row["asset_value"], row["protocol"], int(row["port"]))
+        current = latest.get(key)
+        if current is None or (row.get("last_seen") or "") >= (
+                current.get("last_seen") or ""):
+            latest[key] = row
+    console.print("[green]Current port states[/green]")
+    for (asset_value, proto, port), row in sorted(latest.items()):
+        console.print(f"{asset_value:<32} {port}/{proto:<3} "
+                      f"{row['state']:<8} {row['service']:<14} "
+                      f"last={row.get('last_seen')}")
     database.close()
 
 

@@ -192,23 +192,29 @@ async def network(ctx: WorkflowContext) -> dict:
     from ..platform.recon import NetworkEngine
     engine = NetworkEngine.for_program(db, pid, ctx.cfg_dict)
     targets = _targets_in_scope(db, pid, ctx.scope)
+    from ..core.scope import ScopeError
     collected = 0
+    scope_skipped = 0
     for target in targets:
-        await engine.collect(target["value"])
+        try:
+            await engine.collect(target["value"])
+        except ScopeError:
+            scope_skipped += 1
+            continue
         collected += 1
-    
-    # Ingest network data into intelligence engine
+
+    # Ingest network data into intelligence engine (rows, not counts)
     from ..platform.intel.intelligence_engine import IntelligenceEngine
     intel = IntelligenceEngine(db, pid)
     for target in targets:
         intel.normalizer.normalize_network_scan(target["value"], {
-            "assets": len(db.list_network_assets(pid)),
-            "ports": len(db.list_port_observations(pid))
+            "services": db.list_network_services(pid, target["value"]),
+            "ports": db.list_port_observations(pid, target["value"]),
         }, source="network")
-    
+
     return {"assets": len(db.list_network_assets(pid)),
             "ports": len(db.list_port_observations(pid)),
-            "collected": collected}
+            "collected": collected, "scope_skipped": scope_skipped}
 
 
 async def email(ctx: WorkflowContext) -> dict:

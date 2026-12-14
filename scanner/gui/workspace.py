@@ -695,18 +695,33 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
     if module_id in ("network", "ports", "cloud", "storage"):
         assets = _filter(_program_rows(db, pid, "list_network_assets", limit=2000), s)
         ports = _filter(_program_rows(db, pid, "list_port_observations", limit=2000), s)
+        scans = _filter(_program_rows(db, pid, "list_port_scans", limit=5000), s)
+        services = _filter(_program_rows(db, pid, "list_network_services", limit=2000), s)
+        banners = _filter(_program_rows(db, pid, "list_banner_evidence", limit=2000), s)
+        history = _filter(_program_rows(db, pid, "list_network_timeline", limit=2000), s)
         exposures = _filter(_program_rows(db, pid, "list_network_exposures", limit=2000), s)
+        service_cols = [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"],
+                        ["protocol", "Protocol"], ["service", "Service"],
+                        ["category", "Category"], ["version", "Version"],
+                        ["risk_level", "Risk"], ["confidence", "Confidence"]]
+        scan_cols = [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"],
+                     ["protocol", "Protocol"], ["state", "State"],
+                     ["service", "Service"], ["version", "Version"],
+                     ["last_seen", "Last Seen"]]
         if module_id == "network":
             out["subtabs"] = [
-                _subtab("ports", "Ports", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["service", "Service"], ["version", "Version"]], ports),
-                _subtab("services", "Services", [["asset_value", "Asset"], ["port", "Port"], ["service", "Service"], ["banner", "Banner"]], _filter(_program_rows(db, pid, "list_network_services", limit=2000), s)),
+                _subtab("ports", "Ports", scan_cols, scans),
+                _subtab("services", "Services", service_cols, services),
                 _subtab("exposures", "Exposures", [["asset_value", "Asset"], ["exposure_type", "Type"], ["severity", "Severity"], ["score", "Score"]], exposures),
+                _subtab("banners", "Banners", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["protocol", "Protocol"], ["raw", "Banner"], ["digest", "Digest"]], banners),
                 _subtab("assets", "Network Assets", [["asset_value", "Asset"], ["ip", "IP"], ["asn", "ASN"], ["org", "Organization"]], assets),
+                _subtab("history", "History", [["created_at", "When"], ["event", "Event"], ["asset_value", "Asset"], ["new_value", "Detail"], ["source", "Source"]], history),
             ]
         elif module_id == "ports":
             out["subtabs"] = [
                 _subtab("ports", "Open Ports", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["service", "Service"], ["version", "Version"]], ports),
-                _subtab("services", "Services", [["asset_value", "Asset"], ["port", "Port"], ["service", "Service"], ["banner", "Banner"]], _filter(_program_rows(db, pid, "list_network_services", limit=2000), s)),
+                _subtab("states", "Port States", scan_cols, scans),
+                _subtab("services", "Services", service_cols, services),
             ]
         elif module_id == "cloud":
             cloud = [a for a in assets if a.get("cloud")]

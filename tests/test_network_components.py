@@ -36,5 +36,8 @@ def test_port_scanner_uses_connector():
     scanner = PortScanner()
     scanner.grabber.connector = connector
     rows = scanner.scan("example.com", "93.184.216.34", [22, 80], 1.0)
-    assert [r["port"] for r in rows] == [22]
+    # Every probed port is reported with an explicit state now (the
+    # scanner no longer silently drops error results).
+    assert [(r["port"], r["state"]) for r in rows] == [
+        (22, "open"), (80, "closed")]
     assert calls == [("93.184.216.34", 22), ("93.184.216.34", 80)]

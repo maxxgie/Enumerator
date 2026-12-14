@@ -330,6 +330,25 @@ def generate_hypotheses(profile: dict) -> list[dict]:
             "listener) with canary callbacks only.", 74,
             [f"url parameters: {names(url_params)}"]))
 
+    # --- Network service exposure (port discovery) ---------------------
+    services = [s for s in (profile.get("services") or [])
+                if isinstance(s, dict)]
+    risky = [s for s in services
+             if (s.get("risk_level") or "") in {"high", "critical"}]
+    if risky:
+        labels = ", ".join(
+            f"{s.get('service')}:{s.get('port')}" for s in risky[:4])
+        out.append(_hyp(
+            "network_service_exposure",
+            f"High-risk network service(s) exposed on this host ({labels})",
+            "Port discovery scored these services high/critical risk from "
+            "service sensitivity, database/remote-access category, version "
+            "disclosure, and plaintext posture.",
+            "Validate through the network_exposure candidate pipeline; "
+            "confirm business need, then ACL/VPN-restrict, patch, or "
+            "disable banner/version disclosure.", 88,
+            [f"exposed services: {labels}"]))
+
     out.sort(key=lambda h: -h["priority"])
     return out
 
@@ -453,6 +472,10 @@ _PLAN_MAP: dict[str, list[dict]] = {
         {"engine": "manual", "kind": "response_review",
          "authorized_required": False},
     ],
+    "network_service_exposure": [
+        {"engine": "manual", "kind": "network_exposure_review",
+         "authorized_required": False},
+    ],
 }
 
 _STEP_LABEL = {
@@ -477,6 +500,7 @@ _STEP_LABEL = {
     ("manual", "auth_workflow_review"): "Authentication workflow review",
     ("manual", "reset_token_review"): "Password-reset token review (canary account)",
     ("manual", "response_review"): "Response content review for leaked internals",
+    ("manual", "network_exposure_review"): "Network service exposure review",
 }
 
 

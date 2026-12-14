@@ -422,6 +422,14 @@ class ResearchAssistant:
         except Exception:
             auth = {}
         for profile in profiles:
+            try:
+                host = urlsplit(profile.get("url") or "").hostname or ""
+                profile["services"] = (
+                    self.db.list_network_services(
+                        self.program_id, host, limit=200)
+                    if host else [])
+            except Exception:
+                profile["services"] = []
             hyps = generate_hypotheses(profile)
             for hyp in hyps:
                 try:

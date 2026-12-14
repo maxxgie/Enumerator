@@ -31,21 +31,29 @@ class BannerGrabber:
             result.setdefault("banner", "")
             result.setdefault("response_hash", "")
             result.setdefault("error", "")
+            result.setdefault("connected", False)
+            result.setdefault("state_hint", "")
             return result
-        result = {"banner": "", "tls": {}, "response_hash": "", "error": ""}
+        result = {"banner": "", "tls": {}, "response_hash": "", "error": "",
+                  "connected": False, "state_hint": ""}
         sock = None
         try:
             sock = socket.create_connection((ip, port), timeout=timeout)
+            result["connected"] = True
             if tls_required or port in TLS_PORTS:
                 context = ssl._create_unverified_context()
                 sock = context.wrap_socket(sock, server_hostname=asset)
                 cert = sock.getpeercert() or {}
                 cipher = sock.cipher()
+                sans = cert.get("subjectAltName") or ()
                 result["tls"] = {
                     "subject": _flatten_name(cert.get("subject")),
                     "issuer": _flatten_name(cert.get("issuer")),
                     "version": sock.version() or "",
                     "cipher": cipher[0] if cipher else "",
+                    "subject_alt_name": ", ".join(
+                        str(v) for _t, v in sans),
+                    "not_valid_after": str(cert.get("notValidAfter") or ""),
                 }
             if port in HTTP_PORTS:
                 host = asset if ":" not in asset else f"[{asset}]"
@@ -58,6 +66,12 @@ class BannerGrabber:
                 data = sock.recv(4096)
             result["banner"] = (data or b"").decode("utf-8", "replace")
             result["response_hash"] = hashlib.sha256(data or b"").hexdigest()
+        except ConnectionRefusedError as exc:
+            result["state_hint"] = "closed"
+            result["error"] = str(exc)
+        except TimeoutError as exc:
+            result["state_hint"] = "filtered"
+            result["error"] = str(exc)
         except OSError as exc:
             result["error"] = str(exc)
         finally:

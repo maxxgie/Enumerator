@@ -2852,47 +2852,57 @@ export const modules: Module[] = [
     subtabs: [
       {
         id: 'general',
-        label: 'General',
+        label: 'Scan Engine',
         columns: []
       },
       {
-        id: 'scanning',
-        label: 'Scanning',
+        id: 'limits',
+        label: 'Rate Limiting & Retries',
         columns: []
       },
       {
         id: 'network',
-        label: 'Network',
+        label: 'Network & Egress',
         columns: []
       },
       {
-        id: 'auth',
-        label: 'Authentication',
+        id: 'discovery',
+        label: 'Recon & Discovery',
+        columns: []
+      },
+      {
+        id: 'crawl',
+        label: 'Crawling & JavaScript',
+        columns: []
+      },
+      {
+        id: 'email',
+        label: 'Email Intelligence',
+        columns: []
+      },
+      {
+        id: 'webintel',
+        label: 'Web Intelligence',
+        columns: []
+      },
+      {
+        id: 'verification',
+        label: 'Verification & Accuracy',
+        columns: []
+      },
+      {
+        id: 'cloud',
+        label: 'Cloud Providers',
+        columns: []
+      },
+      {
+        id: 'apikeys',
+        label: 'API Keys & Providers',
         columns: []
       },
       {
         id: 'storage',
-        label: 'Storage',
-        columns: []
-      },
-      {
-        id: 'integrations',
-        label: 'Integrations',
-        columns: []
-      },
-      {
-        id: 'appearance',
-        label: 'Appearance',
-        columns: []
-      },
-      {
-        id: 'advanced',
-        label: 'Advanced',
-        columns: []
-      },
-      {
-        id: 'about',
-        label: 'About',
+        label: 'Storage & Platform',
         columns: []
       }
     ]

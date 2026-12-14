@@ -165,6 +165,13 @@ class Settings(BaseModel):
     cloud_max_buckets: int = Field(5000, ge=1)
     cloud_check_permissions: bool = True
     cloud_wordlist: str | None = None
+    # Passive URL sources + AI assistant (consumed via the settings dict by
+    # platform.intel.passive_sources / platform.ai; editable in Settings).
+    urlscan_api_key: str | None = None
+    ai_enabled: bool = True
+    ai_api_key: str | None = None
+    ai_model: str = "gpt-4o-mini"
+    ai_endpoint: str | None = None
 
     @field_validator("speed")
     @classmethod

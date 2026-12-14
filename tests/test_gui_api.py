@@ -206,3 +206,64 @@ def test_evidence_list_and_detail():
                 assert detail.status_code == 200, detail.text
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_gui_config_secrets_masked_and_preserved():
+    tmp = tempfile.mkdtemp()
+    try:
+        app = _build_app(tmp)
+        with TestClient(app) as client:
+            _login(client)
+
+            # Store secrets via POST (admin session).
+            saved = client.post("/api/gui/config", json={
+                "securitytrails_key": "st-secret-1",
+                "censys_secret": "censys-secret-1",
+                "ai_api_key": "ai-secret-1",
+                "concurrency": 42,
+                "notify": {"slack_webhook": "https://hooks.example/SECRET"},
+            })
+            assert saved.status_code == 200, saved.text
+            assert saved.json().get("status") == "ok", saved.text
+
+            # GET masks values but reports configured flags.
+            got = client.get("/api/gui/config")
+            assert got.status_code == 200, got.text
+            body = got.json()
+            settings = body["config"]["settings"]
+            assert settings["securitytrails_key"] is None
+            assert settings["censys_secret"] is None
+            assert settings["ai_api_key"] is None
+            assert settings["notify"]["slack_webhook"] is None
+            assert body["secrets_configured"]["securitytrails_key"] is True
+            assert body["secrets_configured"]["notify.slack_webhook"] is True
+            assert body["secrets_configured"]["virustotal_key"] is False
+            assert settings["concurrency"] == 42
+
+            # POST with empty secrets preserves stored values; other edits apply.
+            saved2 = client.post("/api/gui/config", json={
+                "securitytrails_key": "", "censys_secret": None,
+                "concurrency": 43,
+                "notify": {"slack_webhook": ""},
+            })
+            assert saved2.json().get("status") == "ok", saved2.text
+            cfg_path = os.path.join(tmp, "config.yaml")
+            with open(cfg_path, encoding="utf-8") as fh:
+                on_disk = yaml.safe_load(fh)["settings"]
+            assert on_disk["securitytrails_key"] == "st-secret-1"
+            assert on_disk["censys_secret"] == "censys-secret-1"
+            assert on_disk["ai_api_key"] == "ai-secret-1"
+            assert on_disk["notify"]["slack_webhook"] == \
+                "https://hooks.example/SECRET"
+            assert on_disk["concurrency"] == 43
+
+            # Explicit sentinel clears a secret.
+            cleared = client.post("/api/gui/config", json={
+                "securitytrails_key": "__enumerator_clear__"})
+            assert cleared.json().get("status") == "ok", cleared.text
+            with open(cfg_path, encoding="utf-8") as fh:
+                on_disk = yaml.safe_load(fh)["settings"]
+            assert not on_disk.get("securitytrails_key")
+            assert on_disk["censys_secret"] == "censys-secret-1"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

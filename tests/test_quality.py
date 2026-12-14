@@ -209,3 +209,24 @@ def test_api_members_listing_and_hold_release_fastapi():
     r = client.delete(f"/quality/holds/{hid}", headers=headers)
     assert r.status_code == 404
     db.close()
+
+
+def test_settings_screen_covers_all_settings_fields():
+    from scanner.core.config import Settings
+    from scanner.gui_server import SECRET_NOTIFY_KEYS
+
+    tsx = (Path(__file__).parent.parent / "gui" / "src" / "components"
+           / "SettingsScreen.tsx").read_text(encoding="utf-8")
+    model_keys = set(Settings.model_fields)
+    # 'notify' is edited via its dotted secret sub-keys, not a bare field.
+    for name in sorted(model_keys - {"notify"}):
+        assert f"'{name}'" in tsx, \
+            f"Settings.{name} missing from SettingsScreen.tsx"
+    for sub in SECRET_NOTIFY_KEYS:
+        assert f"'notify.{sub}'" in tsx, \
+            f"notify.{sub} missing from SettingsScreen.tsx"
+    literal_keys = set(re.findall(r"key:\s*'([^']+)'", tsx))
+    allowed = model_keys | {f"notify.{s}" for s in SECRET_NOTIFY_KEYS}
+    assert literal_keys <= allowed, (
+        f"unknown field keys in SettingsScreen.tsx: "
+        f"{sorted(literal_keys - allowed)}")

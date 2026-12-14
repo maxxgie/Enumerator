@@ -1638,12 +1638,14 @@ def quality_hold(action: str, program_id: int | None, asset_value: str | None,
         for h in database.list_legal_holds(program_id):
             console.print(
                 f"{h['id']:<5} program={h['program_id']} "
-                f"asset={h['asset_value'] or '-'} reason={h['reason']}")
+                f"asset={h['asset_value'] or '-'} reason={h['reason']} "
+                f"released={h['released_at'] or '-'} "
+                f"by={h['released_by'] or '-'}")
     else:
         if hold_id is None:
             _close(database)
             raise click.ClickException("--hold-id is required for remove")
-        ok = database.remove_legal_hold(hold_id)
+        ok = database.remove_legal_hold(hold_id, released_by="cli")
         console.print(f"hold {hold_id} removed" if ok else "not found")
     _close(database)
 

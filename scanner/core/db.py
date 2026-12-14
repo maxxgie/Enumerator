@@ -414,6 +414,10 @@ class LegalHold(Base):
     asset_value: Mapped[str | None] = mapped_column(String, nullable=True)
     reason: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[str] = mapped_column(String, default=_now)
+    # Audit trail for release: NULL while the hold is active. Releases are
+    # soft (stamp, never delete) so who/when released stays queryable.
+    released_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    released_by: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class Fingerprint(Base):
@@ -2824,7 +2828,7 @@ class NotificationRecord(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
-SCHEMA_VERSION = "38"
+SCHEMA_VERSION = "39"
 
 
 class Database:
@@ -2894,6 +2898,8 @@ class Database:
             ("web_urls", "body", "TEXT DEFAULT ''"),
             ("crawl_urls", "body", "TEXT DEFAULT ''"),
             ("tasks", "heartbeat_at", "TEXT"),
+            ("legal_holds", "released_at", "TEXT"),
+            ("legal_holds", "released_by", "TEXT"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -7723,34 +7729,48 @@ class Database:
             rows = s.execute(stmt.order_by(LegalHold.id.desc())).scalars().all()
             return [{"id": r.id, "program_id": r.program_id,
                      "asset_value": r.asset_value, "reason": r.reason,
-                     "created_at": r.created_at} for r in rows]
+                     "created_at": r.created_at,
+                     "released_at": r.released_at,
+                     "released_by": r.released_by,
+                     "active": r.released_at is None} for r in rows]
 
-    def remove_legal_hold(self, hold_id: int) -> bool:
+    def remove_legal_hold(self, hold_id: int,
+                          released_by: str | None = None) -> bool:
+        """Soft-release a hold, preserving the audit trail.
+
+        Stamps ``released_at``/``released_by`` instead of deleting the row,
+        so the hold's history stays queryable. Returns False when the hold
+        does not exist or was already released (callers map that to 404).
+        """
         with self.session() as s:
             row = s.get(LegalHold, hold_id)
-            if row is None:
+            if row is None or row.released_at is not None:
                 return False
-            s.delete(row)
+            row.released_at = _now()
+            row.released_by = released_by
             s.commit()
             return True
 
     def is_legal_hold(self, program_id: int,
                       asset_value: str | None = None) -> bool:
         with self.session() as s:
-            stmt = select(LegalHold.id).where(LegalHold.program_id == program_id)
+            active = LegalHold.released_at.is_(None)
+            stmt = select(LegalHold.id).where(
+                LegalHold.program_id == program_id, active)
             rows = s.execute(stmt).scalars().all()
             if not rows:
                 return False
             if asset_value is None:
                 return True
             holds = s.execute(select(LegalHold).where(
-                LegalHold.program_id == program_id)).scalars().all()
+                LegalHold.program_id == program_id, active)).scalars().all()
             return any(h.asset_value in (None, asset_value) for h in holds)
 
     def held_program_ids(self) -> list[int]:
         with self.session() as s:
             rows = s.execute(select(LegalHold.program_id).where(
-                LegalHold.asset_value.is_(None))).scalars().all()
+                LegalHold.asset_value.is_(None),
+                LegalHold.released_at.is_(None))).scalars().all()
             return sorted(set(rows))
 
     def list_finding_comments(self, finding_id: int) -> list[dict]:

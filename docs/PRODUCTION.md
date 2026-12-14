@@ -71,7 +71,7 @@ file-copy path remains for local development only.
 Alembic revisions live in `migrations/versions`; the Alembic chain runs
 `0001_baseline` through `0015_schema_v32` (v32 consolidates the legacy
 `orgs` table into `organizations`). Schema versions after v32 are applied
-by `Database` migrations in `db.py`; `SCHEMA_VERSION` is currently `38`.
+by `Database` migrations in `db.py`; `SCHEMA_VERSION` is currently `39`.
 Before an upgrade, back up PostgreSQL and test `alembic upgrade head` on a copy.
 
 ## 6a. Scheduled reports, API keys, and the dead-letter queue

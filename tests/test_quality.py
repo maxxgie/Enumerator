@@ -26,7 +26,7 @@ def _old_scan(db, pid):
 
 
 def test_schema_version_is_30():
-    assert SCHEMA_VERSION == "38"
+    assert SCHEMA_VERSION == "39"
 
 
 def test_docs_schema_version_current():
@@ -179,6 +179,10 @@ def test_api_members_listing_and_hold_release_legacy():
         "DELETE", f"/api/quality/holds/{hid}", {"X-API-Key": key}, None)
     assert status == 200 and body == {"released": True, "hold_id": hid}
     assert not db.is_legal_hold(pid)
+    # Soft release: the row stays for audit with who/when stamped.
+    holds = db.list_legal_holds(pid)
+    assert holds[0]["released_at"] and holds[0]["released_by"] == "qu2"
+    assert holds[0]["active"] is False
     status, _ = api.handle(
         "DELETE", f"/api/quality/holds/{hid}", {"X-API-Key": key}, None)
     assert status == 404
@@ -206,6 +210,9 @@ def test_api_members_listing_and_hold_release_fastapi():
     r = client.delete(f"/quality/holds/{hid}", headers=headers)
     assert r.status_code == 200 and r.json()["released"] is True
     assert not db.is_legal_hold(pid)
+    holds = db.list_legal_holds(pid)
+    assert holds[0]["released_at"] and holds[0]["released_by"] == "qu3"
+    assert holds[0]["active"] is False
     r = client.delete(f"/quality/holds/{hid}", headers=headers)
     assert r.status_code == 404
     db.close()
@@ -230,3 +237,42 @@ def test_settings_screen_covers_all_settings_fields():
     assert literal_keys <= allowed, (
         f"unknown field keys in SettingsScreen.tsx: "
         f"{sorted(literal_keys - allowed)}")
+
+
+def test_legal_hold_soft_release_audit_trail():
+    db = _db()
+    pid = db.create_program("p")
+    hid = db.add_legal_hold(pid, "litigation")
+    assert db.is_legal_hold(pid)
+    assert pid in db.held_program_ids()
+    assert db.remove_legal_hold(hid, released_by="alice") is True
+    assert not db.is_legal_hold(pid)
+    assert pid not in db.held_program_ids()
+    # Row retained for audit; a second release is a no-op (first stamp wins).
+    assert db.remove_legal_hold(hid, released_by="bob") is False
+    holds = db.list_legal_holds(pid)
+    assert len(holds) == 1
+    assert holds[0]["released_by"] == "alice"
+    assert holds[0]["released_at"]
+    assert holds[0]["active"] is False
+    db.close()
+
+
+def test_legal_hold_columns_added_to_existing_db():
+    import sqlite3
+
+    path = tempfile.mkdtemp() + "/old.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE legal_holds (id INTEGER PRIMARY KEY,"
+                 " program_id INTEGER NOT NULL, asset_value TEXT,"
+                 " reason TEXT, created_at TEXT)")
+    conn.execute("INSERT INTO legal_holds VALUES (1, 7, NULL, 'old',"
+                 " '2020-01-01T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    db = Database(path)
+    assert db.is_legal_hold(7)
+    assert db.remove_legal_hold(1, released_by="carol") is True
+    row = db.list_legal_holds(7)[0]
+    assert row["released_by"] == "carol" and row["active"] is False
+    db.close()

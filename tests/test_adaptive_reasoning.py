@@ -40,7 +40,7 @@ URL = "https://app.example.com/api/orders/41"
 
 
 def test_schema_and_decision_ledger_roundtrip():
-    assert SCHEMA_VERSION == "38"
+    assert SCHEMA_VERSION == "39"
     db, pid = _db()
     did = db.record_reasoning_decision(
         pid, "prioritization", "hypothesis", "hypothesis:1", "rank:1",

@@ -525,7 +525,9 @@ class API:
         if hold_match and method == "DELETE":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            if not self.db.remove_legal_hold(int(hold_match.group(1))):
+            if not self.db.remove_legal_hold(
+                    int(hold_match.group(1)),
+                    released_by=getattr(user, "username", "api")):
                 return 404, {"error": "legal hold not found"}
             return 200, {"released": True,
                          "hold_id": int(hold_match.group(1))}
@@ -2970,7 +2972,8 @@ def create_app(db: Database, auth, audit=None,
     @app.delete("/quality/holds/{hold_id}")
     def quality_hold_release(hold_id: int,
                              user=Depends(require_perm("scan:run"))):
-        if not db.remove_legal_hold(hold_id):
+        if not db.remove_legal_hold(
+                hold_id, released_by=getattr(user, "username", "api")):
             raise HTTPException(status_code=404, detail="legal hold not found")
         return {"released": True, "hold_id": hold_id}
 

@@ -50,7 +50,7 @@ def _engine(db, pid, **cfg):
 
 
 def test_schema_version():
-    assert SCHEMA_VERSION == "38"
+    assert SCHEMA_VERSION == "39"
 
 
 def test_passive_recon_provenance_and_scope():

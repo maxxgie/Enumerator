@@ -136,8 +136,18 @@ class NetworkScanner:
 
     def _emit(self, kind: str, asset: str, **data: object) -> None:
         bus = self.events or DEFAULT_BUS
+        payload = dict(data)
         bus.emit(NetworkEvent(kind=kind, program_id=self.program_id,
-                              asset=asset, data=dict(data)))
+                              asset=asset, data=payload))
+        # Phase 4/Phase 20 bridge: mirror onto the universal platform
+        # event bus so every module can react to discovery events.
+        try:
+            from ..contracts.events import DEFAULT_BUS as PLATFORM_BUS
+
+            PLATFORM_BUS.bridge_network_event(
+                kind, self.program_id, asset=asset, data=payload)
+        except Exception:
+            pass
 
     def _bridge_candidate(self, asset: str, ip: str, port: int,
                           protocol: str, fact: dict, assessment: dict,

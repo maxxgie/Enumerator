@@ -647,6 +647,40 @@ class API:
             except ScopeError:
                 return 403, {"error": "scope or authorization refusal"}
             return 200, {"result": result}
+        if method == "GET" and path in ("/api/contracts", "/api/contracts/health"):
+            from ..contracts import ensure_builtins
+            registry = ensure_builtins(self.db)
+            if path.endswith("/health"):
+                return 200, {"health": registry.health(self.db),
+                             "count": len(registry.names())}
+            return 200, {"contracts": registry.to_dict(self.db)}
+        if method == "GET" and path.startswith("/api/contracts/"):
+            from ..contracts import ensure_builtins
+            name = path[len("/api/contracts/"):]
+            contract = ensure_builtins(self.db).get(name)
+            if contract is None:
+                return 404, {"error": f"unknown module contract: {name}"}
+            return 200, {"contract": contract.to_dict()}
+        if method == "GET" and path == "/api/knowledge":
+            from ..contracts import KnowledgeService
+            pid = int((query.get("program_id") or ["0"])[0])
+            kind = (query.get("kind") or ["asset"])[0]
+            asset = (query.get("asset") or [None])[0]
+            limit = int((query.get("limit") or ["200"])[0])
+            return 200, {"kind": kind,
+                         "records": KnowledgeService(self.db).query(
+                             pid, kind, asset, limit=limit)}
+        if method == "POST" and path == "/api/knowledge":
+            if not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            from ..contracts import KnowledgeService
+            b = body or {}
+            result = KnowledgeService(self.db).contribute(
+                int(b["program_id"]), str(b["kind"]), str(b["asset"]),
+                str(b.get("source_module") or "api"),
+                data=b.get("data") or {},
+                confidence=int(b.get("confidence") or 50))
+            return 200, {"result": result}
         if method == "GET" and path == "/api/email/infrastructure":
             pid = int((query.get("program_id") or ["0"])[0])
             domain = (query.get("domain") or [None])[0]
@@ -1936,6 +1970,55 @@ def create_app(db: Database, auth, audit=None,
                         asset: str | None = Query(default=None),
                         user=Depends(require_key)):
         return {"banners": db.list_banner_evidence(program_id, asset)}
+
+    @app.get("/contracts")
+    def list_contracts(category: str | None = Query(default=None),
+                       user=Depends(require_key)):
+        from ..contracts import ensure_builtins
+        registry = ensure_builtins(db)
+        rows = registry.to_dict(db)
+        if category:
+            rows = [r for r in rows if r["category"] == category]
+        return {"contracts": rows}
+
+    @app.get("/contracts/health")
+    def contracts_health(user=Depends(require_key)):
+        from ..contracts import ensure_builtins
+        registry = ensure_builtins(db)
+        return {"health": registry.health(db),
+                "count": len(registry.names())}
+
+    @app.get("/contracts/{name}")
+    def get_contract(name: str, user=Depends(require_key)):
+        from ..contracts import ensure_builtins
+        contract = ensure_builtins(db).get(name)
+        if contract is None:
+            raise HTTPException(status_code=404,
+                                detail=f"unknown module contract: {name}")
+        return {"contract": contract.to_dict()}
+
+    @app.get("/knowledge")
+    def knowledge_query(program_id: int = Query(...),
+                        kind: str = Query(default="asset"),
+                        asset: str | None = Query(default=None),
+                        limit: int = Query(default=200),
+                        user=Depends(require_key)):
+        from ..contracts import KnowledgeService
+        return {"kind": kind,
+                "records": KnowledgeService(db).query(
+                    program_id, kind, asset, limit=limit)}
+
+    @app.post("/knowledge")
+    def knowledge_contribute(payload: dict,
+                             user=Depends(require_perm("scan:run"))):
+        from ..contracts import KnowledgeService
+        result = KnowledgeService(db).contribute(
+            int(payload["program_id"]), str(payload["kind"]),
+            str(payload["asset"]),
+            str(payload.get("source_module") or "api"),
+            data=payload.get("data") or {},
+            confidence=int(payload.get("confidence") or 50))
+        return {"result": result}
 
     @app.get("/email/infrastructure")
     def email_infrastructure(program_id: int = Query(...),

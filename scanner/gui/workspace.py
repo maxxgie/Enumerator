@@ -202,6 +202,8 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
     _module("workflows", "Workflows", "Automation", "Workflow modules and their last run state.",
             {"kind": "workflow", "label": "Run Workflow"}),
     _module("integrations", "Integrations", "System", "Slack, Jira, GitHub and webhook delivery status."),
+    _module("contracts", "Module Contracts", "System",
+            "Registered module contracts, health, shared knowledge and platform events."),
     _module("settings", "Settings", "Operations", "Runtime configuration and RBAC."),
 ]
 
@@ -467,6 +469,59 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         raise KeyError(module_id)
     out = _base(module_id, db, pid, cfg, scope)
     s = scope or ""
+
+    if module_id == "contracts":
+        from ..platform.contracts import ensure_builtins
+        from ..platform.contracts.events import DEFAULT_BUS as _platform_bus
+
+        registry = ensure_builtins(db)
+        health = registry.health(db)
+        module_rows = []
+        for contract in registry.list():
+            info = health.get(contract.name, {})
+            module_rows.append({
+                "name": contract.name,
+                "version": contract.version,
+                "category": contract.category,
+                "purpose": contract.purpose,
+                "capabilities": ", ".join(contract.capabilities),
+                "status": info.get("status", "available"),
+                "last_run": info.get("last_run") or "",
+                "errors": info.get("errors", 0),
+            })
+        intel_rows: list[dict] = []
+        if pid is not None:
+            try:
+                intel_rows = _filter(db.list_intel(pid, limit=500), s)
+            except Exception:
+                intel_rows = []
+        events = _platform_bus.recent(limit=500)
+        out["cards"] = [
+            {"label": "Registered Modules", "value": len(module_rows)},
+            {"label": "Knowledge Records", "value": len(intel_rows)},
+            {"label": "Platform Events", "value": len(events)},
+            {"label": "Degraded Modules",
+             "value": sum(1 for r in module_rows
+                          if r["status"] == "degraded")},
+        ]
+        out["subtabs"] = [
+            _subtab("modules", "Module Contracts",
+                    [["name", "Name"], ["version", "Version"],
+                     ["category", "Category"], ["purpose", "Purpose"],
+                     ["capabilities", "Capabilities"], ["status", "Status"],
+                     ["last_run", "Last Run"], ["errors", "Errors"]],
+                    module_rows),
+            _subtab("knowledge", "Knowledge",
+                    [["kind", "Kind"], ["asset_value", "Asset"],
+                     ["source", "Source"], ["confidence", "Confidence"]],
+                    intel_rows),
+            _subtab("events", "Events",
+                    [["created_at", "When"], ["kind", "Event"],
+                     ["source_module", "Source"], ["asset", "Asset"],
+                     ["program_id", "Program"]],
+                    events),
+        ]
+        return out
 
     if module_id == "dashboard":
         dict(db.stats())

@@ -1480,6 +1480,144 @@ def network_history(program_id: int, asset: str | None, db: str) -> None:
 
 
 @click.group()
+def contracts() -> None:
+    """Universal module contracts: registry, capabilities, health."""
+
+
+@contracts.command("list")
+@click.option("--db", default="scanner.db")
+@click.option("--category", default=None)
+@click.option("--json", "as_json", is_flag=True)
+def contracts_list(db: str, category: str | None, as_json: bool) -> None:
+    """List registered module contracts."""
+    import json as _json
+
+    from .platform.contracts import ensure_builtins
+    database = Database(db)
+    try:
+        rows = ensure_builtins(database).to_dict(database)
+        if category:
+            rows = [r for r in rows if r["category"] == category]
+        if as_json:
+            click.echo(_json.dumps(rows, default=str))
+        else:
+            for row in rows:
+                console.print(
+                    f"{row['name']:<34} {row['category']:<12} "
+                    f"v{row['version']:<4} {row['purpose']}")
+    finally:
+        database.close()
+
+
+@contracts.command("show")
+@click.argument("name")
+@click.option("--db", default="scanner.db")
+def contracts_show(name: str, db: str) -> None:
+    """Show one module contract as JSON."""
+    import json as _json
+
+    from .platform.contracts import ensure_builtins
+    database = Database(db)
+    try:
+        contract = ensure_builtins(database).get(name)
+        if contract is None:
+            console.print(f"[red]unknown module contract: {name}[/red]")
+            return
+        click.echo(_json.dumps(contract.to_dict(), default=str, indent=2))
+    finally:
+        database.close()
+
+
+@contracts.command("health")
+@click.option("--db", default="scanner.db")
+def contracts_health(db: str) -> None:
+    """Show module health: status, last run, errors."""
+    from .platform.contracts import ensure_builtins
+    database = Database(db)
+    try:
+        health = ensure_builtins(database).health(database)
+        for name in sorted(health):
+            info = health[name]
+            console.print(
+                f"{name:<34} {info['status']:<10} "
+                f"runs={info['executions']:<4} errors={info['errors']:<3} "
+                f"last={info['last_run'] or '-'}")
+    finally:
+        database.close()
+
+
+@click.group()
+def knowledge() -> None:
+    """Shared assessment knowledge model."""
+
+
+@knowledge.command("query")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", required=True)
+@click.option("--asset", default=None)
+@click.option("--limit", type=int, default=200)
+@click.option("--db", default="scanner.db")
+def knowledge_query(program_id: int, kind: str, asset: str | None,
+                    limit: int, db: str) -> None:
+    """Query the unified knowledge model by kind."""
+    import json as _json
+
+    from .platform.contracts import KnowledgeService
+    database = Database(db)
+    try:
+        rows = KnowledgeService(database).query(
+            program_id, kind, asset, limit=limit)
+        console.print(f"[green]{len(rows)} {kind} record(s)[/green]")
+        click.echo(_json.dumps(rows, default=str))
+    finally:
+        database.close()
+
+
+@knowledge.command("contribute")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", required=True)
+@click.option("--asset", required=True)
+@click.option("--source", "source_module", required=True)
+@click.option("--confidence", type=int, default=50)
+@click.option("--data", default="{}")
+@click.option("--db", default="scanner.db")
+def knowledge_contribute(program_id: int, kind: str, asset: str,
+                         source_module: str, confidence: int,
+                         data: str, db: str) -> None:
+    """Contribute one knowledge record as a module."""
+    import json as _json
+
+    from .platform.contracts import KnowledgeService
+    database = Database(db)
+    try:
+        payload = _json.loads(data) if data else {}
+        result = KnowledgeService(database).contribute(
+            program_id, kind, asset, source_module,
+            data=payload if isinstance(payload, dict) else {},
+            confidence=confidence)
+        click.echo(_json.dumps(result, default=str))
+    finally:
+        database.close()
+
+
+@knowledge.command("snapshot")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+def knowledge_snapshot(program_id: int, db: str) -> None:
+    """Summarize current platform understanding for a program."""
+    from .platform.contracts import KnowledgeService
+    database = Database(db)
+    try:
+        snap = KnowledgeService(database).snapshot(program_id)
+        console.print(f"[green]total knowledge records: "
+                      f"{snap['total']}[/green]")
+        for kind, section in snap["kinds"].items():
+            console.print(f"{kind:<16} {section['count']}")
+    finally:
+        database.close()
+
+
+@click.group()
 def email() -> None:
     """Email and domain metadata intelligence."""
 
@@ -4631,6 +4769,8 @@ cli.add_command(supplychain)
 cli.add_command(business_logic)
 cli.add_command(monitor)
 cli.add_command(hunt)
+cli.add_command(contracts)
+cli.add_command(knowledge)
 
 
 def entrypoint() -> None:
@@ -4644,7 +4784,7 @@ def entrypoint() -> None:
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
               "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters", "console",
-                "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V"}
+                "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "contracts", "knowledge", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

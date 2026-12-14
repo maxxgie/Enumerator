@@ -195,12 +195,13 @@ export const navigation: NavItem[] = [
       { id: 'tools', label: 'Tools' },
       { id: 'audit', label: 'Audit Log' },
       { id: 'health', label: 'System Health' },
+      { id: 'contracts', label: 'Module Contracts' },
       { id: 'providers', label: 'Providers' }
     ],
     groups: [
       { label: 'Administration', modules: ['integrations', 'apikeys', 'users', 'account'] },
       { label: 'Configuration', modules: ['settings', 'tools', 'updater', 'backup'] },
-      { label: 'Monitoring', modules: ['audit', 'health', 'providers'] }
+      { label: 'Monitoring', modules: ['audit', 'health', 'contracts', 'providers'] }
     ]
   }
 ]
@@ -2349,6 +2350,55 @@ export const modules: Module[] = [
     has_graph: false,
     metrics: [],
     subtabs: [
+    ]
+  },
+  {
+    id: 'contracts',
+    route: 'contracts.html',
+    label: 'Module Contracts',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Registered module contracts, health, shared knowledge and platform events.',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'modules',
+        label: 'Module Contracts',
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'version', label: 'Version' },
+          { key: 'category', label: 'Category' },
+          { key: 'purpose', label: 'Purpose' },
+          { key: 'capabilities', label: 'Capabilities' },
+          { key: 'status', label: 'Status' },
+          { key: 'last_run', label: 'Last Run' },
+          { key: 'errors', label: 'Errors' }
+        ]
+      },
+      {
+        id: 'knowledge',
+        label: 'Knowledge',
+        columns: [
+          { key: 'kind', label: 'Kind' },
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'source', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
+      },
+      {
+        id: 'events',
+        label: 'Events',
+        columns: [
+          { key: 'created_at', label: 'When' },
+          { key: 'kind', label: 'Event' },
+          { key: 'source_module', label: 'Source' },
+          { key: 'asset', label: 'Asset' },
+          { key: 'program_id', label: 'Program' }
+        ]
+      }
     ]
   },
   {

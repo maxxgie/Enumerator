@@ -405,6 +405,75 @@ class Report:
         return self._save_rows_report(
             "network", f"Network Services {program_id}", enriched, out_dir)
 
+    def save_unified_report(self, db, program_id: int,
+                            out_dir: str | Path | None = None) -> dict:
+        """Write the unified assessment model (Phase 10).
+
+        One report over the shared knowledge model — assets, services,
+        technologies, findings, evidence — instead of per-module
+        formats. Rows carry a ``section`` column so JSON/Markdown
+        consumers can regroup without module-specific code.
+        """
+        from ..platform.contracts.knowledge import KnowledgeService
+
+        rows: list[dict] = []
+        snapshot = KnowledgeService(db).snapshot(program_id)
+        for kind, section in snapshot["kinds"].items():
+            rows.append({"section": "knowledge", "kind": kind,
+                         "asset": "", "detail": "",
+                         "count": section["count"]})
+        try:
+            for service in db.list_network_services(program_id, limit=500):
+                rows.append({
+                    "section": "service",
+                    "kind": service.get("service") or "",
+                    "asset": service.get("asset_value") or "",
+                    "detail": (f"{service.get('port') or ''}/"
+                               f"{service.get('protocol') or ''} "
+                               f"{service.get('category') or ''} "
+                               f"risk={service.get('risk_level') or ''}"),
+                    "count": 1})
+        except Exception:
+            pass
+        try:
+            for tech in db.list_technology_stacks(program_id, limit=500):
+                rows.append({
+                    "section": "technology",
+                    "kind": tech.get("name") or "",
+                    "asset": tech.get("asset_value") or "",
+                    "detail": str(tech.get("version") or ""),
+                    "count": 1})
+        except Exception:
+            pass
+        try:
+            for finding in db.list_findings(limit=500,
+                                            program_id=program_id):
+                rows.append({
+                    "section": "finding",
+                    "kind": (finding.get("title") or finding.get("name")
+                             or finding.get("vuln_class") or ""),
+                    "asset": (finding.get("asset") or finding.get("service")
+                              or ""),
+                    "detail": (f"severity={finding.get('severity') or ''} "
+                               f"status={finding.get('status') or ''}"),
+                    "count": 1})
+        except Exception:
+            pass
+        try:
+            for cand in db.list_vuln_candidates(program_id, limit=500):
+                rows.append({
+                    "section": "candidate",
+                    "kind": cand.get("vuln_class") or "",
+                    "asset": cand.get("location") or "",
+                    "detail": (f"status={cand.get('status') or ''} "
+                               f"confidence={cand.get('confidence') or ''} "
+                               f"rule={cand.get('rule') or ''}"),
+                    "count": 1})
+        except Exception:
+            pass
+        return self._save_rows_report(
+            "unified", f"Unified Assessment {program_id}", rows, out_dir)
+
     def save_executive(self, roots: list[str], results: list[dict],
                        elapsed: float) -> str:
         """Write an executive (non-technical) summary report and return its path."""

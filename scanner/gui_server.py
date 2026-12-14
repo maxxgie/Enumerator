@@ -1482,6 +1482,7 @@ def create_gui_app(
             "http": builder.save_http_report,
             "js": builder.save_js_report,
             "network": builder.save_network_report,
+            "unified": builder.save_unified_report,
         }
         fn = generators.get(kind)
         if fn is None:

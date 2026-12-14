@@ -16,10 +16,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Build GUI (gui/dist is gitignored; tests serve it)
+      - name: Lint and build GUI (gui/dist is gitignored; tests serve it)
         working-directory: gui
         run: |
           npm ci
+          npm run lint
           npm run build
       - name: Lint (blocking)
         run: python -m ruff check scanner tests

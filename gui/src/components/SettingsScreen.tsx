@@ -75,7 +75,7 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
 
   useEffect(() => {
     if (subtabId && subtabId !== activeSection) setActiveSection(subtabId)
-  }, [subtabId])
+  }, [subtabId, activeSection])
 
   const handleChange = useCallback((key: string, value: any) => {
     setSettings((prev) => {

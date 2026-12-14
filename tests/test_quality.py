@@ -1,6 +1,7 @@
 import os
 import tempfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from scanner.core.config import load_config
 from scanner.core.db import SCHEMA_VERSION, Database
@@ -24,6 +25,16 @@ def _old_scan(db, pid):
 
 def test_schema_version_is_30():
     assert SCHEMA_VERSION == "38"
+
+
+def test_docs_schema_version_current():
+    docs = Path(__file__).parent.parent / "docs"
+    v = SCHEMA_VERSION
+    assert f"schema v{v}" in (docs / "FEATURES.md").read_text(encoding="utf-8")
+    assert f"Current version: `{v}`" in (
+        docs / "UPGRADE.md").read_text(encoding="utf-8")
+    assert f'SCHEMA_VERSION` is `"{v}"`' in (
+        docs / "vulnerability_research_engine.md").read_text(encoding="utf-8")
 
 
 def test_quality_audit_runs():

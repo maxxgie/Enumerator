@@ -25,7 +25,8 @@ export function AuthorizationPanel({ programId, onStatus }: AuthorizationPanelPr
     }
   }
 
-  useEffect(() => { void load() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [programId])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void load() }, [programId])
 
   const addRoot = async () => {
     const v = value.trim().toLowerCase().replace(/\.+$/, '')

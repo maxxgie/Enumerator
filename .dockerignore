@@ -9,4 +9,6 @@ scanner.db
 __pycache__
 tests
 docs
+gui/node_modules
+gui/dist
 deploy/nginx/certs

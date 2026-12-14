@@ -1,4 +1,4 @@
-# Takeover Scanner — Feature Reference
+# Takeover Scanner â€” Feature Reference
 
 Self-hosted, offline-capable **attack-surface / subdomain-takeover detection and
 management platform** for bug-bounty and enterprise security teams. Pure Python
@@ -7,7 +7,7 @@ No external SaaS is required to run: external intel sources are opt-in, AI has a
 local heuristic fallback, and notifications/integrations degrade to local files.
 
 > **Legal gate:** `scope.py` hard-fails any active scan whose root is not in
-> `scope.allow`. `scanner/config.yaml` ships with `scope.allow: [example.com]` —
+> `scope.allow`. `scanner/config.yaml` ships with `scope.allow: [example.com]` â€”
 > **edit it to a real in-scope root** and start with `--passive` before any live use.
 > Most active scan commands additionally require `--authorize`.
 
@@ -25,9 +25,9 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Package | `takeover-scanner` **0.5.0** (`pyproject.toml`, GUI `package.json` also 0.5.0) |
 | Python files | **210** under `scanner/`, **82** test files under `tests/`, 437 `.py` repo-wide |
 | Tests | **650 collected** (`pytest --collect-only`, 16.8s); CI runs the full suite |
-| Database | SQLAlchemy 2.0, **167 entities**, **schema v36**, SQLite (WAL) or PostgreSQL |
+| Database | SQLAlchemy 2.0, **167 entities**, **schema v38**, SQLite (WAL) or PostgreSQL |
 | Fingerprint signatures | **65** takeover-service signatures in `scanner/config.yaml` |
-| Report formats | **7** — JSON, CSV, Markdown, HTML, XML, SARIF, PDF |
+| Report formats | **7** â€” JSON, CSV, Markdown, HTML, XML, SARIF, PDF |
 | CLI | **68 top-level commands**, 64 groups with subcommands, **378 leaf commands** |
 | Security checks | **57 modules** (24 core + 33 packs), each with rules, severity, CWE, CVSS, remediation |
 | Workflow modules | **17** named pipelines (recon ? crawl ? api ? access ? http ? js ? network ? email ? web ? intelligence ? takeover ? security ? parameters ? auth ? validate ? active_confirm ? report) |
@@ -42,7 +42,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 ## 2. Quick Start
 
 ```powershell
-# GUI (recommended) — run the venv python from the repo root, not from gui/
+# GUI (recommended) â€” run the venv python from the repo root, not from gui/
 .\venv\Scripts\python.exe -m scanner.main gui --port 8090
 # then open http://127.0.0.1:8090
 
@@ -70,8 +70,8 @@ Notes:
 
 | Path | Contents |
 |---|---|
-| `scanner/main.py` | CLI entrypoint — all 68 top-level commands, thin wrappers over services |
-| `scanner/cli/` | CLI command groups (`activity`, `catalog`, `discovery`, `display`, `operations`, `platform`, …) |
+| `scanner/main.py` | CLI entrypoint â€” all 68 top-level commands, thin wrappers over services |
+| `scanner/cli/` | CLI command groups (`activity`, `catalog`, `discovery`, `display`, `operations`, `platform`, â€¦) |
 | `scanner/core/` | `db.py` (167 entities + `Database` facade + migrations), `config.py` (`Settings` model), `scope.py` (legal scope gate), `authorization.py` |
 | `scanner/discovery/` | Subdomain enumeration: passive sources, DNS brute-force, permutations, SAN promotion |
 | `scanner/verify/` | Takeover verification (DNS + HTTP/S), claims (`init`/`verify`/`register` TXT records) |
@@ -93,7 +93,7 @@ Notes:
 
 - **Passive sources** (configurable enable/disable lists + per-source rate limits/timeouts):
   crt.sh / CT logs (SSL transparency), SecurityTrails, Censys, Farsight DNSDB,
-  PassiveTotal, VirusTotal — all key-gated via `settings` (`*_key` entries).
+  PassiveTotal, VirusTotal â€” all key-gated via `settings` (`*_key` entries).
 - **DNS brute-force** with permutation wordlist, tech-aware permutations
   (`enable_permutations`, `permutation_max_perms`), custom wordlist support.
 - **TLS SAN promotion:** certificate SANs harvested from live certs are promoted
@@ -127,7 +127,7 @@ Notes:
   stored per-scan/per-host (`per_scan_dirs`).
 - **Evidence store** with hash-chained records (`EvidenceChain`, `append_evidence_chain`,
   `verify-chain` CLI) and optional encryption (`evidence.encrypt`); attach/list/show/export.
-- **OOB/collaborator** server: `oob server|generate|inject|check|doctor` — DNS/HTTP
+- **OOB/collaborator** server: `oob server|generate|inject|check|doctor` â€” DNS/HTTP
   callback listeners used by active-confirm SSRF/XXE probes.
 
 ### Queue, state, resilience
@@ -176,7 +176,7 @@ Notes:
 - Whois/DNS recording with history (`record_whois[_history]`, `latest_whois`).
 - **Graph:** asset relationships (`IntelRelationship`, `related_to` graph queries),
   applications inventory, neighbors, infra view.
-- **Snapshots & diffs:** `IntelSnapshot`/`IntelChange` — point-in-time pictures with
+- **Snapshots & diffs:** `IntelSnapshot`/`IntelChange` â€” point-in-time pictures with
   change detection (`intelligence diff`, `changes`, `picture`).
 - **Correlation engine:** finding/asset correlation (`correlate`, `correlate-context`),
   entity resolution (`/intelligence/entities/resolve`), reasoning records, research notes,
@@ -230,11 +230,11 @@ Notes:
 ### API testing (`api-test`, `access`, `platform/vuln/api_testing.py`)
 
 - **Spec ingestion:** OpenAPI/Swagger (`api import`, `openapi-ingest`), Postman
-  collections, GraphQL schemas — parsed into normalized endpoint inventories.
+  collections, GraphQL schemas â€” parsed into normalized endpoint inventories.
 - **Endpoint security testing** (`api-testing` security module, `api test` CLI):
   unauthenticated access, method tampering, BOLA/IDOR across identities,
   mass-assignment and property-level authorization (`api-bola` module).
-- **Access matrix:** role/endpoint **permission map** (`access map|profile|test`) —
+- **Access matrix:** role/endpoint **permission map** (`access map|profile|test`) â€”
   profiles capture cookies/storage-state per role; two-profile comparison
   (`access.require_two_profiles`) surfaces authorization gaps.
 - **Auth flows:** captured-flow analysis (`auth analyze|flows`), **JWT analysis**
@@ -263,7 +263,7 @@ Notes:
 
 - **Candidate generation** (`vuln scan|audit|show`; `VulnCandidate`, `VulnPayload`,
   `VulnEvidence` entities): XSS (reflected/stored/DOM), injection classes
-  (SQL/NoSQL/command/SSTI/LDAP/XXE), SSRF, upload, traversal, open redirect —
+  (SQL/NoSQL/command/SSTI/LDAP/XXE), SSRF, upload, traversal, open redirect â€”
   evidence-driven with negative controls and payload-aware detection.
 - **Active confirmation** (`vuln active-confirm`, `active_confirm` workflow module):
   sends confirmation payloads with differential analysis and OOB markers; results
@@ -365,7 +365,7 @@ findings and recommendations (`add_security_evidence|finding|recommendation`).
   (`evidence export`), per-finding evidence links.
 - Screenshot and browser evidence stored under per-scan directories.
 
-### Reports — 7 formats
+### Reports â€” 7 formats
 
 JSON, CSV, Markdown, HTML, XML, SARIF, and binary-safe PDF (ReportLab), generated by
 `scanner/reporting/report.py` (+ `reporting.py` executive layer). Features:
@@ -402,7 +402,7 @@ each runnable standalone against stored data or chained. Entry points:
 ### Blind hunt (`hunt` CLI)
 
 Guided manual-hunting sessions: `init|list|show|next|explain|recon|map|intel|test|
-validate|report|resume|pause|complete|notes|export|graph|tui` — phase-tracked
+validate|report|resume|pause|complete|notes|export|graph|tui` â€” phase-tracked
 sessions (`HuntSession`/`HuntPhase`) that walk an operator through recon ? mapping ?
 intel ? testing ? validation ? report, with a terminal UI.
 
@@ -417,7 +417,7 @@ command documentation; animated terminal activity display during runs.
 ## 10. Programs, Teams, Tenancy, Users
 
 - **Programs** (`program` CLI): create/list/show/set-status/export (JSON bundle),
-  **scope rules** (`program scope add|list|remove` — allow/exclude kinds),
+  **scope rules** (`program scope add|list|remove` â€” allow/exclude kinds),
   notes, history, members with roles (`program member add`, `ensure_program_access`).
 - **Teams & organizations** (`team create|list|show|add-member|remove-member`,
   `Organization`, `Team`, `Membership` entities).
@@ -429,14 +429,14 @@ command documentation; animated terminal activity display during runs.
 - **SSO/WebAuthn (optional extras):** SAML/OIDC provider config (`SsoConfig`),
   WebAuthn credential registration (fido2/signxml extras; degrade gracefully when absent).
 - **RBAC roles:** admin (`*`), operator (`scan:run`, `scan:read`, `report:read`),
-  viewer (`scan:read`, `report:read`) — enforced server-side and mirrored in the GUI
+  viewer (`scan:read`, `report:read`) â€” enforced server-side and mirrored in the GUI
   (`gui/src/auth/permissions.ts`) to gate tabs/modules/subtabs.
 
 ---
 
 ## 11. REST API
 
-### Platform API — `scanner/platform/api/api.py` (214 registrations)
+### Platform API â€” `scanner/platform/api/api.py` (214 registrations)
 
 149 GET / 59 POST / 3 PATCH / 3 DELETE, grouped by prefix (many routes are
 registered both bare and under `/api/`):
@@ -444,7 +444,7 @@ registered both bare and under `/api/`):
 | Prefix | Count | Contents |
 |---|---|---|
 | `/intelligence/*` | 54 | records, assets, graph (+detailed), changes, scores, snapshots+diff, correlations (+contextual), evidence, reasoning, notes, events, pipelines, summary, export, hypotheses, priorities, understand, ask, entities+resolve, memory compare |
-| `/programs/*` (+`/api/…`) | 13 | program CRUD, export, scope, notes, history, members |
+| `/programs/*` (+`/api/â€¦`) | 13 | program CRUD, export, scope, notes, history, members |
 | `/auth/*`, `/login`, `/sso/*` | 14 | auth profiles CRUD, test-login, sessions refresh/verify, SSO providers |
 | `/crawl/*`, `/crawler/*` | 18 | jobs, urls, graph, params, forms, run |
 | `/assets/*` | 9 | asset CRUD, relations, enrich |
@@ -457,12 +457,12 @@ registered both bare and under `/api/`):
 | `/network/*` | 4 | services, scans, exposures, banners |
 | `/security/*` | 5 | checks registry, runs, results |
 | `/reports/*` | 4 | list/generate formats |
-| `/parameters`, `/queue`, `/http`, `/vuln`, `/browser`, `/validate`, `/evidence`, `/schedule`, `/audit`, `/integrations`, `/targets`, `/kb`, `/automation`, `/analytics`, `/quality`, `/scans`, `/workflows` | 2–3 each | module data + triggers |
+| `/parameters`, `/queue`, `/http`, `/vuln`, `/browser`, `/validate`, `/evidence`, `/schedule`, `/audit`, `/integrations`, `/targets`, `/kb`, `/automation`, `/analytics`, `/quality`, `/scans`, `/workflows` | 2â€“3 each | module data + triggers |
 | `/version`, `/health`, `/metrics`, `/stats`, `/severity`, `/providers`, `/domains`, `/tech`, `/dashboard`, `/webhook` | 1 each | meta/ops |
 
 Auth: API-key or JWT bearer; per-route RBAC; rate limiting; OpenAPI docs via FastAPI.
 
-### GUI server API — `scanner/gui_server.py` (64 `@api_app` routes + WS)
+### GUI server API â€” `scanner/gui_server.py` (64 `@api_app` routes + WS)
 
 Mounted under `/api` alongside the platform API; the outer app adds WebSocket
 `/ws`, `/health`, and an SPA fallback serving `gui/dist` (`/{full_path:path}`):
@@ -471,7 +471,7 @@ Mounted under `/api` alongside the platform API; the outer app adds WebSocket
 - `/gui/programs` CRUD + `/scope`, `/export`, `/history`
 - `/gui/config` GET/POST, `/settings` GET/PUT/export-YAML
 - `/gui/activity` (live log tail), `/ws/info`, `/ws/broadcast`
-- `/modules` (+`/modules/settings/config` — registered **before**
+- `/modules` (+`/modules/settings/config` â€” registered **before**
   `/modules/{module_id}/config` so `settings` is not captured as an id),
   `/modules/{id}/config`, `/modules/{id}/run`, `/modules/{id}/subtabs/{subtab}`
 - `/gui/queue` (+pause/resume/cancel), `/gui/jobs/{job_id}` polling
@@ -499,9 +499,9 @@ Title bar, menu bar, toolbar, main-tab bar, module-tab bar, collapsible
 **238px rail**, **158px log dock** with live WebSocket log streaming, status bar.
 Window-chrome metrics follow the design spec (32px titlebar, 27px menubar, ~30px
 main tabs, ~26px module tabs, 23px statusbar). URL routing:
-`/:mainTab?/:module?/:subtab?` — every level is bookmarkable.
+`/:mainTab?/:module?/:subtab?` â€” every level is bookmarkable.
 
-### Navigation — 8 main tabs, 52 modules
+### Navigation â€” 8 main tabs, 52 modules
 
 | Main tab | Modules |
 |---|---|
@@ -524,7 +524,7 @@ The backend workspace registry (`scanner/gui/workspace.py`) serves **62** module
 ### Dedicated screens (17, routed in `App.tsx`)
 
 `SettingsScreen` (10 sections: General, Scanning, Network, Recon/Discovery,
-Crawler, JavaScript, Email, Web Intelligence, Reporting, Advanced — Save/Revert/
+Crawler, JavaScript, Email, Web Intelligence, Reporting, Advanced â€” Save/Revert/
 Export-YAML against the 135 settings keys), `PipelineScreen`, `ReportsScreen`,
 `TasksScreen`, `ScheduleScreen`, `IntegrationsScreen`, `ApiKeysScreen`,
 `AnalyticsScreen`, `FingerprintsScreen`, `ValidateScreen`, `QualityScreen`,
@@ -547,7 +547,7 @@ Export-YAML against the 135 settings keys), `PipelineScreen`, `ReportsScreen`,
 
 ## 13. Database (`scanner/core/db.py`)
 
-- **167 SQLAlchemy entities**, **schema v36** with Alembic migrations in
+- **167 SQLAlchemy entities**, **schema v38** with Alembic migrations in
   `migrations/`; SQLite primary (WAL pragmas), PostgreSQL via `psycopg` when configured.
 - Entity families: programs/scope/members/notes/history; users/roles/sessions/
   password-resets/API-key metadata; teams/organizations/tenants/usage; targets/
@@ -582,7 +582,7 @@ Export-YAML against the 135 settings keys), `PipelineScreen`, `ReportsScreen`,
 
 ## 14. Configuration
 
-`scanner/config.yaml` — 16 top-level sections:
+`scanner/config.yaml` â€” 16 top-level sections:
 
 | Section | Contents |
 |---|---|
@@ -643,7 +643,7 @@ Highlights:
   `graphql`, `clientside` (headless + SPA crawl), `supplychain` (sbom/scan/cve-check/
   license-check), `business-logic` (scan/idor/race)
 - **Management:** `findings` (22 subcommands: lifecycle, CVSS/CWE, dedupe, promote,
-  compare…), `evidence`, `reports`, `timeline`, `kb`, `dashboard`, `analytics`,
+  compareâ€¦), `evidence`, `reports`, `timeline`, `kb`, `dashboard`, `analytics`,
   `quality` (audit/retention/legal hold), `tasks`, `queue`, `schedule`, `monitor`,
   `hunt`, `intel`, `validate`, `claim`, `fingerprints`, `engagement`, `gui`, `assess`
 
@@ -654,13 +654,13 @@ Most active commands refuse to run without `--authorize` and an in-scope root.
 
 ## 16. Notifications & Integrations
 
-- **Notify channels:** webhook, email (SMTP), local file fallback — graded by
+- **Notify channels:** webhook, email (SMTP), local file fallback â€” graded by
   severity; `monitor notify` CLI; in-app notification records + GUI panel.
 - **Integrations registry** (GUI + `/gui/integrations`, `/integrations` API):
   defect/ticket connectors and intel-source keys; `gui.integrations_config` points
   at the integration definitions file.
 - **Cloud audits:** AWS (access-key/session-token), Kubernetes (API URL/token),
-  and offline file audits (`cloud audit-aws|audit-k8s|audit-file`) — findings stored
+  and offline file audits (`cloud audit-aws|audit-k8s|audit-file`) â€” findings stored
   as cloud/security findings.
 - **Supply chain:** SBOM generation, CVE scanning against GitHub/NVD feeds,
   license-policy checks (`supplychain` CLI; lockfile ecosystem auto-detection).
@@ -696,7 +696,7 @@ Most active commands refuse to run without `--authorize` and an in-scope root.
   `config validate`; real-Chromium browser smoke (`scripts/browser_smoke.py`);
   distributed smoke (`scripts/distributed_smoke.py`); Docker build + `--help` smoke.
 - **Scripts:** `scripts/` (smoke tests, helpers), `migrations/` (Alembic),
-  `book/` + `diagrams/` + `docs/` (guides, specs 01–40 in `docs/specs/`,
+  `book/` + `diagrams/` + `docs/` (guides, specs 01â€“40 in `docs/specs/`,
   `docs/SPEC-ROADMAP.md`, design mockups in `mockup-ai-handoff/`).
 - Entry points: `takeover-scanner` console script (`scanner.main:cli`),
   `python -m scanner.main`, `python -m scanner.main gui`.
@@ -708,7 +708,7 @@ playwright, passlib[bcrypt], cryptography, PyJWT, httpx, dnspython, pydantic,
 jinja2, click, rich, PyYAML, psycopg[binary] ?3.1.
 `requirements.txt` additionally pins `requests`.
 Optional extras: `sso` (signxml, fido2), `redis`, `otel`
-(opentelemetry-sdk, prometheus-client — telemetry degrades gracefully without them),
+(opentelemetry-sdk, prometheus-client â€” telemetry degrades gracefully without them),
 `dev` (pytest, pytest-asyncio).
 GUI (`gui/package.json`): react 18, react-dom, react-router-dom 6, zustand 4,
 axios; dev: vite 5, typescript 5, eslint 8 + react plugins.
@@ -723,19 +723,19 @@ axios; dev: vite 5, typescript 5, eslint 8 + react plugins.
   sessions, security modules (core + packs + misconfig lifecycle), findings
   lifecycle, evidence chains, reports (all 7 formats), workflows/queue/tasks/
   schedules, programs/tenancy/RBAC/API keys, intelligence graph/snapshots/
-  correlations, attack paths, cloud audits, hunt sessions, migrations (schema v36),
+  correlations, attack paths, cloud audits, hunt sessions, migrations (schema v38),
   and end-to-end scan flows.
 - Lint gate: `ruff check scanner tests` (blocking). Type check: mypy advisory.
 
 ## 21. End-to-End Lifecycle
 
-1. **Scope** — root admitted only if in `scope.allow`; authorization record checked.
-2. **Discover** — passive sources + DNS brute-force + permutations + SAN promotion ? candidate subdomains.
-3. **Verify** — CNAME/HTTP checks against 65 fingerprints; claims issued where supported.
-4. **Recon enrich** — ports, DNS history, whois, certs, passive DNS, SSL history, cloud assets.
-5. **Crawl & collect** — professional crawl (robots/sitemap/JS), endpoints, params, forms, JS files/secrets.
-6. **Analyze** — HTTP analysis, tech detection, parameter intel, network/email/web intel, access matrix, auth/JWT flows.
-7. **Assess** — 57 security modules + vuln candidates; active confirmation with OOB/differential evidence.
-8. **Validate** — repeat runs with negative controls; confidence scoring; false-positive reduction.
-9. **Manage** — promote to findings; CVSS/CWE, assignment, comments, evidence chaining, dedupe.
-10. **Report** — 7 formats, templates, executive reports, signed/approved delivery; monitor schedules re-run and diff for regressions.
+1. **Scope** â€” root admitted only if in `scope.allow`; authorization record checked.
+2. **Discover** â€” passive sources + DNS brute-force + permutations + SAN promotion ? candidate subdomains.
+3. **Verify** â€” CNAME/HTTP checks against 65 fingerprints; claims issued where supported.
+4. **Recon enrich** â€” ports, DNS history, whois, certs, passive DNS, SSL history, cloud assets.
+5. **Crawl & collect** â€” professional crawl (robots/sitemap/JS), endpoints, params, forms, JS files/secrets.
+6. **Analyze** â€” HTTP analysis, tech detection, parameter intel, network/email/web intel, access matrix, auth/JWT flows.
+7. **Assess** â€” 57 security modules + vuln candidates; active confirmation with OOB/differential evidence.
+8. **Validate** â€” repeat runs with negative controls; confidence scoring; false-positive reduction.
+9. **Manage** â€” promote to findings; CVSS/CWE, assignment, comments, evidence chaining, dedupe.
+10. **Report** â€” 7 formats, templates, executive reports, signed/approved delivery; monitor schedules re-run and diff for regressions.

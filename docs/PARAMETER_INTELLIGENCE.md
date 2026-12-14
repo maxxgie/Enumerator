@@ -63,7 +63,7 @@ Each row captures: `name`, `location` (query/body/js/path), `endpoint`,
 
 ## Schema
 
-`SCHEMA_VERSION = "31"`, migration `0014_schema_v31.py` (new table only;
+Introduced at `SCHEMA_VERSION = "31"`, migration `0014_schema_v31.py` (new table only;
 `Base.metadata.create_all` + meta update, matching the existing pattern).
 
 ## Tests

@@ -1,3 +1,11 @@
+FROM node:20-slim AS gui
+
+WORKDIR /app/gui
+COPY gui/package.json gui/package-lock.json ./
+RUN npm ci
+COPY gui/ ./
+RUN npm run build
+
 FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -16,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.lock \
     && playwright install --with-deps chromium
 
 COPY scanner/ ./scanner/
+COPY --from=gui /app/gui/dist ./gui/dist
 
 # Non-root runtime user
 RUN useradd --create-home --uid 10001 scanner \
@@ -32,4 +41,6 @@ db=Database(os.environ.get('SCANNER_DB','/data/scanner.db')); \
 assert db.health_check()['healthy']; db.close()" || exit 1
 
 ENTRYPOINT ["python", "-m", "scanner.main"]
+# Default shows CLI help; serve the GUI with:
+#   docker run -p 8091:8091 <image> gui --port 8091
 CMD ["--help"]

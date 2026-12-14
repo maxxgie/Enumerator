@@ -476,13 +476,12 @@ class ConsoleSession:
                             handle.write(line + "\n")
                 except OSError:
                     pass
-            try:
-                import readline
-
-                if self.history_file is not None:
-                    readline.write_history_file(str(self.history_file))
-            except Exception:
-                pass
+            # NOTE: deliberately no readline.write_history_file() here. The
+            # append above is the persistence contract (self.history holds
+            # every dispatched line); letting GNU readline overwrite the
+            # file afterwards would truncate it whenever readline's
+            # in-memory history was never populated (custom input_func,
+            # or setup skipped), losing the just-appended lines on Linux.
         finally:
             self.db.close()
 

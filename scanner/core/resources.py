@@ -26,11 +26,16 @@ class ResourceMonitor:
     def sample(self) -> dict:
         now_wall = time.time()
         now_proc = time.process_time()
-        wall = max(now_wall - self._last_wall, 1e-6)
-        cpu = max((now_proc - self._last_proc) / wall, 0.0)
-        self._last_wall = now_wall
-        self._last_proc = now_proc
-        self.cpu_percent = round(cpu * 100.0, 2)
+        wall = now_wall - self._last_wall
+        # Only recompute over a meaningful window: dividing a CPU delta by
+        # a near-zero wall delta (back-to-back samples can be microseconds
+        # apart on Linux) yields absurd percentages on an idle process.
+        # Shorter gaps keep the previous estimate and extend the window.
+        if wall >= 0.01:
+            cpu = max((now_proc - self._last_proc) / wall, 0.0)
+            self._last_wall = now_wall
+            self._last_proc = now_proc
+            self.cpu_percent = round(cpu * 100.0, 2)
 
         if not tracemalloc.is_tracing():
             tracemalloc.start()

@@ -18,6 +18,9 @@ existing module was redesigned to fit the framework.
 | Knowledge service | `knowledge.py` | `KnowledgeService.contribute/query/snapshot` over existing tables; `attach_intelligence()` Phase-5 seam |
 | Finding lifecycle | `lifecycle.py` | `FindingLifecycle.submit/transition/promote` with (vuln_class, location) dedup |
 | Planner | `planner.py` | Kosaraju SCC condensation over required-input edges; `plan_modules()`, `plan_stages()` |
+| Intelligence layer | `intelligence.py` | `IntelligenceCorrelator` — live bus consumption + bulk snapshot correlation; relationships, hypotheses, ranked recommendations |
+| Reasoning coordinator | `reasoning.py` | `AssessmentReasoner.assess()` — known/unknown gaps, ready modules, validation queue; composes `AdaptiveReasoningEngine`, records reasoning decisions |
+| Plugin loader | `plugins.py` | Directory discovery of extension modules (`CONTRACT` or `register_contracts(registry)`); per-file error reporting |
 
 Knowledge kinds: asset, host, service, technology, endpoint, api, user,
 role, auth_flow, authorization, parameter, javascript, dns_record,
@@ -26,14 +29,15 @@ vulnerability, evidence, finding, hypothesis, report, task, configuration.
 
 ## Surfaces
 
-- CLI: `enumerator contracts list|show|health`, `enumerator knowledge query|contribute|snapshot`
+- CLI: `enumerator contracts list|show|health|assess|plugins <dir>`, `enumerator knowledge query|contribute|snapshot|history|changes`
 - Legacy API: `GET /api/contracts`, `GET /api/contracts/health`, `GET /api/contracts/{name}`, `GET /api/knowledge`, `POST /api/knowledge` (`scan:run`)
 - FastAPI: `GET /contracts`, `GET /contracts/health`, `GET /contracts/{name}`, `GET /knowledge`, `POST /knowledge`
 - GUI: System → Module Contracts (Modules / Knowledge / Events subtabs)
-- Reporting: unified report (`Report.save_unified_report`, GUI generator `unified`)
-- Network: `NetworkScanner._emit` bridges network events onto the platform bus (`service.identified`, `host.discovered`, ...)
+- Reporting: unified report (`Report.save_unified_report`, GUI generator `unified`) with knowledge/service/technology/finding/candidate/hypothesis/evidence/reasoning sections
+- Network: `NetworkScanner._emit` bridges network events onto the platform bus (`service.identified`, `host.discovered`, ...); exposure candidates are submitted through `FindingLifecycle` (`rule=module:network`)
+- Workflow: `contract_plan` stage (planner order + ready/gaps over current knowledge); `intelligence` stage bulk-correlates the knowledge snapshot; GUI lifespan attaches the intelligence correlator to the platform bus
 
-## Registered contracts (95)
+## Registered contracts (96)
 
 | Name | Category | Source | Inputs | Outputs | Publishes |
 |---|---|---|---|---|---|
@@ -108,6 +112,7 @@ vulnerability, evidence, finding, hypothesis, report, task, configuration.
 | `workflow:auth_analyze` | workflow | builtin | asset | auth_flow | auth_flow.discovered, task.completed, validation.requested |
 | `workflow:browser_crawl` | collection | builtin | asset, host | endpoint, parameter, javascript, api, technology, evidence | endpoint.discovered, api.discovered, technology.detected, discovery.completed |
 | `workflow:cloud_storage` | collection | builtin | asset, host | cloud_asset, host, relationship | host.discovered, discovery.completed |
+| `workflow:contract_plan` | workflow | builtin | asset | observation | task.completed, validation.requested |
 | `workflow:crawl` | workflow | builtin | asset | observation | task.completed, validation.requested |
 | `workflow:diff_report` | workflow | builtin | asset | service, report | service.identified, task.completed, validation.requested |
 | `workflow:distributed` | workflow | builtin | asset | observation | task.completed, validation.requested |
@@ -136,6 +141,8 @@ vulnerability, evidence, finding, hypothesis, report, task, configuration.
 ## Notes / limitations
 
 - Planner edges use *required* input kinds only; mutual producers (e.g. recon↔pipeline on `asset`) collapse into one SCC block.
-- Health merges `enqueue_job` rows and `list_security_runs` (`security:<check>`); status is `ok` / `degraded` / `available`.
+- Health merges `enqueue_job` rows and `list_security_runs` (`security:<check>`); status is `ok` / `degraded` / `available`, with `executions`, `error_rate`, and `last_duration_seconds` derived from the same rows.
 - The platform bus is in-process; cross-process consumers poll `recent()` or the knowledge store.
-- Plugin modules register via `ModuleRegistry.register(ModuleContract(...))`; duplicate names raise unless `replace=True`.
+- Plugin modules register via `ModuleRegistry.register(ModuleContract(...))`; duplicate names raise unless `replace=True`. Directory plugins are loaded with `contracts plugins <dir>` or `load_plugins(registry, dir)`; a broken plugin is reported in the load report instead of aborting startup.
+- Intelligence correlation runs on the bus (GUI lifespan attaches it) and in bulk (`correlate_snapshot`, used by the workflow `intelligence` stage and the reasoning assessor).
+- Reasoning assessments are persisted as reasoning decisions (`kind=assessment`) so cycles can be compared over time.

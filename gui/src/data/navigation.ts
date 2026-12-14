@@ -2375,6 +2375,7 @@ export const modules: Module[] = [
           { key: 'capabilities', label: 'Capabilities' },
           { key: 'status', label: 'Status' },
           { key: 'last_run', label: 'Last Run' },
+          { key: 'executions', label: 'Executions' },
           { key: 'errors', label: 'Errors' }
         ]
       },

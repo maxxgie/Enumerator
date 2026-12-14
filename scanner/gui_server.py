@@ -271,6 +271,15 @@ async def lifespan(app: FastAPI):
         _gui_job_worker(app.state.database, app.state.default_program_id,
                         app.state.cfg))
     app.state.job_worker = worker_task
+    # Phase 5: intelligence layer consumes platform-bus discoveries
+    # (network bridge, knowledge contributions, finding lifecycle)
+    # for the lifetime of this process.
+    try:
+        from .platform.contracts.intelligence import attach_intelligence
+
+        attach_intelligence(app.state.database)
+    except Exception:
+        pass
     yield
     # Shutdown
     worker_task.cancel()

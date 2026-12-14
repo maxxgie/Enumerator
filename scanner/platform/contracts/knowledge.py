@@ -201,37 +201,38 @@ class KnowledgeService:
         return {"program_id": program_id, "kinds": sections,
                 "total": sum(s["count"] for s in sections.values())}
 
+    # -- history / change detection (Phase 9) ------------------------------
+
+    def history(self, program_id: int, asset: str | None = None,
+                kind: str | None = None, limit: int = 500) -> list[dict]:
+        """Chronological knowledge history for continuity across runs.
+
+        Rows come from the intel store (every contribution is stamped
+        by the database) so historical comparison and change
+        detection work over the same records modules wrote.
+        """
+        rows = self.db.list_intel(program_id, kind=kind,
+                                  asset_value=asset, limit=limit)
+        rows.sort(key=lambda r: str(r.get("fetched_at") or ""))
+        return rows
+
+    def changes_since(self, program_id: int, since: str,
+                      kind: str | None = None,
+                      asset: str | None = None) -> list[dict]:
+        """Knowledge added at or after ISO timestamp ``since``."""
+        rows = self.history(program_id, asset=asset, kind=kind, limit=2000)
+        return [r for r in rows
+                if str(r.get("fetched_at") or "") >= since]
+
 
 def attach_intelligence(db, bus: PlatformEventBus | None = None):
     """Phase 5 seam: discovery events become intelligence records.
 
-    Returns a handler (tagged ``_module="intelligence"``) that records
-    deduped intel rows for discovery events on the bus. The reasoning
-    engine and workflow planner consume the same records.
+    Delegates to the full intelligence correlator
+    (``contracts.intelligence``), which records deduped intel rows
+    and correlates co-observed knowledge per asset. Returns the
+    correlator whose ``handler`` is tagged ``_module="intelligence"``.
     """
-    bus = bus or DEFAULT_BUS
-    seen: set[tuple] = set()
+    from .intelligence import attach_intelligence as _attach
 
-    def handler(event) -> None:
-        kind = _EVENT_KIND_BY_DISCOVERY.get(event.kind)
-        if kind is None or not event.asset:
-            return
-        key = (event.program_id, kind, event.asset, event.source_module)
-        if key in seen:
-            return
-        seen.add(key)
-        data = dict(event.data or {})
-        data.setdefault("via_event", event.kind)
-        db.record_intel(event.program_id, event.asset, kind,
-                        event.source_module or "intelligence",
-                        event.confidence, data)
-        if kind == "service" and data.get("data", {}).get("service"):
-            svc = data["data"]
-            db.relate(event.program_id, "host", event.asset, "service",
-                      f"{event.asset}:{svc.get('port', '')}", "exposes",
-                      event.confidence)
-
-    handler._module = "intelligence"  # type: ignore[attr-defined]
-    for event_kind in _EVENT_KIND_BY_DISCOVERY:
-        bus.subscribe(event_kind, handler)
-    return handler
+    return _attach(db, bus)

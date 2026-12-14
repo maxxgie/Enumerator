@@ -471,6 +471,41 @@ class Report:
                     "count": 1})
         except Exception:
             pass
+        try:
+            for hyp in db.list_hypotheses(program_id, limit=500):
+                rows.append({
+                    "section": "hypothesis",
+                    "kind": hyp.get("category") or "",
+                    "asset": hyp.get("url") or "",
+                    "detail": (f"status={hyp.get('status') or ''} "
+                               f"priority={hyp.get('priority') or ''} "
+                               f"{hyp.get('statement') or ''}"[:240]),
+                    "count": 1})
+        except Exception:
+            pass
+        try:
+            for ev in db.list_evidence_records(program_id, limit=500):
+                rows.append({
+                    "section": "evidence",
+                    "kind": ev.get("kind") or ev.get("evidence_kind") or "",
+                    "asset": ev.get("path") or ev.get("location") or "",
+                    "detail": (f"sha256={str(ev.get('sha256') or '')[:16]} "
+                               f"size={ev.get('size') or ''}"),
+                    "count": 1})
+        except Exception:
+            pass
+        try:
+            for dec in db.list_reasoning_decisions(program_id, limit=200):
+                rows.append({
+                    "section": "reasoning",
+                    "kind": dec.get("kind") or "",
+                    "asset": dec.get("subject_ref") or "",
+                    "detail": (f"decision={dec.get('decision') or ''} "
+                               f"confidence={dec.get('confidence') or ''} "
+                               f"{dec.get('rationale') or ''}"[:240]),
+                    "count": 1})
+        except Exception:
+            pass
         return self._save_rows_report(
             "unified", f"Unified Assessment {program_id}", rows, out_dir)
 

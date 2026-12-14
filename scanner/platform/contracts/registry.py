@@ -11,10 +11,22 @@ database is available; unavailable facts stay explicitly unknown.
 from __future__ import annotations
 
 import threading
+from datetime import datetime
 
 from .model import ModuleContract
 
 _ERROR_STATUSES = {"failed", "error", "dead"}
+
+
+def _duration_seconds(start, end) -> float | None:
+    """Seconds between two ISO timestamps, or None when unknown."""
+    try:
+        t0 = datetime.fromisoformat(str(start))
+        t1 = datetime.fromisoformat(str(end))
+        delta = (t1 - t0).total_seconds()
+    except (TypeError, ValueError):
+        return None
+    return delta if delta >= 0 else None
 
 
 class ModuleRegistry:
@@ -121,10 +133,13 @@ class ModuleRegistry:
                               if str(r.get("check_name") or "") == check]
             last_run = None
             errors = 0
+            last_duration = None
             for row in matched:
                 stamp = row.get("updated_at") or row.get("created_at")
                 if stamp and (last_run is None or str(stamp) > last_run):
                     last_run = str(stamp)
+                    last_duration = _duration_seconds(
+                        row.get("created_at"), row.get("updated_at"))
                 if str(row.get("status") or "").lower() in _ERROR_STATUSES:
                     errors += 1
             for row in check_runs:
@@ -132,6 +147,9 @@ class ModuleRegistry:
                          or row.get("created_at"))
                 if stamp and (last_run is None or str(stamp) > last_run):
                     last_run = str(stamp)
+                    last_duration = _duration_seconds(
+                        row.get("started_at") or row.get("created_at"),
+                        stamp)
                 if str(row.get("status") or "").lower() in _ERROR_STATUSES:
                     errors += 1
             if errors:
@@ -140,13 +158,17 @@ class ModuleRegistry:
                 status = "ok"
             else:
                 status = "available"
+            executions = len(matched) + len(check_runs)
             result[contract.name] = {
                 "status": status,
                 "version": contract.version,
                 "available": True,
                 "last_run": last_run,
                 "errors": errors,
-                "executions": len(matched) + len(check_runs),
+                "executions": executions,
+                "error_rate": (round(errors / executions, 4)
+                               if executions else 0.0),
+                "last_duration_seconds": last_duration,
             }
         return result
 

@@ -336,6 +336,16 @@ async def intelligence(ctx: WorkflowContext) -> dict:
         engine.normalizer.normalize_crawl_result(
             host, {"pages": page_rows}, source="crawler")
 
+    # Phase 5: correlate the shared knowledge model through the
+    # platform intelligence layer (relationships, hypotheses).
+    correlation = {}
+    try:
+        from ..platform.contracts.intelligence import IntelligenceCorrelator
+
+        correlation = IntelligenceCorrelator(db).correlate_snapshot(pid)
+    except Exception:
+        correlation = {}
+
     # Score all assets
     scores = engine.scorer.score_all_assets()
     
@@ -347,6 +357,9 @@ async def intelligence(ctx: WorkflowContext) -> dict:
     
     return {
         "scored": len(scores),
+        "correlated_assets": correlation.get("assets", 0),
+        "correlation_relationships": correlation.get("relationships", 0),
+        "correlation_hypotheses": correlation.get("hypotheses", 0),
         "graph": engine.graph.export("json"),
         "changes": engine.change_detector.get_changes(snapshot_id),
         "summary": engine.get_intelligence_summary()
@@ -773,6 +786,42 @@ async def planner_execute(ctx: WorkflowContext) -> dict:
             "results": results}
 
 
+async def contract_plan(ctx: WorkflowContext) -> dict:
+    """Contract-driven workflow plan over current knowledge (Phase 7).
+
+    Orders every stage through the module-contract planner and marks
+    each stage ready or blocked by the knowledge kinds it requires,
+    so workflows adapt to what earlier modules actually discovered
+    instead of following a fixed pipeline. Sends no requests.
+    """
+    from ..platform.contracts.knowledge import KnowledgeService
+    from ..platform.contracts.planner import plan_modules, plan_stages
+    from ..platform.contracts.registry import ModuleRegistry, ensure_builtins
+
+    registry = ensure_builtins(ctx.db, ModuleRegistry())
+    snapshot = KnowledgeService(ctx.db).snapshot(ctx.program_id)
+    known = {kind for kind, section in snapshot["kinds"].items()
+             if section["count"] > 0}
+    order = plan_stages(registry)
+    ready: list[str] = []
+    gaps: dict[str, list[str]] = {}
+    for name in order:
+        contract = registry.get(name)
+        required = {spec.kind for spec in contract.inputs if spec.required} \
+            if contract else set()
+        missing = sorted(required - known)
+        if missing:
+            gaps[name] = missing
+        else:
+            ready.append(name)
+    return {"known_kinds": sorted(known),
+            "order": order,
+            "ready": ready,
+            "gaps": gaps,
+            "module_plan": plan_modules(registry,
+                                         capabilities=known or None)}
+
+
 async def browser_crawl(ctx: WorkflowContext) -> dict:
     """Browser-driven crawl with HAR capture feeding API testing.
 
@@ -962,6 +1011,9 @@ MODULES = [
     ModuleSpec("web", "Collect robots, sitemap, favicon, technology, and parameters.",
                ["recon"], web),
     ModuleSpec("intelligence", "Correlate assets and rank risk.", ["recon"], intelligence),
+    ModuleSpec("contract_plan", "Contract-planner ordering: which stages "
+               "are ready given current knowledge, and what inputs are "
+               "missing.", ["recon"], contract_plan),
     ModuleSpec("takeover", "Verify takeover candidates from stored recon data.",
                ["recon"], takeover),
     ModuleSpec("security", "Run selectable security checks against stored assets.",

@@ -1546,6 +1546,72 @@ def contracts_health(db: str) -> None:
         database.close()
 
 
+@contracts.command("assess")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--db", default="scanner.db")
+@click.option("--no-record", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def contracts_assess(program_id: int, db: str, no_record: bool,
+                     as_json: bool) -> None:
+    """Reasoning assessment: known/unknown, gaps, next modules."""
+    import json as _json
+
+    from .platform.contracts.reasoning import AssessmentReasoner
+    database = Database(db)
+    try:
+        result = AssessmentReasoner(database).assess(
+            program_id, record=not no_record)
+        if as_json:
+            click.echo(_json.dumps(result, default=str, indent=2))
+        else:
+            console.print(
+                f"[green]known[/green] {', '.join(result['known']) or '-'}")
+            console.print(
+                f"[green]ready modules[/green] "
+                f"{', '.join(result['ready_modules'][:10])}")
+            console.print(
+                f"[green]validation queue[/green] "
+                f"{len(result['validation_queue'])}")
+            console.print(
+                f"[green]open hypotheses[/green] "
+                f"{len(result['open_hypotheses'])}")
+            for gap in result["unknown_gaps"][:10]:
+                console.print(
+                    f"gap: {gap['module']} missing "
+                    f"{', '.join(gap['missing'])}")
+            for rec in result["recommendations"][:5]:
+                console.print(
+                    f"next: [{rec['priority']}] {rec['action']}")
+    finally:
+        database.close()
+
+
+@contracts.command("plugins")
+@click.argument("directory")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def contracts_plugins(directory: str, db: str, as_json: bool) -> None:
+    """Load plugin modules from a directory into the registry."""
+    import json as _json
+
+    from .platform.contracts import ensure_builtins
+    from .platform.contracts.plugins import load_plugins
+    database = Database(db)
+    try:
+        registry = ensure_builtins(database)
+        report = load_plugins(registry, directory)
+        if as_json:
+            click.echo(_json.dumps(report, default=str, indent=2))
+        else:
+            for name in report["loaded"]:
+                console.print(f"[green]loaded[/green] {name}")
+            for err in report["errors"]:
+                console.print(f"[red]error[/red] {err['file']}: "
+                              f"{err['error']}")
+    finally:
+        database.close()
+
+
 @click.group()
 def knowledge() -> None:
     """Shared assessment knowledge model."""
@@ -1613,6 +1679,50 @@ def knowledge_snapshot(program_id: int, db: str) -> None:
                       f"{snap['total']}[/green]")
         for kind, section in snap["kinds"].items():
             console.print(f"{kind:<16} {section['count']}")
+    finally:
+        database.close()
+
+
+@knowledge.command("history")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--asset", default=None)
+@click.option("--kind", default=None)
+@click.option("--limit", type=int, default=500)
+@click.option("--db", default="scanner.db")
+def knowledge_history(program_id: int, asset: str | None,
+                      kind: str | None, limit: int, db: str) -> None:
+    """Chronological knowledge history (timestamps + confidence)."""
+    import json as _json
+
+    from .platform.contracts import KnowledgeService
+    database = Database(db)
+    try:
+        rows = KnowledgeService(database).history(
+            program_id, asset=asset, kind=kind, limit=limit)
+        console.print(f"[green]{len(rows)} history record(s)[/green]")
+        click.echo(_json.dumps(rows, default=str))
+    finally:
+        database.close()
+
+
+@knowledge.command("changes")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--since", required=True,
+              help="ISO timestamp; list knowledge added at/after it")
+@click.option("--kind", default=None)
+@click.option("--db", default="scanner.db")
+def knowledge_changes(program_id: int, since: str, kind: str | None,
+                      db: str) -> None:
+    """Change detection: knowledge added since a timestamp."""
+    import json as _json
+
+    from .platform.contracts import KnowledgeService
+    database = Database(db)
+    try:
+        rows = KnowledgeService(database).changes_since(
+            program_id, since, kind=kind)
+        console.print(f"[green]{len(rows)} change(s) since {since}[/green]")
+        click.echo(_json.dumps(rows, default=str))
     finally:
         database.close()
 

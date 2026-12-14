@@ -12,6 +12,10 @@ from .events import (
     PlatformEvent,
     PlatformEventBus,
 )
+from .intelligence import (
+    IntelligenceCorrelator,
+    attach_platform,
+)
 from .knowledge import KnowledgeService, attach_intelligence
 from .lifecycle import FindingLifecycle
 from .model import (
@@ -22,6 +26,8 @@ from .model import (
     OutputSpec,
 )
 from .planner import plan_modules, plan_stages
+from .plugins import load_plugin_file, load_plugin_module, load_plugins
+from .reasoning import AssessmentReasoner
 from .registry import (
     DEFAULT_REGISTRY,
     ModuleRegistry,
@@ -34,8 +40,10 @@ __all__ = [
     "DEFAULT_REGISTRY",
     "EVENT_KINDS",
     "KNOWLEDGE_KINDS",
+    "AssessmentReasoner",
     "FindingLifecycle",
     "InputSpec",
+    "IntelligenceCorrelator",
     "KnowledgeService",
     "ModuleContract",
     "ModuleRegistry",
@@ -43,7 +51,11 @@ __all__ = [
     "PlatformEvent",
     "PlatformEventBus",
     "attach_intelligence",
+    "attach_platform",
     "ensure_builtins",
+    "load_plugin_file",
+    "load_plugin_module",
+    "load_plugins",
     "plan_modules",
     "plan_stages",
 ]

@@ -154,34 +154,28 @@ class NetworkScanner:
                           result: dict) -> int | None:
         """Exposure -> deduped vuln candidate (never a direct finding).
 
-        The existing validation pipeline decides confidence; rescan
-        dedupes on (class, location) while an open candidate exists.
+        Submission goes through the shared finding lifecycle
+        (Phase 8): dedup on (class, location) across all source
+        modules, ``rule=module:network``, and lifecycle events on
+        the platform bus. The evidence digest is recorded by the
+        lifecycle when present.
         """
+        from ..contracts.lifecycle import FindingLifecycle
+
         vuln_class = f"network_exposure:{fact['service']}"
         location = f"{asset}:{port}/{protocol}"
-        try:
-            existing = self.db.list_vuln_candidates(
-                self.program_id, vuln_class=vuln_class, limit=200)
-        except Exception:
-            existing = []
-        for cand in existing:
-            if cand.get("location") == location and (
-                    cand.get("status") or "candidate") in (
-                    "candidate", "validated", "confirmed"):
-                return None
         score = int(assessment.get("score") or 0)
         confidence = "high" if score >= 70 else (
             "medium" if score >= 40 else "low")
+        banner = result.get("banner") or ""
+        digest = result.get("response_hash") or hashlib.sha256(
+            banner.encode("utf-8", "replace")).hexdigest()
         try:
-            candidate_id = self.db.record_vuln_candidate(
-                self.program_id, vuln_class, location=location,
-                rule="network_exposure", confidence=confidence)
-            banner = result.get("banner") or ""
-            digest = result.get("response_hash") or hashlib.sha256(
-                banner.encode("utf-8", "replace")).hexdigest()
-            if banner:
-                self.db.record_vuln_evidence(candidate_id, digest)
-            return candidate_id
+            submitted = FindingLifecycle(self.db).submit(
+                self.program_id, "network", vuln_class,
+                location=location, confidence=confidence,
+                evidence_digest=digest if banner else "")
+            return submitted["candidate_id"]
         except Exception:  # bridge must not break scanning
             return None
 

@@ -9,7 +9,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .axml import parse_manifest
+from .backup import scan_backup_rules
 from .dex import parse_dex
+from .hybrid import scan_hybrid_configs
 from .models import (
     CertificateInfo,
     Component,
@@ -22,7 +24,10 @@ from .models import (
 )
 from .native import inspect_native
 from .netsec import scan_network_security
+from .packer import detect_packer
 from .permissions import protection_level
+from .service_configs import scan_service_configs
+from .signing import analyze_signing
 
 _MAX_DEX_BYTES = 96 * 1024 * 1024
 _MAX_ASSET_BYTES = 16 * 1024 * 1024
@@ -66,6 +71,24 @@ def _cert_from_der(der: bytes, scheme: str) -> CertificateInfo | None:
                 info.not_after = cert.not_valid_after.isoformat()
             except Exception:
                 pass
+        try:
+            from cryptography.hazmat.primitives.asymmetric import ec, rsa
+            from cryptography.hazmat.primitives.asymmetric.dsa import DSAPublicKey
+
+            pub = cert.public_key()
+            if isinstance(pub, rsa.RSAPublicKey):
+                info.key_algorithm = "RSA"
+                info.key_size = pub.key_size
+            elif isinstance(pub, ec.EllipticCurvePublicKey):
+                info.key_algorithm = "EC"
+                info.key_size = pub.curve.key_size
+            elif isinstance(pub, DSAPublicKey):
+                info.key_algorithm = "DSA"
+                info.key_size = pub.key_size
+            else:
+                info.key_algorithm = type(pub).__name__
+        except Exception:
+            pass
         return info
     except Exception:
         return None
@@ -170,8 +193,14 @@ def extract_certificates(path: Path, archive: zipfile.ZipFile) -> list[Certifica
                 try:
                     from cryptography.hazmat.primitives.serialization import pkcs7
 
-                    loaded = pkcs7.load_der_pkcs7_data(raw)
-                    for cert in loaded.certificates:
+                    cert_objs = []
+                    loader = getattr(pkcs7, "load_der_pkcs7_certificates", None)
+                    if loader is not None:
+                        cert_objs = loader(raw)
+                    elif hasattr(pkcs7, "load_der_pkcs7_data"):
+                        loaded = pkcs7.load_der_pkcs7_data(raw)
+                        cert_objs = list(getattr(loaded, "certificates", []) or [])
+                    for cert in cert_objs:
                         ders.append(cert.public_bytes(Encoding_DER()))
                 except Exception:
                     ders = []
@@ -416,6 +445,7 @@ def app_from_manifest_events(events: list[tuple], package_name_hint: str = "") -
                     _to_bool(attrs.get("requestLegacyExternalStorage"))
                 )
                 app.test_only = bool(_to_bool(attrs.get("testOnly")))
+                app.has_code = _to_bool(attrs.get("hasCode"))
                 app.manifest["application"] = dict(attrs)
             elif name == "uses-sdk":
                 app.min_sdk = attrs.get("minSdkVersion", app.min_sdk)
@@ -440,6 +470,9 @@ def app_from_manifest_events(events: list[tuple], package_name_hint: str = "") -
                     enabled=_to_bool(attrs.get("enabled")) is not False,
                     grant_uri_permissions=bool(_to_bool(attrs.get("grantUriPermissions"))),
                     authorities=_str(attrs.get("authorities")),
+                    read_permission=_str(attrs.get("readPermission")),
+                    write_permission=_str(attrs.get("writePermission")),
+                    path_permissions=_str(attrs.get("pathPermission")),
                     attributes={k: _str(v) for k, v in attrs.items()},
                 )
                 if comp_kind == "activity_alias":
@@ -574,6 +607,11 @@ def _inspect_zip(
             parsed.certificates = extract_certificates(source_path, archive)
         except Exception:
             parsed.certificates = []
+        try:
+            parsed.signing_health = analyze_signing(parsed.certificates, archive)
+            parsed.manifest["signing_health"] = parsed.signing_health
+        except Exception:
+            parsed.signing_health = {}
         parsed.dex_files = sorted(n for n in names if re.fullmatch(r"classes\d*\.dex", n))
         parsed.native_libraries = sorted(
             n for n in names if n.startswith("lib/") and n.endswith(".so")
@@ -599,6 +637,14 @@ def _inspect_zip(
                 parsed.classes.extend(dex_info.classes)
                 parsed.dex_method_count += dex_info.method_count
                 parsed.dex_type_count += dex_info.type_count
+                for _cat, _slot in (dex_info.api_usage or {}).items():
+                    _merged = parsed.dex_api_usage.setdefault(
+                        _cat, {"count": 0, "examples": []}
+                    )
+                    _merged["count"] += int(_slot.get("count") or 0)
+                    for _ex in _slot.get("examples") or []:
+                        if _ex not in _merged["examples"] and len(_merged["examples"]) < 20:
+                            _merged["examples"].append(_ex)
                 parsed.native_methods.extend(dex_info.native_methods)
                 parsed.source_files.extend(
                     s for s in dex_info.source_files if s not in parsed.source_files
@@ -654,6 +700,27 @@ def _inspect_zip(
                     parsed.hosts.append(host)
         except Exception:
             parsed.network_security = {}
+        # Backup rules (fullBackupContent / dataExtractionRules) depth.
+        _app_attrs = parsed.manifest.get("application") or {}
+        _backup_refs = [
+            _str(_app_attrs.get(key))
+            for key in ("fullBackupContent", "dataExtractionRules")
+            if _str(_app_attrs.get(key))
+        ]
+        try:
+            backup_info = scan_backup_rules(archive, _backup_refs).to_dict()
+        except Exception:
+            backup_info = {}
+        # Sensitive service capability configs (accessibility, device admin...).
+        try:
+            parsed.service_configs = scan_service_configs(archive, events)
+        except Exception:
+            parsed.service_configs = []
+        # Hybrid framework configuration (Cordova/Capacitor/Flutter/RN).
+        try:
+            parsed.hybrid_config = scan_hybrid_configs(archive)
+        except Exception:
+            parsed.hybrid_config = {}
         # Permission protection levels (AOSP map + app-defined later).
         defined_permissions = {
             str(e[2].get("name") or ""): str(e[2].get("protectionLevel") or "")
@@ -734,6 +801,12 @@ def _inspect_zip(
             "indicators": indicators,
             "defined_permissions": defined_permissions,
             "network_security": parsed.network_security,
+            "application": _app_attrs,
+            "backup": backup_info,
+            "dex_api_usage": parsed.dex_api_usage,
+            "service_configs": parsed.service_configs,
+            "hybrid": parsed.hybrid_config,
+            "has_code": parsed.has_code,
         }
         for event in events:
             if event[0] == "start" and event[1] == "manifest":
@@ -751,6 +824,11 @@ def _inspect_zip(
         parsed.classes = list(dict.fromkeys(parsed.classes))[:20000]
         parsed.source_files = list(dict.fromkeys(parsed.source_files))[:2000]
         parsed.native_methods = list(dict.fromkeys(parsed.native_methods))[:500]
+        # Packer / obfuscation detection over the finalized inventory.
+        parsed.packer_info = detect_packer(
+            names, parsed.classes, parsed.native_libraries, parsed.dex_api_usage
+        )
+        parsed.manifest["packer"] = parsed.packer_info
         return parsed
 
 
@@ -837,6 +915,27 @@ def merge_apps(base: MobileApp, others: list[MobileApp]) -> MobileApp:
         base.certificates.extend(
             c for c in other.certificates if c.sha256 not in {x.sha256 for x in base.certificates}
         )
+        if other.signing_health:
+            if not base.signing_health:
+                base.signing_health = other.signing_health
+            else:
+                merged_health = dict(base.signing_health)
+                merged_health["schemes"] = sorted(
+                    set(base.signing_health.get("schemes") or [])
+                    | set(other.signing_health.get("schemes") or [])
+                )
+                merged_health["issues"] = sorted(
+                    set(base.signing_health.get("issues") or [])
+                    | set(other.signing_health.get("issues") or [])
+                )
+                merged_health["has_signing_block"] = bool(
+                    base.signing_health.get("has_signing_block")
+                    or other.signing_health.get("has_signing_block")
+                )
+                merged_health["certificates"] = list(
+                    base.signing_health.get("certificates") or []
+                ) + list(other.signing_health.get("certificates") or [])
+                base.signing_health = merged_health
         known_sdks = {s.name for s in base.sdks}
         base.sdks.extend(s for s in other.sdks if s.name not in known_sdks)
         base.hosts = sorted(set(base.hosts) | set(other.hosts))
@@ -852,6 +951,8 @@ def merge_apps(base: MobileApp, others: list[MobileApp]) -> MobileApp:
     base.classes = list(dict.fromkeys(base.classes))[:20000]
     base.endpoints = list({e.url: e for e in base.endpoints}.values())[:500]
     base.secrets = list({(s.kind, s.redacted): s for s in base.secrets}.values())[:200]
+    if base.signing_health:
+        base.manifest["signing_health"] = base.signing_health
     return base
 
 

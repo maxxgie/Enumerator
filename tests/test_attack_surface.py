@@ -55,6 +55,33 @@ def test_picture_complete_and_source_attributed():
     assert all(r["source"] for r in pic["records"])
     assert pic["assets"] and pic["graph"] is not None
     assert "changes" in pic and "scores" in pic
+    assert pic["entry_points"] == []
+    db.close()
+
+
+def test_entry_points_ranked_by_surface_signals():
+    from scanner.platform.recon.attack_surface import rank_entry_points
+
+    db, pid = _db()
+    db.record_intel(pid, "a.example.com", "url", source="crawl",
+                    confidence=90,
+                    data={"value": "https://a.example.com/admin/users"})
+    db.record_intel(pid, "a.example.com", "url", source="crawl",
+                    confidence=90,
+                    data={"value": "https://a.example.com/about"})
+    db.record_intel(pid, "a.example.com", "api", source="js",
+                    confidence=50,
+                    data={"value": "https://a.example.com/api/orders"})
+    engine = AttackSurfaceEngine.for_program(db, pid)
+    pic = engine.picture(pid, "a.example.com")
+    ranked = rank_entry_points(pic["records"], pic["assets"])
+    assert ranked == pic["entry_points"]
+    values = [r["value"] for r in ranked]
+    assert values.index("https://a.example.com/admin/users") < \
+        values.index("https://a.example.com/about")
+    top = ranked[0]
+    assert top["signals"]
+    assert top["score"] > ranked[-1]["score"]
     db.close()
 
 

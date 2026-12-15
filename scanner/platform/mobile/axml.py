@@ -13,6 +13,7 @@ _KNOWN_ATTRS = {
     0x01010007: "exported",
     0x0101000B: "enabled",
     0x0101000C: "debuggable",
+    0x0101000F: "hasCode",
     0x0101000D: "authorities",
     0x01010016: "grantUriPermissions",
     0x0101001B: "minSdkVersion",
@@ -23,6 +24,8 @@ _KNOWN_ATTRS = {
     0x0101021B: "compileSdkVersion",
     0x01010270: "usesCleartextTraffic",
     0x0101045B: "allowBackup",
+    0x01010453: "fullBackupContent",
+    0x010104E9: "dataExtractionRules",
     0x010104C7: "extractNativeLibs",
     0x010104FF: "requestLegacyExternalStorage",
     0x01010358: "networkSecurityConfig",
@@ -167,6 +170,12 @@ def parse_binary_manifest(data: bytes) -> list[tuple] | None:
                 name_idx = _u32(data, offset + 20)
                 elem_name = strings[name_idx] if 0 <= name_idx < len(strings) else ""
                 events.append(("end", elem_name, {}))
+            elif chunk_type == 0x0104:
+                # ResXMLTree_cdata: string index at +16 (after ResChunk_header
+                # and the ResXMLTree_node line/comment fields).
+                text_idx = _u32(data, offset + 16)
+                if 0 <= text_idx < len(strings) and strings[text_idx]:
+                    events.append(("text", strings[text_idx], {}))
         except Exception:
             events.append(("warning", f"chunk@{offset}", {}))
         offset += chunk_size
@@ -186,8 +195,12 @@ def parse_plain_manifest(data: bytes) -> list[tuple] | None:
     def walk(el) -> None:
         attrs = {local(k): v for k, v in el.attrib.items()}
         events.append(("start", local(el.tag), attrs))
+        if el.text and el.text.strip():
+            events.append(("text", el.text.strip(), {}))
         for child in el:
             walk(child)
+            if child.tail and child.tail.strip():
+                events.append(("text", child.tail.strip(), {}))
         events.append(("end", local(el.tag), {}))
 
     walk(root)

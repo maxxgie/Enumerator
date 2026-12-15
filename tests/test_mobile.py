@@ -1017,3 +1017,763 @@ def test_gui_loader_risk_diff_sbom(program, tmp_path):
     assert any(r["change"] == "newly_exported" for r in diff_rows)
     sbom_rows = subtabs["sbom"]["result"]["rows"]
     assert any(r["component"] == "OkHttp" for r in sbom_rows)
+
+
+# --------------------------------------------------------------------------
+# Upgrade 1/10: backup rules + app-attribute hardening
+# --------------------------------------------------------------------------
+
+
+def test_backup_rules_and_app_attributes(tmp_path):
+    manifest = b"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+        package="com.example.backup">
+      <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33"/>
+      <application android:label="Backup" android:allowBackup="true"
+          android:testOnly="true" android:hasCode="false"
+          android:dataExtractionRules="@xml/data_extraction_rules"/>
+    </manifest>"""
+    rules = b"""<data-extraction-rules>
+      <cloud-backup>
+        <include domain="sharedpref" path="prefs.xml"/>
+        <include domain="database" path="app.db"/>
+        <exclude domain="file" path="cache/"/>
+      </cloud-backup>
+      <device-transfer><exclude domain="database"/></device-transfer>
+    </data-extraction-rules>"""
+    path = tmp_path / "backup.apk"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", manifest)
+        zf.writestr("classes.dex", _dex_bytes())
+        zf.writestr("res/xml/data_extraction_rules.xml", rules)
+    app = inspect_apk(path)
+    assert app.test_only is True
+    assert app.has_code is False
+    backup = app.manifest["backup"]
+    assert backup["has_rules"] is True
+    assert backup["sensitive_included"] == ["database", "sharedpref"]
+    assert backup["cloud_backup_rules"] is True
+    assert backup["device_transfer_rules"] is True
+    classes = {o.vuln_class for o in analyze(app)}
+    assert "mobile-backup-sensitive-data" in classes
+    assert "mobile-allow-backup" not in classes
+    assert "mobile-test-only" in classes
+    assert "mobile-no-code" in classes
+
+    # allowBackup with no rules keeps the unrestricted finding.
+    plain = _apk(tmp_path, _PLAIN_MANIFEST, "plain-backup.apk")
+    plain_app = inspect_apk(plain)
+    assert plain_app.manifest["backup"]["has_rules"] is False
+    plain_classes = {o.vuln_class for o in analyze(plain_app)}
+    assert "mobile-allow-backup" in plain_classes
+
+
+# --------------------------------------------------------------------------
+# Upgrade 2/10: binary AXML text events + network-security-config decoding
+# --------------------------------------------------------------------------
+
+
+def _binary_netsec_doc() -> bytes:
+    strings = [
+        "network-security-config",
+        "domain-config",
+        "cleartextTrafficPermitted",
+        "domain",
+        "includeSubdomains",
+        "example.org",
+        "pin-set",
+        "digest",
+        "SHA-256",
+        "pin",
+        "abc123pinvalue",
+    ]
+    idx = {s: i for i, s in enumerate(strings)}
+
+    def attr(name, raw_idx, dtype, data):
+        return struct.pack("<IIIHBBI", 0xFFFFFFFF, idx[name], raw_idx, 8, 0, dtype, data)
+
+    def start(name, attrs):
+        body = struct.pack(
+            "<IIIIHHHHHH", 0, 0xFFFFFFFF, 0xFFFFFFFF, idx[name], 20, 20, len(attrs), 0, 0, 0
+        ) + b"".join(attrs)
+        return struct.pack("<HHI", 0x0102, 16, 8 + len(body)) + body
+
+    def end(name):
+        body = struct.pack("<IIII", 0, 0xFFFFFFFF, 0xFFFFFFFF, idx[name])
+        return struct.pack("<HHI", 0x0103, 16, 8 + len(body)) + body
+
+    def text(value):
+        body = struct.pack("<III", 0, 0xFFFFFFFF, idx[value]) + b"\x00" * 12
+        return struct.pack("<HHI", 0x0104, 16, 8 + len(body)) + body
+
+    chunks = [_string_pool(strings)]
+    chunks.append(start("network-security-config", []))
+    chunks.append(
+        start("domain-config", [attr("cleartextTrafficPermitted", 0xFFFFFFFF, 0x12, 1)])
+    )
+    chunks.append(start("domain", [attr("includeSubdomains", 0xFFFFFFFF, 0x12, 1)]))
+    chunks.append(text("example.org"))
+    chunks.append(end("domain"))
+    chunks.append(start("pin-set", [attr("digest", idx["SHA-256"], 0x03, idx["SHA-256"])]))
+    chunks.append(start("pin", []))
+    chunks.append(text("abc123pinvalue"))
+    chunks.append(end("pin"))
+    chunks.append(end("pin-set"))
+    chunks.append(end("domain-config"))
+    chunks.append(end("network-security-config"))
+    body = b"".join(chunks)
+    return struct.pack("<HHI", 0x0003, 8, 8 + len(body)) + body
+
+
+def test_netsec_text_events_and_binary_domains(tmp_path):
+    from scanner.platform.mobile.netsec import scan_network_security
+
+    # Binary document: domain + pin arrive as text chunks.
+    bin_path = tmp_path / "bin.apk"
+    with zipfile.ZipFile(bin_path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", _PLAIN_MANIFEST)
+        zf.writestr("classes.dex", _dex_bytes())
+        zf.writestr("res/xml/network_security_config.xml", _binary_netsec_doc())
+    with zipfile.ZipFile(bin_path) as zf:
+        info = scan_network_security(zf)
+    assert info.cleartext_domains == ["example.org"]
+    assert info.pin_sets and info.pin_sets[0]["pins"] == ["abc123pinvalue"]
+    assert info.pin_sets[0]["domains"] == ["example.org"]
+    assert info.pin_sets[0]["digest"] == "SHA-256"
+
+    # Plain document: explicit cleartextTrafficPermitted=false scopes out.
+    plain_xml = b"""<network-security-config>
+      <domain-config cleartextTrafficPermitted="false">
+        <domain>blocked.example.com</domain>
+      </domain-config>
+      <domain-config cleartextTrafficPermitted="true">
+        <domain>open.example.com</domain>
+        <pin-set digest="SHA-256"><pin>plainpinvalue</pin></pin-set>
+      </domain-config>
+    </network-security-config>"""
+    plain_path = tmp_path / "plain.apk"
+    with zipfile.ZipFile(plain_path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", _PLAIN_MANIFEST)
+        zf.writestr("classes.dex", _dex_bytes())
+        zf.writestr("res/xml/network_security_config.xml", plain_xml)
+    with zipfile.ZipFile(plain_path) as zf:
+        info2 = scan_network_security(zf)
+    assert info2.cleartext_domains == ["open.example.com"]
+    assert info2.pin_sets[0]["pins"] == ["plainpinvalue"]
+
+
+# --------------------------------------------------------------------------
+# Upgrade 3/10: DEX API-usage inventory
+# --------------------------------------------------------------------------
+
+
+def _api_dex() -> bytes:
+    strings = [
+        "Landroid/webkit/WebView;",
+        "Ldalvik/system/DexClassLoader;",
+        "Landroid/telephony/TelephonyManager;",
+        "Ljavax/net/ssl/X509TrustManager;",
+        "Landroid/view/WindowManager$LayoutParams;",
+        "setJavaScriptEnabled",
+        "<init>",
+        "getDeviceId",
+        "checkServerTrusted",
+        "FLAG_SECURE",
+    ]
+    types = [0, 1, 2, 3, 4]
+    # (class_type_idx, name_string_idx)
+    methods = [(0, 5), (1, 6), (2, 7), (3, 8)]
+    string_ids_off = 0x70
+    type_ids_off = string_ids_off + 4 * len(strings)
+    field_ids_off = type_ids_off + 4 * len(types)
+    method_ids_off = field_ids_off + 8
+    base = method_ids_off + 8 * len(methods)
+    blob = bytearray()
+    string_offsets = []
+    for s in strings:
+        string_offsets.append(base + len(blob))
+        blob += _uleb(len(s)) + s.encode() + b"\x00"
+    header = bytearray(0x70)
+    header[:8] = b"dex\n035\x00"
+
+    def put32(off, val):
+        struct.pack_into("<I", header, off, val)
+
+    put32(0x38, len(strings))
+    put32(0x3C, string_ids_off)
+    put32(0x40, len(types))
+    put32(0x44, type_ids_off)
+    put32(0x50, 1)
+    put32(0x54, field_ids_off)
+    put32(0x58, len(methods))
+    put32(0x5C, method_ids_off)
+    put32(0x60, 0)
+    out = bytearray(header)
+    out += b"".join(struct.pack("<I", o) for o in string_offsets)
+    out += b"".join(struct.pack("<I", t) for t in types)
+    out += struct.pack("<HHI", 4, 0, 9)  # field: LayoutParams.FLAG_SECURE
+    for class_idx, name_idx in methods:
+        out += struct.pack("<HHI", class_idx, 0, name_idx)
+    out += blob
+    return bytes(out)
+
+
+def test_dex_api_usage_inventory(tmp_path):
+    from scanner.platform.mobile import classify_api, parse_dex
+
+    assert "webview" in classify_api("Landroid/webkit/WebView;", "setJavaScriptEnabled")
+    assert "dynamic_loading" in classify_api("Ldalvik/system/DexClassLoader;", "<init>")
+    assert "tls_bypass" in classify_api("Ljavax/net/ssl/X509TrustManager;", "checkServerTrusted")
+    assert classify_api("Lcom/example/Foo;", "bar") == []
+
+    info = parse_dex(_api_dex())
+    assert info is not None
+    usage = info.api_usage
+    assert usage["webview"]["count"] == 1
+    assert usage["dynamic_loading"]["count"] == 1
+    assert usage["device_identity"]["count"] == 1
+    assert usage["tls_bypass"]["count"] == 1
+    assert usage["flag_secure"]["count"] == 1
+    assert usage["webview"]["examples"] == ["Landroid/webkit/WebView;->setJavaScriptEnabled"]
+
+    path = tmp_path / "api.apk"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", _PLAIN_MANIFEST)
+        zf.writestr("classes.dex", _api_dex())
+    app = inspect_apk(path)
+    assert app.dex_api_usage["dynamic_loading"]["count"] == 1
+    assert app.manifest["dex_api_usage"]["webview"]["count"] == 1
+    classes = {o.vuln_class for o in analyze(app)}
+    assert "mobile-dynamic-code-loading" in classes
+    assert "mobile-dex-tls-bypass-api" in classes
+    assert "mobile-device-identifier-access" in classes
+
+
+# --------------------------------------------------------------------------
+# Upgrade 4/10: provider read/write/path permission analysis
+# --------------------------------------------------------------------------
+
+
+def test_provider_read_write_permission_analysis():
+    from scanner.platform.mobile.models import Component, MobileApp
+
+    defined = {
+        "com.example.READ": "1",
+        "com.example.WRITE": "1",
+        "com.example.WEAK": "0",
+        "com.example.STRONG": "1",
+    }
+
+    def run(components):
+        app = MobileApp(
+            package_name="com.example.prov",
+            target_sdk=34,
+            manifest={"defined_permissions": defined, "indicators": []},
+        )
+        app.components.extend(components)
+        return analyze(app)
+
+    # Both operations signature-guarded by custom permissions -> clean.
+    strong = Component(
+        kind="provider",
+        name="StrongProv",
+        exported=True,
+        read_permission="com.example.READ",
+        write_permission="com.example.WRITE",
+        authorities="com.example.prov.a",
+    )
+    obs = run([strong])
+    assert not [o for o in obs if o.vuln_class.startswith("mobile-exported")]
+
+    # Weak read guard (normal-level custom permission) -> weak finding.
+    weak_read = Component(
+        kind="provider",
+        name="WeakReadProv",
+        exported=True,
+        read_permission="com.example.WEAK",
+        write_permission="com.example.WRITE",
+    )
+    obs = run([weak_read])
+    weak = [o for o in obs if o.vuln_class == "mobile-exported-component-weak-permission"]
+    assert len(weak) == 1 and "com.example.WEAK" in weak[0].evidence
+    assert not [o for o in obs if o.vuln_class == "mobile-exported-provider"]
+
+    # Weak writePermission overrides a strong blanket permission.
+    downgrade = Component(
+        kind="provider",
+        name="DowngradeProv",
+        exported=True,
+        permission="com.example.STRONG",
+        write_permission="com.example.WEAK",
+    )
+    obs = run([downgrade])
+    weak = [o for o in obs if o.vuln_class == "mobile-exported-component-weak-permission"]
+    assert len(weak) == 1 and "com.example.WEAK" in weak[0].evidence
+
+    # pathPermission alone leaves the rest of the provider exposed.
+    path_only = Component(
+        kind="provider",
+        name="PathProv",
+        exported=True,
+        path_permissions="com.example.WEAK:/safe/.*",
+    )
+    obs = run([path_only])
+    classes = {o.vuln_class for o in obs}
+    assert "mobile-exported-provider" in classes
+    assert "mobile-exported-provider-path-permission" in classes
+
+
+# --------------------------------------------------------------------------
+# Upgrade 5/10: sensitive service config parsing
+# --------------------------------------------------------------------------
+
+
+def test_sensitive_service_configs(tmp_path):
+    manifest = b"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+        package="com.example.services">
+      <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+      <application android:label="Svc">
+        <service android:name=".MyAccessibility" android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+          <intent-filter>
+            <action android:name="android.accessibilityservice.BIND_ACCESSIBILITY_SERVICE"/>
+          </intent-filter>
+          <meta-data android:name="android.accessibilityservice"
+              android:resource="@xml/accessibility_service"/>
+        </service>
+        <receiver android:name=".MyAdmin" android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+          <meta-data android:name="android.app.device_admin"
+              android:resource="@xml/device_admin"/>
+          <intent-filter>
+            <action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/>
+          </intent-filter>
+        </receiver>
+        <service android:name=".MyNotifications" android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+          <intent-filter>
+            <action android:name="android.service.notification.NotificationListenerService"/>
+          </intent-filter>
+        </service>
+      </application>
+    </manifest>"""
+    path = tmp_path / "services.apk"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", manifest)
+        zf.writestr("classes.dex", _dex_bytes())
+        zf.writestr(
+            "res/xml/accessibility_service.xml",
+            b"""<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+                android:accessibilityEventTypes="typeWindowContentChanged"
+                android:canRetrieveWindowContent="true"
+                android:canRequestFilterKeyEvents="true"/>""",
+        )
+        zf.writestr(
+            "res/xml/device_admin.xml",
+            b"""<device-admin><uses-policies>
+              <limit-password/><wipe-data/><reset-password/>
+            </uses-policies></device-admin>""",
+        )
+    app = inspect_apk(path)
+    by_kind = {c["service_kind"]: c for c in app.service_configs}
+    assert set(by_kind) == {"accessibility", "device_admin", "notification_listener"}
+    assert by_kind["accessibility"]["attributes"]["canRetrieveWindowContent"] == "true"
+    assert set(by_kind["device_admin"]["policies"]) == {
+        "limit-password",
+        "wipe-data",
+        "reset-password",
+    }
+    obs = analyze(app)
+    classes = {o.vuln_class for o in obs}
+    assert "mobile-accessibility-service-content" in classes
+    assert "mobile-device-admin-policies" in classes
+    assert "mobile-sensitive-service" in classes
+    admin_obs = next(o for o in obs if o.vuln_class == "mobile-device-admin-policies")
+    assert admin_obs.severity == "medium" and admin_obs.promote is True
+    assert app.manifest["service_configs"]
+
+
+# --------------------------------------------------------------------------
+# Upgrade 6/10: native library version fingerprinting
+# --------------------------------------------------------------------------
+
+
+def test_native_version_fingerprinting(tmp_path):
+    from scanner.platform.mobile import fingerprint_versions, inspect_native
+
+    found = fingerprint_versions(
+        ["OpenSSL 1.0.2k  20 Jan 2017", "libcurl/7.50.0", "zlib version 1.2.8"]
+    )
+    by_lib = {v["library"]: v["version"] for v in found}
+    assert by_lib["OpenSSL"].startswith("1.0.2")
+    assert by_lib["libcurl"] == "7.50.0" and by_lib["zlib"] == "1.2.8"
+
+    fake_lib = b"\x7fELF OpenSSL 1.0.2k 20 Jan 2017 and libcurl/7.50.0 bundled here"
+    info = inspect_native("libcrypto.so", fake_lib)
+    libs = {v["library"]: v["version"] for v in info.versions}
+    assert libs.get("OpenSSL", "").startswith("1.0.2")
+    assert info.to_dict()["versions"]
+
+    path = tmp_path / "nativever.apk"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", _PLAIN_MANIFEST)
+        zf.writestr("classes.dex", _dex_bytes())
+        zf.writestr("lib/arm64-v8a/libcrypto.so", fake_lib)
+    app = inspect_apk(path)
+    detail = next(
+        d for d in app.native_libraries_detail if "libcrypto" in d["name"]
+    )
+    assert any(v["library"] == "OpenSSL" for v in detail["versions"])
+    outdated = [
+        o for o in analyze(app) if o.vuln_class == "mobile-outdated-native-library"
+    ]
+    assert outdated and any("OpenSSL" in o.evidence for o in outdated)
+
+
+# --------------------------------------------------------------------------
+# Upgrade 7/10: hybrid framework configuration parsing
+# --------------------------------------------------------------------------
+
+
+def test_hybrid_framework_configs(tmp_path):
+    path = tmp_path / "hybrid.apk"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", _PLAIN_MANIFEST)
+        zf.writestr("classes.dex", _dex_bytes())
+        zf.writestr(
+            "assets/www/config.xml",
+            b"""<widget id="com.example.hybrid" version="1.0">
+              <access origin="*"/>
+              <allow-navigation href="*"/>
+              <preference name="usesCleartextTraffic" value="true"/>
+              <preference name="KeyboardDisplayRequiresUserAction" value="false"/>
+            </widget>""",
+        )
+        zf.writestr(
+            "assets/capacitor.config.json",
+            b'{"appId": "com.example.hybrid", "server": '
+            b'{"url": "https://remote.example.com/app", "cleartext": true}}',
+        )
+        zf.writestr(
+            "assets/flutter_assets/AssetManifest.json",
+            b'{"assets/logo.png": [], "assets/data.json": []}',
+        )
+        zf.writestr(
+            "assets/index.android.bundle",
+            b"\xc6\x1b\x03\x1d" + b"hermes-bytecode-payload",
+        )
+    app = inspect_apk(path)
+    hybrid = app.hybrid_config
+    assert hybrid["cordova"]["access_wildcard"] is True
+    assert hybrid["cordova"]["preferences"]["usesCleartextTraffic"] == "true"
+    assert hybrid["capacitor"]["server"]["url"] == "https://remote.example.com/app"
+    assert hybrid["capacitor"]["server"]["cleartext"] is True
+    assert hybrid["flutter"]["asset_count"] == 2
+    assert hybrid["react_native"]["kind"] == "hermes"
+    assert app.manifest["hybrid"]["cordova"]["widget_id"] == "com.example.hybrid"
+    classes = {o.vuln_class for o in analyze(app)}
+    assert "mobile-cordova-allowlist-wildcard" in classes
+    assert "mobile-hybrid-cleartext-config" in classes
+    assert "mobile-remote-code-server" in classes
+
+
+# --------------------------------------------------------------------------
+# Upgrade 8/10: iOS PrivacyInfo + entitlements/code signature
+# --------------------------------------------------------------------------
+
+
+def _signed_macho() -> bytes:
+    import plistlib
+
+    entitlements_blob = plistlib.dumps(
+        {"get-task-allow": True, "application-identifier": "TEAMID.com.example.app"}
+    )
+    ent_blob = struct.pack(">II", 0xFADE7171, 8 + len(entitlements_blob)) + entitlements_blob
+    code_blob = struct.pack(">IIII", 0xFADE0C02, 32, 0x20400, 0x10000) + b"\x00" * 16
+    header_len = 12 + 16
+    off_code = header_len
+    off_ent = off_code + len(code_blob)
+    total = off_ent + len(ent_blob)
+    superblob = struct.pack(">III", 0xFADE0CC0, total, 2)
+    superblob += struct.pack(">II", 0, off_code)
+    superblob += struct.pack(">II", 5, off_ent)
+    superblob += code_blob + ent_blob
+    # mach_header_64 (32 bytes) + LC_CODE_SIGNATURE (16 bytes)
+    header = struct.pack(
+        "<IIIIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 1, 16, 0, 0
+    )
+    lc = struct.pack("<IIII", 0x1D, 16, 48, len(superblob))
+    return header + lc + superblob
+
+
+def test_ios_privacy_and_entitlements(tmp_path):
+    import plistlib
+
+    from scanner.platform.mobile import inspect_macho
+
+    macho = inspect_macho(_signed_macho())
+    assert macho["entitlements"]["get-task-allow"] is True
+    assert macho["hardened_runtime"] is True
+    assert macho["code_signature_flags"] == 0x10000
+
+    info_plist = plistlib.dumps(
+        {
+            "CFBundleIdentifier": "com.example.iosapp",
+            "CFBundleExecutive": "iosapp",
+            "CFBundleExecutable": "iosapp",
+            "MinimumOSVersion": "15.0",
+        }
+    )
+    privacy = plistlib.dumps(
+        {
+            "NSPrivacyTracking": True,
+            "NSPrivacyTrackingDomains": ["tracker.example.com"],
+            "NSPrivacyCollectedDataTypes": [
+                {
+                    "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailAddress",
+                    "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"],
+                    "NSPrivacyDataTypeLinked": True,
+                    "NSPrivacyDataTypeTracking": False,
+                }
+            ],
+            "NSPrivacyAccessedAPITypes": [
+                {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp", "NSPrivacyAccessedAPITypeReasons": []},
+                {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults", "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]},
+            ],
+        }
+    )
+    provisioning_inner = plistlib.dumps(
+        {"Entitlements": {"application-identifier": "TEAMID.com.example.app"}, "AppIDName": "Test"}
+    )
+    provisioning = b"CMSWRAPPER" + provisioning_inner + b"TRAILING"
+    path = tmp_path / "app.ipa"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("Payload/Test.app/Info.plist", info_plist)
+        zf.writestr("Payload/Test.app/iosapp", _signed_macho())
+        zf.writestr("Payload/Test.app/PrivacyInfo.xcprivacy", privacy)
+        zf.writestr("Payload/Test.app/embedded.mobileprovision", provisioning)
+    from scanner.platform.mobile import inspect_app
+
+    app = inspect_app(path)
+    assert app.platform == "ios"
+    entitlements = app.manifest["ios"]["entitlements"]
+    assert entitlements["get-task-allow"] is True
+    assert app.manifest["ios"]["hardened_runtime"] is True
+    privacy_info = app.manifest["ios_privacy"]
+    assert privacy_info["tracking"] is True
+    assert privacy_info["tracking_domains"] == ["tracker.example.com"]
+    assert privacy_info["collected_data_types"][0]["data_type"].endswith("EmailAddress")
+    assert app.manifest["ios_provisioning"]["entitlements"]["application-identifier"]
+    classes = {o.vuln_class for o in analyze(app)}
+    assert "mobile-ios-get-task-allow" in classes
+    assert "mobile-ios-tracking" in classes
+    assert "mobile-ios-missing-api-reason" in classes
+
+
+# --------------------------------------------------------------------------
+# Upgrade 9/10: packer / obfuscation + dynamic-loading correlation
+# --------------------------------------------------------------------------
+
+
+def test_packer_and_obfuscation_detection(tmp_path):
+    from scanner.platform.mobile.packer import detect_packer
+
+    classes = [f"La/b{i % 10};" for i in range(120)] + ["Lcom/example/Real;"]
+    info = detect_packer(
+        ["lib/arm64-v8a/libjiagu.so", "classes.dex"],
+        classes,
+        ["libjiagu.so"],
+        {"dynamic_loading": {"count": 3}},
+    )
+    assert info["packers"] and info["packers"][0]["packer"] == "Qihoo 360 Jiagu"
+    assert info["obfuscation"]["obfuscated"] is True
+    assert info["dynamic_loading_refs"] == 3
+
+    clean = detect_packer(["classes.dex"], ["Lcom/example/Foo;"], [], {})
+    assert clean["packers"] == []
+    assert clean["obfuscation"]["obfuscated"] is False
+
+    # APK-level: packer marker native lib propagates into the app + finding.
+    path = tmp_path / "packed.apk"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("AndroidManifest.xml", _PLAIN_MANIFEST)
+        zf.writestr("classes.dex", _structured_dex())
+        zf.writestr("lib/arm64-v8a/libjiagu.so", b"\x7fELFfake")
+    app = inspect_apk(path)
+    assert app.packer_info["packers"]
+    assert app.manifest["packer"]["packers"]
+    classes_found = {o.vuln_class for o in analyze(app)}
+    assert "mobile-packed-app" in classes_found
+
+    # Fabricated obfuscated app with dynamic loading hits the correlation rule.
+    from scanner.platform.mobile.models import MobileApp
+
+    fab = MobileApp(
+        package_name="com.example.obf",
+        version_name="1.0",
+        platform="android",
+        classes=classes,
+        dex_api_usage={"dynamic_loading": {"count": 2}},
+    )
+    fab.packer_info = info
+    vulns = {o.vuln_class for o in analyze(fab)}
+    assert "mobile-packed-app" in vulns
+    assert "mobile-obfuscated-dynamic-loading" in vulns
+
+
+# --------------------------------------------------------------------------
+# Upgrade 10/10: signing health + v1 signature verification
+# --------------------------------------------------------------------------
+
+
+def _make_cert(cn: str, key_size: int = 2048, hash_name: str = "sha256", days: int = 3650):
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    hash_alg = getattr(hashes, hash_name.upper())()
+    key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
+    subject = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COMMON_NAME, cn),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Example Inc"),
+        ]
+    )
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=days))
+        .sign(key, hash_alg)
+    )
+    return key, cert
+
+
+def _b64_digest(data: bytes) -> str:
+    import base64
+    import hashlib
+
+    return base64.b64encode(hashlib.sha256(data).digest()).decode()
+
+
+def _v1_signed_apk(path: Path, files: dict, key, cert) -> None:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.serialization import Encoding, pkcs7
+
+    sections = []
+    sf_sections = []
+    for name in sorted(files):
+        sections.append(f"Name: {name}\r\nSHA-256-Digest: {_b64_digest(files[name])}\r\n")
+    manifest = (
+        "Manifest-Version: 1.0\r\nCreated-By: enumerator-test\r\n\r\n" + "\r\n".join(sections) + "\r\n"
+    ).encode()
+    for section in sections:
+        sf_sections.append(
+            section.rstrip("\r\n") + f"\r\nSHA-256-Digest: {_b64_digest((section + '\r\n').encode())}\r\n"
+        )
+    sf = (
+        "Signature-Version: 1.0\r\n"
+        "Created-By: enumerator-test\r\n"
+        f"SHA-256-Digest-Manifest: {_b64_digest(manifest)}\r\n\r\n" + "\r\n".join(sf_sections) + "\r\n"
+    ).encode()
+    signature = (
+        pkcs7.PKCS7SignatureBuilder()
+        .set_data(sf)
+        .add_signer(cert, key, hashes.SHA256())
+        .sign(Encoding.DER, [pkcs7.PKCS7Options.Binary])
+    )
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+        zf.writestr("META-INF/MANIFEST.MF", manifest)
+        zf.writestr("META-INF/CERT.SF", sf)
+        zf.writestr("META-INF/CERT.RSA", signature)
+
+
+def test_signing_health_and_verification(tmp_path):
+    files = {
+        "AndroidManifest.xml": _PLAIN_MANIFEST,
+        "classes.dex": _structured_dex(),
+    }
+
+    # Clean release-signed APK verifies end-to-end (manifest + PKCS#7).
+    key, cert = _make_cert("Release Signing")
+    good = tmp_path / "good.apk"
+    _v1_signed_apk(good, files, key, cert)
+    app = inspect_apk(good)
+    health = app.signing_health
+    assert health["verified"] is True
+    assert health["pkcs7"]["verified"] is True
+    assert health["v1"]["verified"] is True
+    assert health["certificates"][0]["key_size"] == 2048
+    assert health["issues"] == []
+    vulns = {o.vuln_class for o in analyze(app)}
+    assert "mobile-signature-verification-failed" not in vulns
+    assert "mobile-debug-certificate" not in vulns
+
+    # Tampered entry: same META-INF, modified dex -> digest mismatch.
+    tampered_files = dict(files)
+    tampered_files["classes.dex"] = _structured_dex() + b"TAMPERED"
+    tampered = tmp_path / "tampered.apk"
+    _v1_signed_apk(tampered, files, key, cert)
+    with zipfile.ZipFile(tampered, "r") as zin:
+        contents = {n: zin.read(n) for n in zin.namelist()}
+    contents["classes.dex"] = tampered_files["classes.dex"]
+    with zipfile.ZipFile(tampered, "w") as zout:
+        for name, data in contents.items():
+            zout.writestr(name, data)
+    app2 = inspect_apk(tampered)
+    assert app2.signing_health["verified"] is False
+    assert "classes.dex" in app2.signing_health["v1"]["mismatched"]
+    vulns2 = {o.vuln_class: o for o in analyze(app2)}
+    assert "mobile-signature-verification-failed" in vulns2
+    assert vulns2["mobile-signature-verification-failed"].promote is True
+
+    # Debug certificate.
+    dkey, dcert = _make_cert("Android Debug", days=365)
+    debug_apk = tmp_path / "debug.apk"
+    _v1_signed_apk(debug_apk, files, dkey, dcert)
+    app3 = inspect_apk(debug_apk)
+    assert app3.signing_health["certificates"][0]["is_debug"] is True
+    assert "mobile-debug-certificate" in {o.vuln_class for o in analyze(app3)}
+
+    # Weak small key (1024-bit RSA). SHA-1 cert signing is refused by
+    # modern cryptography, so the weak-digest branch is covered below
+    # with a fabricated CertificateInfo.
+    wkey, wcert = _make_cert("Weak Signing", key_size=1024, hash_name="sha256")
+    weak_apk = tmp_path / "weak.apk"
+    _v1_signed_apk(weak_apk, files, wkey, wcert)
+    app4 = inspect_apk(weak_apk)
+    ch = app4.signing_health["certificates"][0]
+    assert ch["key_size"] == 1024
+    assert ch["small_key"] is True
+    assert ch["weak_signature_algorithm"] is None
+    assert "mobile-weak-signing" in {o.vuln_class for o in analyze(app4)}
+
+    from scanner.platform.mobile.models import CertificateInfo
+    from scanner.platform.mobile.signing import cert_health
+
+    weak_info = CertificateInfo(
+        sha256="ab" * 32,
+        subject="CN=Old Signing",
+        issuer="CN=Old Signing",
+        signature_algorithm="1.2.840.113549.1.1.5",
+        key_algorithm="RSA",
+        key_size=1024,
+    )
+    wh = cert_health(weak_info)
+    assert wh["weak_signature_algorithm"] == "sha1WithRSAEncryption"
+    assert wh["small_key"] is True
+    assert wh["self_signed"] is True
+
+    # Unsigned APK.
+    unsigned = _apk(tmp_path, _PLAIN_MANIFEST, "unsigned.apk")
+    app5 = inspect_apk(unsigned)
+    assert "unsigned" in app5.signing_health["issues"]
+    assert "mobile-unsigned-app" in {o.vuln_class for o in analyze(app5)}

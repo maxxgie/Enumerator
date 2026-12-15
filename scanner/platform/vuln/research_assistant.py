@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from ...core.db import Database
 from .application_understanding import ApplicationUnderstandingEngine, endpoint_key
+from .deep_assessment import flow_hypotheses
 from .hypotheses import TestPlanner, generate_hypotheses
 
 __all__ = ["ResearchAssistant", "assess_finding_dict"]
@@ -459,6 +460,36 @@ class ResearchAssistant:
                     + (" (authorization required)" 
                        if top["authorized_required"] else ""),
                     top["reason"]))
+        # Cross-endpoint flow hypotheses (inferred state machines). These
+        # need every profile at once, so they cannot come from the
+        # per-profile generate_hypotheses() loop above.
+        flow_count = 0
+        try:
+            profiles_by_url = {p.get("url"): p for p in profiles}
+            for hyp in flow_hypotheses(profiles):
+                try:
+                    anchor = profiles_by_url.get(hyp.get("url") or "")
+                    self.db.add_hypothesis(
+                        self.program_id, hyp.get("url") or "",
+                        hyp["category"], hyp["statement"],
+                        rationale=hyp["rationale"],
+                        suggested_validation=hyp["suggested_validation"],
+                        priority=hyp["priority"] + int(
+                            adjustments.get(hyp["category"], 0)),
+                        signals=hyp["signals"],
+                        profile_id=(anchor or {}).get("id"))
+                    flow_count += 1
+                    hyp_count += 1
+                except Exception:
+                    pass
+                if hyp["priority"] >= 75:
+                    candidates.append((
+                        hyp["priority"], hyp.get("url") or "",
+                        (f"Validate {hyp['category']}: "
+                         f"{hyp['suggested_validation']}"),
+                        hyp["statement"]))
+        except Exception:
+            pass
         for gap in (auth.get("gaps") or [])[:20]:
             candidates.append((72, "auth", f"Close auth gap: {gap}",
                                "authentication observation"))
@@ -476,6 +507,7 @@ class ResearchAssistant:
                 "by_classification": built.get("by_classification", {}),
                 "by_risk": built.get("by_risk", {}),
                 "hypotheses": hyp_count,
+                "flow_hypotheses": flow_count,
                 "recommendations": rec_count,
                 "auth_gaps": (auth.get("gaps") or []),
                 "learning_adjustments": adjustments}

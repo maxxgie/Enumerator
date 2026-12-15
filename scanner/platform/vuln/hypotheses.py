@@ -12,6 +12,8 @@ existing engines and their authorization/opt-in gates.
 
 from __future__ import annotations
 
+from .deep_assessment import boundary_hypotheses
+
 __all__ = [
     "TestPlanner",
     "generate_hypotheses",
@@ -349,6 +351,9 @@ def generate_hypotheses(profile: dict) -> list[dict]:
             "disable banner/version disclosure.", 88,
             [f"exposed services: {labels}"]))
 
+    # --- Trust-boundary / flow reasoning (deep_assessment) ----------------
+    out.extend(boundary_hypotheses(profile))
+
     out.sort(key=lambda h: -h["priority"])
     return out
 
@@ -476,6 +481,28 @@ _PLAN_MAP: dict[str, list[dict]] = {
         {"engine": "manual", "kind": "network_exposure_review",
          "authorized_required": False},
     ],
+    "client_side_control_reliance": [
+        {"engine": "business_logic", "kind": "run_mass_assignment",
+         "authorized_required": True},
+    ],
+    "opaque_client_state": [
+        {"engine": "manual", "kind": "opaque_state_review",
+         "authorized_required": False},
+        {"engine": "business_logic", "kind": "run_mass_assignment",
+         "authorized_required": True},
+    ],
+    "canonicalization_boundary": [
+        {"engine": "vuln_research", "kind": "audit_discovered",
+         "authorized_required": False},
+    ],
+    "workflow_state_trust": [
+        {"engine": "business_logic", "kind": "run",
+         "authorized_required": True},
+    ],
+    "workflow_state_skip": [
+        {"engine": "business_logic", "kind": "run",
+         "authorized_required": True},
+    ],
 }
 
 _STEP_LABEL = {
@@ -501,6 +528,7 @@ _STEP_LABEL = {
     ("manual", "reset_token_review"): "Password-reset token review (canary account)",
     ("manual", "response_review"): "Response content review for leaked internals",
     ("manual", "network_exposure_review"): "Network service exposure review",
+    ("manual", "opaque_state_review"): "Opaque client-state integrity review",
 }
 
 

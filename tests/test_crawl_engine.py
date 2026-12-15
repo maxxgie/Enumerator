@@ -63,6 +63,30 @@ def test_canonicalization_and_priority():
         priority_for("https://example.com/a.png", 0)
 
 
+def test_priority_sensitive_paths_and_classifications():
+    # Sensitive-function URLs are queued ahead of generic pages of the
+    # same shape, but never ahead of their legacy band neighbours.
+    assert priority_for("https://example.com/login", 0) < \
+        priority_for("https://example.com/about", 0)
+    assert priority_for("https://example.com/checkout", 0) < \
+        priority_for("https://example.com/about", 0)
+    base = priority_for("https://example.com/step", 0)
+    classified = priority_for("https://example.com/step", 0,
+                              classifications=["payments", "checkout"])
+    assert classified < base
+    # Static assets stay last even when classified / sensitive-shaped.
+    assert priority_for("https://example.com/pay.png", 0,
+                        classifications=["payments"]) >= 90
+    # Depth penalty still applies on top of adjustments.
+    assert priority_for("https://example.com/login", 2) == \
+        priority_for("https://example.com/login", 0) + 10
+    # Legacy bands unchanged for plain URLs.
+    assert priority_for("https://example.com/admin", 0) == 10
+    assert priority_for("https://example.com/x?y=1", 0) == 20
+    assert priority_for("https://example.com/api/items", 0) == 25
+    assert priority_for("https://example.com/about", 0) == 40
+
+
 def test_robots_longest_match_and_allow():
     rules = RobotsRules.from_text(
         "User-agent: *\nDisallow: /admin\nAllow: /admin/public\n")

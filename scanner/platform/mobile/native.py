@@ -27,6 +27,42 @@ _STT_FUNC = 2
 _STB_GLOBAL = 1
 _STB_WEAK = 2
 
+# (library, version regex) fingerprinted from printable strings.
+_VERSION_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("OpenSSL", re.compile(r"OpenSSL\s+(\d+\.\d+\.\d+[a-z]?)")),
+    ("libcurl", re.compile(r"libcurl/(\d+\.\d+\.\d+)")),
+    ("zlib", re.compile(r"zlib version\s+(\d+\.\d+\.\d+)")),
+    ("mbedTLS", re.compile(r"mbed TLS\s+(\d+\.\d+\.\d+)|mbedTLS\s+(\d+\.\d+\.\d+)")),
+    ("FFmpeg", re.compile(r"FFmpeg version\s+([0-9][^\s]*)")),
+    ("libpng", re.compile(r"libpng version\s+(\d+\.\d+\.\d+)")),
+    ("expat", re.compile(r"expat_(\d+\.\d+\.\d+)")),
+    ("FreeType", re.compile(r"FreeType\s+(\d+\.\d+\.\d+)")),
+    ("libsodium", re.compile(r"libsodium/(\d+\.\d+\.\d+)")),
+    ("SQLite", re.compile(r"SQLite\s+(\d+\.\d+\.\d+)")),
+]
+_PRESENCE_MARKERS = {"BoringSSL": re.compile(r"BoringSSL")}
+
+
+def fingerprint_versions(strings: list[str]) -> list[dict]:
+    """Detect embedded third-party library versions from strings."""
+    found: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for text in strings:
+        for library, pattern in _VERSION_PATTERNS:
+            for match in pattern.finditer(text):
+                version = next((g for g in match.groups() if g), "")
+                key = (library, version)
+                if version and key not in seen:
+                    seen.add(key)
+                    found.append(
+                        {"library": library, "version": version, "evidence": match.group(0)[:80]}
+                    )
+        for library, pattern in _PRESENCE_MARKERS.items():
+            if (library, "") not in seen and pattern.search(text):
+                seen.add((library, ""))
+                found.append({"library": library, "version": "", "evidence": library})
+    return found[:20]
+
 
 @dataclass
 class NativeLibInfo:
@@ -40,6 +76,9 @@ class NativeLibInfo:
     jni_exports: list[str] = field(default_factory=list)
     exports_sample: list[str] = field(default_factory=list)
     strings_sample: list[str] = field(default_factory=list)
+    # Embedded third-party library versions fingerprinted from strings:
+    # [{"library": ..., "version": ..., "evidence": ...}]
+    versions: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -52,6 +91,7 @@ class NativeLibInfo:
             "jni_exports": self.jni_exports,
             "exports_sample": self.exports_sample[:50],
             "strings_sample": self.strings_sample[:100],
+            "versions": self.versions,
         }
 
 
@@ -74,6 +114,7 @@ def inspect_native(name: str, data: bytes) -> NativeLibInfo:
         info.strings_sample = [
             m.group(0).decode("ascii", "ignore") for m in list(_PRINTABLE_RE.finditer(data))[:100]
         ]
+        info.versions = fingerprint_versions(info.strings_sample)
         return info
     is64 = data[4] == 2
     en = "<" if data[5] == 1 else ">"
@@ -88,6 +129,7 @@ def inspect_native(name: str, data: bytes) -> NativeLibInfo:
     info.strings_sample = [
         m.group(0).decode("ascii", "ignore") for m in list(_PRINTABLE_RE.finditer(data))[:200]
     ]
+    info.versions = fingerprint_versions(info.strings_sample)
     return info
 
 

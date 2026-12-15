@@ -31,6 +31,11 @@ _LC_VERSION_MIN_IPHONEOS = 0x25
 _LC_BUILD_VERSION = 0x32
 _LC_ENCRYPTION_INFO_64 = 0x2C
 _LC_ENCRYPTION_INFO = 0x21
+_LC_CODE_SIGNATURE = 0x1D
+_CSSUPERBLOB_MAGIC = 0xFADE0CC0
+_CSMAGIC_CODEDIRECTORY = 0xFADE0C02
+_CSMAGIC_EMBEDDED_ENTITLEMENTS = 0xFADE7171
+_CS_RUNTIME = 0x00010000
 _CPU_TYPE_NAMES = {7: "x86", 0x01000007: "x86_64", 12: "arm", 0x0100000C: "arm64"}
 
 
@@ -74,6 +79,9 @@ def inspect_macho(data: bytes) -> dict:
         "stack_executable": False,
         "dylibs": [],
         "rpaths": [],
+        "entitlements": {},
+        "hardened_runtime": False,
+        "code_signature_flags": 0,
     }
     if len(data) < 8:
         return result
@@ -148,9 +156,129 @@ def _inspect_macho_slice(data: bytes, off: int, result: dict) -> None:
                     flags = struct.unpack_from("<I", data, flags_at)[0]
                     if flags & 0x4:  # MH_ALLOW_STACK_EXECUTION
                         result["stack_executable"] = True
+            elif cmd == _LC_CODE_SIGNATURE and pos + 16 <= len(data):
+                dataoff, datasize = struct.unpack_from("<II", data, pos + 8)
+                _parse_code_signature(data, off, dataoff, datasize, result)
         except Exception:
             pass
         pos += cmdsize
+
+
+def _parse_code_signature(
+    data: bytes, slice_off: int, dataoff: int, datasize: int, result: dict
+) -> None:
+    """Parse the embedded code-signature SuperBlob (entitlements, flags)."""
+    base = slice_off + dataoff
+    if dataoff <= 0 or datasize < 12 or base + 12 > len(data):
+        return
+    try:
+        magic, _length, count = struct.unpack_from(">III", data, base)
+    except Exception:
+        return
+    if magic != _CSSUPERBLOB_MAGIC or count > 64:
+        return
+    for i in range(count):
+        entry_at = base + 12 + i * 8
+        if entry_at + 8 > len(data):
+            break
+        blob_type, blob_off = struct.unpack_from(">II", data, entry_at)
+        blob_at = base + blob_off
+        if blob_at + 8 > len(data):
+            continue
+        blob_magic, blob_len = struct.unpack_from(">II", data, blob_at)
+        if blob_len < 8 or blob_at + blob_len > len(data) + 8:
+            continue
+        blob = data[blob_at : blob_at + blob_len]
+        if blob_magic == _CSMAGIC_CODEDIRECTORY and len(blob) >= 16:
+            flags = struct.unpack_from(">I", blob, 12)[0]
+            result["code_signature_flags"] = flags
+            if flags & _CS_RUNTIME:
+                result["hardened_runtime"] = True
+        elif blob_magic == _CSMAGIC_EMBEDDED_ENTITLEMENTS:
+            entitlements = _load_plist(blob[8:])
+            for key, value in entitlements.items():
+                result["entitlements"].setdefault(key, value)
+        elif blob_type == 5:
+            # Entitlements slot without the expected magic: try plist anyway.
+            entitlements = _load_plist(blob[8:])
+            for key, value in entitlements.items():
+                result["entitlements"].setdefault(key, value)
+
+
+def _scan_privacy_manifests(archive: zipfile.ZipFile, names: list[str]) -> dict:
+    """Aggregate every PrivacyInfo.xcprivacy in the bundle/frameworks."""
+    info: dict = {
+        "sources": [],
+        "tracking": None,
+        "tracking_domains": [],
+        "collected_data_types": [],
+        "accessed_api_types": [],
+    }
+    for name in names:
+        if not name.lower().endswith("privacyinfo.xcprivacy"):
+            continue
+        try:
+            parsed = _load_plist(archive.read(name))
+        except Exception:
+            continue
+        if not parsed:
+            continue
+        info["sources"].append(name)
+        if isinstance(parsed.get("NSPrivacyTracking"), bool):
+            info["tracking"] = bool(parsed.get("NSPrivacyTracking"))
+        for domain in parsed.get("NSPrivacyTrackingDomains") or []:
+            if str(domain) not in info["tracking_domains"]:
+                info["tracking_domains"].append(str(domain))
+        for entry in parsed.get("NSPrivacyCollectedDataTypes") or []:
+            if isinstance(entry, dict):
+                info["collected_data_types"].append(
+                    {
+                        "data_type": str(entry.get("NSPrivacyCollectedDataType") or ""),
+                        "linked": bool(entry.get("NSPrivacyDataTypeLinked")),
+                        "tracking": bool(entry.get("NSPrivacyDataTypeTracking")),
+                        "purposes": [
+                            str(p) for p in (entry.get("NSPrivacyCollectedDataTypePurposes") or [])
+                        ],
+                    }
+                )
+        for entry in parsed.get("NSPrivacyAccessedAPITypes") or []:
+            if isinstance(entry, dict):
+                info["accessed_api_types"].append(
+                    {
+                        "api_type": str(entry.get("NSPrivacyAccessedAPIType") or ""),
+                        "reasons": [
+                            str(r) for r in (entry.get("NSPrivacyAccessedAPITypeReasons") or [])
+                        ],
+                    }
+                )
+    return info
+
+
+def _scan_provisioning(archive: zipfile.ZipFile, names: list[str]) -> dict:
+    """Extract entitlements from an embedded.mobileprovision (CMS-wrapped plist)."""
+    result: dict = {}
+    for name in names:
+        if not name.lower().endswith(".mobileprovision"):
+            continue
+        try:
+            raw = archive.read(name)
+        except Exception:
+            continue
+        start = raw.find(b"<?xml")
+        if start < 0:
+            continue
+        end = raw.find(b"</plist>", start)
+        chunk = raw[start : end + len(b"</plist>")] if end >= 0 else raw[start:]
+        parsed = _load_plist(chunk)
+        if parsed:
+            result = {
+                "source": name,
+                "entitlements": parsed.get("Entitlements") or {},
+                "expiration_date": str(parsed.get("ExpirationDate") or ""),
+                "app_id_name": str(parsed.get("AppIDName") or ""),
+            }
+            break
+    return result
 
 
 def inspect_ipa(path: str | Path) -> MobileApp:
@@ -253,6 +381,10 @@ def inspect_ipa(path: str | Path) -> MobileApp:
             except Exception:
                 macho = {}
         app.manifest["macho"] = macho
+        app.manifest["ios_privacy"] = _scan_privacy_manifests(archive, names)
+        app.manifest["ios_provisioning"] = _scan_provisioning(archive, names)
+        app.manifest["ios"]["entitlements"] = macho.get("entitlements") or {}
+        app.manifest["ios"]["hardened_runtime"] = bool(macho.get("hardened_runtime"))
         if macho.get("minos") and not app.min_sdk:
             app.min_sdk = macho["minos"]
         app.target_sdk = str(macho.get("sdk") or "")

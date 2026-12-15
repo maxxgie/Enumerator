@@ -74,17 +74,39 @@ def scan_network_security(
             continue
         info.sources.append(name)
         current_domains = []
+        element_stack: list[str] = []
+        domains_before = len(info.cleartext_domains)
         for kind, el, attrs in events:
+            if kind == "text":
+                value = str(el).strip()
+                if not value:
+                    continue
+                if element_stack and element_stack[-1] == "domain":
+                    host = value.lower()
+                    current_domains.append(host)
+                    permitted = cleartext_stack[-1] if cleartext_stack else None
+                    # Explicit false scopes the domain out of cleartext;
+                    # absent attribute keeps the conservative default.
+                    if permitted is not False and host not in info.cleartext_domains:
+                        info.cleartext_domains.append(host)
+                elif element_stack and element_stack[-1] == "pin" and current_pin is not None:
+                    current_pin["pins"].append(value)
+                continue
             if kind != "start":
-                if kind == "end" and el == "pin-set":
-                    if current_pin is not None:
+                if kind == "end":
+                    if el == "pin-set" and current_pin is not None:
                         info.pin_sets.append(current_pin)
                         current_pin = None
-                if kind == "end" and el in ("base-config", "domain-config"):
-                    if cleartext_stack:
-                        cleartext_stack.pop()
-                    current_domains = []
+                    if el in ("base-config", "domain-config"):
+                        if cleartext_stack:
+                            cleartext_stack.pop()
+                        current_domains = []
+                    for idx in range(len(element_stack) - 1, -1, -1):
+                        if element_stack[idx] == el:
+                            del element_stack[idx:]
+                            break
                 continue
+            element_stack.append(el)
             if el in ("base-config", "domain-config"):
                 permitted = _to_bool(attrs.get("cleartextTrafficPermitted"))
                 cleartext_stack.append(permitted)
@@ -92,8 +114,8 @@ def scan_network_security(
                     info.cleartext_permitted_global = permitted
                 current_domains = []
             elif el == "domain":
-                # text content is not carried by events; marker only
-                current_domains.append("__domain__")
+                # Domain name arrives as the following text event.
+                pass
             elif el == "includeSubdomains":
                 pass
             elif el == "pin-set":
@@ -103,7 +125,10 @@ def scan_network_security(
                     "pins": [],
                 }
             elif el == "pin" and current_pin is not None:
-                current_pin["pins"].append(attrs)
+                # Pin value normally arrives as text; keep any attr value.
+                inline = str(attrs.get("value") or "").strip()
+                if inline:
+                    current_pin["pins"].append(inline)
             elif el == "certificates":
                 src = str(attrs.get("src") or "").lower()
                 if src == "user":
@@ -112,17 +137,18 @@ def scan_network_security(
                     pass
                 else:
                     info.custom_trust_anchors = True
-        # domain names appear as separate plain strings inside the XML;
-        # recover them with a light decode pass over the raw entry.
-        try:
-            text = raw.decode("utf-8", errors="ignore")
-        except Exception:
-            text = ""
-        if "<domain" in text:
-            import re
+        # Fallback for documents whose text events are unavailable:
+        # recover domain names with a light decode pass over the raw entry.
+        if len(info.cleartext_domains) == domains_before:
+            try:
+                text = raw.decode("utf-8", errors="ignore")
+            except Exception:
+                text = ""
+            if "<domain" in text:
+                import re
 
-            for m in re.finditer(r"<domain[^>]*>([^<]+)</domain>", text):
-                host = m.group(1).strip().lower()
-                if host and host not in info.cleartext_domains:
-                    info.cleartext_domains.append(host)
+                for m in re.finditer(r"<domain[^>]*>([^<]+)</domain>", text):
+                    host = m.group(1).strip().lower()
+                    if host and host not in info.cleartext_domains:
+                        info.cleartext_domains.append(host)
     return info

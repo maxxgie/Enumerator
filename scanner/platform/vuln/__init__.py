@@ -12,6 +12,7 @@ from .calibration import *  # noqa: F403
 from .cloud_audit import *  # noqa: F403
 from .cloud_storage import *  # noqa: F403
 from .csrf import *  # noqa: F403
+from .deep_assessment import *  # noqa: F403
 from .diff_report import *  # noqa: F403
 from .evidence import *  # noqa: F403
 from .hypotheses import *  # noqa: F403

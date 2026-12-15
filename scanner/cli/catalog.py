@@ -44,7 +44,7 @@ PRESETS: list[Preset] = [
     Preset("full", "Every workflow module in dependency order.",
            ["recon", "crawl", "api", "access", "http", "js", "network", "email",
             "web", "intelligence", "takeover", "security", "parameters",
-            "research", "role_matrix", "execute_plans", "browser", "api_drift",
+             "research", "deep_assessment", "role_matrix", "execute_plans", "browser", "api_drift",
             "passive", "cloud", "auth", "active_confirm", "validate",
             "monitoring", "revalidate", "distributed", "archival",
             "diff_report", "sla", "report"]),

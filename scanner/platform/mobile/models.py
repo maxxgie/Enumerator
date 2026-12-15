@@ -20,6 +20,9 @@ class Component:
     enabled: bool = True
     grant_uri_permissions: bool = False
     authorities: str = ""
+    read_permission: str = ""
+    write_permission: str = ""
+    path_permissions: str = ""
     intent_filters: list[IntentFilter] = field(default_factory=list)
     attributes: dict = field(default_factory=dict)
 
@@ -49,6 +52,8 @@ class CertificateInfo:
     not_after: str = ""
     scheme: str = ""
     signature_algorithm: str = ""
+    key_algorithm: str = ""
+    key_size: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -105,6 +110,7 @@ class MobileApp:
     extract_native_libs: bool | None = None
     request_legacy_storage: bool = False
     test_only: bool = False
+    has_code: bool | None = None
     sha256: str = ""
     size_bytes: int = 0
     source_path: str = ""
@@ -137,6 +143,11 @@ class MobileApp:
     risk_band: str = ""
     framework: str = ""
     source_files: list[str] = field(default_factory=list)
+    dex_api_usage: dict = field(default_factory=dict)
+    service_configs: list[dict] = field(default_factory=list)
+    hybrid_config: dict = field(default_factory=dict)
+    packer_info: dict = field(default_factory=dict)
+    signing_health: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         data = asdict(self)

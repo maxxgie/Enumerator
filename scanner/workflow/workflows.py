@@ -811,6 +811,33 @@ async def adaptive_reasoning(ctx: WorkflowContext) -> dict:
             "recorded": bool(ctx.cfg_dict.get("adaptive_record"))}
 
 
+async def deep_assessment(ctx: WorkflowContext) -> dict:
+    """Trust-boundary and application-flow reasoning over stored profiles.
+
+    Classifies every understood parameter by where it crosses a trust
+    boundary (client-unverified channels, opaque client state,
+    canonicalisation hazards, client-settable workflow state), infers
+    candidate multi-step flows from shared identifiers, and persists
+    the resulting hypotheses plus boundary decisions for the planner.
+    Offline only: sends no requests; validation stays with the existing
+    engines behind their authorization gates.
+    """
+    from ..platform.vuln import DeepAssessmentEngine
+    engine = DeepAssessmentEngine.for_program(ctx.db, ctx.program_id,
+                                               ctx.cfg_dict)
+    out = engine.run(record=True,
+                     limit=int(ctx.cfg_dict.get("deep_limit") or 2000))
+    return {"profiles": out.get("profiles", 0),
+            "boundaries": out.get("boundaries", 0),
+            "by_sink": out.get("by_sink", {}),
+            "hypotheses": out.get("hypotheses", 0),
+            "flow_hypotheses": out.get("flow_hypotheses", 0),
+            "flows": out.get("flows", 0),
+            "decisions_recorded": out.get("decisions_recorded", 0),
+            "annotated_profiles": out.get("annotated_profiles", 0),
+            "top_boundaries": out.get("top_boundaries", [])}
+
+
 async def role_matrix(ctx: WorkflowContext) -> dict:
     """Authenticated role-matrix differential tests.
 
@@ -1103,6 +1130,11 @@ MODULES = [
                "transition hypotheses, close stale recommendations and "
                "rank next actions from correlated evidence and history.",
                ["research"], adaptive_reasoning),
+    ModuleSpec("deep_assessment", "Trust-boundary and application-flow "
+               "reasoning: client-unverified control values, opaque "
+               "client state, canonicalisation hazards and inferred "
+               "workflow-skip candidates.",
+               ["research"], deep_assessment),
     ModuleSpec("role_matrix", "Run authenticated role-matrix differential "
                "tests across saved identities.",
                ["research"], role_matrix),

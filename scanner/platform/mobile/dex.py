@@ -44,6 +44,9 @@ class DexInfo:
     method_count: int = 0
     native_methods: list[str] = field(default_factory=list)
     type_count: int = 0
+    # Security-relevant Android/Java API usage classified from
+    # method_ids: category -> {"count": int, "examples": [refs]}.
+    api_usage: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -55,10 +58,98 @@ class DexInfo:
             "native_methods": self.native_methods[:200],
             "type_count": self.type_count,
             "string_count": len(self.strings),
+            "api_usage": self.api_usage,
         }
 
 
 _ACC_NATIVE = 0x0100
+
+_CRYPTO_CLASSES = {
+    "Ljavax/crypto/Cipher;",
+    "Ljavax/crypto/KeyGenerator;",
+    "Ljavax/crypto/Mac;",
+    "Ljavax/crypto/SecretKeyFactory;",
+    "Ljava/security/MessageDigest;",
+    "Ljava/security/SecureRandom;",
+}
+_DYNAMIC_LOAD_CLASSES = {
+    "Ldalvik/system/DexClassLoader;",
+    "Ldalvik/system/PathClassLoader;",
+    "Ldalvik/system/InMemoryDexClassLoader;",
+    "Ldalvik/system/BaseDexClassLoader;",
+}
+_WEBVIEW_METHODS = {
+    "setJavaScriptEnabled",
+    "addJavascriptInterface",
+    "setAllowUniversalAccessFromFileURLs",
+    "setAllowFileAccessFromFileURLs",
+    "setAllowContentAccess",
+    "setWebContentsDebuggingEnabled",
+}
+_IDENTITY_METHODS = {
+    "getDeviceId",
+    "getImei",
+    "getMeid",
+    "getSubscriberId",
+    "getLine1Number",
+    "getSimSerialNumber",
+}
+_REFLECTION_METHODS = {
+    "forName",
+    "getDeclaredMethod",
+    "getMethod",
+    "getDeclaredField",
+    "getField",
+    "newInstance",
+    "getDeclaredConstructor",
+    "getConstructor",
+}
+
+
+def classify_api(class_desc: str, method_name: str) -> list[str]:
+    """Classify one method_ref into security-relevant API categories."""
+    cats: list[str] = []
+    name = method_name or ""
+    if class_desc in _CRYPTO_CLASSES or class_desc.startswith("Ljavax/crypto/"):
+        cats.append("crypto")
+    if "CertificatePinner" in class_desc:
+        cats.append("pinning")
+    if (
+        "TrustManager" in class_desc
+        or "HostnameVerifier" in class_desc
+        or (class_desc.startswith("Ljavax/net/ssl/") and name in ("checkServerTrusted", "verify"))
+    ):
+        cats.append("tls_bypass")
+    if class_desc.startswith("Landroid/webkit/") or name in _WEBVIEW_METHODS:
+        cats.append("webview")
+    if class_desc in _DYNAMIC_LOAD_CLASSES:
+        cats.append("dynamic_loading")
+    if (class_desc == "Ljava/lang/Runtime;" and name == "exec") or (
+        class_desc == "Ljava/lang/ProcessBuilder;"
+    ):
+        cats.append("dynamic_loading")
+    if (class_desc == "Ljava/lang/System;" and name in ("load", "loadLibrary")) or (
+        class_desc == "Ljava/lang/Runtime;" and name in ("load", "loadLibrary")
+    ):
+        cats.append("dynamic_loading")
+    if class_desc.startswith("Ljava/lang/reflect/") or (
+        class_desc == "Ljava/lang/Class;" and name in _REFLECTION_METHODS
+    ):
+        cats.append("reflection")
+    if (class_desc == "Landroid/telephony/TelephonyManager;" and name in _IDENTITY_METHODS) or (
+        class_desc == "Landroid/provider/Settings$Secure;"
+    ):
+        cats.append("device_identity")
+    if class_desc.startswith(
+        (
+            "Lcom/google/android/gms/safetynet/",
+            "Lcom/google/android/play/core/integrity/",
+        )
+    ):
+        cats.append("integrity_check")
+    if class_desc == "Landroid/content/ClipboardManager;":
+        cats.append("clipboard")
+    return cats
 
 
 def _decode_mutf8(raw: bytes) -> str:
@@ -120,15 +211,38 @@ def _parse(data: bytes, max_strings: int) -> DexInfo | None:
     def tget(idx: int) -> str:
         return types[idx] if 0 <= idx < len(types) else ""
 
-    # method names by index for native-method attribution
+    # method names by index for native-method attribution; also classify
+    # security-relevant API usage from every method_ref.
     method_names: dict[int, str] = {}
+
+    def record_api(category: str, ref: str) -> None:
+        slot = info.api_usage.setdefault(category, {"count": 0, "examples": []})
+        slot["count"] += 1
+        if len(slot["examples"]) < 20 and ref not in slot["examples"]:
+            slot["examples"].append(ref)
+
     for i in range(min(method_count, 400000)):
         at = method_off + i * 8
         if at + 8 > len(data):
             break
         class_idx = _u16(data, at)
         name_idx = _u32(data, at + 4)
-        method_names[i] = f"{tget(class_idx)}->{sget(name_idx)}"
+        class_desc = tget(class_idx)
+        method_name = sget(name_idx)
+        ref = f"{class_desc}->{method_name}"
+        method_names[i] = ref
+        for category in classify_api(class_desc, method_name):
+            record_api(category, ref)
+
+    # Field refs: FLAG_SECURE usage marks screenshot-protected windows.
+    field_count = _u32(data, 0x50)
+    field_off = _u32(data, 0x54)
+    for i in range(min(field_count, 400000)):
+        at = field_off + i * 8
+        if at + 8 > len(data):
+            break
+        if sget(_u32(data, at + 4)) == "FLAG_SECURE":
+            record_api("flag_secure", f"{tget(_u16(data, at))}->FLAG_SECURE")
 
     for i in range(min(class_count, 100000)):
         at = class_off + i * 32

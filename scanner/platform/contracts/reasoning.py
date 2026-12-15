@@ -106,6 +106,27 @@ class AssessmentReasoner:
         except Exception as exc:  # reasoning must not crash assessment
             adaptive = {"error": str(exc)}
 
+        deep_assessment: dict = {}
+        try:
+            from ..vuln.deep_assessment import DeepAssessmentEngine
+
+            deep_out = DeepAssessmentEngine(self.db, program_id).run(
+                record=record, limit=2000)
+            deep_assessment = {
+                "profiles": deep_out.get("profiles", 0),
+                "boundaries": deep_out.get("boundaries", 0),
+                "by_sink": deep_out.get("by_sink", {}),
+                "hypotheses": deep_out.get("hypotheses", 0),
+                "flow_hypotheses": deep_out.get("flow_hypotheses", 0),
+                "flows": deep_out.get("flows", 0),
+                "decisions_recorded": deep_out.get("decisions_recorded", 0),
+                "annotated_profiles": deep_out.get("annotated_profiles", 0),
+                "top_boundaries": (deep_out.get("top_boundaries")
+                                   or [])[:5],
+            }
+        except Exception as exc:  # reasoning must not crash assessment
+            deep_assessment = {"error": str(exc)}
+
         result = {
             "program_id": program_id,
             "known": known,
@@ -128,6 +149,7 @@ class AssessmentReasoner:
                 for h in open_hypotheses],
             "recommendations": self.intelligence.recommendations(program_id),
             "adaptive": adaptive,
+            "deep_assessment": deep_assessment,
         }
         if record:
             try:

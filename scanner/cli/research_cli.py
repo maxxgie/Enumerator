@@ -691,6 +691,50 @@ def research_adaptive_decisions(program_id: int, kind: str | None,
         database.close()
 
 
+@research.command("deep-assessment")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", type=int, default=2000,
+              help="endpoint profiles to analyse")
+@click.option("--record", is_flag=True,
+              help="persist boundary/flow hypotheses, profile "
+                   "annotations and boundary decisions")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_deep_assessment(program_id: int, limit: int, record: bool,
+                             db: str, as_json: bool) -> None:
+    """Trust-boundary and application-flow reasoning over stored profiles."""
+    from ..platform.vuln import DeepAssessmentEngine
+
+    database = _database(db)
+    try:
+        out = DeepAssessmentEngine.for_program(
+            database, program_id).run(record=record, limit=limit)
+        by_sink = out.get("by_sink") or {}
+        narrative = [
+            (f"Profiles: {out.get('profiles', 0)}  "
+             f"Boundaries: {out.get('boundaries', 0)}  "
+             f"Hypotheses: {out.get('hypotheses', 0)}  "
+             f"Flow hypotheses: {out.get('flow_hypotheses', 0)} "
+             f"({out.get('flows', 0)} inferred flows)"),
+            "Sinks: " + (", ".join(f"{k}={v}" for k, v in
+                                   sorted(by_sink.items(),
+                                          key=lambda kv: -kv[1]))
+                         or "none"),
+        ]
+        for item in out.get("top_boundaries") or []:
+            narrative.append(
+                f"  [{item['max_risk_points']}] {item['url']} "
+                f"({', '.join(sorted(item.get('by_sink') or {}))})")
+        narrative.append(
+            f"Decisions recorded: {out.get('decisions_recorded', 0)}  "
+            f"Profiles annotated: {out.get('annotated_profiles', 0)}")
+        if not record:
+            narrative.append("Dry run: pass --record to persist.")
+        _emit(out, as_json, narrative)
+    finally:
+        database.close()
+
+
 @research.command("ai-explain")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--finding", "finding_id", type=int, required=True)

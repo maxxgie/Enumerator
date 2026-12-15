@@ -375,6 +375,13 @@ python -m scanner.main research deep-assessment --program 1 --record
 
 `research deep-assessment` runs offline trust-boundary/flow reasoning over stored endpoint profiles (dry-run unless `--record`): persists boundary hypotheses, `boundary_analysis` decisions and profile trust annotations, and enqueues classification-aware crawl re-queues. See `docs/deep_assessment.md`. API: `GET /api/intelligence/deep-assessment`, `POST /intelligence/deep-assessment`.
 
+```powershell
+python -m scanner.main research source-assessment --program 1 --path C:\src\app
+python -m scanner.main research source-assessment --program 1 --path C:\src\app --record
+```
+
+`research source-assessment` statically analyses a local source tree (dry-run unless `--record`): Python AST taint tracking, multi-language sink heuristics and an optional Semgrep pass (`--semgrep-config`, or `.semgrep.yml` in the tree) find user-input flows to dangerous sinks; correlated sinks persist as planner hypotheses plus `source_analysis` decisions. See `docs/source_assessment.md`. API: `GET|POST /api/intelligence/source-assessment`, `GET|POST /intelligence/source-assessment` (`path` is a server-local directory).
+
 ---
 
 ## 12g. Browser automation

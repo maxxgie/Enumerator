@@ -35,6 +35,10 @@ jobs:
           pip install mypy
           python -m mypy \
             scanner/platform/vuln/deep_assessment.py \
+            scanner/platform/source_assessment/__init__.py \
+            scanner/platform/source_assessment/engine.py \
+            scanner/platform/source_assessment/analyzers.py \
+            scanner/platform/source_assessment/rules.py \
             scanner/platform/vuln/planner_execution.py \
             scanner/platform/vuln/hypotheses.py \
             scanner/platform/vuln/business_logic.py \

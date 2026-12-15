@@ -40,7 +40,8 @@ class AssessmentReasoner:
         self.intelligence = IntelligenceCorrelator(db, self.bus)
 
     def assess(self, program_id: int, record: bool = True,
-               correlate: bool = True) -> dict:
+               correlate: bool = True,
+               source_path: str | None = None) -> dict:
         """Assess current understanding and recommend next steps."""
         if correlate:
             try:
@@ -127,6 +128,34 @@ class AssessmentReasoner:
         except Exception as exc:  # reasoning must not crash assessment
             deep_assessment = {"error": str(exc)}
 
+        source_assessment: dict = {}
+        try:
+            from ..source_assessment import SourceAssessmentEngine
+
+            src_engine = SourceAssessmentEngine(self.db, program_id)
+            if source_path:
+                src_out = src_engine.analyse(source_path, record=record)
+                source_assessment = {
+                    "files_scanned": src_out.get("files_scanned", 0),
+                    "routes_found": src_out.get("routes_found", 0),
+                    "sinks_found": src_out.get("sinks_found", 0),
+                    "sinks_tainted": src_out.get("sinks_tainted", 0),
+                    "correlated_sinks": src_out.get("correlated_sinks", 0),
+                    "by_category": src_out.get("by_category", {}),
+                    "hypotheses_recorded": src_out.get(
+                        "hypotheses_recorded", 0),
+                    "decisions_recorded": src_out.get(
+                        "decisions_recorded", 0),
+                    "top_sinks": (src_out.get("top_sinks") or [])[:5],
+                }
+            else:
+                source_assessment = {
+                    "skipped": True,
+                    "reason": "no source_path supplied"}
+            source_assessment["stored"] = src_engine.summary()["counts"]
+        except Exception as exc:  # reasoning must not crash assessment
+            source_assessment = {"error": str(exc)}
+
         result = {
             "program_id": program_id,
             "known": known,
@@ -150,6 +179,7 @@ class AssessmentReasoner:
             "recommendations": self.intelligence.recommendations(program_id),
             "adaptive": adaptive,
             "deep_assessment": deep_assessment,
+            "source_assessment": source_assessment,
         }
         if record:
             try:

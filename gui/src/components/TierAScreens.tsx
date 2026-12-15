@@ -142,6 +142,7 @@ const INTEL_TABS: Array<{ id: string; label: string; path: string; keys: string[
   { id: 'ask', label: 'Ask', path: '/intelligence/ask', keys: [] },
   { id: 'hypotheses', label: 'Hypotheses', path: '/intelligence/hypotheses', keys: ['hypotheses'] },
   { id: 'deep', label: 'Deep Assessment', path: '/intelligence/deep-assessment', keys: ['boundary_rows', 'hypotheses_detail', 'flows_detail', 'top_boundaries'] },
+  { id: 'source', label: 'Source Assessment', path: '/intelligence/source-assessment', keys: ['source_sinks', 'hypotheses_detail', 'top_sinks'] },
   { id: 'priorities', label: 'Priorities', path: '/intelligence/priorities', keys: ['priorities'] },
   { id: 'entities', label: 'Entities', path: '/intelligence/entities', keys: ['entities'] },
   { id: 'correlations', label: 'Correlations', path: '/intelligence/correlations', keys: ['groups', 'correlations'] },
@@ -159,7 +160,7 @@ const INTEL_TABS: Array<{ id: string; label: string; path: string; keys: string[
 
 const INTEL_GROUPS: Array<{ label: string; ids: string[] }> = [
   { label: 'Overview', ids: ['summary', 'understand', 'ask'] },
-  { label: 'Analysis', ids: ['hypotheses', 'deep', 'priorities', 'entities', 'correlations', 'reasoning'] },
+  { label: 'Analysis', ids: ['hypotheses', 'deep', 'source', 'priorities', 'entities', 'correlations', 'reasoning'] },
   { label: 'Records', ids: ['notes', 'pipelines', 'events', 'snapshots', 'scores', 'records', 'evidence'] },
   { label: 'Output', ids: ['graph', 'report'] },
 ]
@@ -188,6 +189,7 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
   const [pipeName, setPipeName] = useState('')
   const [pipeStages, setPipeStages] = useState('')
   const [pipeId, setPipeId] = useState('')
+  const [sourcePath, setSourcePath] = useState('')
 
   const cfg = INTEL_TABS.find((t) => t.id === tab) || INTEL_TABS[0]
 
@@ -269,6 +271,19 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
           <div className="rowfoot" style={{ marginTop: 10 }}>
             <button className="primary" disabled={busy || pid == null}
               onClick={() => act('Run Deep Assessment', () => platformCall('POST', '/intelligence/deep-assessment', { query: { program_id: pid } }))}>Run Deep Assessment</button>
+          </div>
+        </Panel>
+      )}
+
+      {tab === 'source' && (
+        <Panel title="Source-code-assisted assessment">
+          <p>Static analysis of a server-local source tree: user-input taint flow to SQL/command/file/redirect/XSS/SSRF sinks (Python AST + multi-language heuristics, optional Semgrep). Correlated sinks persist as planner hypotheses; validation stays with the authorized executor engines. Stored sinks from previous runs are shown below even with no path set.</p>
+          <div className="formgrid">
+            <label>Source path (server-local)<input value={sourcePath} onChange={(e) => setSourcePath(e.target.value)} placeholder="C:\\path\\to\\app-src" /></label>
+          </div>
+          <div className="rowfoot" style={{ marginTop: 10 }}>
+            <button className="primary" disabled={busy || pid == null || !sourcePath.trim()}
+              onClick={() => act('Run Source Assessment', () => platformCall('POST', '/intelligence/source-assessment', { query: { program_id: pid, path: sourcePath.trim() } }))}>Run Source Assessment</button>
           </div>
         </Panel>
       )}

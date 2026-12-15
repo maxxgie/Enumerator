@@ -38,6 +38,7 @@ PAGES: dict[str, tuple[str, str]] = {
     "validate": ("Validations", "scan:read"),
     "parameters": ("Parameters", "scan:read"),
     "deep_assessment": ("Deep Assessment", "scan:read"),
+    "source_assessment": ("Source Assessment", "scan:read"),
     "findings": ("Findings", "scan:read"),
     "evidence": ("Evidence", "scan:read"),
     "reports": ("Reports", "report:read"),
@@ -140,6 +141,11 @@ def _overview(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
         stats["deep_hypotheses"] = len([
             h for h in db.list_hypotheses(program_id, limit=100000)
             if h.get("category") in DEEP_CATEGORIES])
+        source_sinks = db.list_source_sinks(program_id, limit=100000) \
+            if hasattr(db, "list_source_sinks") else []
+        stats["source_sinks"] = len(source_sinks)
+        stats["source_sinks_tainted"] = sum(
+            1 for s in source_sinks if s.get("tainted"))
     except Exception:
         stats.setdefault("trust_boundaries", 0)
     return [stats]
@@ -221,6 +227,23 @@ def _deep_assessment(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return rows
 
 
+def _source_assessment(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    rows: list[dict] = []
+    if hasattr(db, "list_source_sinks"):
+        for s in db.list_source_sinks(program_id, limit=500):
+            rows.append({
+                "url": s.get("url"), "category": s.get("category"),
+                "sink_kind": s.get("sink_kind"), "file": s.get("file"),
+                "line": s.get("line"), "rule": s.get("rule"),
+                "tainted": s.get("tainted"), "source": s.get("source"),
+                "language": s.get("language"),
+                "confidence": s.get("confidence"),
+                "priority": s.get("priority"),
+                "analyzer": s.get("analyzer"),
+            })
+    return rows
+
+
 def _findings(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_findings(limit=100000, program_id=program_id)
 
@@ -267,6 +290,7 @@ _BUILDERS: dict[str, Callable[..., list[dict]]] = {
     "validate": _validate,
     "parameters": _parameters,
     "deep_assessment": _deep_assessment,
+    "source_assessment": _source_assessment,
     "findings": _findings,
     "evidence": _evidence,
     "reports": _reports,

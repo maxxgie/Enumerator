@@ -190,6 +190,15 @@ Notes:
   multi-step flows (explicitly inference-only, with verification
   requirements), annotates profiles, and enqueues classification-aware crawl
   re-queues. See `docs/deep_assessment.md`.
+- **Source assessment:** offline static analysis of a local source tree
+  (`research source-assessment`, workflow module `source_assessment`):
+  Python AST taint tracking plus multi-language line analysis and an
+  optional Semgrep pass find user-input flows to SQL/command/file/
+  redirect/XSS/SSRF/deserialisation sinks and hard-coded credentials;
+  code routes are correlated to observed endpoint profiles and sinks
+  persist as planner hypotheses + `source_analysis` decisions.
+  Validation stays with the executor engines. See
+  `docs/source_assessment.md`.
 - **Attack paths:** graph building from findings/assets (`attack_paths` platform package:
   list/graph/build, depth-limited traversal, exporters for graph/report formats).
 

@@ -2316,6 +2316,7 @@ export const modules: Module[] = [
       { id: 'ask', label: 'Ask', columns: [] },
       { id: 'hypotheses', label: 'Hypotheses', columns: [] },
       { id: 'deep', label: 'Deep Assessment', columns: [] },
+      { id: 'source', label: 'Source Assessment', columns: [] },
       { id: 'priorities', label: 'Priorities', columns: [] },
       { id: 'entities', label: 'Entities', columns: [] },
       { id: 'correlations', label: 'Correlations', columns: [] },

@@ -204,6 +204,14 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             "workflow-skip candidates. Offline; sends no requests.",
             {"kind": "workflow", "modules": ["deep_assessment"],
              "label": "Run Deep Assessment"}),
+    _module("source-assessment", "Source Assessment", "Security",
+            "Static source-code analysis: user-input taint flow to "
+            "SQL/command/file/redirect/XSS/SSRF sinks, correlated to "
+            "observed endpoints as planner hypotheses. Offline; set "
+            "source_path in the run config or use the Intelligence "
+            "Source Assessment tab with a server-local path.",
+            {"kind": "workflow", "modules": ["source_assessment"],
+             "label": "Run Source Assessment"}),
     _module("takeover-verify", "Takeover Verify", "Security",
             "Probes dangling CNAMEs for claimable services (opt-in: ENUMERATOR_ENABLE_TAKEOVER_VERIFY=1).",
             {"kind": "workflow", "modules": ["security"], "checks": ["takeover-verify"],
@@ -1317,6 +1325,52 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                      ["steps", "Steps"], ["verification", "Verification"],
                      ["sequence_binding", "Sequence Binding"]],
                     flows),
+        ]
+        return out
+
+    if module_id == "source-assessment":
+        sinks: list[dict] = []
+        src_hypotheses: list[dict] = []
+        if pid:
+            try:
+                sinks = _filter(
+                    db.list_source_sinks(int(pid), limit=500)
+                    if hasattr(db, "list_source_sinks") else [], s)
+            except Exception:
+                sinks = []
+            try:
+                from ..platform.source_assessment import SOURCE_CATEGORIES
+
+                def _has_source_signal(hyp: dict) -> bool:
+                    return any(
+                        isinstance(sig, dict) and "sink_kind" in sig
+                        for sig in (hyp.get("signals") or []))
+
+                src_hypotheses = _filter([
+                    h for h in db.list_hypotheses(int(pid), limit=500)
+                    if h.get("category") in SOURCE_CATEGORIES
+                    and _has_source_signal(h)], s)
+            except Exception:
+                src_hypotheses = []
+        out["cards"] = [
+            {"label": "Source Sinks", "value": len(sinks)},
+            {"label": "Tainted", "value": sum(
+                1 for row in sinks if row.get("tainted"))},
+            {"label": "Correlated", "value": sum(
+                1 for row in sinks if row.get("profile_id") is not None)},
+            {"label": "Source Hypotheses", "value": len(src_hypotheses)},
+        ]
+        out["subtabs"] = [
+            _subtab("sinks", "Source Sinks",
+                    [["url", "URL"], ["category", "Category"],
+                     ["sink_kind", "Sink"], ["file", "File"],
+                     ["line", "Line"], ["tainted", "Tainted"],
+                     ["confidence", "Confidence"], ["analyzer", "Analyzer"]],
+                    sinks),
+            _subtab("hypotheses", "Source Hypotheses",
+                    [["category", "Category"], ["statement", "Statement"],
+                     ["priority", "Priority"], ["url", "URL"]],
+                    src_hypotheses),
         ]
         return out
 

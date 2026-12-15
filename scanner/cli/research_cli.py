@@ -767,6 +767,79 @@ def research_deep_assessment(program_id: int, limit: int, record: bool,
         database.close()
 
 
+@research.command("source-assessment")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--path", "source_path", required=True,
+              type=click.Path(file_okay=False, exists=True),
+              help="local source tree to analyse statically")
+@click.option("--record", is_flag=True,
+              help="persist correlated sink hypotheses and per-sink "
+                   "decisions for the planner")
+@click.option("--semgrep-config", default=None,
+              help="Semgrep config path/rule file for the optional "
+                   "Semgrep pass (default: .semgrep.yml in --path)")
+@click.option("--max-files", type=int, default=5000,
+              help="maximum source files to ingest")
+@click.option("--db", default="scanner.db")
+@click.option("--json", "as_json", is_flag=True)
+def research_source_assessment(program_id: int, source_path: str,
+                               record: bool, semgrep_config: str | None,
+                               max_files: int, db: str,
+                               as_json: bool) -> None:
+    """Static source analysis: taint flows to sinks, correlated to profiles."""
+    from ..platform.source_assessment import SourceAssessmentEngine
+
+    database = _database(db)
+    try:
+        cfg: dict = {"source_max_files": max_files}
+        if semgrep_config:
+            cfg["semgrep_config"] = semgrep_config
+        engine = SourceAssessmentEngine.for_program(database, program_id,
+                                                    cfg)
+        try:
+            out = engine.analyse(source_path, record=record)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        out["stored"] = engine.summary()["counts"]
+        by_kind = out.get("by_sink_kind") or {}
+        narrative = [
+            (f"Files: {out.get('files_scanned', 0)} "
+             f"({', '.join(f'{k}={v}' for k, v in
+                            sorted((out.get('files_by_language') or {}).items())) or 'none'})  "
+             f"Routes: {out.get('routes_found', 0)}  "
+             f"Sinks: {out.get('sinks_found', 0)} "
+             f"(tainted {out.get('sinks_tainted', 0)}, "
+             f"correlated {out.get('correlated_sinks', 0)})"),
+            "Sinks by kind: " + (", ".join(
+                f"{k}={v}" for k, v in sorted(by_kind.items(),
+                                              key=lambda kv: -kv[1]))
+                                or "none"),
+            f"Semgrep: ran={bool((out.get('semgrep') or {}).get('ran'))} "
+            f"findings={(out.get('semgrep') or {}).get('findings', 0)}"
+            + (f" ({(out.get('semgrep') or {}).get('reason')})"
+               if (out.get("semgrep") or {}).get("reason") else ""),
+        ]
+        for item in out.get("top_sinks") or []:
+            narrative.append(
+                f"  [{item.get('confidence')}] {item.get('file')}:"
+                f"{item.get('line')} {item.get('sink_kind')} "
+                f"({item.get('rule')})"
+                + (f" <- {item.get('source')}"
+                   if item.get("tainted") else "")
+                + (f" route={item.get('route')}" if item.get("route")
+                   else ""))
+        narrative.append(
+            f"Hypotheses recorded: {out.get('hypotheses_recorded', 0)}  "
+            f"Decisions recorded: {out.get('decisions_recorded', 0)} "
+            f"(existing {out.get('decisions_existing', 0)})  "
+            f"Stored sinks: {out['stored'].get('stored_sinks', 0)}")
+        if not record:
+            narrative.append("Dry run: pass --record to persist.")
+        _emit(out, as_json, narrative)
+    finally:
+        database.close()
+
+
 @research.command("ai-explain")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--finding", "finding_id", type=int, required=True)

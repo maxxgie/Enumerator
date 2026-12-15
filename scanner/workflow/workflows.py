@@ -842,6 +842,42 @@ async def deep_assessment(ctx: WorkflowContext) -> dict:
             "top_boundaries": out.get("top_boundaries", [])}
 
 
+async def source_assessment(ctx: WorkflowContext) -> dict:
+    """Static source-code analysis correlated to stored profiles.
+
+    Ingests the local tree named by ``source_path`` in the run config,
+    finds user-input-to-sink flows (SQL, command, file, redirect, XSS,
+    SSRF, deserialisation), correlates code routes with observed
+    endpoint profiles, and persists correlated sinks as planner
+    hypotheses plus a decision-ledger entry per sink. Skipped (not
+    failed) when no ``source_path`` is configured, so the ``full``
+    preset is safe on black-box-only runs. Offline; sends no requests.
+    """
+    path = ctx.cfg_dict.get("source_path")
+    if not path:
+        return {"skipped": True,
+                "reason": "source_path not set in config"}
+    from ..platform.source_assessment import SourceAssessmentEngine
+    engine = SourceAssessmentEngine.for_program(ctx.db, ctx.program_id,
+                                                ctx.cfg_dict)
+    try:
+        out = engine.analyse(path, record=True)
+    except ValueError as exc:
+        return {"skipped": True, "reason": str(exc)}
+    return {"files_scanned": out.get("files_scanned", 0),
+            "files_by_language": out.get("files_by_language", {}),
+            "routes_found": out.get("routes_found", 0),
+            "sinks_found": out.get("sinks_found", 0),
+            "sinks_tainted": out.get("sinks_tainted", 0),
+            "correlated_sinks": out.get("correlated_sinks", 0),
+            "by_category": out.get("by_category", {}),
+            "by_sink_kind": out.get("by_sink_kind", {}),
+            "hypotheses_recorded": out.get("hypotheses_recorded", 0),
+            "decisions_recorded": out.get("decisions_recorded", 0),
+            "semgrep_ran": (out.get("semgrep") or {}).get("ran", False),
+            "top_sinks": out.get("top_sinks", [])}
+
+
 async def role_matrix(ctx: WorkflowContext) -> dict:
     """Authenticated role-matrix differential tests.
 
@@ -1139,6 +1175,11 @@ MODULES = [
                "client state, canonicalisation hazards and inferred "
                "workflow-skip candidates.",
                ["research"], deep_assessment),
+    ModuleSpec("source_assessment", "Static source-code analysis: "
+               "user-input taint flow to SQL/command/file/redirect/XSS/"
+               "SSRF sinks, correlated to observed endpoints as planner "
+               "hypotheses (requires source_path config).",
+               ["research"], source_assessment),
     ModuleSpec("role_matrix", "Run authenticated role-matrix differential "
                "tests across saved identities.",
                ["research", "deep_assessment"], role_matrix),

@@ -578,6 +578,27 @@ class API:
             return 200, DeepAssessmentEngine.for_program(
                 self.db, pid).summary(record=record, limit=limit,
                                       sink=sink, source_trust=source_trust)
+        if method in ("GET", "POST") \
+                and path == "/api/intelligence/source-assessment":
+            from ..source_assessment import SourceAssessmentEngine
+            pid = int((query.get("program_id") or ["1"])[0])
+            if method == "POST" and not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            b = body or {}
+            src_path = (query.get("path") or [b.get("path")])[0]
+            semgrep_config = (query.get("semgrep_config")
+                              or [b.get("semgrep_config")])[0]
+            record = method == "POST" or (
+                query.get("record") or ["0"])[0] in ("1", "true", "True")
+            cfg: dict = {}
+            if semgrep_config:
+                cfg["semgrep_config"] = semgrep_config
+            try:
+                return 200, SourceAssessmentEngine.for_program(
+                    self.db, pid, cfg).summary(root=src_path,
+                                                record=record)
+            except ValueError as exc:
+                return 400, {"error": str(exc)}
         if method == "GET" and path == "/api/workflows":
             pid = int((query.get("program_id") or ["0"])[0])
             root = (query.get("root") or [""])[0]
@@ -1932,6 +1953,39 @@ def create_app(db: Database, auth, audit=None,
         from ..vuln.deep_assessment import DeepAssessmentEngine
         return DeepAssessmentEngine.for_program(db, program_id).summary(
             record=True, limit=limit, sink=sink, source_trust=source_trust)
+
+    @app.get("/intelligence/source-assessment")
+    def intelligence_source_assessment(
+            program_id: int = Query(...),
+            path: str | None = Query(default=None),
+            record: bool = Query(default=False),
+            semgrep_config: str | None = Query(default=None),
+            user=Depends(require_key)):
+        from ..source_assessment import SourceAssessmentEngine
+        cfg: dict = {}
+        if semgrep_config:
+            cfg["semgrep_config"] = semgrep_config
+        try:
+            return SourceAssessmentEngine.for_program(
+                db, program_id, cfg).summary(root=path, record=record)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/intelligence/source-assessment")
+    def intelligence_run_source_assessment(
+            program_id: int = Query(...),
+            path: str | None = Query(default=None),
+            semgrep_config: str | None = Query(default=None),
+            user=Depends(require_perm("scan:run"))):
+        from ..source_assessment import SourceAssessmentEngine
+        cfg: dict = {}
+        if semgrep_config:
+            cfg["semgrep_config"] = semgrep_config
+        try:
+            return SourceAssessmentEngine.for_program(
+                db, program_id, cfg).summary(root=path, record=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/intelligence/priorities")
     def intelligence_priorities(program_id: int = Query(...),

@@ -5929,6 +5929,53 @@ class Database:
         rows.sort(key=lambda r: (-r["risk_points"], r["url"], str(r["parameter"])))
         return rows[:max(0, limit)]
 
+    def list_source_sinks(self, program_id: int, category: str | None = None,
+                          limit: int = 500) -> list[dict]:
+        """Source-analysis sink leads recorded on hypotheses.
+
+        Source assessment stores each correlated sink as a signal on a
+        planner hypothesis (see
+        ``scanner/platform/source_assessment/engine.py``); this reads
+        those signals back as flat rows for dashboards/GUI. No schema
+        change: signals live in the existing hypothesis JSON column.
+        """
+        from ..platform.source_assessment.rules import SOURCE_CATEGORIES
+
+        categories = [category] if category else list(SOURCE_CATEGORIES)
+        rows: list[dict] = []
+        for cat in categories:
+            for hyp in self.list_hypotheses(program_id, category=cat,
+                                            limit=100000):
+                for signal in hyp.get("signals") or []:
+                    if not isinstance(signal, dict) \
+                            or "sink_kind" not in signal \
+                            or "file" not in signal:
+                        continue
+                    rows.append({
+                        "hypothesis_id": hyp.get("id"),
+                        "profile_id": hyp.get("profile_id"),
+                        "url": hyp.get("url") or "",
+                        "category": cat,
+                        "priority": hyp.get("priority") or 0,
+                        "statement": hyp.get("statement") or "",
+                        "file": signal.get("file") or "",
+                        "line": signal.get("line") or 0,
+                        "rule": signal.get("rule") or "",
+                        "sink_kind": signal.get("sink_kind") or "",
+                        "tainted": bool(signal.get("tainted")),
+                        "source": signal.get("source"),
+                        "source_line": signal.get("source_line"),
+                        "language": signal.get("language") or "",
+                        "confidence": int(signal.get("confidence") or 0),
+                        "route": signal.get("route"),
+                        "route_method": signal.get("route_method"),
+                        "analyzer": signal.get("analyzer") or "",
+                        "snippet": signal.get("snippet") or "",
+                    })
+        rows.sort(key=lambda r: (-r["priority"], -r["confidence"],
+                                 r["file"], r["line"]))
+        return rows[:max(0, limit)]
+
     @staticmethod
     def _hypothesis_row(r: SecurityHypothesis) -> dict:
         return {"id": r.id, "program_id": r.program_id,

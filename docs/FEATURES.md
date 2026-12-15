@@ -25,7 +25,7 @@ local heuristic fallback, and notifications/integrations degrade to local files.
 | Package | `takeover-scanner` **0.5.0** (`pyproject.toml`, GUI `package.json` also 0.5.0) |
 | Python files | **210** under `scanner/`, **82** test files under `tests/`, 437 `.py` repo-wide |
 | Tests | **650 collected** (`pytest --collect-only`, 16.8s); CI runs the full suite |
-| Database | SQLAlchemy 2.0, **167 entities**, **schema v39**, SQLite (WAL) or PostgreSQL |
+| Database | SQLAlchemy 2.0, **167 entities**, **schema v40**, SQLite (WAL) or PostgreSQL |
 | Fingerprint signatures | **65** takeover-service signatures in `scanner/config.yaml` |
 | Report formats | **7** — JSON, CSV, Markdown, HTML, XML, SARIF, PDF |
 | CLI | **68 top-level commands**, 64 groups with subcommands, **378 leaf commands** |
@@ -547,7 +547,7 @@ Export-YAML against the 135 settings keys), `PipelineScreen`, `ReportsScreen`,
 
 ## 13. Database (`scanner/core/db.py`)
 
-- **167 SQLAlchemy entities**, **schema v39** with Alembic migrations in
+- **167 SQLAlchemy entities**, **schema v40** with Alembic migrations in
   `migrations/`; SQLite primary (WAL pragmas), PostgreSQL via `psycopg` when configured.
 - Entity families: programs/scope/members/notes/history; users/roles/sessions/
   password-resets/API-key metadata; teams/organizations/tenants/usage; targets/
@@ -723,7 +723,7 @@ axios; dev: vite 5, typescript 5, eslint 8 + react plugins.
   sessions, security modules (core + packs + misconfig lifecycle), findings
   lifecycle, evidence chains, reports (all 7 formats), workflows/queue/tasks/
   schedules, programs/tenancy/RBAC/API keys, intelligence graph/snapshots/
-  correlations, attack paths, cloud audits, hunt sessions, migrations (schema v39),
+  correlations, attack paths, cloud audits, hunt sessions, migrations (schema v40),
   and end-to-end scan flows.
 - Lint gate: `ruff check scanner tests` (blocking). Type check: mypy advisory.
 

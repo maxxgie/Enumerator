@@ -33,6 +33,7 @@ from sqlalchemy.orm import (
 
 from .db_models import (  # noqa: F401  (re-exported facade surface)
     AccessTest,
+    ActionProposal,
     Alert,
     AlertRule,
     AnalyticsDaily,
@@ -86,6 +87,8 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
     EvidenceChain,
     EvidenceLink,
     EvidenceRecord,
+    Execution,
+    ExecutionNode,
     FaviconFingerprint,
     Finding,
     FindingComment,
@@ -214,7 +217,7 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
 )
 from .hostname import is_wildcard_hostname, normalize_hostname, valid_hostname
 
-SCHEMA_VERSION = "39"
+SCHEMA_VERSION = "40"
 
 
 class Database:
@@ -5287,14 +5290,22 @@ class Database:
             return j.id
 
     def claim_job(self, worker: str):
+        """Atomic claim (guarded UPDATE ... RETURNING, cf. claim_task).
+
+        The previous SELECT-then-mutate implementation could double-claim
+        the same job under concurrent workers.
+        """
         with self.session() as s:
-            j = s.execute(select(Job).where(Job.status == "queued")
-                          .order_by(Job.id).limit(1)).scalar_one_or_none()
+            pick = (select(Job.id)
+                    .where(Job.status == "queued")
+                    .order_by(Job.id).limit(1).scalar_subquery())
+            j = s.execute(
+                update(Job)
+                .where(Job.id == pick, Job.status == "queued")
+                .values(status="running", worker=worker, updated_at=_now())
+                .returning(Job)).scalars().first()
             if not j:
                 return None
-            j.status = "running"
-            j.worker = worker
-            j.updated_at = _now()
             s.commit()
             return {"id": j.id, "root": j.root}
 
@@ -6413,7 +6424,9 @@ class Database:
         with self.session() as s:
             rows = s.execute(select(Schedule)).scalars().all()
             return [{"id": r.id, "name": r.name, "cron": r.cron,
-                     "task_name": r.task_name, "enabled": r.enabled,
+                     "task_name": r.task_name,
+                     "payload": json.loads(r.payload or "{}"),
+                     "enabled": r.enabled,
                      "last_run": r.last_run, "next_run": r.next_run}
                     for r in rows]
 
@@ -6466,11 +6479,10 @@ class Database:
             out = []
             for r in rows:
                 if r.next_run is None or r.next_run <= now:
-                    import json as _json
                     out.append({"id": r.id, "name": r.name,
                                 "task_name": r.task_name,
                                 "cron": r.cron,
-                                "payload": _json.loads(r.payload or "{}"),
+                                "payload": json.loads(r.payload or "{}"),
                                 "next_run": r.next_run})
             return out
 

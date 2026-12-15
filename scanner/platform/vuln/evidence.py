@@ -14,6 +14,7 @@ import json
 import mimetypes
 import re
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,9 @@ from ...core.crypto_store import encrypt_file, load_key
 from ...core.db import Database
 
 TEXT_KINDS = {"request", "response", "log", "payload", "proof", "note"}
+# Serializes head-read + chain-append in-process so parallel AEK node writers
+# cannot fork the evidence chain (prev hash read and append were two ops).
+_CHAIN_APPEND_LOCK = threading.Lock()
 _HEADER_SECRET_RE = re.compile(
     r"(?im)^([ \t]*(?:authorization|proxy-authorization|set-cookie|cookie|"
     r"x-api-key|token|secret|password|passwd|api[_-]?key)[ \t]*[:=][ \t]*)"
@@ -113,9 +117,10 @@ class EvidenceStore:
         evidence_id = self.db.create_evidence(
             self.program_id, kind, stored_path, digest, len(data), mime,
             encrypted=encrypted, tags=tags, metadata=metadata)
-        prev = self.db.get_chain_head()
-        chain_hash = _sha(f"{evidence_id}{prev}{digest}".encode())
-        self.db.append_evidence_chain(evidence_id, prev, chain_hash)
+        with _CHAIN_APPEND_LOCK:
+            prev = self.db.get_chain_head()
+            chain_hash = _sha(f"{evidence_id}{prev}{digest}".encode())
+            self.db.append_evidence_chain(evidence_id, prev, chain_hash)
         if finding_id is not None:
             self.db.link_evidence(int(finding_id), evidence_id)
         self.db.add_history(self.program_id, "evidence_added", "cli",

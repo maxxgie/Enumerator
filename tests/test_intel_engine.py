@@ -23,7 +23,7 @@ def _db():
 
 
 def test_schema_and_target_crud():
-    assert SCHEMA_VERSION == "39"
+    assert SCHEMA_VERSION == "40"
     db, pid = _db()
     tid = db.upsert_target(pid, "api.example.com", "api", criticality=40,
                            metadata={"service": "AWS"})

@@ -104,7 +104,7 @@ assertions in `tests/` updated accordingly. No existing table altered.
 - `scanner/platform/vuln/adaptive_reasoning.py` (new)
 - `scanner/platform/vuln/__init__.py` (export)
 - `scanner/core/db.py` (ReasoningDecision model, ledger methods,
-  SCHEMA_VERSION 39)
+  SCHEMA_VERSION 40)
 - `scanner/workflow/workflows.py` (`adaptive_reasoning` runner +
   ModuleSpec)
 - `scanner/cli/research_cli.py` (`research adaptive`,

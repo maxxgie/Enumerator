@@ -1,6 +1,15 @@
 settings:
   concurrency: 50
   per_request_delay: 0.0
+  execution_kernel: true
+  execution_max_parallel_network: 32
+  execution_max_parallel_browser: 2
+  execution_max_parallel_cpu: 4
+  execution_lease_seconds: 120
+  reasoning_mode: observe
+  reasoning_min_confidence: 0.7
+  reasoning_daily_active_probe_budget: 0
+  reasoning_max_cycle_nodes: 50
   http_timeout: 10.0
   dns_timeout: 5.0
   dns_retries: 2

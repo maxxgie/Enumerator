@@ -172,12 +172,29 @@ class Settings(BaseModel):
     ai_api_key: str | None = None
     ai_model: str = "gpt-4o-mini"
     ai_endpoint: str | None = None
+    # Assessment Execution Kernel (AEK)
+    execution_kernel: bool = True
+    execution_max_parallel_network: int = Field(32, ge=1, le=1000)
+    execution_max_parallel_browser: int = Field(2, ge=1, le=100)
+    execution_max_parallel_cpu: int = Field(4, ge=1, le=1000)
+    execution_lease_seconds: int = Field(120, ge=10)
+    reasoning_mode: str = "observe"  # observe | approve | auto
+    reasoning_min_confidence: float = Field(0.7, ge=0.0, le=1.0)
+    reasoning_daily_active_probe_budget: int = Field(0, ge=0)
+    reasoning_max_cycle_nodes: int = Field(50, ge=1)
 
     @field_validator("speed")
     @classmethod
     def _speed(cls, v: str) -> str:
         if v not in VALID_SPEED:
             raise ValueError(f"speed must be one of {sorted(VALID_SPEED)}")
+        return v
+
+    @field_validator("reasoning_mode")
+    @classmethod
+    def _reasoning_mode(cls, v: str) -> str:
+        if v not in ("observe", "approve", "auto"):
+            raise ValueError("reasoning_mode must be one of ['approve', 'auto', 'observe']")
         return v
 
     def get(self, key: str, default=None):

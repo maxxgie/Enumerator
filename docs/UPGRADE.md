@@ -3,7 +3,7 @@
 ## Schema migrations
 
 - Schema version is tracked in the `meta` table (`Database.schema_version()`).
-- Current version: `39` (`SCHEMA_VERSION` in `db.py`).
+- Current version: `40` (`SCHEMA_VERSION` in `db.py`).
 - v30 adds the `legal_holds` table for data-retention legal hold overrides
   (held programs are never purged).
 - v29 adds `analytics_daily`, `analytics_tech`, and `analytics_severity` tables

@@ -181,7 +181,22 @@ class Scheduler:
                 continue
             nxt = sch["next_run"]
             if nxt and datetime.fromisoformat(nxt) <= (now or _now()):
-                self.queue.enqueue(sch["task_name"], json.loads("{}"),
+                raw_payload = sch.get("payload")
+                if isinstance(raw_payload, dict):
+                    payload = raw_payload
+                elif raw_payload:
+                    try:
+                        payload = json.loads(raw_payload)
+                    except (TypeError, ValueError):
+                        payload = {}
+                else:
+                    payload = {}
+                    get_schedule = getattr(self.db, "get_schedule", None)
+                    if callable(get_schedule):
+                        full = get_schedule(sch["name"])
+                        if full and isinstance(full.get("payload"), dict):
+                            payload = full["payload"]
+                self.queue.enqueue(sch["task_name"], payload,
                                    priority=0)
                 fired.append(sch["name"])
                 self.db.mark_schedule_run(
@@ -216,10 +231,9 @@ class TaskWorker:
             result = handler(handle.payload)
             self.queue.complete(handle, result)
         except Exception as exc:
-            delay = retry_delay(handle.attempt)
             self.queue.fail(handle, f"{type(exc).__name__}: {exc}")
-            if handle.attempt < handle.max_attempts:
-                time.sleep(min(delay, 0.0))  # non-blocking in-process retry
+            # retry/backoff is owned by the queue (fail_task requeues); the
+            # previous in-process sleep was a no-op (min(delay, 0.0)).
         return True
 
     def run_forever(self, queue: str = "default", idle_sleep: float = 0.2,

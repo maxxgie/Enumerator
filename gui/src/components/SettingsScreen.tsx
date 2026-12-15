@@ -71,6 +71,22 @@ const SECTIONS: SectionDef[] = [
         ],
       },
       {
+        title: 'Execution kernel (AEK)', description: 'Unified durable execution plane: compiled DAGs with leases, retries and bounded parallelism. Scope/authorization stay fail-closed.',
+        fields: [
+          tog('execution_kernel', 'Execution kernel enabled', 'Off = legacy sequential engine (one-release rollback).'),
+          num('execution_max_parallel_network', 'Max parallel (network)', { help: 'Concurrent network-class nodes.' }),
+          num('execution_max_parallel_browser', 'Max parallel (browser)', { help: 'Concurrent browser-class nodes (memory-bound).' }),
+          num('execution_max_parallel_cpu', 'Max parallel (CPU)', { help: 'Concurrent CPU-class nodes.' }),
+          num('execution_lease_seconds', 'Node lease timeout', { unit: 'seconds', help: 'Heartbeat window before a running node lease is reclaimed.' }),
+          { key: 'reasoning_mode', label: 'Reasoning mode', type: 'select',
+            help: 'Observe = record proposals only. Approve = human-approved execution. Auto = budget-gated execution.',
+            options: [{ value: 'observe', label: 'Observe' }, { value: 'approve', label: 'Approve' }, { value: 'auto', label: 'Auto' }] },
+          num('reasoning_min_confidence', 'Min proposal confidence', { help: '0.0–1.0; proposals below this are recorded, never executed.' }),
+          num('reasoning_daily_active_probe_budget', 'Daily active-probe budget', { help: 'Per-program cap on reasoning-triggered active probes. 0 = observe-only.' }),
+          num('reasoning_max_cycle_nodes', 'Max reasoning cycle nodes', { help: 'Node budget per reasoning cycle.' }),
+        ],
+      },
+      {
         title: 'HTTP & DNS transport',
         fields: [
           txt('user_agent', 'User-Agent', { wide: true, help: 'Sent on every HTTP request the scanner makes.' }),

@@ -934,6 +934,8 @@ def research_archival(program_id: int, strip_days: int, purge_days: int,
               help="with --execute, only reclaim stale leases")
 @click.option("--echo-handler", is_flag=True,
               help="serve queued tasks with the echo handler")
+@click.option("--aek-handler", is_flag=True,
+              help="serve queued 'aek' tasks via the ExecutionService")
 @click.option("--handler", "handler_names", multiple=True,
               help="task name(s) the echo handler serves")
 @click.option("--allow-sqlite", is_flag=True,
@@ -943,6 +945,7 @@ def research_archival(program_id: int, strip_days: int, purge_days: int,
 @click.option("--json", "as_json", is_flag=True)
 def research_distributed(queue: str, lease_seconds: int, execute: bool,
                          reclaim_only: bool, echo_handler: bool,
+                         aek_handler: bool,
                          handler_names: tuple, allow_sqlite: bool,
                          max_tasks: int, db: str, as_json: bool) -> None:
     """Distributed task queue: lease reclaim and opt-in execution.
@@ -969,6 +972,10 @@ def research_distributed(queue: str, lease_seconds: int, execute: bool,
             require_postgres=not allow_sqlite)
         if echo_handler:
             runner.register_echo_handler(*(handler_names or ("echo",)))
+        if aek_handler:
+            from ..platform.execution.bootstrap import distributed_aek_handler
+
+            runner.register_handler("aek", distributed_aek_handler(database))
         if reclaim_only:
             out = {"mode": "reclaim", "reclaimed": runner.reclaim_stale(),
                    "health": runner.health()}

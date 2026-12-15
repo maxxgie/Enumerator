@@ -27,6 +27,7 @@ from sqlalchemy.orm import (
 
 __all__ = [
     'AccessTest',
+    'ActionProposal',
     'Alert',
     'AlertRule',
     'AnalyticsDaily',
@@ -80,6 +81,8 @@ __all__ = [
     'EvidenceChain',
     'EvidenceLink',
     'EvidenceRecord',
+    'Execution',
+    'ExecutionNode',
     'FaviconFingerprint',
     'Finding',
     'FindingComment',
@@ -2987,3 +2990,86 @@ class NotificationRecord(Base):
     sent_at: Mapped[str | None] = mapped_column(String, nullable=True)
     extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class Execution(Base):
+    """One AEK run: a compiled DAG of ExecutionNodes for a program/root."""
+    __tablename__ = "executions"
+    __table_args__ = (
+        Index("ix_execution_program", "program_id"),
+        Index("ix_execution_status", "status"),
+        Index("ix_execution_created", "created_at"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    root: Mapped[str] = mapped_column(String, nullable=False)
+    trigger: Mapped[str] = mapped_column(String, nullable=False)  # manual|schedule|reasoning|api
+    status: Mapped[str] = mapped_column(String, default="pending")  # pending|running|completed|failed|cancelled
+    config_snapshot: Mapped[str] = mapped_column(Text, default="{}")
+    budget: Mapped[str] = mapped_column(Text, default="{}")
+    parent_execution_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("executions.id"), nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ExecutionNode(Base):
+    """One schedulable unit inside an Execution (handler kind + typed inputs)."""
+    __tablename__ = "execution_nodes"
+    __table_args__ = (
+        Index("ix_execution_node_execution", "execution_id"),
+        Index("ix_execution_node_status", "status"),
+        Index("ix_execution_node_heartbeat", "heartbeat_at"),
+        UniqueConstraint("execution_id", "node_key", name="uq_execution_node_key"),
+        UniqueConstraint("idempotency_key", name="uq_node_idempotency"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    execution_id: Mapped[int] = mapped_column(Integer, ForeignKey("executions.id"), nullable=False)
+    task_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("tasks.id"), nullable=True)
+    node_key: Mapped[str] = mapped_column(String, nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    deps: Mapped[str] = mapped_column(Text, default="[]")
+    input_ref: Mapped[str] = mapped_column(Text, default="{}")
+    idempotency_key: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="pending")  # pending|ready|running|completed|failed|dead|blocked|cancelled
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    timeout_s: Mapped[int] = mapped_column(Integer, default=600)
+    requires_authorized: Mapped[bool] = mapped_column(Boolean, default=False)
+    concurrency_class: Mapped[str] = mapped_column(String, default="network")
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_attempt_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    heartbeat_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    started_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class ActionProposal(Base):
+    """Reasoning-layer action awaiting the AEK PolicyGate disposition."""
+    __tablename__ = "action_proposals"
+    __table_args__ = (
+        Index("ix_proposal_program", "program_id"),
+        Index("ix_proposal_disposition", "disposition"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    execution_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("executions.id"), nullable=True)
+    engine_kind: Mapped[str] = mapped_column(String, nullable=False)
+    target_ref: Mapped[str] = mapped_column(Text, default="{}")
+    hypothesis_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    est_cost: Mapped[str] = mapped_column(Text, default="{}")
+    requires_authorized: Mapped[bool] = mapped_column(Boolean, default=False)
+    disposition: Mapped[str] = mapped_column(String, default="pending")  # pending|recorded|approved|rejected|executed
+    reason: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    decided_at: Mapped[str | None] = mapped_column(String, nullable=True)

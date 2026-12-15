@@ -3771,10 +3771,12 @@ def tasks_enqueue(db: str, name: str, queue: str, priority: int, payload: str) -
 @click.option("--max-idle", type=int, default=1, help="Exit after N idle polls.")
 def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
     from .core.db import Database
+    from .platform.execution.bootstrap import register_aek_task_handlers
     from .platform.infra.tasks import TaskQueue, TaskWorker
     database = Database(db)
     q = TaskQueue(database)
     w = TaskWorker(q, name)
+    register_aek_task_handlers(w, database)
     processed = w.run_forever(queue, max_idle=max_idle)
     click.echo(f"processed {processed} task(s)")
     database.close()
@@ -4781,6 +4783,169 @@ def workflow_status(target, db, program_id):
 
 
 @click.group()
+def execution() -> None:
+    """Assessment Execution Kernel: executions, nodes, and proposals."""
+
+
+@execution.command("list")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--limit", type=int, default=50)
+@click.option("--offset", type=int, default=0)
+@click.option("--json", "as_json", is_flag=True)
+def execution_list(db: str, program_id: int, limit: int, offset: int,
+                   as_json: bool) -> None:
+    import json
+
+    from .core.execution_store import ExecutionStore
+
+    database = Database(db)
+    try:
+        rows = ExecutionStore(database).list_executions(
+            program_id, limit=limit, offset=offset)
+        if as_json:
+            click.echo(json.dumps(rows, indent=2, default=str))
+        else:
+            for row in rows:
+                console.print(
+                    f"[bold]{row['id']}[/bold] {row['status']} "
+                    f"{row['root']} trigger={row['trigger']} "
+                    f"created={row['created_at']}")
+    finally:
+        database.close()
+
+
+@execution.command("show")
+@click.option("--db", default="scanner.db")
+@click.option("--execution-id", type=int, required=True)
+@click.option("--json", "as_json", is_flag=True)
+def execution_show(db: str, execution_id: int, as_json: bool) -> None:
+    import json
+
+    from .core.execution_store import ExecutionStore
+
+    database = Database(db)
+    try:
+        status = ExecutionStore(database).execution_status(execution_id)
+        if status["execution"] is None:
+            raise click.ClickException(f"execution {execution_id} not found")
+        if as_json:
+            click.echo(json.dumps(status, indent=2, default=str))
+        else:
+            ex = status["execution"]
+            console.print(
+                f"[bold]Execution {ex['id']}[/bold]: {ex['status']} "
+                f"root={ex['root']} trigger={ex['trigger']} "
+                f"progress={status['progress']:.0%} counts={status['counts']}")
+            for node in status["nodes"]:
+                console.print(
+                    f"  {node['node_key']} ({node['kind']}): "
+                    f"{node['status']} attempts={node['attempts']}"
+                    f"{' error=' + node['error'] if node.get('error') else ''}")
+    finally:
+        database.close()
+
+
+@execution.command("cancel")
+@click.option("--db", default="scanner.db")
+@click.option("--execution-id", type=int, required=True)
+def execution_cancel(db: str, execution_id: int) -> None:
+    from .core.execution_store import ExecutionStore
+
+    database = Database(db)
+    try:
+        store = ExecutionStore(database)
+        if store.get_execution(execution_id) is None:
+            raise click.ClickException(f"execution {execution_id} not found")
+        store.cancel_execution(execution_id)
+        click.echo(f"execution {execution_id} cancelled")
+    finally:
+        database.close()
+
+
+@execution.command("proposals")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--disposition", default=None)
+@click.option("--limit", type=int, default=50)
+@click.option("--offset", type=int, default=0)
+@click.option("--json", "as_json", is_flag=True)
+def execution_proposals(db: str, program_id: int, disposition: str | None,
+                        limit: int, offset: int, as_json: bool) -> None:
+    import json
+
+    from .core.execution_store import ExecutionStore
+
+    database = Database(db)
+    try:
+        rows = ExecutionStore(database).list_proposals(
+            program_id, disposition=disposition, limit=limit, offset=offset)
+        if as_json:
+            click.echo(json.dumps(rows, indent=2, default=str))
+        else:
+            for row in rows:
+                console.print(
+                    f"[bold]{row['id']}[/bold] {row['disposition']} "
+                    f"{row['engine_kind']} confidence={row['confidence']} "
+                    f"reason={row['reason'] or '-'}")
+    finally:
+        database.close()
+
+
+@execution.command("decide")
+@click.option("--db", default="scanner.db")
+@click.option("--proposal-id", type=int, required=True)
+@click.option("--decision", type=click.Choice(["approved", "rejected"]),
+              required=True)
+@click.option("--reason", default="")
+def execution_decide(db: str, proposal_id: int, decision: str,
+                     reason: str) -> None:
+    from .platform.execution.service import ExecutionService
+
+    database = Database(db)
+    try:
+        row = ExecutionService(database).decide_proposal(
+            proposal_id, decision == "approved", reason=reason)
+        if row is None:
+            raise click.ClickException(f"proposal {proposal_id} not found")
+        click.echo(f"proposal {proposal_id} -> {row['disposition']}")
+    finally:
+        database.close()
+
+
+@execution.command("run-workflow")
+@click.argument("target")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None)
+@click.option("--module", "modules", multiple=True, required=True)
+@click.option("--force", is_flag=True)
+@click.option("--authorize", is_flag=True)
+@click.option("--json", "as_json", is_flag=True)
+def execution_run_workflow(target: str, config: str, db: str,
+                           program_id: int | None, modules: tuple,
+                           force: bool, authorize: bool, as_json: bool) -> None:
+    """Run workflow modules through the AEK (via the WorkflowEngine adapter)."""
+    import json
+
+    from .core.execution_store import ExecutionStore
+
+    _workflow_run(target, config, db, program_id, force, (), None,
+                  list(modules), authorize)
+    database = Database(db)
+    try:
+        pid = program_id or database.create_program(target)
+        rows = ExecutionStore(database).list_executions(pid, limit=1)
+        if rows and as_json:
+            status = ExecutionStore(database).execution_status(rows[0]["id"])
+            click.echo(json.dumps(status, indent=2, default=str))
+        elif rows:
+            click.echo(f"execution {rows[0]['id']}: {rows[0]['status']}")
+    finally:
+        database.close()
+
+
+@click.group()
 def scan() -> None:
     """Full scan and modular workflow commands."""
 
@@ -4814,6 +4979,7 @@ cli.add_command(rollback_cmd)
 
 cli.add_command(scan)
 cli.add_command(workflow)
+cli.add_command(execution)
 cli.add_command(platform)
 cli.add_command(config)
 cli.add_command(db)

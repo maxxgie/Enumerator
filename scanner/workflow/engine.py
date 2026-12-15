@@ -94,6 +94,24 @@ class WorkflowEngine:
 
     async def run(self, selected: list[str]) -> list[ModuleResult]:
         self.db.ensure_program_active(self.program_id)
+        # AEK path (opt-in via cfg execution_kernel=True, which Settings
+        # defaults to; direct-construction callers with cfg_dict={} keep the
+        # legacy sequential semantics below byte-for-byte).
+        _cfg = self.cfg_dict if isinstance(self.cfg_dict, dict) else {}
+        _settings = _cfg.get("settings") if isinstance(_cfg.get("settings"), dict) else _cfg
+        if _settings.get("execution_kernel") is True:
+            from ..platform.execution.service import ExecutionService
+
+            service = ExecutionService(
+                self.db, cfg_dict=self.cfg_dict, scope=self.scope,
+                audit=self.audit, metrics=self.metrics, fpdb=self.fpdb,
+                output_dir=self.output_dir)
+            out = await service.run_workflow(
+                self.program_id, self.root, list(selected), force=self.force,
+                strict=self.strict, module_specs=list(self.modules.values()),
+                checks=list(getattr(self, "checks", []) or []))
+            return [ModuleResult(r["module"], r["status"], r["result"] or {},
+                                 r.get("error")) for r in out["results"]]
         results: list[ModuleResult] = []
         for name in self._order(selected):
             spec = self.modules[name]

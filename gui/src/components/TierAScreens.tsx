@@ -12,42 +12,49 @@ import { DataTable } from './DataTable'
 // (or the dedicated /gui/audit, /gui/health, /gui/providers bridges), so the
 // GUI and CLI share the same engines, database and results.
 
-function unwrap(res: any): any {
-  return res?.result ?? res
+type RowData = Record<string, unknown>
+
+function unwrap(res: unknown): unknown {
+  if (res && typeof res === 'object' && 'result' in res) {
+    return (res as { result?: unknown }).result ?? res
+  }
+  return res
 }
 
-function rowsOf(res: any, keys: string[] = []): any[] {
+function rowsOf(res: unknown, keys: string[] = []): RowData[] {
   const v = unwrap(res)
-  if (Array.isArray(v)) return v.filter((r) => r && typeof r === 'object')
+  if (Array.isArray(v)) return v.filter((r): r is RowData => !!r && typeof r === 'object')
   if (v && typeof v === 'object') {
-    for (const k of keys) if (Array.isArray(v[k])) return v[k]
-    for (const val of Object.values(v)) if (Array.isArray(val)) return val as any[]
+    const rec = v as Record<string, unknown>
+    for (const k of keys) if (Array.isArray(rec[k])) return rec[k] as RowData[]
+    for (const val of Object.values(rec)) if (Array.isArray(val)) return val as RowData[]
   }
   return []
 }
 
-function colsOf(rows: any[]) {
+function colsOf(rows: RowData[]) {
   const seen: string[] = []
   for (const r of rows.slice(0, 20)) {
-    for (const k of Object.keys(r || {})) {
+    for (const k of Object.keys(r)) {
       if (!seen.includes(k)) seen.push(k)
     }
   }
   return seen.slice(0, 8).map((k) => ({ key: k, label: k }))
 }
 
-function scalarEntries(v: any): Array<{ label: string; value: any }> {
+function scalarEntries(v: unknown): Array<{ label: string; value: unknown }> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return []
-  return Object.entries(v)
+  return Object.entries(v as Record<string, unknown>)
     .filter(([, val]) => val === null || typeof val !== 'object')
     .map(([k, val]) => ({ label: k, value: val }))
 }
 
-function ResultView({ data, loading, keys = [] }: { data: any; loading: boolean; keys?: string[] }) {
-  if (data?.status === 'error') {
+function ResultView({ data, loading, keys = [] }: { data: unknown; loading: boolean; keys?: string[] }) {
+  const status = data && typeof data === 'object' ? (data as { status?: unknown }).status : undefined
+  if (status === 'error') {
     return (
       <Panel title="Error">
-        <div style={{ color: 'var(--danger, #c0392b)' }}>{String(data.error || 'request failed')}</div>
+        <div style={{ color: 'var(--danger, #c0392b)' }}>{String((data as { error?: unknown }).error || 'request failed')}</div>
       </Panel>
     )
   }
@@ -163,7 +170,7 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
   const navigate = useNavigate()
   const initial = INTEL_TABS.some((t) => t.id === subtabId) ? (subtabId as string) : 'summary'
   const [tab, setTab] = useState(initial)
-  const [data, setData] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [detailed, setDetailed] = useState(false)
@@ -205,10 +212,10 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
 
   const pick = (id: string) => { setTab(id); setData(null); navigate(`/intelligence/intelligence/${id}`) }
 
-  const act = async (label: string, fn: () => Promise<any>, reload = true) => {
+  const act = async (label: string, fn: () => Promise<unknown>, reload = true) => {
     setBusy(true)
     try {
-      const r = await fn()
+      const r = (await fn()) as { status?: string; error?: string } | null
       if (r?.status === 'error') notify('error', label, r.error || 'Failed')
       else { notify('success', label, 'Done'); if (reload) await load() }
       return r
@@ -332,7 +339,7 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
         </Panel>
       )}
 
-      {tab === 'report' && data && data.status !== 'error' && (
+      {tab === 'report' && data != null && typeof data === 'object' && (data as { status?: unknown }).status !== 'error' && (
         <div className="rowfoot" style={{ marginBottom: 10 }}>
           <button className="ghost" onClick={download}>Download JSON</button>
         </div>
@@ -350,7 +357,7 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
 export function AuditScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet } = useApi()
   const [security, setSecurity] = useState(false)
-  const [data, setData] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
@@ -379,8 +386,8 @@ export function AuditScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
 export function HealthScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet } = useApi()
-  const [data, setData] = useState<any>(null)
-  const [severity, setSeverity] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
+  const [severity, setSeverity] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
@@ -392,20 +399,21 @@ export function HealthScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const health = data?.health ?? {}
-  const version = data?.version ?? {}
-  const queue = data?.queue_stats ?? {}
-  const tasks = data?.tasks ?? {}
-  const workers = Array.isArray(data?.workers) ? data.workers : []
+  const healthData = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
+  const health = healthData.health ?? {}
+  const version = healthData.version ?? {}
+  const queue = healthData.queue_stats ?? {}
+  const tasks = healthData.tasks ?? {}
+  const workers = Array.isArray(healthData.workers) ? (healthData.workers as RowData[]) : []
   const sev = unwrap(severity)
-  const sevRows = Array.isArray(sev) ? sev : (sev && typeof sev === 'object'
-    ? Object.entries(sev).filter(([, v]) => typeof v !== 'object').map(([k, v]) => ({ severity: k, count: v })) : [])
+  const sevRows = Array.isArray(sev) ? (sev as RowData[]) : (sev && typeof sev === 'object'
+    ? Object.entries(sev as Record<string, unknown>).filter(([, v]) => typeof v !== 'object').map(([k, v]) => ({ severity: k, count: v })) : [])
 
   return (
     <div>
       <PageHeader title="System Health" description="Database health, task queue, workers, version and severity distribution — live from the shared database." />
-      {data?.status === 'error' ? (
-        <Panel title="Error"><div style={{ color: 'var(--danger, #c0392b)' }}>{String(data.error)}</div></Panel>
+      {healthData.status === 'error' ? (
+        <Panel title="Error"><div style={{ color: 'var(--danger, #c0392b)' }}>{String(healthData.error)}</div></Panel>
       ) : (
         <>
           <Panel title="Database Health">
@@ -440,7 +448,7 @@ export function HealthScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
 export function ProvidersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet } = useApi()
-  const [data, setData] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
@@ -466,8 +474,8 @@ export function BrowserRunsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const pid = useProgram()
   const { platformCall } = useApi()
   const { notify } = useNotifyStore()
-  const [data, setData] = useState<any>(null)
-  const [runResult, setRunResult] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
+  const [runResult, setRunResult] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [workflowId, setWorkflowId] = useState('')
@@ -485,7 +493,7 @@ export function BrowserRunsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const parseJson = (s: string, fallback: any) => { try { return JSON.parse(s) } catch { return fallback } }
+  const parseJson = (s: string, fallback: unknown): unknown => { try { return JSON.parse(s) } catch { return fallback } }
 
   const run = async () => {
     setBusy(true)
@@ -530,8 +538,8 @@ export function HttpObsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const pid = useProgram()
   const { platformCall } = useApi()
   const { notify } = useNotifyStore()
-  const [data, setData] = useState<any>(null)
-  const [result, setResult] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [jobId, setJobId] = useState('')
@@ -597,8 +605,8 @@ export function AuthDeepScreen({ subtabId, refreshKey = 0 }: { subtabId?: string
   const navigate = useNavigate()
   const initial = AUTH_TABS.some((t) => t.id === subtabId) ? (subtabId as string) : 'profiles'
   const [tab, setTab] = useState(initial)
-  const [data, setData] = useState<any>(null)
-  const [result, setResult] = useState<any>(null)
+  const [data, setData] = useState<unknown>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [profName, setProfName] = useState('')
@@ -633,10 +641,10 @@ export function AuthDeepScreen({ subtabId, refreshKey = 0 }: { subtabId?: string
 
   const pick = (id: string) => { setTab(id); setData(null); setResult(null); navigate(`/security/auth-deep/${id}`) }
 
-  const act = async (label: string, fn: () => Promise<any>, reload = true) => {
+  const act = async (label: string, fn: () => Promise<unknown>, reload = true) => {
     setBusy(true)
     try {
-      const r = await fn()
+      const r = (await fn()) as { status?: string; error?: string } | null
       setResult(r)
       if (r?.status === 'error') notify('error', label, r.error || 'Failed')
       else { notify('success', label, 'Done'); if (reload) await load() }
@@ -645,7 +653,7 @@ export function AuthDeepScreen({ subtabId, refreshKey = 0 }: { subtabId?: string
     finally { setBusy(false) }
   }
 
-  const parseJson = (s: string, fallback: any) => { try { return JSON.parse(s) } catch { return fallback } }
+  const parseJson = (s: string, fallback: unknown): unknown => { try { return JSON.parse(s) } catch { return fallback } }
   const keys = tab === 'profiles' ? ['profiles'] : tab === 'sessions' ? ['sessions'] : ['flows']
 
   return (

@@ -4,10 +4,12 @@ import { useAppStore } from '../store/appStore'
 import { PageHeader } from './PageHeader'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function AttackPathScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getAttackPath } = useApi()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
-  const [graph, setGraph] = useState<any>(null)
+  const [graph, setGraph] = useState<RowData | null>(null)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {

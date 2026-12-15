@@ -18,6 +18,8 @@ interface LogLine {
   status?: string
 }
 
+type RowData = Record<string, unknown>
+
 function tsOf(value?: string): string {
   if (!value) return new Date().toLocaleTimeString()
   const d = new Date(value)
@@ -32,9 +34,9 @@ export function LogDock() {
   })
   const { connected, logs, clearLogs } = useLogWebSocket()
   const { getActivity } = useApi()
-  const [events, setEvents] = useState<any[]>([])
-  const [jobs, setJobs] = useState<any[]>([])
-  const [schedules, setSchedules] = useState<any[]>([])
+  const [events, setEvents] = useState<RowData[]>([])
+  const [jobs, setJobs] = useState<RowData[]>([])
+  const [schedules, setSchedules] = useState<RowData[]>([])
 
   useEffect(() => {
     try { localStorage.setItem('logdock-collapsed', collapsed ? '1' : '0') } catch { /* ignore */ }
@@ -66,13 +68,13 @@ export function LogDock() {
   const lines = useMemo<LogLine[]>(() => {
     const out: LogLine[] = []
     for (const e of events) {
-      out.push({ ts: tsOf(e.ts), src: 'audit', msg: `${e.event || 'event'}${e.actor ? ' by ' + e.actor : ''}${e.root ? ' ' + e.root : ''}${e.job_id != null ? ' job#' + e.job_id : ''}` })
+      out.push({ ts: tsOf(String(e.ts ?? '')), src: 'audit', msg: `${e.event || 'event'}${e.actor ? ' by ' + String(e.actor) : ''}${e.root ? ' ' + String(e.root) : ''}${e.job_id != null ? ' job#' + String(e.job_id) : ''}` })
     }
     for (const j of jobs) {
-      out.push({ ts: tsOf(j.updated_at || j.created_at), src: 'job', msg: `#${j.id} ${j.root || ''} — ${j.status}${j.worker ? ' (' + j.worker + ')' : ''}`, level: j.status === 'failed' ? 'error' : undefined, status: j.status })
+      out.push({ ts: tsOf(String(j.updated_at ?? j.created_at ?? '')), src: 'job', msg: `#${String(j.id)} ${String(j.root ?? '')} — ${String(j.status)}${j.worker ? ' (' + String(j.worker) + ')' : ''}`, level: j.status === 'failed' ? 'error' : undefined, status: String(j.status ?? '') })
     }
     for (const s of schedules) {
-      out.push({ ts: tsOf(s.next_run), src: 'sched', msg: `${s.name} [${s.cron}] ${s.enabled ? 'enabled' : 'disabled'}${s.next_run ? ' next ' + s.next_run : ''}` })
+      out.push({ ts: tsOf(String(s.next_run ?? '')), src: 'sched', msg: `${String(s.name ?? '')} [${String(s.cron ?? '')}] ${s.enabled ? 'enabled' : 'disabled'}${s.next_run ? ' next ' + String(s.next_run) : ''}` })
     }
     for (const l of logs) {
       out.push({ ts: new Date().toLocaleTimeString(), src: 'ws', msg: l })

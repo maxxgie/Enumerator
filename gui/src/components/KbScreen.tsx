@@ -6,11 +6,13 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function KbScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getKb, addKb } = useApi()
   const { notify } = useNotifyStore()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
-  const [entries, setEntries] = useState<any[]>([])
+  const [entries, setEntries] = useState<RowData[]>([])
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('note')
   const [title, setTitle] = useState('')

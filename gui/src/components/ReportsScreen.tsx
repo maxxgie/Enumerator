@@ -6,6 +6,8 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 const KINDS = [
   { value: 'asset', label: 'Asset Intelligence' },
   { value: 'parameter', label: 'Parameter Intelligence' },
@@ -18,9 +20,9 @@ export function ReportsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { notify } = useNotifyStore()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const activeProgramName = useAppStore((s) => s.activeProgramName)
-  const [reports, setReports] = useState<any[]>([])
-  const [reportMeta, setReportMeta] = useState<any[]>([])
-  const [findingReports, setFindingReports] = useState<any[]>([])
+  const [reports, setReports] = useState<RowData[]>([])
+  const [reportMeta, setReportMeta] = useState<RowData[]>([])
+  const [findingReports, setFindingReports] = useState<RowData[]>([])
   const [kind, setKind] = useState('asset')
   const [generating, setGenerating] = useState(false)
   const [loading, setLoading] = useState(false)

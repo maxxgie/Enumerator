@@ -5,10 +5,12 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function ApiKeysScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { listApiKeys, generateApiKey, revokeApiKey } = useApi()
   const { notify } = useNotifyStore()
-  const [keys, setKeys] = useState<any[]>([])
+  const [keys, setKeys] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [username, setUsername] = useState('admin')
@@ -109,7 +111,7 @@ export function ApiKeysScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           { key: 'created_at', label: 'Created' },
           { key: 'actions', label: '' }
         ]}
-        data={keys.map((k) => ({ ...k, scopes: Array.isArray(k.scopes) ? k.scopes.join(', ') : k.scopes, actions: k.revoked ? null : <button className="ghost" onClick={() => revoke(k.key_prefix)} disabled={busy}>Revoke</button> }))}
+        data={keys.map((k) => ({ ...k, scopes: Array.isArray(k.scopes) ? k.scopes.join(', ') : k.scopes, actions: k.revoked ? null : <button className="ghost" onClick={() => revoke(String(k.key_prefix ?? ''))} disabled={busy}>Revoke</button> }))}
         loading={loading}
       />
     </div>

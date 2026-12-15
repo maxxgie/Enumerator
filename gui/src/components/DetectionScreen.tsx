@@ -6,6 +6,8 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 const ENGINES = [
   { id: 'vuln', label: 'Injection (SQLi/NoSQL/Command/SSTI/LDAP/XXE)' },
   { id: 'access', label: 'Access Control (IDOR/BOLA)' },
@@ -28,9 +30,9 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const [authorized, setAuthorized] = useState(false)
   const [limit, setLimit] = useState(100)
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<any>(null)
-  const [findings, setFindings] = useState<any[]>([])
-  const [candidates, setCandidates] = useState<any[]>([])
+  const [result, setResult] = useState<unknown>(null)
+  const [findings, setFindings] = useState<RowData[]>([])
+  const [candidates, setCandidates] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
@@ -50,7 +52,7 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const run = async () => {
     setBusy(true); setResult(null)
     try {
-      const body: any = { engine, program_id: activeProgramId ?? undefined, limit, authorized }
+      const body: { engine: string; program_id?: number | null; limit: number; authorized: boolean; classes?: string[]; location?: string; kind?: string; token?: string } = { engine, program_id: activeProgramId ?? undefined, limit, authorized }
       if (engine === 'vuln') { body.classes = classes.split(',').map((s) => s.trim()).filter(Boolean); if (location) body.location = location }
       if (engine === 'access' || engine === 'api') body.kind = kind
       if (engine === 'auth') body.token = token
@@ -109,7 +111,7 @@ export function DetectionScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           <button className="ghost" onClick={runFlow} disabled={busy}>Run Full Workflow</button>
           <label className="chk"><input type="checkbox" checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} /> Authorized</label>
         </div>
-        {result && <pre className="jsont">{JSON.stringify(result, null, 2)}</pre>}
+        {result != null && <pre className="jsont">{JSON.stringify(result, null, 2)}</pre>}
       </Panel>
 
       <div className="section-title">Findings</div>

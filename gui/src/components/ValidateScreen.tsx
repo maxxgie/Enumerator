@@ -5,11 +5,13 @@ import { useNotifyStore } from '../store/notifyStore'
 import { PageHeader } from './PageHeader'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function ValidateScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getValidate, runValidate } = useApi()
   const { notify } = useNotifyStore()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
-  const [candidates, setCandidates] = useState<any[]>([])
+  const [candidates, setCandidates] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
   const [busyId, setBusyId] = useState<number | null>(null)
 
@@ -43,7 +45,7 @@ export function ValidateScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           { key: 'status', label: 'Status' },
           { key: 'actions', label: '' }
         ]}
-        data={candidates.map((c) => ({ ...c, actions: <button className="ghost" onClick={() => run(c.id)} disabled={busyId === c.id}>{busyId === c.id ? 'Running…' : 'Validate'}</button> }))}
+        data={candidates.map((c) => ({ ...c, actions: <button className="ghost" onClick={() => run(Number(c.id))} disabled={busyId === Number(c.id)}>{busyId === Number(c.id) ? 'Running…' : 'Validate'}</button> }))}
         loading={loading}
       />
     </div>

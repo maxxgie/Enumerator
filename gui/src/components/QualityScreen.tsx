@@ -6,17 +6,19 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function QualityScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getQuality, getAccuracy, platformCall } = useApi()
   const { notify } = useNotifyStore()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
-  const [report, setReport] = useState<any>(null)
-  const [accuracy, setAccuracy] = useState<any>(null)
+  const [report, setReport] = useState<RowData | null>(null)
+  const [accuracy, setAccuracy] = useState<RowData | null>(null)
   const [loading, setLoading] = useState(false)
   const [holdReason, setHoldReason] = useState('')
   const [holdAsset, setHoldAsset] = useState('')
   const [holdBusy, setHoldBusy] = useState(false)
-  const [holdResult, setHoldResult] = useState<any>(null)
+  const [holdResult, setHoldResult] = useState<unknown>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -73,7 +75,7 @@ export function QualityScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           <button className="primary" disabled={holdBusy} onClick={placeHold}>Place Legal Hold</button>
         </div>
         {holdResult != null && (
-          <pre style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{JSON.stringify(holdResult?.result ?? holdResult, null, 2)}</pre>
+          <pre style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{JSON.stringify(holdResult && typeof holdResult === 'object' && 'result' in holdResult ? (holdResult as { result?: unknown }).result ?? holdResult : holdResult, null, 2)}</pre>
         )}
       </Panel>
     </div>

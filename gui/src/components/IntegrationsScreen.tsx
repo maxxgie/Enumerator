@@ -5,10 +5,12 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function IntegrationsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { listIntegrations, saveIntegration } = useApi()
   const { notify } = useNotifyStore()
-  const [rows, setRows] = useState<any[]>([])
+  const [rows, setRows] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')

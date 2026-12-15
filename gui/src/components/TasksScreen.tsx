@@ -5,12 +5,23 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+interface QueueStats {
+  queued?: number
+  running?: number
+  done?: number
+  failed?: number
+  total?: number
+  [k: string]: unknown
+}
+
+type RowData = Record<string, unknown>
+
 export function TasksScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getQueue, queueControl } = useApi()
   const { notify } = useNotifyStore()
-  const [stats, setStats] = useState<any>({})
-  const [jobs, setJobs] = useState<any[]>([])
-  const [workers, setWorkers] = useState<any[]>([])
+  const [stats, setStats] = useState<QueueStats>({})
+  const [jobs, setJobs] = useState<RowData[]>([])
+  const [workers, setWorkers] = useState<RowData[]>([])
   const [paused, setPaused] = useState(false)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)

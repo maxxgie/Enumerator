@@ -5,11 +5,13 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function FingerprintsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getFingerprints } = useApi()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
-  const [services, setServices] = useState<any[]>([])
-  const [favicons, setFavicons] = useState<any[]>([])
+  const [services, setServices] = useState<RowData[]>([])
+  const [favicons, setFavicons] = useState<RowData[]>([])
   const [asset, setAsset] = useState('')
   const [loading, setLoading] = useState(false)
 

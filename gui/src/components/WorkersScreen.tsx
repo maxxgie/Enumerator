@@ -4,10 +4,21 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+interface QueueStats {
+  queued?: number
+  running?: number
+  done?: number
+  failed?: number
+  total?: number
+  [k: string]: unknown
+}
+
+type RowData = Record<string, unknown>
+
 export function WorkersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getQueue } = useApi()
-  const [workers, setWorkers] = useState<any[]>([])
-  const [stats, setStats] = useState<any>({})
+  const [workers, setWorkers] = useState<RowData[]>([])
+  const [stats, setStats] = useState<QueueStats>({})
   const [paused, setPaused] = useState(false)
   const [loading, setLoading] = useState(false)
 

@@ -5,6 +5,14 @@ interface FindingRow {
   duplicate_of?: unknown
   [k: string]: unknown
 }
+
+interface DupGroup {
+  count?: number
+  findings?: FindingRow[]
+  [k: string]: unknown
+}
+
+type RowData = Record<string, unknown>
 import { useApi } from '../hooks/useApi'
 import { useAppStore } from '../store/appStore'
 import { useNotifyStore } from '../store/notifyStore'
@@ -12,7 +20,7 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
-function pretty(value: any): string {
+function pretty(value: unknown): string {
   try {
     return JSON.stringify(value, null, 2)
   } catch {
@@ -20,7 +28,7 @@ function pretty(value: any): string {
   }
 }
 
-function PreBlock({ value }: { value: any }) {
+function PreBlock({ value }: { value: unknown }) {
   return (
     <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 420, overflow: 'auto', marginTop: 10 }}>
       {typeof value === 'string' ? value : pretty(value)}
@@ -34,13 +42,13 @@ function PreBlock({ value }: { value: any }) {
 export function ApiExplorerScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiPost } = useApi()
   const { notify } = useNotifyStore()
-  const [routes, setRoutes] = useState<any[]>([])
+  const [routes, setRoutes] = useState<RowData[]>([])
   const [filter, setFilter] = useState('')
   const [methodFilter, setMethodFilter] = useState('')
   const [method, setMethod] = useState('GET')
   const [path, setPath] = useState('')
   const [bodyText, setBodyText] = useState('')
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -64,7 +72,7 @@ export function ApiExplorerScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   }
 
   const call = async () => {
-    let body: any = undefined
+    let body: unknown = undefined
     if (bodyText.trim()) {
       try {
         body = JSON.parse(bodyText)
@@ -115,7 +123,7 @@ export function ApiExplorerScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         <div className="rowfoot" style={{ marginTop: 10 }}>
           <button className="primary" onClick={call} disabled={busy || !path.trim()}>Send Request</button>
         </div>
-        {result && <PreBlock value={result} />}
+        {result != null && <PreBlock value={result} />}
       </Panel>
       <Panel title="Filter Routes">
         <div className="formgrid">
@@ -150,11 +158,11 @@ export function ApiExplorerScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiPost } = useApi()
   const { notify } = useNotifyStore()
-  const [tasks, setTasks] = useState<any[]>([])
-  const [dead, setDead] = useState<any[]>([])
-  const [stats, setStats] = useState<any>(null)
+  const [tasks, setTasks] = useState<RowData[]>([])
+  const [dead, setDead] = useState<RowData[]>([])
+  const [stats, setStats] = useState<unknown>(null)
   const [statusFilter, setStatusFilter] = useState('')
-  const [selected, setSelected] = useState<any>(null)
+  const [selected, setSelected] = useState<RowData | null>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -226,7 +234,7 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
   }
 
   const statRows = stats && typeof stats === 'object'
-    ? Object.entries(stats).map(([k, v]) => ({ key: k, value: v && typeof v === 'object' ? pretty(v) : String(v ?? '') }))
+    ? Object.entries(stats as Record<string, unknown>).map(([k, v]) => ({ key: k, value: v && typeof v === 'object' ? pretty(v) : String(v ?? '') }))
     : []
 
   const columns = [
@@ -240,13 +248,13 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
     { key: 'actions', label: '' }
   ]
 
-  const withActions = (rows: any[]) => rows.map((t) => ({
+  const withActions = (rows: RowData[]) => rows.map((t) => ({
     ...t,
     actions: (
       <span>
-        <button className="ghost" onClick={(e) => { e.stopPropagation(); open(t.id) }}>Detail</button>{' '}
-        <button className="ghost" onClick={(e) => { e.stopPropagation(); retry(t.id) }} disabled={busy}>Retry</button>{' '}
-        <button className="ghost" onClick={(e) => { e.stopPropagation(); cancel(t.id) }} disabled={busy}>Cancel</button>
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); open(Number(t.id)) }}>Detail</button>{' '}
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); retry(Number(t.id)) }} disabled={busy}>Retry</button>{' '}
+        <button className="ghost" onClick={(e) => { e.stopPropagation(); cancel(Number(t.id)) }} disabled={busy}>Cancel</button>
       </span>
     )
   }))
@@ -281,8 +289,8 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
           <DataTable columns={columns} data={withActions(dead)} loading={loading} onRowClick={(row) => open(Number(row.id))} />
         </>
       )}
-      {selected && (
-        <Panel title={`Job ${selected.id} — ${selected.name ?? ''}`}>
+      {selected != null && (
+        <Panel title={`Job ${selected.id} — ${String(selected.name ?? '')}`}>
           <DataTable
             columns={[{ key: 'key', label: 'Field' }, { key: 'value', label: 'Value' }]}
             data={Object.entries(selected).map(([k, v]) => ({
@@ -291,8 +299,8 @@ export function JobInspectorScreen({ refreshKey = 0 }: { refreshKey?: number }) 
             }))}
           />
           <div className="rowfoot" style={{ marginTop: 10 }}>
-            <button className="ghost" onClick={() => retry(selected.id)} disabled={busy}>Retry</button>
-            <button className="ghost" onClick={() => cancel(selected.id)} disabled={busy}>Cancel</button>
+            <button className="ghost" onClick={() => retry(Number(selected.id))} disabled={busy}>Retry</button>
+            <button className="ghost" onClick={() => cancel(Number(selected.id))} disabled={busy}>Cancel</button>
           </div>
         </Panel>
       )}
@@ -307,7 +315,7 @@ export function DedupeScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiPost } = useApi()
   const { activeProgramId } = useAppStore()
   const { notify } = useNotifyStore()
-  const [groups, setGroups] = useState<any[]>([])
+  const [groups, setGroups] = useState<DupGroup[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 

@@ -6,7 +6,7 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
-function pretty(value: any): string {
+function pretty(value: unknown): string {
   try {
     return JSON.stringify(value, null, 2)
   } catch {
@@ -14,7 +14,7 @@ function pretty(value: any): string {
   }
 }
 
-function PreBlock({ value }: { value: any }) {
+function PreBlock({ value }: { value: unknown }) {
   return (
     <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 360, overflow: 'auto', marginTop: 10 }}>
       {typeof value === 'string' ? value : pretty(value)}
@@ -22,8 +22,22 @@ function PreBlock({ value }: { value: any }) {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Tools: proxy tester, wordlist manager, webhook tester (admin only).
+type RowData = Record<string, unknown>
+
+interface PreviewData {
+  status: string
+  lines?: string[]
+  error?: string
+  [k: string]: unknown
+}
+
+interface ScopeResult {
+  status?: string
+  in_scope?: unknown
+  host?: unknown
+  verdicts?: Array<Record<string, unknown>>
+  [k: string]: unknown
+}
 // ---------------------------------------------------------------------------
 export function ToolsScreen({ subtabId }: { subtabId?: string }) {
   const tab = subtabId && ['proxy', 'wordlists', 'webhook'].includes(subtabId) ? subtabId : 'proxy'
@@ -46,7 +60,7 @@ function ProxyPanel() {
   const { notify } = useNotifyStore()
   const [proxy, setProxy] = useState('')
   const [url, setUrl] = useState('https://api.ipify.org/?format=json')
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
   const test = async () => {
@@ -75,7 +89,7 @@ function ProxyPanel() {
       <div className="rowfoot" style={{ marginTop: 10 }}>
         <button className="primary" onClick={test} disabled={busy || !proxy.trim()}>Test Proxy</button>
       </div>
-      {result && <PreBlock value={result} />}
+      {result != null && <PreBlock value={result} />}
     </Panel>
   )
 }
@@ -83,10 +97,10 @@ function ProxyPanel() {
 function WordlistPanel() {
   const { guiGet, guiPost, guiDelete } = useApi()
   const { notify } = useNotifyStore()
-  const [lists, setLists] = useState<any[]>([])
+  const [lists, setLists] = useState<RowData[]>([])
   const [name, setName] = useState('')
   const [content, setContent] = useState('')
-  const [preview, setPreview] = useState<any>(null)
+  const [preview, setPreview] = useState<PreviewData | null>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -181,8 +195,8 @@ function WordlistPanel() {
           managed: l.managed ? 'yes' : 'config',
           actions: (
             <span>
-              <button className="ghost" onClick={() => showPreview(l.path)}>Preview</button>{' '}
-              {l.managed && <button className="ghost" onClick={() => remove(l.path)} disabled={busy}>Delete</button>}
+              <button className="ghost" onClick={() => showPreview(String(l.path))}>Preview</button>{' '}
+              {!!l.managed && <button className="ghost" onClick={() => remove(String(l.path))} disabled={busy}>Delete</button>}
             </span>
           )
         }))}
@@ -210,18 +224,18 @@ function WebhookPanel() {
   const [method, setMethod] = useState('POST')
   const [headers, setHeaders] = useState('{}')
   const [body, setBody] = useState('')
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
   const send = async () => {
-    let parsedHeaders: any = {}
+    let parsedHeaders: unknown = {}
     try {
       parsedHeaders = headers.trim() ? JSON.parse(headers) : {}
     } catch {
       notify('error', 'Webhook Tester', 'Headers must be valid JSON')
       return
     }
-    let parsedBody: any = body
+    let parsedBody: unknown = body
     if (body.trim()) {
       try {
         parsedBody = JSON.parse(body)
@@ -264,7 +278,7 @@ function WebhookPanel() {
       <div className="rowfoot" style={{ marginTop: 10 }}>
         <button className="primary" onClick={send} disabled={busy || !url.trim()}>Send Request</button>
       </div>
-      {result && <PreBlock value={result} />}
+      {result != null && <PreBlock value={result} />}
     </Panel>
   )
 }
@@ -277,7 +291,7 @@ export function ScopeTesterScreen() {
   const { activeProgramId } = useAppStore()
   const { notify } = useNotifyStore()
   const [host, setHost] = useState('')
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<ScopeResult | null>(null)
   const [busy, setBusy] = useState(false)
 
   const test = async () => {
@@ -313,7 +327,7 @@ export function ScopeTesterScreen() {
         </div>
         {result?.status === 'ok' && (
           <div style={{ marginTop: 10 }}>
-            <strong>{result.host}</strong> → {result.in_scope ? 'IN SCOPE' : 'OUT OF SCOPE'}
+            <strong>{String(result.host ?? '')}</strong> → {result.in_scope ? 'IN SCOPE' : 'OUT OF SCOPE'}
           </div>
         )}
       </Panel>
@@ -324,7 +338,7 @@ export function ScopeTesterScreen() {
           { key: 'value', label: 'Rule' },
           { key: 'matched', label: 'Matched' }
         ]}
-        data={(result?.verdicts ?? []).map((v: Record<string, unknown>) => ({ ...v, matched: String(v.matched) }))}
+        data={(result?.verdicts ?? []).map((v) => ({ ...v, matched: String(v.matched) }))}
       />
     </div>
   )

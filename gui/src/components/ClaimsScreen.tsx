@@ -5,13 +5,15 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function ClaimsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getClaims, initClaim, verifyClaim } = useApi()
   const { notify } = useNotifyStore()
-  const [claims, setClaims] = useState<any[]>([])
+  const [claims, setClaims] = useState<RowData[]>([])
   const [host, setHost] = useState('')
   const [service, setService] = useState('')
-  const [instructions, setInstructions] = useState<any>(null)
+  const [instructions, setInstructions] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
 
@@ -52,7 +54,7 @@ export function ClaimsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           <input value={service} onChange={(e) => setService(e.target.value)} placeholder="service (optional)" />
           <button className="primary" onClick={init} disabled={busy}>Create</button>
         </div>
-        {instructions && <pre className="jsont">{JSON.stringify(instructions, null, 2)}</pre>}
+        {instructions != null && <pre className="jsont">{JSON.stringify(instructions, null, 2)}</pre>}
       </Panel>
       <div className="section-title">Existing Claims</div>
       <DataTable
@@ -61,7 +63,7 @@ export function ClaimsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           { key: 'status', label: 'Status' }, { key: 'token', label: 'Token' },
           { key: 'actions', label: '' }
         ]}
-        data={claims.map((c) => ({ ...c, actions: <button className="ghost" onClick={() => verify(c.host)} disabled={busy}>Verify</button> }))}
+        data={claims.map((c) => ({ ...c, actions: <button className="ghost" onClick={() => verify(String(c.host ?? ''))} disabled={busy}>Verify</button> }))}
         loading={loading}
       />
     </div>

@@ -5,11 +5,13 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function ScheduleScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { listSchedule, createSchedule, runSchedule, platformCall } = useApi()
   const { notify } = useNotifyStore()
-  const [rows, setRows] = useState<any[]>([])
-  const [runs, setRuns] = useState<any[]>([])
+  const [rows, setRows] = useState<RowData[]>([])
+  const [runs, setRuns] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')

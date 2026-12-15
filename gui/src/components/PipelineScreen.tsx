@@ -6,6 +6,8 @@ import { useNotifyStore } from '../store/notifyStore'
 import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 
+type RowData = Record<string, unknown>
+
 interface Stage {
   key: string
   capability: string
@@ -34,7 +36,7 @@ export function PipelineScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const navigate = useNavigate()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const activeProgramName = useAppStore((s) => s.activeProgramName)
-  const [meta, setMeta] = useState<any>(null)
+  const [meta, setMeta] = useState<RowData | null>(null)
   const [running, setRunning] = useState(false)
   const [lastRun, setLastRun] = useState<string>('idle')
 

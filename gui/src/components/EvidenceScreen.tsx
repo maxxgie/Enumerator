@@ -6,13 +6,15 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function EvidenceScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getEvidence, getEvidenceItem } = useApi()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const { notify } = useNotifyStore()
-  const [rows, setRows] = useState<any[]>([])
+  const [rows, setRows] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState<any | null>(null)
+  const [selected, setSelected] = useState<RowData | null>(null)
   const [detailBusy, setDetailBusy] = useState(false)
 
   const load = useCallback(async () => {
@@ -43,10 +45,10 @@ export function EvidenceScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         meta={<div>Items: {rows.length}</div>} />
       <Panel title="Integrity">
         <DataTable columns={[{ key: 'id', label: 'ID' }, { key: 'kind', label: 'Kind' }, { key: 'tag', label: 'Tag' }, { key: 'sha256', label: 'SHA-256' }, { key: 'actions', label: '' }]}
-          data={rows.map((r) => ({ ...r, actions: <button className="ghost" onClick={() => openDetail(r.id)} disabled={detailBusy}>View</button> }))} loading={loading} />
+          data={rows.map((r) => ({ ...r, actions: <button className="ghost" onClick={() => openDetail(Number(r.id))} disabled={detailBusy}>View</button> }))} loading={loading} />
       </Panel>
-      {selected && (
-        <Panel title={`Evidence #${selected.id ?? ''}`}>
+      {selected != null && (
+        <Panel title={`Evidence #${String(selected.id ?? '')}`}>
           <pre className="evidence-detail" style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(selected, null, 2)}</pre>
         </Panel>
       )}

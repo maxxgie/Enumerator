@@ -5,7 +5,17 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
-function pretty(value: any): string {
+type RowData = Record<string, unknown>
+
+interface Shot {
+  path: string
+  name: string
+  size?: number | string
+  modified?: string
+  [k: string]: unknown
+}
+
+function pretty(value: unknown): string {
   try {
     return JSON.stringify(value, null, 2)
   } catch {
@@ -13,7 +23,7 @@ function pretty(value: any): string {
   }
 }
 
-function PreBlock({ value }: { value: any }) {
+function PreBlock({ value }: { value: unknown }) {
   return (
     <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 420, overflow: 'auto', marginTop: 10 }}>
       {typeof value === 'string' ? value : pretty(value)}
@@ -27,10 +37,10 @@ function PreBlock({ value }: { value: any }) {
 export function UpdaterScreen() {
   const { guiGet, guiPost } = useApi()
   const { notify } = useNotifyStore()
-  const [status, setStatus] = useState<any>(null)
+  const [status, setStatus] = useState<RowData | null>(null)
   const [channel, setChannel] = useState('')
   const [repository, setRepository] = useState('')
-  const [result, setResult] = useState<any>(null)
+  const [result, setResult] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
 
@@ -72,15 +82,15 @@ export function UpdaterScreen() {
     }
   }
 
-  const paths = status?.paths ? Object.entries(status.paths).map(([k, v]) => ({ key: k, value: String(v) })) : []
-  const upd = status?.update ?? {}
+  const paths = status?.paths && typeof status.paths === 'object' ? Object.entries(status.paths as Record<string, unknown>).map(([k, v]) => ({ key: k, value: String(v) })) : []
+  const upd = (status?.update && typeof status.update === 'object' ? status.update : {}) as Record<string, unknown>
 
   return (
     <div>
       <PageHeader
         title="Updater"
         description="Check for, download and install Enumerator releases. Installation always requires confirmation and relaunches the app."
-        meta={<div>Current version: {status?.version ?? '…'}</div>}
+        meta={<div>Current version: {String(status?.version ?? '…')}</div>}
       />
       <Panel title="Runtime">
         <DataTable
@@ -119,7 +129,7 @@ export function UpdaterScreen() {
         </div>
       </Panel>
 
-      {result && (
+      {result != null && (
         <Panel title="Result">
           <PreBlock value={result} />
         </Panel>
@@ -134,9 +144,9 @@ export function UpdaterScreen() {
 export function BackupScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiPost } = useApi()
   const { notify } = useNotifyStore()
-  const [health, setHealth] = useState<any>(null)
-  const [backups, setBackups] = useState<any[]>([])
-  const [versions, setVersions] = useState<any[]>([])
+  const [health, setHealth] = useState<RowData | null>(null)
+  const [backups, setBackups] = useState<RowData[]>([])
+  const [versions, setVersions] = useState<RowData[]>([])
   const [label, setLabel] = useState('manual-backup')
   const [versionLabel, setVersionLabel] = useState('gui-snapshot')
   const [busy, setBusy] = useState(false)
@@ -159,10 +169,10 @@ export function BackupScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => { load() }, [load, refreshKey])
 
-  const act = async (fn: () => Promise<any>, okMsg: string) => {
+  const act = async (fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(true)
     try {
-      const r = await fn()
+      const r = (await fn()) as { status?: string; error?: string } | null
       if (r?.status === 'ok') {
         notify('success', 'Database Admin', okMsg)
         await load()
@@ -230,7 +240,7 @@ export function BackupScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         ]}
         data={backups.map((b) => ({
           ...b,
-          actions: <button className="ghost" onClick={() => restoreDb(b.name)} disabled={busy}>Restore</button>
+          actions: <button className="ghost" onClick={() => restoreDb(String(b.name))} disabled={busy}>Restore</button>
         }))}
         loading={loading}
       />
@@ -255,7 +265,7 @@ export function BackupScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         ]}
         data={versions.map((v) => ({
           ...v,
-          actions: <button className="ghost" onClick={() => restoreCfg(v.name)} disabled={busy}>Restore</button>
+          actions: <button className="ghost" onClick={() => restoreCfg(String(v.name))} disabled={busy}>Restore</button>
         }))}
         loading={loading}
       />
@@ -268,7 +278,7 @@ export function BackupScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 // ---------------------------------------------------------------------------
 export function ScreenshotsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet } = useApi()
-  const [shots, setShots] = useState<any[]>([])
+  const [shots, setShots] = useState<Shot[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 

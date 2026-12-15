@@ -6,11 +6,13 @@ interface HistoryDialogProps {
   onClose: () => void
 }
 
+type RowData = Record<string, unknown>
+
 export function HistoryDialog({ onClose }: HistoryDialogProps) {
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const activeProgramName = useAppStore((s) => s.activeProgramName)
   const { getProgramHistory } = useApi()
-  const [rows, setRows] = useState<any[]>([])
+  const [rows, setRows] = useState<RowData[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {

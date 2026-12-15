@@ -6,8 +6,8 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
-function flatten(obj: any, prefix = ''): Array<{ key: string; label: string; value: any }> {
-  const out: Array<{ key: string; label: string; value: any }> = []
+function flatten(obj: unknown, prefix = ''): Array<{ key: string; label: string; value: unknown }> {
+  const out: Array<{ key: string; label: string; value: unknown }> = []
   if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
     for (const [k, v] of Object.entries(obj)) {
       const key = prefix ? `${prefix}.${k}` : k
@@ -22,9 +22,9 @@ export function AnalyticsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getAnalytics } = useApi()
   const { notify } = useNotifyStore()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
-  const [rows, setRows] = useState<Array<{ key: string; label: string; value: any }>>([])
+  const [rows, setRows] = useState<Array<{ key: string; label: string; value: unknown }>>([])
   const [metric, setMetric] = useState('')
-  const [trend, setTrend] = useState<any>(null)
+  const [trend, setTrend] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
@@ -55,7 +55,7 @@ export function AnalyticsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           <input value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric name (e.g. findings)" style={{ flex: 1 }} />
           <button className="primary" onClick={runTrend}>Get Trend</button>
         </div>
-        {trend && <pre className="jsont">{JSON.stringify(trend, null, 2)}</pre>}
+        {trend != null && <pre className="jsont">{JSON.stringify(trend, null, 2)}</pre>}
       </Panel>
       <div className="section-title">Summary</div>
       <DataTable columns={[{ key: 'label', label: 'Metric' }, { key: 'value', label: 'Value' }]} data={rows} loading={loading} />

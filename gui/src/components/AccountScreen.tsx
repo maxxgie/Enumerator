@@ -5,12 +5,14 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
+type RowData = Record<string, unknown>
+
 export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiPost, logout } = useApi()
   const { notify } = useNotifyStore()
-  const [account, setAccount] = useState<any>(null)
-  const [sessions, setSessions] = useState<any[]>([])
-  const [history, setHistory] = useState<any[]>([])
+  const [account, setAccount] = useState<RowData | null>(null)
+  const [sessions, setSessions] = useState<RowData[]>([])
+  const [history, setHistory] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -147,7 +149,7 @@ export function AccountScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       <PageHeader
         title="Account & Security"
         description="Your profile, password, two-factor authentication, active sessions and login history."
-        meta={<div>{account?.username ?? ''} · {account?.role ?? ''}</div>}
+        meta={<div>{String(account?.username ?? '')} · {String(account?.role ?? '')}</div>}
       />
       <Panel title="Profile">
         <DataTable

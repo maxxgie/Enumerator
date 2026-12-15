@@ -6,7 +6,7 @@ import { PageHeader } from './PageHeader'
 import { Panel } from './Panel'
 import { DataTable } from './DataTable'
 
-function pretty(value: any): string {
+function pretty(value: unknown): string {
   try {
     return JSON.stringify(value, null, 2)
   } catch {
@@ -14,14 +14,19 @@ function pretty(value: any): string {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Module catalog: workflow cards, security checks and presets.
+type RowData = Record<string, unknown>
+
+interface PresetRow {
+  name: string
+  modules: unknown
+  [k: string]: unknown
+}
 // ---------------------------------------------------------------------------
 export function CatalogScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiPost } = useApi()
   const { notify } = useNotifyStore()
-  const [cards, setCards] = useState<any[]>([])
-  const [presets, setPresets] = useState<any[]>([])
+  const [cards, setCards] = useState<RowData[]>([])
+  const [presets, setPresets] = useState<PresetRow[]>([])
   const [filter, setFilter] = useState('')
   const [expanded, setExpanded] = useState<{ preset: string; modules: string[] } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -121,7 +126,7 @@ export function ReferenceScreen() {
   const { guiGet } = useApi()
   const [groups, setGroups] = useState<string[]>([])
   const [section, setSection] = useState('')
-  const [entries, setEntries] = useState<any[]>([])
+  const [entries, setEntries] = useState<RowData[]>([])
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async (sec: string) => {
@@ -250,9 +255,9 @@ export function RunStoreScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { guiGet, guiDelete } = useApi()
   const { activeProgramId } = useAppStore()
   const { notify } = useNotifyStore()
-  const [runs, setRuns] = useState<any[]>([])
-  const [selected, setSelected] = useState<any>(null)
-  const [pending, setPending] = useState<any[]>([])
+  const [runs, setRuns] = useState<RowData[]>([])
+  const [selected, setSelected] = useState<unknown>(null)
+  const [pending, setPending] = useState<unknown[]>([])
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -327,16 +332,16 @@ export function RunStoreScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           module_count: Array.isArray(r.modules) ? r.modules.length : 0,
           actions: (
             <span>
-              <button className="ghost" onClick={() => open(r.id)}>Open</button>{' '}
-              <button className="ghost" onClick={() => remove(r.id)} disabled={busy}>Delete</button>
+              <button className="ghost" onClick={() => open(String(r.id))}>Open</button>{' '}
+              <button className="ghost" onClick={() => remove(String(r.id))} disabled={busy}>Delete</button>
             </span>
           )
         }))}
         loading={loading}
         onRowClick={(row) => open(String(row.id))}
       />
-      {selected && (
-        <Panel title={`Run ${selected.id}`}>
+      {selected != null && (
+        <Panel title={`Run ${String((selected as RowData).id ?? '')}`}>
           <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 360, overflow: 'auto' }}>
             {pretty(selected)}
           </pre>

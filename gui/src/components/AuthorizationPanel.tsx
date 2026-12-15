@@ -6,9 +6,15 @@ interface AuthorizationPanelProps {
   onStatus?: (authorized: boolean) => void
 }
 
+interface ScopeRule {
+  id: number
+  value: string
+  [k: string]: unknown
+}
+
 export function AuthorizationPanel({ programId, onStatus }: AuthorizationPanelProps) {
   const { listScopeRules, addScopeRule, removeScopeRule } = useApi()
-  const [roots, setRoots] = useState<any[]>([])
+  const [roots, setRoots] = useState<ScopeRule[]>([])
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

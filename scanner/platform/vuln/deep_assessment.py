@@ -24,10 +24,11 @@ principles:
    identifiers and the final step carries no observed sequence-binding
    token, "skip/reorder/replay a step" is a candidate hypothesis.
 
-Everything here is derived offline from stored endpoint profiles
-(:mod:`application_understanding`). Nothing sends requests; hypotheses
-map onto the existing executors in :mod:`hypotheses` with their
-authorization gates unchanged. Findings are never created here --
+Everything here except the explicit authorized ``verify_flow`` probe is
+derived offline from stored endpoint profiles
+(:mod:`application_understanding`). Hypotheses map onto the existing
+executors in :mod:`hypotheses` with their authorization gates unchanged.
+Findings are never created here --
 a boundary hypothesis only ranks where an authorized check is most
 likely to pay off.
 """
@@ -623,7 +624,7 @@ def _is_finalize(profile: dict) -> bool:
     if segs and segs[-1] in _FINAL_SEGMENTS:
         return True
     return "payments" in classes and bool(
-        segs & (_FINAL_SEGMENTS | {"order", "orders", "charge", "transaction"})
+        set(segs) & (_FINAL_SEGMENTS | {"order", "orders", "charge", "transaction"})
     )
 
 
@@ -768,17 +769,81 @@ class DeepAssessmentEngine:
     """Persist boundary/flow hypotheses and boundary decisions to the DB.
 
     Reuses the existing hypothesis store (idempotent upsert by
-    url+category) and the reasoning-decision ledger. Sends no requests.
+    url+category) and the reasoning-decision ledger. The reasoning
+    paths (``run``/``summary``) send no requests; only the explicit,
+    authorized ``verify_flow`` probe executes through
+    BusinessLogicEngine.
     """
 
-    def __init__(self, db, program_id: int, cfg: dict | None = None):
+    def __init__(self, db, program_id: int, cfg: dict | None = None,
+                 transport=None):
         self.db = db
         self.program_id = program_id
         self.cfg = cfg or {}
+        # Optional injected transport, forwarded only to the authorized
+        # flow-verification probe (BusinessLogicEngine). The offline
+        # reasoning paths never send requests.
+        self.transport = transport
 
     @classmethod
-    def for_program(cls, db, program_id: int, cfg: dict | None = None) -> DeepAssessmentEngine:
-        return cls(db, program_id, cfg)
+    def for_program(cls, db, program_id: int, cfg: dict | None = None,
+                    transport=None) -> DeepAssessmentEngine:
+        return cls(db, program_id, cfg, transport=transport)
+
+    # -- chunked profile access ------------------------------------------
+    #
+    # Profiles are fetched in fixed-size offset pages so a large program
+    # is never loaded with one giant query, and ``limit=None``/``0`` means
+    # "all profiles" instead of silently truncating at a hard cap.
+    # ``run()`` still materialises the scanned profiles afterwards for
+    # flow inference; the chunking bounds each DB round-trip.
+
+    def _iter_profiles(self, limit: int | None = None,
+                       chunk_size: int = 500):
+        """Yield stored endpoint profiles in ``chunk_size`` pages.
+
+        ``limit`` caps the total yielded (``None``/``0`` = all). Falls
+        back to a single ``list_endpoint_profiles(limit=...)`` call for
+        DB-like objects without offset support.
+        """
+        want = int(limit) if limit else None
+        yielded = 0
+        offset = 0
+        while True:
+            take = chunk_size
+            if want is not None:
+                take = min(chunk_size, want - yielded)
+                if take <= 0:
+                    break
+            try:
+                chunk = self.db.list_endpoint_profiles(
+                    self.program_id, limit=take, offset=offset)
+            except TypeError:
+                # Older DB-like objects without offset paging.
+                chunk = self.db.list_endpoint_profiles(
+                    self.program_id,
+                    limit=(want if want is not None else take))
+                yield from chunk
+                return
+            if not chunk:
+                break
+            yield from chunk
+            yielded += len(chunk)
+            offset += len(chunk)
+            if len(chunk) < take:
+                break
+
+    def _all_profiles(self, limit: int | None = None) -> list[dict]:
+        return list(self._iter_profiles(limit=limit))
+
+    def _profiles_total(self, scanned: int) -> int:
+        counter = getattr(self.db, "count_endpoint_profiles", None)
+        if callable(counter):
+            try:
+                return int(counter(self.program_id))
+            except Exception:
+                return scanned
+        return scanned
 
     def _record_decision_once(self, profile: dict, analysis: dict) -> bool:
         subject = f"endpoint:{analysis['url']}"
@@ -879,7 +944,7 @@ class DeepAssessmentEngine:
                      "classifications": cand["classifications"],
                      "reason": "deep_assessment classification-aware requeue",
                      "program_id": self.program_id},
-                    queue="crawl",
+                    queue="crawler",
                     priority=max(1, 100 - int(cand["crawl_priority"])),
                 )
                 enqueued += 1
@@ -888,7 +953,182 @@ class DeepAssessmentEngine:
                 continue
         return enqueued
 
-    def summary(self, record: bool = False, limit: int = 2000,
+    # -- observed flow verification (authorized probe only) --------------
+    #
+    # ``infer_flows`` only guesses ordering from shared identifiers and
+    # path structure. This probe turns a guess into an observation: it
+    # replays the full inferred sequence through BusinessLogicEngine,
+    # then invokes the terminal step alone, and compares the two
+    # terminal (or optional read-back) responses with the shared
+    # ResponseNormalizer. State-changing terminals require the explicit
+    # ``authorized=True`` opt-in that BusinessLogicEngine already
+    # enforces; without it nothing is sent and the flow stays
+    # ``inferred_only``.
+
+    async def verify_flow(self, flow: dict, authorized: bool = False,
+                          identity: str | None = None,
+                          readback_step: dict | None = None) -> dict:
+        """Differentially probe one inferred flow.
+
+        Returns a result whose ``verification`` block upgrades the
+        flow's inferred-only status to ``observed_skip_possible`` (the
+        terminal step succeeded, normalised-equal, without its inferred
+        predecessors), ``observed_sequence_enforced`` (full sequence ok,
+        terminal-only rejected), ``inconclusive`` (both ran but the
+        oracle could not separate them) or ``not_executed`` (gate or
+        scope stopped the probe before any comparison).
+        """
+        steps = [str(s) for s in (flow.get("steps") or [])]
+        terminal = str(flow.get("finalize_url")
+                       or (steps[-1] if steps else ""))
+        base_verification = dict(flow.get("verification") or {})
+        probe_note = base_verification.get("required_probe") or (
+            "From a canary account, invoke the terminal step directly "
+            "without the preceding steps and read back persisted state "
+            "(BusinessLogicEngine scenario, authorized only)")
+
+        def _result(verification: dict, **extra) -> dict:
+            out = {"host": flow.get("host"), "steps": steps,
+                   "finalize_url": terminal, "verification": verification}
+            out.update(extra)
+            return out
+
+        if len(steps) < 2 or not terminal:
+            return _result({**base_verification,
+                            "status": "not_executed",
+                            "probe_executed": False,
+                            "reason": "flow has fewer than 2 steps",
+                            "required_probe": probe_note})
+        from .business_logic import BusinessLogicEngine
+
+        profiles = {p.get("url"): p for p in self._all_profiles()}
+
+        def _step_for(url: str) -> dict:
+            profile = profiles.get(url) or {}
+            step = {"method": profile.get("method") or "GET", "url": url}
+            params: dict = {}
+            for param in profile.get("params") or []:
+                if not isinstance(param, dict) or not param.get("name"):
+                    continue
+                if param.get("location") not in ("query", "hidden",
+                                                 "form", "path"):
+                    continue
+                sample = param.get("value_sample")
+                if sample:
+                    params[str(param["name"])] = sample
+            if params:
+                step["params"] = params
+            return step
+
+        engine_cfg = dict(self.cfg)
+        if engine_cfg.get("egress_guard") is False:
+            # BusinessLogicEngine reads egress_guard from its nested
+            # business_logic/settings config, not the top level other
+            # engines use; mirror an explicit top-level opt-out so an
+            # operator-wide egress_guard=false is honoured here too.
+            nested = dict(engine_cfg.get("business_logic") or {})
+            nested.setdefault("egress_guard", False)
+            engine_cfg["business_logic"] = nested
+        engine = BusinessLogicEngine.for_program(
+            self.db, self.program_id, engine_cfg, transport=self.transport)
+        assertion = {"field": "__flow_probe__", "op": "eq", "value": None}
+
+        def _scenario(name: str, urls: list[str]) -> dict:
+            scenario = {"name": name,
+                        "steps": [_step_for(u) for u in urls],
+                        "assertion": dict(assertion)}
+            if identity:
+                scenario["identity"] = identity
+            if readback_step:
+                scenario["readback"] = [dict(readback_step)]
+            return scenario
+
+        def _oracle_response(run_out: dict) -> dict:
+            evidence = run_out.get("evidence") or {}
+            readback = evidence.get("baseline_readback") or []
+            if readback:
+                return readback[-1] or {}
+            baseline = evidence.get("baseline") or []
+            return baseline[-1] if baseline else {}
+
+        def _summary(run_out: dict) -> dict:
+            resp = _oracle_response(run_out)
+            return {"status": run_out.get("status"),
+                    "reason": run_out.get("reason"),
+                    "oracle_status": resp.get("status")}
+
+        full = await engine.run(
+            _scenario(f"flow-full:{terminal}", steps),
+            authorized=authorized)
+        if full.get("status") in ("skipped", "needs_manual") \
+                or not full.get("evidence"):
+            return _result(
+                {**base_verification, "status": "not_executed",
+                 "probe_executed": False,
+                 "reason": full.get("reason")
+                 or "baseline sequence did not execute",
+                 "required_probe": probe_note},
+                full=_summary(full))
+        skipped = await engine.run(
+            _scenario(f"flow-skip:{terminal}", [terminal]),
+            authorized=authorized)
+        if skipped.get("status") in ("skipped", "needs_manual") \
+                or not skipped.get("evidence"):
+            return _result(
+                {**base_verification, "status": "inconclusive",
+                 "probe_executed": True, "observed_order": False,
+                 "reason": skipped.get("reason")
+                 or "terminal-only probe did not execute",
+                 "required_probe": probe_note},
+                full=_summary(full), skip=_summary(skipped))
+        full_resp = _oracle_response(full)
+        skip_resp = _oracle_response(skipped)
+        normalised_equal = (engine.normalizer.normalize(full_resp)
+                            == engine.normalizer.normalize(skip_resp))
+
+        def _ok(resp: dict) -> bool:
+            status = resp.get("status")
+            return isinstance(status, int) and 200 <= status < 400
+
+        full_ok, skip_ok = _ok(full_resp), _ok(skip_resp)
+        if full_ok and skip_ok and normalised_equal:
+            status = "observed_skip_possible"
+        elif full_ok and not skip_ok:
+            status = "observed_sequence_enforced"
+        else:
+            status = "inconclusive"
+        verification = {
+            **base_verification,
+            "status": status,
+            "probe_executed": True,
+            "observed_order": True,
+            "basis": "business_logic_scenario_differential",
+            "full_terminal_status": full_resp.get("status"),
+            "skip_terminal_status": skip_resp.get("status"),
+            "terminal_normalized_equal": normalised_equal,
+            "full_ok": full_ok,
+            "skip_ok": skip_ok,
+            "readback_compared": bool(readback_step),
+            "required_probe": probe_note,
+        }
+        return _result(verification, full=_summary(full),
+                       skip=_summary(skipped))
+
+    async def verify_flows(self, flows: list[dict] | None = None,
+                           authorized: bool = False,
+                           identity: str | None = None,
+                           readback_step: dict | None = None) -> list[dict]:
+        """Verify every inferred flow (or the supplied subset)."""
+        chosen = flows if flows is not None else infer_flows(
+            self._all_profiles())
+        out: list[dict] = []
+        for flow in chosen:
+            out.append(await self.verify_flow(
+                flow, authorized=authorized, identity=identity,
+                readback_step=readback_step))
+        return out
+
+    def summary(self, record: bool = False, limit: int | None = None,
                 sink: str | None = None, source_trust: str | None = None,
                 boundary_limit: int = 200) -> dict:
         """Rich read model for API/GUI/dashboard: run counts plus the
@@ -903,7 +1143,7 @@ class DeepAssessmentEngine:
                     limit=boundary_limit)
             except Exception:
                 boundary_rows = []
-        profiles = self.db.list_endpoint_profiles(self.program_id, limit=limit)
+        profiles = self._all_profiles(limit=limit)
         hyps: list[dict] = []
         try:
             hyps = [h for h in self.db.list_hypotheses(self.program_id, limit=500)
@@ -915,9 +1155,13 @@ class DeepAssessmentEngine:
                 "flows_detail": infer_flows(profiles),
                 "hypotheses_detail": hyps}
 
-    def run(self, record: bool = True, limit: int = 2000,
+    def run(self, record: bool = True, limit: int | None = None,
             requeue: bool = True) -> dict:
-        profiles = self.db.list_endpoint_profiles(self.program_id, limit=limit)
+        # Chunked scan (500 profiles per query). ``limit=None``/``0``
+        # scans every stored profile; an explicit cap is reported via
+        # ``profiles_total``/``profiles_truncated`` instead of silently
+        # analysing only the first page.
+        profiles: list[dict] = []
         sink_counter: Counter = Counter()
         boundary_total = 0
         hyp_count = 0
@@ -925,7 +1169,8 @@ class DeepAssessmentEngine:
         annotated_profiles = 0
         top: list[dict] = []
         profile_rows: list[dict] = []
-        for profile in profiles:
+        for profile in self._iter_profiles(limit=limit):
+            profiles.append(profile)
             profile_rows.append({
                 "url": profile.get("url") or "",
                 "method": profile.get("method") or "GET",
@@ -1010,8 +1255,13 @@ class DeepAssessmentEngine:
         requeued = 0
         if record and requeue:
             requeued = self._enqueue_requeue(self._requeue_candidates(profile_rows))
+        scanned = len(profiles)
+        total = self._profiles_total(scanned)
         return {
-            "profiles": len(profiles),
+            "profiles": scanned,
+            "profiles_total": total,
+            "profiles_truncated": scanned < total,
+            "limit_applied": int(limit) if limit else None,
             "boundaries": boundary_total,
             "by_sink": dict(sink_counter),
             "hypotheses": hyp_count,

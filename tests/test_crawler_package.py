@@ -86,6 +86,96 @@ def test_crawler_resume_and_storage():
     db.close()
 
 
+def _single_url_transport(seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path))
+        if request.url.path == "/target":
+            return httpx.Response(
+                200, text="<a href='/other'>other</a><form action='/submit'>"
+                          "<input name='q'></form>")
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(404, text="miss")
+
+    return httpx.MockTransport(handler)
+
+
+def _enqueue_crawl_url(db, pid):
+    from scanner.platform.crawler.queue import CRAWL_QUEUE, CRAWL_URL_TASK
+
+    return db.enqueue_task(
+        CRAWL_URL_TASK,
+        {"url": "https://example.com/target", "method": "GET",
+         "classifications": ["payments"], "crawl_priority": 14,
+         "program_id": pid},
+        queue=CRAWL_QUEUE, priority=86)
+
+
+def test_single_url_handler_crawls_one_page_and_echoes_payload():
+    from scanner.platform.crawler.queue import make_single_url_handler
+
+    db, pid = _db()
+    seen: list = []
+    handler = make_single_url_handler(
+        db, transport=_single_url_transport(seen))
+    out = handler({"program_id": pid, "url": "https://example.com/target",
+                   "method": "POST", "classifications": ["payments"],
+                   "crawl_priority": 14})
+    assert out["url"] == "https://example.com/target"
+    assert out["method"] == "POST"
+    assert out["classifications"] == ["payments"]
+    assert out["crawl_priority"] == 14
+    assert out["pages"] == 1 and out["job_id"]
+    # One-page refresh: the linked page is not fetched.
+    assert set(p for _, p in seen) == {"/target"}
+    db.close()
+
+
+def test_crawler_task_worker_executes_crawl_url_from_crawler_queue():
+    from scanner.platform.crawler.queue import CRAWL_QUEUE, CrawlerTaskWorker
+
+    db, pid = _db()
+    task_id = _enqueue_crawl_url(db, pid)
+    seen: list = []
+    worker = CrawlerTaskWorker(
+        db, transport=_single_url_transport(seen))
+    assert worker.run_once(queue=CRAWL_QUEUE) is True
+    assert set(p for _, p in seen) == {"/target"}
+    rows = db.list_tasks(limit=10, status="done")
+    done = [r for r in rows if r.get("id") == task_id]
+    assert done and done[0].get("name") == "crawl_url"
+    assert db.list_tasks(limit=10, status="queued") == []
+    db.close()
+
+
+def test_distributed_runner_serves_crawl_url_via_payload_unwrap():
+    from scanner.platform.crawler.queue import (
+        CRAWL_QUEUE,
+        CRAWL_URL_TASK,
+        make_single_url_handler,
+    )
+    from scanner.platform.infra.distributed_runner import DistributedRunner
+
+    db, pid = _db()
+    task_id = _enqueue_crawl_url(db, pid)
+    seen: list = []
+    transport = _single_url_transport(seen)
+    runner = DistributedRunner(db, queue=CRAWL_QUEUE,
+                               require_postgres=False)
+    # Same unwrap the `research distributed --crawl-handler` CLI registers.
+    runner.register_handler(
+        CRAWL_URL_TASK,
+        lambda task: make_single_url_handler(db, transport=transport)(
+            task["payload"]))
+    assert runner.run_once() is True
+    assert runner.failed == 0
+    assert set(p for _, p in seen) == {"/target"}
+    rows = db.list_tasks(limit=10, status="done")
+    done = [r for r in rows if r.get("id") == task_id]
+    assert done and done[0].get("name") == "crawl_url"
+    db.close()
+
+
 def test_crawler_api_and_cli():
     from click.testing import CliRunner
     from sqlalchemy import select

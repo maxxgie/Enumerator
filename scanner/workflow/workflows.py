@@ -225,9 +225,9 @@ async def email(ctx: WorkflowContext) -> dict:
                 "reason": "email infrastructure exists"}
     from ..platform.recon import EmailIntelligenceEngine
     cfg = dict(ctx.cfg_dict)
+    _dns_timeout = cfg.get("email_dns_timeout", cfg.get("dns_timeout", 3.0))
     cfg.setdefault("dns_timeout",
-                   float(cfg.get("email_dns_timeout",
-                                 cfg.get("dns_timeout", 3.0))))
+                   float(_dns_timeout) if _dns_timeout is not None else 3.0)
     engine = EmailIntelligenceEngine.for_program(db, pid, cfg)
 
     root = root.lower().rstrip(".")
@@ -825,9 +825,12 @@ async def deep_assessment(ctx: WorkflowContext) -> dict:
     from ..platform.vuln import DeepAssessmentEngine
     engine = DeepAssessmentEngine.for_program(ctx.db, ctx.program_id,
                                                ctx.cfg_dict)
-    out = engine.run(record=True,
-                     limit=int(ctx.cfg_dict.get("deep_limit") or 2000))
+    out = engine.run(
+        record=True, limit=(int(ctx.cfg_dict["deep_limit"])
+                            if ctx.cfg_dict.get("deep_limit") else None))
     return {"profiles": out.get("profiles", 0),
+            "profiles_total": out.get("profiles_total", 0),
+            "profiles_truncated": out.get("profiles_truncated", False),
             "boundaries": out.get("boundaries", 0),
             "by_sink": out.get("by_sink", {}),
             "hypotheses": out.get("hypotheses", 0),

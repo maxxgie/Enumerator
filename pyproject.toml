@@ -12,10 +12,15 @@ requires-python = ">=3.11"
 license = {text = "Proprietary"}
 authors = [{name = "Takeover Scanner"}]
 dependencies = [
-  "fastapi", "uvicorn", "sqlalchemy>=2", "alembic", "reportlab",
-  "playwright", "passlib[bcrypt]", "cryptography", "PyJWT", "httpx",
-  "dnspython", "pydantic", "jinja2", "click", "rich", "PyYAML",
-  "psycopg[binary]>=3.1", "croniter",
+  # Floors are the verified working set in requirements.lock (CI installs
+  # the lock exactly); raise a floor only after testing the newer series.
+  "fastapi>=0.165.0", "uvicorn>=0.54.0", "sqlalchemy>=2.1.8",
+  "alembic>=1.20.1", "reportlab>=5.1.0",
+  "playwright>=1.65.2", "passlib[bcrypt]>=1.7.4", "cryptography>=50.0.2",
+  "PyJWT>=2.8.0", "httpx>=0.28.1",
+  "dnspython>=2.9.2", "pydantic>=2.14.3", "jinja2>=3.1.6", "click>=8.5.1",
+  "rich>=15.0.0", "PyYAML>=6.0.3",
+  "psycopg[binary]>=3.1", "croniter>=7.0.0",
 ]
 
 [project.optional-dependencies]

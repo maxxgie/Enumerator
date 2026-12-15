@@ -30,10 +30,29 @@ jobs:
       - run: pip install ruff==0.17.6
       - name: Lint (blocking)
         run: python -m ruff check scanner tests
+      - name: Type check (scoped, blocking)
+        run: |
+          pip install mypy
+          python -m mypy \
+            scanner/platform/vuln/deep_assessment.py \
+            scanner/platform/vuln/planner_execution.py \
+            scanner/platform/vuln/hypotheses.py \
+            scanner/platform/vuln/business_logic.py \
+            scanner/platform/vuln/mutation.py \
+            scanner/platform/crawler/queue.py \
+            scanner/platform/crawler/__init__.py \
+            scanner/platform/crawl/priority.py \
+            scanner/platform/recon/attack_surface.py \
+            scanner/platform/contracts/reasoning.py \
+            scanner/reporting/dashboard.py \
+            scanner/gui/workspace.py \
+            scanner/workflow/workflows.py \
+            scanner/cli/research_cli.py \
+            scanner/core/db.py \
+            --ignore-missing-imports --follow-imports=skip
       - name: Type check (advisory)
         continue-on-error: true
         run: |
-          pip install mypy
           python -m mypy scanner --ignore-missing-imports --no-error-summary || true
       - name: Run fast tests (output captured for annotations)
         env:

@@ -352,7 +352,7 @@ def test_engine_summary_and_requeue_dedupes():
         assert payload["reason"] == \
             "deep_assessment classification-aware requeue"
         assert payload["program_id"] == pid
-        assert t["queue"] == "crawl"
+        assert t["queue"] == "crawler"
     assert "https://shop.example.com/account/update" in urls
     assert "https://shop.example.com/shop/pay" in urls
     assert "https://shop.example.com/shop/cart" not in urls
@@ -573,4 +573,140 @@ def test_gui_workspace_deep_assessment_module_loads():
     assert any(r["parameter"] == "role" for r in boundary_rows)
     flow_rows = subtabs["flows"]["result"]["rows"]
     assert flow_rows and flow_rows[0]["verification"] == "inferred_only"
+    db.close()
+
+
+# -- observed flow verification + chunked pagination -----------------------
+
+
+def _flow_engine(db, pid, handler):
+    import httpx
+
+    return DeepAssessmentEngine.for_program(
+        db, pid, {"egress_guard": False},
+        transport=httpx.MockTransport(handler))
+
+
+def _shop_handler(mode, seen):
+    import httpx
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        if request.url.path == "/shop/cart":
+            resp = httpx.Response(200, json={"step": "cart"})
+            resp.headers["set-cookie"] = "cart_done=1; Path=/"
+            return resp
+        if request.url.path == "/shop/pay":
+            has_cookie = "cart_done=1" in request.headers.get("cookie", "")
+            if mode == "enforced" and not has_cookie:
+                return httpx.Response(403, json={"error": "prerequisite"})
+            if mode == "inconclusive" and not has_cookie:
+                return httpx.Response(200, json={"paid": False})
+            return httpx.Response(200, json={"paid": True})
+        return httpx.Response(404, text="miss")
+
+    return handler
+
+
+def test_verify_flow_observed_skip_possible():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    seen: list = []
+    engine = _flow_engine(db, pid, _shop_handler("skip", seen))
+    flows = infer_flows(db.list_endpoint_profiles(pid, limit=100))
+    assert flows
+    out = asyncio.run(engine.verify_flow(flows[0], authorized=True))
+    ver = out["verification"]
+    assert ver["status"] == "observed_skip_possible", out
+    assert ver["probe_executed"] is True and ver["observed_order"] is True
+    assert ver["full_terminal_status"] == 200
+    assert ver["skip_terminal_status"] == 200
+    assert ver["terminal_normalized_equal"] is True
+    # Full sequence ran (cart -> pay), then terminal-only (pay).
+    assert [p for _, p in seen] == ["/shop/cart", "/shop/pay", "/shop/pay"]
+    db.close()
+
+
+def test_verify_flow_observed_sequence_enforced():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    seen: list = []
+    engine = _flow_engine(db, pid, _shop_handler("enforced", seen))
+    flows = infer_flows(db.list_endpoint_profiles(pid, limit=100))
+    out = asyncio.run(engine.verify_flow(flows[0], authorized=True))
+    ver = out["verification"]
+    assert ver["status"] == "observed_sequence_enforced", out
+    assert ver["full_terminal_status"] == 200
+    assert ver["skip_terminal_status"] == 403
+    db.close()
+
+
+def test_verify_flow_inconclusive_when_terminal_differs():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    engine = _flow_engine(db, pid, _shop_handler("inconclusive", []))
+    flows = infer_flows(db.list_endpoint_profiles(pid, limit=100))
+    out = asyncio.run(engine.verify_flow(flows[0], authorized=True))
+    ver = out["verification"]
+    assert ver["status"] == "inconclusive", out
+    assert ver["terminal_normalized_equal"] is False
+    db.close()
+
+
+def test_verify_flow_not_executed_without_authorization():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    seen: list = []
+    engine = _flow_engine(db, pid, _shop_handler("skip", seen))
+    flows = infer_flows(db.list_endpoint_profiles(pid, limit=100))
+    out = asyncio.run(engine.verify_flow(flows[0], authorized=False))
+    ver = out["verification"]
+    assert ver["status"] == "not_executed"
+    assert ver["probe_executed"] is False
+    assert "explicit opt-in" in ver["reason"]
+    assert seen == []
+    db.close()
+
+
+def test_verify_flows_cli_gate_requires_authorized():
+    from click.testing import CliRunner
+
+    from scanner.main import cli
+
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    result = CliRunner().invoke(
+        cli, ["research", "deep-assessment", "--program", str(pid),
+              "--db", db.path, "--verify"])
+    assert result.exit_code != 0
+    assert "--verify requires --authorized" in result.output
+    db.close()
+
+
+def test_chunked_pagination_reports_totals_and_truncation():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    engine = DeepAssessmentEngine.for_program(db, pid)
+
+    capped = engine.run(record=False, limit=2)
+    assert capped["profiles"] == 2
+    assert capped["profiles_total"] == 3
+    assert capped["profiles_truncated"] is True
+    assert capped["limit_applied"] == 2
+
+    full = engine.run(record=False, limit=None)
+    assert full["profiles"] == 3 and full["profiles_total"] == 3
+    assert full["profiles_truncated"] is False
+    assert full["limit_applied"] is None
+
+    # Offset pages are disjoint and cover every profile.
+    page1 = db.list_endpoint_profiles(pid, limit=2, offset=0)
+    page2 = db.list_endpoint_profiles(pid, limit=2, offset=2)
+    ids1 = {p["id"] for p in page1}
+    ids2 = {p["id"] for p in page2}
+    assert len(ids1) == 2 and len(ids2) == 1 and not (ids1 & ids2)
+
+    # Engine chunk iterator honours a small page size.
+    chunked = list(engine._iter_profiles(limit=None, chunk_size=2))
+    assert {p["id"] for p in chunked} == ids1 | ids2
     db.close()

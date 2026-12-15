@@ -16,7 +16,16 @@ from .models import (
                      WebURL,
 )
 from .parser import parse_html
-from .queue import CrawlerTaskWorker, enqueue_crawl, enqueue_resume
+from .queue import (
+    CRAWL_QUEUE,
+    CRAWL_TASK,
+    CRAWL_URL_TASK,
+    CrawlerTaskWorker,
+    enqueue_crawl,
+    enqueue_resume,
+    make_handler,
+    make_single_url_handler,
+)
 from .scheduler import PriorityScheduler, RateLimiter
 from .sitemap import parse_sitemap
 from .spider import Spider
@@ -24,6 +33,9 @@ from .storage import CrawlerStorage
 from .technology import detect_technologies
 
 __all__ = [
+                     "CRAWL_QUEUE",
+                     "CRAWL_TASK",
+                     "CRAWL_URL_TASK",
                      "CrawlStats",
                      "CrawlerConfig",
                      "CrawlerEngine",
@@ -51,6 +63,8 @@ __all__ = [
                      "is_admin",
                      "is_api",
                      "is_static",
+                     "make_handler",
+                     "make_single_url_handler",
                      "parse_html",
                      "parse_sitemap",
                      "priority_for",

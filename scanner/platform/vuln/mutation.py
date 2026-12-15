@@ -289,10 +289,14 @@ def nested_privilege(spec: RequestSpec) -> RequestSpec:
     if isinstance(data, dict):
         data["role"] = "admin"
         data["is_author"] = True
-        data["user"] = {**(data.get("user") if isinstance(
-            data.get("user"), dict) else {}), "role": "admin"}
-        data["profile"] = {**(data.get("profile") if isinstance(
-            data.get("profile"), dict) else {}), "is_admin": True}
+        raw_user = data.get("user")
+        data["user"] = {
+            **(raw_user if isinstance(raw_user, dict) else {}),
+            "role": "admin"}
+        raw_profile = data.get("profile")
+        data["profile"] = {
+            **(raw_profile if isinstance(raw_profile, dict) else {}),
+            "is_admin": True}
         data["_research_marker"] = marker
         out.body = json.dumps(data)
         out.headers = {**dict(out.headers or {}),
@@ -374,8 +378,8 @@ class MutationEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("research") if isinstance(
-            data.get("research"), dict) else {}
+        raw_nested = data.get("research")
+        nested = raw_nested if isinstance(raw_nested, dict) else {}
         if name in nested:
             return nested[name]
         if name in data:

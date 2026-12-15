@@ -7,6 +7,8 @@ from ..crawler.engine import CrawlerEngine
 from ..infra.tasks import TaskQueue, TaskWorker
 
 CRAWL_TASK = "crawler.run"
+CRAWL_URL_TASK = "crawl_url"
+CRAWL_QUEUE = "crawler"
 
 
 def enqueue_crawl(db: Database, program_id: int, seed: str,
@@ -46,9 +48,44 @@ def make_handler(db: Database, cfg: dict | None = None,
     return handler
 
 
+def make_single_url_handler(db: Database, cfg: dict | None = None,
+                            transport=None):
+    """Handler for classification-aware single-URL refresh tasks.
+
+    Deep assessment enqueues ``crawl_url`` tasks (name ``CRAWL_URL_TASK``,
+    queue ``CRAWL_QUEUE``) for profiled endpoints it wants re-crawled.
+    The handler performs a one-page crawl of the already-discovered,
+    in-scope URL (scope is re-checked by ``CrawlerEngine.crawl``'s
+    guard) so the URL/params/forms are refreshed without re-running a
+    full site crawl from that seed. Robots politeness defaults off for
+    the refresh because the URL was previously discovered inside the
+    authorized scope; callers may re-enable it via the payload.
+    """
+
+    def handler(payload: dict) -> dict:
+        program_id = int(payload["program_id"])
+        url = str(payload["url"])
+        engine = CrawlerEngine.for_program(db, program_id, cfg, transport)
+        result = asyncio.run(engine.crawl(
+            url,
+            max_pages=1,
+            max_depth=1,
+            respect_robots=bool(payload.get("respect_robots", False)),
+            render_js=payload.get("render_js")))
+        return {"url": url,
+                "method": payload.get("method") or "GET",
+                "classifications": payload.get("classifications") or [],
+                "crawl_priority": payload.get("crawl_priority"),
+                **result}
+
+    return handler
+
+
 class CrawlerTaskWorker(TaskWorker):
     def __init__(self, db: Database, name: str = "crawler-1",
                  cfg: dict | None = None, queue: TaskQueue | None = None,
                  transport=None):
         super().__init__(queue or TaskQueue(db), name,
-                         {CRAWL_TASK: make_handler(db, cfg, transport)})
+                         {CRAWL_TASK: make_handler(db, cfg, transport),
+                          CRAWL_URL_TASK: make_single_url_handler(
+                              db, cfg, transport)})

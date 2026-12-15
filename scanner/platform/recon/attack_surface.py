@@ -32,7 +32,8 @@ def dedupe(records: list[dict]) -> list[dict]:
     seen = set()
     out = []
     for r in records:
-        data = r.get("data") if isinstance(r.get("data"), dict) else {}
+        raw_data = r.get("data")
+        data = raw_data if isinstance(raw_data, dict) else {}
         value = (r.get("value") or data.get("value") or data.get("url")
                  or data.get("href"))
         key = (r.get("kind"), r.get("asset_value") or r.get("asset"),
@@ -65,7 +66,8 @@ def _entry_candidates(records: list[dict],
                       assets: list[dict] | None) -> list[dict]:
     candidates: list[dict] = []
     for r in records or []:
-        data = r.get("data") if isinstance(r.get("data"), dict) else {}
+        raw_data = r.get("data")
+        data = raw_data if isinstance(raw_data, dict) else {}
         value = (r.get("value") or r.get("url") or data.get("value")
                  or data.get("url") or data.get("href") or "")
         if isinstance(value, str) and "://" in value:

@@ -69,10 +69,12 @@ class BusinessLogicEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("business_logic") if isinstance(data.get("business_logic"), dict) else {}
+        raw_nested = data.get("business_logic")
+        nested = raw_nested if isinstance(raw_nested, dict) else {}
         if name in nested:
             return nested[name]
-        settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+        raw_settings = data.get("settings")
+        settings = raw_settings if isinstance(raw_settings, dict) else {}
         return settings.get(name, default)
 
     def _guard(self, url: str) -> str:
@@ -181,9 +183,11 @@ class BusinessLogicEngine:
         if op in ("ne", "!="):
             return actual != expected
         if op in ("lt", "<"):
-            return isinstance(actual, (int, float)) and actual < expected
+            return (isinstance(actual, (int, float))
+                    and isinstance(expected, (int, float)) and actual < expected)
         if op in ("gt", ">"):
-            return isinstance(actual, (int, float)) and actual > expected
+            return (isinstance(actual, (int, float))
+                    and isinstance(expected, (int, float)) and actual > expected)
         return False
 
     async def run(self, scenario: dict, authorized: bool | None = None) -> dict:

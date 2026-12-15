@@ -694,21 +694,40 @@ def research_adaptive_decisions(program_id: int, kind: str | None,
 @research.command("deep-assessment")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--limit", type=int, default=2000,
-              help="endpoint profiles to analyse")
+              help="endpoint profiles to analyse (0 = all, chunked)")
 @click.option("--record", is_flag=True,
               help="persist boundary/flow hypotheses, profile "
                    "annotations and boundary decisions")
+@click.option("--verify", is_flag=True,
+              help="after reasoning, run the authorized flow-verification "
+                   "probe (full sequence vs terminal-only) for each "
+                   "inferred flow")
+@click.option("--authorized", is_flag=True,
+              help="confirm execution is authorized for this target "
+                   "(required with --verify)")
+@click.option("--identity", default=None,
+              help="named authorized identity for the verification probe")
 @click.option("--db", default="scanner.db")
 @click.option("--json", "as_json", is_flag=True)
 def research_deep_assessment(program_id: int, limit: int, record: bool,
-                             db: str, as_json: bool) -> None:
+                             verify: bool, authorized: bool,
+                             identity: str | None, db: str,
+                             as_json: bool) -> None:
     """Trust-boundary and application-flow reasoning over stored profiles."""
+
+    if verify and not authorized:
+        raise click.ClickException("--verify requires --authorized")
     from ..platform.vuln import DeepAssessmentEngine
 
     database = _database(db)
     try:
-        out = DeepAssessmentEngine.for_program(
-            database, program_id).run(record=record, limit=limit)
+        engine = DeepAssessmentEngine.for_program(database, program_id)
+        out = engine.run(record=record, limit=(limit or None))
+        if verify:
+            import asyncio
+
+            out["verification"] = asyncio.run(engine.verify_flows(
+                authorized=True, identity=identity))
         by_sink = out.get("by_sink") or {}
         narrative = [
             (f"Profiles: {out.get('profiles', 0)}  "
@@ -728,6 +747,19 @@ def research_deep_assessment(program_id: int, limit: int, record: bool,
         narrative.append(
             f"Decisions recorded: {out.get('decisions_recorded', 0)}  "
             f"Profiles annotated: {out.get('annotated_profiles', 0)}")
+        if out.get("profiles_truncated"):
+            narrative.append(
+                f"Truncated: analysed {out.get('profiles', 0)} of "
+                f"{out.get('profiles_total', 0)} stored profiles "
+                f"(limit {out.get('limit_applied')}); pass --limit 0 to "
+                "analyse all profiles.")
+        for item in out.get("verification") or []:
+            ver = item.get("verification") or {}
+            narrative.append(
+                f"  [verify:{ver.get('status')}] {item.get('finalize_url', '')}"
+                f" (full={ver.get('full_terminal_status')} "
+                f"skip={ver.get('skip_terminal_status')} "
+                f"equal={ver.get('terminal_normalized_equal')})")
         if not record:
             narrative.append("Dry run: pass --record to persist.")
         _emit(out, as_json, narrative)
@@ -980,6 +1012,9 @@ def research_archival(program_id: int, strip_days: int, purge_days: int,
               help="serve queued tasks with the echo handler")
 @click.option("--aek-handler", is_flag=True,
               help="serve queued 'aek' tasks via the ExecutionService")
+@click.option("--crawl-handler", is_flag=True,
+              help="serve queued crawler tasks ('crawler.run' and "
+                   "single-URL 'crawl_url' refreshes) via CrawlerEngine")
 @click.option("--handler", "handler_names", multiple=True,
               help="task name(s) the echo handler serves")
 @click.option("--allow-sqlite", is_flag=True,
@@ -989,7 +1024,7 @@ def research_archival(program_id: int, strip_days: int, purge_days: int,
 @click.option("--json", "as_json", is_flag=True)
 def research_distributed(queue: str, lease_seconds: int, execute: bool,
                          reclaim_only: bool, echo_handler: bool,
-                         aek_handler: bool,
+                         aek_handler: bool, crawl_handler: bool,
                          handler_names: tuple, allow_sqlite: bool,
                          max_tasks: int, db: str, as_json: bool) -> None:
     """Distributed task queue: lease reclaim and opt-in execution.
@@ -1020,6 +1055,23 @@ def research_distributed(queue: str, lease_seconds: int, execute: bool,
             from ..platform.execution.bootstrap import distributed_aek_handler
 
             runner.register_handler("aek", distributed_aek_handler(database))
+        if crawl_handler:
+            from ..platform.crawler.queue import (
+                CRAWL_TASK,
+                CRAWL_URL_TASK,
+                make_handler,
+                make_single_url_handler,
+            )
+
+            # DistributedRunner handlers receive the full task dict;
+            # crawler handlers receive the payload.
+            runner.register_handler(
+                CRAWL_TASK,
+                lambda task: make_handler(database)(task["payload"]))
+            runner.register_handler(
+                CRAWL_URL_TASK,
+                lambda task: make_single_url_handler(database)(
+                    task["payload"]))
         if reclaim_only:
             out = {"mode": "reclaim", "reclaimed": runner.reclaim_stale(),
                    "health": runner.health()}

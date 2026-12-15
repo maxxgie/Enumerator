@@ -5838,16 +5838,26 @@ class Database:
                 EndpointProfile.id.desc()).limit(1)).scalar_one_or_none()
             return self._endpoint_profile_row(row) if row else None
 
+    def count_endpoint_profiles(self, program_id: int) -> int:
+        with self.session() as s:
+            return int(s.execute(
+                select(func.count()).select_from(EndpointProfile).where(
+                    EndpointProfile.program_id == program_id)).scalar() or 0)
+
     def list_endpoint_profiles(self, program_id: int, risk: str | None = None,
                                classification: str | None = None,
-                               limit: int = 500) -> list[dict]:
+                               limit: int = 500,
+                               offset: int = 0) -> list[dict]:
         with self.session() as s:
             stmt = select(EndpointProfile).where(
                 EndpointProfile.program_id == program_id)
             if risk:
                 stmt = stmt.where(EndpointProfile.risk == risk)
-            rows = s.execute(stmt.order_by(EndpointProfile.id.desc())
-                             .limit(limit)).scalars().all()
+            stmt = (stmt.order_by(EndpointProfile.id.desc())
+                    .limit(limit))
+            if offset:
+                stmt = stmt.offset(int(offset))
+            rows = s.execute(stmt).scalars().all()
             out = [self._endpoint_profile_row(r) for r in rows]
         if classification:
             out = [p for p in out
@@ -5866,7 +5876,21 @@ class Database:
         analyser, so un-annotated programs still answer. Filterable by
         sink / source_trust, sorted by risk descending. No schema change.
         """
-        profiles = self.list_endpoint_profiles(program_id, limit=5000)
+        # Chunked full scan: offset paging (500 rows per query) instead of
+        # one capped 5000-row query, so large programs are fully covered
+        # rather than silently truncated. Ordering is by id desc, so the
+        # scan is stable unless profiles are inserted mid-scan.
+        profiles: list[dict] = []
+        _offset = 0
+        while True:
+            _chunk = self.list_endpoint_profiles(
+                program_id, limit=500, offset=_offset)
+            if not _chunk:
+                break
+            profiles.extend(_chunk)
+            _offset += len(_chunk)
+            if len(_chunk) < 500:
+                break
         rows: list[dict] = []
         analyser = None
         for profile in profiles:
@@ -6160,7 +6184,7 @@ class Database:
 
     # ---- Phase 7: worker registry ----
     def register_worker(self, worker_id: str, hostname: str = "",
-                        capacity: int = 1) -> dict:
+                        capacity: int = 1) -> dict | None:
         with self.session() as s:
             w = s.execute(select(WorkerNode).where(
                 WorkerNode.worker_id == worker_id)).scalar_one_or_none()

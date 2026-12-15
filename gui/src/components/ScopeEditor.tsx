@@ -53,7 +53,7 @@ export function ScopeEditor({ onRefresh }: ScopeEditorProps) {
       if (!stillValid && rows.length) {
         setActiveProgram(rows[0].id, rows[0].name)
       }
-    } catch (e) {
+    } catch {
       setError('Failed to load programs')
     }
   }, [listPrograms, activeProgramId, setActiveProgram])
@@ -66,7 +66,7 @@ export function ScopeEditor({ onRefresh }: ScopeEditorProps) {
       const payload = await res.json()
       const rows = Array.isArray(payload) ? payload : payload?.data || []
       setRules(rows)
-    } catch (e) {
+    } catch {
       setRules([])
     } finally {
       setLoading(false)

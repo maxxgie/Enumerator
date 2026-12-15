@@ -59,7 +59,7 @@ function errorText(error: unknown, fallback: string): string {
 }
 
 function App() {
-  const { user, theme, setTheme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
+  const { user, theme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
   const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, me, logout } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
@@ -101,12 +101,11 @@ function App() {
   }, [activeProgramId, refreshKey, fetchModuleMeta])
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme') || 'light'
-    setTheme(savedTheme as 'light' | 'dark')
-    document.body.dataset.theme = savedTheme
+    // Theme is restored from persisted store state (see appStore.savedTheme);
+    // do not read a separate storage key here or it will clobber the saved choice.
     // The server cookie is the source of truth; a stale localStorage user is ignored.
     me().then((u) => setUser(u))
-  }, [setTheme, setUser, me])
+  }, [setUser, me])
 
   useEffect(() => {
     document.body.dataset.theme = theme

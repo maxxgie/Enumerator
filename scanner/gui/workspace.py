@@ -197,6 +197,13 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             "Price/quantity/coupon tampering probes (opt-in: ENUMERATOR_ENABLE_BIZ_LOGIC=1).",
             {"kind": "workflow", "modules": ["security"], "checks": ["biz-logic"],
              "label": "Run Business Logic"}),
+    _module("deep-assessment", "Deep Assessment", "Security",
+            "Trust-boundary and application-flow reasoning over stored "
+            "endpoint profiles: client-unverified control values, opaque "
+            "client state, canonicalisation hazards and inferred "
+            "workflow-skip candidates. Offline; sends no requests.",
+            {"kind": "workflow", "modules": ["deep_assessment"],
+             "label": "Run Deep Assessment"}),
     _module("takeover-verify", "Takeover Verify", "Security",
             "Probes dangling CNAMEs for claimable services (opt-in: ENUMERATOR_ENABLE_TAKEOVER_VERIFY=1).",
             {"kind": "workflow", "modules": ["security"], "checks": ["takeover-verify"],
@@ -1255,6 +1262,61 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("notifications", "Notifications",
                     [["id", "ID"], ["channel", "Channel"], ["created_at", "Created"]],
                     db.list_notifications(limit=200)),
+        ]
+        return out
+
+    if module_id == "deep-assessment":
+        boundaries: list[dict] = []
+        hypotheses: list[dict] = []
+        flows: list[dict] = []
+        if pid:
+            try:
+                boundaries = _filter(
+                    db.list_trust_boundaries(int(pid), limit=500), s)
+            except Exception:
+                boundaries = []
+            try:
+                from ..platform.vuln.deep_assessment import (
+                    DEEP_CATEGORIES,
+                    infer_flows,
+                )
+                hypotheses = _filter([
+                    h for h in db.list_hypotheses(int(pid), limit=500)
+                    if h.get("category") in DEEP_CATEGORIES], s)
+                profiles = db.list_endpoint_profiles(int(pid), limit=2000)
+                flows = [{
+                    "host": f.get("host"),
+                    "finalize_url": f.get("finalize_url"),
+                    "steps": " -> ".join(f.get("steps") or []),
+                    "verification": (f.get("verification") or {}).get("status"),
+                    "sequence_binding": f.get("sequence_binding_observed"),
+                } for f in infer_flows(profiles)]
+            except Exception:
+                hypotheses, flows = [], []
+        out["cards"] = [
+            {"label": "Trust Boundaries", "value": len(boundaries)},
+            {"label": "High Risk (>=40)", "value": sum(
+                1 for b in boundaries
+                if int(b.get("risk_points") or 0) >= 40)},
+            {"label": "Deep Hypotheses", "value": len(hypotheses)},
+            {"label": "Inferred Flows", "value": len(flows)},
+        ]
+        out["subtabs"] = [
+            _subtab("boundaries", "Trust Boundaries",
+                    [["url", "URL"], ["method", "Method"],
+                     ["parameter", "Parameter"], ["kind", "Kind"],
+                     ["location", "Location"], ["source_trust", "Source Trust"],
+                     ["sink", "Sink"], ["risk_points", "Risk"]],
+                    boundaries),
+            _subtab("hypotheses", "Deep Hypotheses",
+                    [["category", "Category"], ["statement", "Statement"],
+                     ["priority", "Priority"], ["url", "URL"]],
+                    hypotheses),
+            _subtab("flows", "Inferred Flows",
+                    [["host", "Host"], ["finalize_url", "Terminal Step"],
+                     ["steps", "Steps"], ["verification", "Verification"],
+                     ["sequence_binding", "Sequence Binding"]],
+                    flows),
         ]
         return out
 

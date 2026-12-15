@@ -12,14 +12,27 @@ export interface NavMemoryEntry {
   subtabId?: string
 }
 
+type Theme = 'light' | 'dark'
+
+export function savedTheme(): Theme {
+  try {
+    const plain = localStorage.getItem('theme')
+    if (plain === 'dark' || plain === 'light') return plain
+    const raw = localStorage.getItem('app-storage')
+    const parsedTheme: unknown = raw ? (JSON.parse(raw) as { state?: { theme?: unknown } })?.state?.theme : undefined
+    if (parsedTheme === 'dark' || parsedTheme === 'light') return parsedTheme
+  } catch { /* storage unavailable or malformed */ }
+  return 'light'
+}
+
 export interface AppState {
   user: User | null
-  theme: 'light' | 'dark'
+  theme: Theme
   activeProgramId: number | null
   activeProgramName: string | null
   navMemory: Record<string, NavMemoryEntry>
   setUser: (user: User | null) => void
-  setTheme: (theme: 'light' | 'dark') => void
+  setTheme: (theme: Theme) => void
   setActiveProgram: (id: number | null, name?: string | null) => void
   rememberNav: (key: string, moduleId: string, subtabId?: string, mainTabId?: string) => void
   initialize: () => void
@@ -29,12 +42,15 @@ export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       user: null,
-      theme: 'light',
+      theme: savedTheme(),
       activeProgramId: null,
       activeProgramName: null,
       navMemory: {},
       setUser: (user) => set({ user }),
-      setTheme: (theme) => set({ theme }),
+      setTheme: (theme) => {
+        try { localStorage.setItem('theme', theme) } catch { /* storage unavailable */ }
+        set({ theme })
+      },
       setActiveProgram: (id, name) =>
         set((s) => ({
           activeProgramId: id,

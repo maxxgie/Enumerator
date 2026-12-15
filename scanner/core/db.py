@@ -5854,6 +5854,57 @@ class Database:
                    if classification in (p.get("classifications") or [])]
         return out
 
+    def list_trust_boundaries(self, program_id: int,
+                              sink: str | None = None,
+                              source_trust: str | None = None,
+                              limit: int = 500) -> list[dict]:
+        """Trust-boundary rows over stored endpoint profiles.
+
+        Reads the ``trust_boundary`` annotation persisted inside each
+        profile's params JSON by deep assessment; when a parameter has
+        no annotation yet it is derived on the fly with the same offline
+        analyser, so un-annotated programs still answer. Filterable by
+        sink / source_trust, sorted by risk descending. No schema change.
+        """
+        profiles = self.list_endpoint_profiles(program_id, limit=5000)
+        rows: list[dict] = []
+        analyser = None
+        for profile in profiles:
+            classes = set(profile.get("classifications") or [])
+            for param in profile.get("params") or []:
+                if not isinstance(param, dict) or not param.get("name"):
+                    continue
+                boundary = param.get("trust_boundary") or {}
+                if not boundary:
+                    if analyser is None:
+                        from ..platform.vuln.deep_assessment import analyse_parameter
+                        analyser = analyse_parameter
+                    derived = analyser(param, classes)
+                    boundary = {
+                        "source_trust": derived["source_trust"],
+                        "sink": derived["sink"],
+                        "expected_defence": derived["expected_defence"],
+                        "risk_points": derived["risk_points"],
+                    }
+                if sink and boundary.get("sink") != sink:
+                    continue
+                if source_trust and boundary.get("source_trust") != source_trust:
+                    continue
+                rows.append({
+                    "profile_id": profile.get("id"),
+                    "url": profile.get("url") or "",
+                    "method": profile.get("method") or "GET",
+                    "parameter": param.get("name"),
+                    "kind": param.get("kind") or "other",
+                    "location": param.get("location") or "query",
+                    "source_trust": boundary.get("source_trust"),
+                    "sink": boundary.get("sink"),
+                    "expected_defence": boundary.get("expected_defence"),
+                    "risk_points": int(boundary.get("risk_points") or 0),
+                })
+        rows.sort(key=lambda r: (-r["risk_points"], r["url"], str(r["parameter"])))
+        return rows[:max(0, limit)]
+
     @staticmethod
     def _hypothesis_row(r: SecurityHypothesis) -> dict:
         return {"id": r.id, "program_id": r.program_id,

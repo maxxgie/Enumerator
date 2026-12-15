@@ -39,6 +39,7 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 __all__ = [
+    "DEEP_CATEGORIES",
     "DeepAssessmentEngine",
     "analyse_parameter",
     "analyse_profile",
@@ -47,6 +48,16 @@ __all__ = [
     "flow_hypotheses",
     "infer_flows",
 ]
+
+# Hypothesis categories produced by this module (stored in the shared
+# hypothesis store, consumed by TestPlanner unchanged).
+DEEP_CATEGORIES = (
+    "client_side_control_reliance",
+    "opaque_client_state",
+    "canonicalization_boundary",
+    "workflow_state_trust",
+    "workflow_state_skip",
+)
 
 # ---------------------------------------------------------------------------
 # Trust model
@@ -686,6 +697,18 @@ def infer_flows(profiles: list[dict]) -> list[dict]:
                     "shared_evidence": sorted({e for s in steps for e in s["evidence"]}),
                     "sequence_binding_observed": bool(has_binding),
                     "inference": "inferred_from_shared_identifiers",
+                    "verification": {
+                        "status": "inferred_only",
+                        "basis": "shared_identifiers_and_path_structure",
+                        "observed_order": False,
+                        "required_probe": (
+                            "From a canary account, invoke the terminal step "
+                            "directly without the preceding steps and read "
+                            "back persisted state (BusinessLogicEngine "
+                            "scenario, authorized only)"
+                        ),
+                        "sequence_binding_observed": bool(has_binding),
+                    },
                 }
             )
     flows.sort(key=lambda f: (f["host"], f["finalize_url"]))
@@ -724,11 +747,14 @@ def flow_hypotheses(profiles: list[dict]) -> list[dict]:
                 "without the preceding steps and read back persisted state "
                 "(BusinessLogicEngine scenario, authorized only).",
                 priority,
-                [f"inferred step: {s}" for s in steps] + [f"evidence: {e}" for e in shared],
+                [f"inferred step: {s}" for s in steps]
+                + [f"evidence: {e}" for e in shared]
+                + ["verification: inferred_only (no observed ordering recorded)"],
             )
         )
         out[-1]["url"] = flow["finalize_url"]
         out[-1]["flow"] = flow
+        out[-1]["verification"] = flow["verification"]
     out.sort(key=lambda h: -h["priority"])
     return out
 
@@ -788,7 +814,109 @@ class DeepAssessmentEngine:
             return False
         return True
 
-    def run(self, record: bool = True, limit: int = 2000) -> dict:
+    def _requeue_candidates(self, rows: list[dict]) -> list[dict]:
+        """Profile-driven crawl re-queue candidates.
+
+        Classification-aware crawl priority only has meaning once an
+        endpoint is profiled, and profiles only exist after research.
+        This is the production caller: sensitive-classified or
+        high-boundary-risk endpoints are queued for re-crawl with
+        ``priority_for(..., classifications=...)`` applied.
+        """
+        try:
+            from ..crawl.priority import _CLASS_ADJUSTMENTS, priority_for
+        except Exception:
+            return []
+        out: list[dict] = []
+        for row in rows:
+            classes = [str(c) for c in row.get("classifications") or []]
+            if not (set(classes) & set(_CLASS_ADJUSTMENTS)) and row.get("max_risk_points", 0) < 40:
+                continue
+            url = row.get("url") or ""
+            if not url:
+                continue
+            score = priority_for(url, 0, bool(row.get("has_params")),
+                                 classifications=[str(c).lower() for c in classes])
+            out.append({"url": url, "method": row.get("method") or "GET",
+                        "crawl_priority": score,
+                        "classifications": classes,
+                        "max_risk_points": row.get("max_risk_points", 0)})
+        out.sort(key=lambda r: (r["crawl_priority"], -r["max_risk_points"], r["url"]))
+        return out
+
+    def _enqueue_requeue(self, candidates: list[dict]) -> int:
+        """Enqueue deduped re-crawl tasks (task priority inverted: the
+        claim order is priority-descending, crawl priority ascending)."""
+        queued_urls: set[str] = set()
+        try:
+            import json as _json
+
+            for t in self.db.list_tasks(limit=5000, status="queued"):
+                if t.get("name") != "crawl_url":
+                    continue
+                payload = t.get("payload") or {}
+                if isinstance(payload, str):
+                    try:
+                        payload = _json.loads(payload or "{}")
+                    except Exception:
+                        payload = {}
+                if isinstance(payload, dict) and payload.get("url"):
+                    queued_urls.add(str(payload["url"]))
+        except Exception:
+            queued_urls = set()
+        cap = int(self.cfg.get("deep_requeue_limit") or 200)
+        enqueued = 0
+        for cand in candidates:
+            if enqueued >= cap:
+                break
+            if cand["url"] in queued_urls:
+                continue
+            try:
+                self.db.enqueue_task(
+                    "crawl_url",
+                    {"url": cand["url"], "method": cand["method"],
+                     "crawl_priority": cand["crawl_priority"],
+                     "classifications": cand["classifications"],
+                     "reason": "deep_assessment classification-aware requeue",
+                     "program_id": self.program_id},
+                    queue="crawl",
+                    priority=max(1, 100 - int(cand["crawl_priority"])),
+                )
+                enqueued += 1
+                queued_urls.add(cand["url"])
+            except Exception:
+                continue
+        return enqueued
+
+    def summary(self, record: bool = False, limit: int = 2000,
+                sink: str | None = None, source_trust: str | None = None,
+                boundary_limit: int = 200) -> dict:
+        """Rich read model for API/GUI/dashboard: run counts plus the
+        boundary rows, inferred flows (with verification status) and
+        persisted deep hypotheses/flow hypotheses."""
+        out = self.run(record=record, limit=limit)
+        boundary_rows: list[dict] = []
+        if hasattr(self.db, "list_trust_boundaries"):
+            try:
+                boundary_rows = self.db.list_trust_boundaries(
+                    self.program_id, sink=sink, source_trust=source_trust,
+                    limit=boundary_limit)
+            except Exception:
+                boundary_rows = []
+        profiles = self.db.list_endpoint_profiles(self.program_id, limit=limit)
+        hyps: list[dict] = []
+        try:
+            hyps = [h for h in self.db.list_hypotheses(self.program_id, limit=500)
+                    if h.get("category") in DEEP_CATEGORIES]
+        except Exception:
+            hyps = []
+        return {**out,
+                "boundary_rows": boundary_rows,
+                "flows_detail": infer_flows(profiles),
+                "hypotheses_detail": hyps}
+
+    def run(self, record: bool = True, limit: int = 2000,
+            requeue: bool = True) -> dict:
         profiles = self.db.list_endpoint_profiles(self.program_id, limit=limit)
         sink_counter: Counter = Counter()
         boundary_total = 0
@@ -796,7 +924,14 @@ class DeepAssessmentEngine:
         decisions = 0
         annotated_profiles = 0
         top: list[dict] = []
+        profile_rows: list[dict] = []
         for profile in profiles:
+            profile_rows.append({
+                "url": profile.get("url") or "",
+                "method": profile.get("method") or "GET",
+                "classifications": profile.get("classifications") or [],
+                "has_params": bool(profile.get("params")),
+            })
             analysis = analyse_profile(profile)
             boundary_total += len(analysis["boundaries"])
             sink_counter.update(analysis["by_sink"])
@@ -841,6 +976,7 @@ class DeepAssessmentEngine:
             if record and analysis["max_risk_points"] >= 25:
                 if self._record_decision_once(profile, analysis):
                     decisions += 1
+            profile_rows[-1]["max_risk_points"] = analysis["max_risk_points"]
             if analysis["max_risk_points"] >= 25:
                 top.append(
                     {
@@ -871,6 +1007,9 @@ class DeepAssessmentEngine:
                     continue
             flow_count += 1
         top.sort(key=lambda t: -t["max_risk_points"])
+        requeued = 0
+        if record and requeue:
+            requeued = self._enqueue_requeue(self._requeue_candidates(profile_rows))
         return {
             "profiles": len(profiles),
             "boundaries": boundary_total,
@@ -880,5 +1019,6 @@ class DeepAssessmentEngine:
             "flows": len(infer_flows(profiles)),
             "decisions_recorded": decisions,
             "annotated_profiles": annotated_profiles,
+            "requeued": requeued,
             "top_boundaries": top[:10],
         }

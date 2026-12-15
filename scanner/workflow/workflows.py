@@ -835,6 +835,7 @@ async def deep_assessment(ctx: WorkflowContext) -> dict:
             "flows": out.get("flows", 0),
             "decisions_recorded": out.get("decisions_recorded", 0),
             "annotated_profiles": out.get("annotated_profiles", 0),
+            "requeued": out.get("requeued", 0),
             "top_boundaries": out.get("top_boundaries", [])}
 
 
@@ -1137,10 +1138,10 @@ MODULES = [
                ["research"], deep_assessment),
     ModuleSpec("role_matrix", "Run authenticated role-matrix differential "
                "tests across saved identities.",
-               ["research"], role_matrix),
+               ["research", "deep_assessment"], role_matrix),
     ModuleSpec("execute_plans", "Execute planner steps through existing "
                "engines under authorization gates.",
-               ["research"], planner_execute),
+               ["research", "deep_assessment"], planner_execute),
     ModuleSpec("browser", "Browser-driven crawl with HAR capture feeding "
                "API testing.", ["crawl"], browser_crawl),
     ModuleSpec("api_drift", "OpenAPI contract drift: declared vs observed "

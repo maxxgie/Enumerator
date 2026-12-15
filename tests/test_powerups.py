@@ -131,7 +131,7 @@ def test_role_matrix_workflow_gate_and_registration(fresh_db, program_id):
     from scanner.workflow.workflows import MODULES, role_matrix
 
     spec = next(m for m in MODULES if m.name == "role_matrix")
-    assert spec.dependencies == ["research"]
+    assert spec.dependencies == ["research", "deep_assessment"]
     ctx = SimpleNamespace(db=fresh_db, program_id=program_id, cfg_dict={})
     out = asyncio.run(role_matrix(ctx))
     assert out["skipped"] is True and "plan" in out

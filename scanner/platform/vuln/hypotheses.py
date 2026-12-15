@@ -488,11 +488,15 @@ _PLAN_MAP: dict[str, list[dict]] = {
     "opaque_client_state": [
         {"engine": "manual", "kind": "opaque_state_review",
          "authorized_required": False},
+        {"engine": "mutation", "kind": "param_value",
+         "authorized_required": False},
         {"engine": "business_logic", "kind": "run_mass_assignment",
          "authorized_required": True},
     ],
     "canonicalization_boundary": [
         {"engine": "vuln_research", "kind": "audit_discovered",
+         "authorized_required": False},
+        {"engine": "mutation", "kind": "encoding_mutation",
          "authorized_required": False},
     ],
     "workflow_state_trust": [
@@ -521,6 +525,8 @@ _STEP_LABEL = {
     ("security_module", "upload-xss"): "Upload stored-XSS pack (opt-in)",
     ("mutation", "strip_auth"): "Unauthenticated enforcement check",
     ("mutation", "cookie_replay"): "Session replay after logout",
+    ("mutation", "encoding_mutation"): "Encoding-layer differential check (canonicalisation)",
+    ("mutation", "param_value"): "Opaque-state single-field tamper (read-back diff)",
     ("manual", "canary_upload_review"): "Canary upload storage/type review",
     ("manual", "safe_introspection_probe"): "Safe GraphQL introspection probe",
     ("manual", "websocket_auth_review"): "WebSocket auth-handshake review",

@@ -141,6 +141,7 @@ const INTEL_TABS: Array<{ id: string; label: string; path: string; keys: string[
   { id: 'understand', label: 'Understand', path: '/intelligence/understand', keys: [] },
   { id: 'ask', label: 'Ask', path: '/intelligence/ask', keys: [] },
   { id: 'hypotheses', label: 'Hypotheses', path: '/intelligence/hypotheses', keys: ['hypotheses'] },
+  { id: 'deep', label: 'Deep Assessment', path: '/intelligence/deep-assessment', keys: ['boundary_rows', 'hypotheses_detail', 'flows_detail', 'top_boundaries'] },
   { id: 'priorities', label: 'Priorities', path: '/intelligence/priorities', keys: ['priorities'] },
   { id: 'entities', label: 'Entities', path: '/intelligence/entities', keys: ['entities'] },
   { id: 'correlations', label: 'Correlations', path: '/intelligence/correlations', keys: ['groups', 'correlations'] },
@@ -158,7 +159,7 @@ const INTEL_TABS: Array<{ id: string; label: string; path: string; keys: string[
 
 const INTEL_GROUPS: Array<{ label: string; ids: string[] }> = [
   { label: 'Overview', ids: ['summary', 'understand', 'ask'] },
-  { label: 'Analysis', ids: ['hypotheses', 'priorities', 'entities', 'correlations', 'reasoning'] },
+  { label: 'Analysis', ids: ['hypotheses', 'deep', 'priorities', 'entities', 'correlations', 'reasoning'] },
   { label: 'Records', ids: ['notes', 'pipelines', 'events', 'snapshots', 'scores', 'records', 'evidence'] },
   { label: 'Output', ids: ['graph', 'report'] },
 ]
@@ -258,6 +259,16 @@ export function IntelligenceScreen({ subtabId, refreshKey = 0 }: { subtabId?: st
           <div className="rowfoot" style={{ marginTop: 10 }}>
             <button className="primary" disabled={busy || !noteTitle.trim()}
               onClick={() => act('Add Note', () => platformCall('POST', '/intelligence/notes', { query: { program_id: pid, title: noteTitle, content: noteContent } }))}>Add Note</button>
+          </div>
+        </Panel>
+      )}
+
+      {tab === 'deep' && (
+        <Panel title="Trust-boundary &amp; application-flow assessment">
+          <p>Offline reasoning over stored endpoint profiles: client-unverified control values, opaque client state, canonicalisation hazards and inferred workflow-skip candidates. Running it persists hypotheses, boundary decisions and profile annotations.</p>
+          <div className="rowfoot" style={{ marginTop: 10 }}>
+            <button className="primary" disabled={busy || pid == null}
+              onClick={() => act('Run Deep Assessment', () => platformCall('POST', '/intelligence/deep-assessment', { query: { program_id: pid } }))}>Run Deep Assessment</button>
           </div>
         </Panel>
       )}

@@ -183,6 +183,13 @@ Notes:
   intel events, pipelines (create/start/advance stages).
 - **Hypotheses & prioritization:** `hypotheses`, `prioritize`, `understand`, `ask`
   (natural-language query over stored intel), `summary`, `compare`, `report`.
+- **Deep assessment:** offline trust-boundary and application-flow reasoning
+  over stored endpoint profiles (`research deep-assessment`, workflow module
+  `deep_assessment`): classifies parameters by source trust/sink/expected
+  defence, persists boundary hypotheses + reasoning decisions, infers
+  multi-step flows (explicitly inference-only, with verification
+  requirements), annotates profiles, and enqueues classification-aware crawl
+  re-queues. See `docs/deep_assessment.md`.
 - **Attack paths:** graph building from findings/assets (`attack_paths` platform package:
   list/graph/build, depth-limited traversal, exporters for graph/report formats).
 

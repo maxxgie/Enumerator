@@ -123,3 +123,38 @@ def test_api_dashboard():
         "GET", "/api/dashboard?page=bogus", {"X-API-Key": key}, None)
     assert status == 404
     db.close()
+
+
+def test_deep_assessment_page_and_overview_stats():
+    from scanner.platform.vuln.deep_assessment import DeepAssessmentEngine
+
+    db, pid = _db()
+    assert "deep_assessment" in PAGES
+    db.upsert_endpoint_profile(
+        pid, "https://shop.example.com/account/update", "POST", {
+            "classifications": ["profile"], "auth_required": "yes",
+            "params": [{"name": "role", "kind": "role",
+                        "location": "hidden", "value_sample": "user"}],
+            "risk": "high", "confidence": 80})
+
+    model = page(db, pid, "deep_assessment", "admin")
+    assert model["page"] == "deep_assessment"
+    assert model["total"] >= 1
+    row = model["rows"][0]
+    assert row["parameter"] == "role"
+    assert row["sink"] == "authorization_decision"
+    assert row["source_trust"] == "client_unverified"
+    assert row["risk_points"] >= 40
+
+    overview = page(db, pid, "overview", "admin")["rows"][0]
+    assert overview["trust_boundaries"] >= 1
+    assert overview["high_risk_boundaries"] >= 1
+    assert overview["deep_hypotheses"] == 0
+
+    DeepAssessmentEngine.for_program(db, pid).run(record=True)
+    overview = page(db, pid, "overview", "admin")["rows"][0]
+    assert overview["deep_hypotheses"] >= 1
+
+    html = render_page(db, pid, "deep_assessment", "admin")
+    assert "Deep Assessment" in html and "authorization_decision" in html
+    db.close()

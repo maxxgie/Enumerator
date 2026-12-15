@@ -44,3 +44,16 @@ markers = [
     "network: tests requiring external network access",
 ]
 # Parallel runs: python -m pytest -n auto   (pytest-xdist; DB template is per-worker)
+
+[tool.mypy]
+ignore_missing_imports = true
+mypy_path = "stubs"
+
+# Local PyQt6 installs ship syntactically broken .pyi stubs (reached
+# transitively via Pillow's ImageQt), which abort checking before project
+# code is reached. In-repo stubs/ shadows site-packages PyQt6 with Any-typed
+# placeholders so mypy runs to completion; Qt types are Any at boundaries.
+[[tool.mypy.overrides]]
+module = "PyQt6.*"
+ignore_errors = true
+follow_imports = "skip"

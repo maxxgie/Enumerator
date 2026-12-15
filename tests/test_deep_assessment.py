@@ -215,6 +215,7 @@ def test_workflow_module_registered_and_runs():
     assert out["profiles"] == 3
     assert out["hypotheses"] >= 1
     assert out["flow_hypotheses"] >= 1
+    assert out["requeued"] >= 1
     db.close()
 
 
@@ -272,4 +273,304 @@ def test_cli_deep_assessment_dry_run_and_record(tmp_path):
     db = Database(db_path)
     assert db.list_hypotheses(pid, category="workflow_state_skip")
     assert db.list_hypotheses(pid, category="client_side_control_reliance")
+    db.close()
+
+
+# ---------------------------------------------------------------------------
+# Gap-fill surfaces: verification, DB query, requeue, API, GUI, planner
+# ---------------------------------------------------------------------------
+
+def test_flow_verification_is_inferred_only_not_observed():
+    profiles = _flow_profiles(
+        [{"name": "cart_id", "kind": "identifier", "location": "hidden"}])
+    flows = infer_flows(profiles)
+    assert flows
+    verification = flows[0]["verification"]
+    assert verification["status"] == "inferred_only"
+    assert verification["basis"] == "shared_identifiers_and_path_structure"
+    assert verification["observed_order"] is False
+    assert verification["sequence_binding_observed"] is False
+    assert "read back persisted state" in verification["required_probe"]
+
+    hyps = flow_hypotheses(profiles)
+    assert hyps[0]["verification"] == verification
+    assert any("verification: inferred_only" in s
+               for s in hyps[0]["signals"])
+
+
+def test_list_trust_boundaries_derives_and_filters():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    # No annotation persisted yet: rows are derived on the fly.
+    rows = db.list_trust_boundaries(pid)
+    role = [r for r in rows if r["parameter"] == "role"]
+    assert role and role[0]["sink"] == "authorization_decision"
+    assert role[0]["source_trust"] == "client_unverified"
+    assert role[0]["risk_points"] >= 40
+    assert [r["risk_points"] for r in rows] == sorted(
+        (r["risk_points"] for r in rows), reverse=True)
+
+    by_sink = db.list_trust_boundaries(pid, sink="authorization_decision")
+    assert by_sink and all(r["sink"] == "authorization_decision"
+                           for r in by_sink)
+    by_trust = db.list_trust_boundaries(pid,
+                                        source_trust="client_unverified")
+    assert by_trust and all(r["source_trust"] == "client_unverified"
+                            for r in by_trust)
+    assert db.list_trust_boundaries(pid, sink="no_such_sink") == []
+
+    # After a recorded run the persisted annotation answers identically.
+    DeepAssessmentEngine.for_program(db, pid).run(record=True)
+    persisted = db.list_trust_boundaries(pid, sink="authorization_decision")
+    assert persisted and persisted[0]["parameter"] == "role"
+    db.close()
+
+
+def test_engine_summary_and_requeue_dedupes():
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    engine = DeepAssessmentEngine.for_program(db, pid)
+
+    dry = engine.summary(record=False)
+    assert dry["profiles"] == 3 and dry["requeued"] == 0
+    assert dry["boundary_rows"] and dry["flows_detail"]
+    assert dry["flows_detail"][0]["verification"]["status"] == \
+        "inferred_only"
+    assert dry["hypotheses_detail"] == []
+    assert db.list_tasks(limit=50, status="queued") == []
+
+    first = engine.run(record=True)
+    assert first["requeued"] >= 2
+    tasks = [t for t in db.list_tasks(limit=100, status="queued")
+             if t["name"] == "crawl_url"]
+    urls = set()
+    for t in tasks:
+        payload = t["payload"]
+        if isinstance(payload, str):
+            payload = json.loads(payload or "{}")
+        urls.add(payload["url"])
+        assert payload["reason"] == \
+            "deep_assessment classification-aware requeue"
+        assert payload["program_id"] == pid
+        assert t["queue"] == "crawl"
+    assert "https://shop.example.com/account/update" in urls
+    assert "https://shop.example.com/shop/pay" in urls
+    assert "https://shop.example.com/shop/cart" not in urls
+
+    second = engine.run(record=True)
+    assert second["requeued"] == 0
+    assert len([t for t in db.list_tasks(limit=100, status="queued")
+                if t["name"] == "crawl_url"]) == len(tasks)
+
+    recorded = engine.summary(record=True)
+    categories = {h["category"] for h in recorded["hypotheses_detail"]}
+    assert categories <= {
+        "client_side_control_reliance", "opaque_client_state",
+        "canonicalization_boundary", "workflow_state_trust",
+        "workflow_state_skip"}
+    assert "workflow_state_skip" in categories
+    db.close()
+
+
+def test_downstream_workflow_modules_depend_on_deep_assessment():
+    from scanner.workflow.workflows import MODULES
+
+    specs = {m.name: m for m in MODULES}
+    assert specs["deep_assessment"].dependencies == ["research"]
+    assert specs["role_matrix"].dependencies == \
+        ["research", "deep_assessment"]
+    assert specs["execute_plans"].dependencies == \
+        ["research", "deep_assessment"]
+
+
+def test_planner_emits_mutation_steps_for_deep_categories():
+    profile = _profile(params=[
+        {"name": "__VIEWSTATE", "kind": "other", "location": "hidden",
+         "value_sample": "A" * 60},
+        {"name": "file", "kind": "path", "location": "query",
+         "value_sample": "../docs/readme.txt"}])
+    categories = {h["category"] for h in generate_hypotheses(profile)}
+    assert "opaque_client_state" in categories
+    assert "canonicalization_boundary" in categories
+
+    plan = TestPlanner().plan_for_profile(profile)
+    by_kind = {(s["engine"], s["kind"]): s for s in plan["steps"]}
+    tamper = by_kind[("mutation", "param_value")]
+    assert tamper["authorized_required"] is False
+    assert "Opaque-state" in tamper["step"]
+    encoding = by_kind[("mutation", "encoding_mutation")]
+    assert encoding["authorized_required"] is False
+    assert "canonicalisation" in encoding["step"]
+
+
+def _seed_executor_profile(db, pid, url, params):
+    db.upsert_endpoint_profile(pid, url, "GET", {
+        "classifications": ["web_page"], "params": params,
+        "risk": "low", "confidence": 70})
+
+
+def _mutation_plan(url, kind):
+    return {"url": url, "method": "GET", "steps": [{
+        "step": f"{kind}", "engine": "mutation", "kind": kind,
+        "authorized_required": False, "priority": 50}]}
+
+
+def test_planner_executor_param_value_and_encoding_mutations_run():
+    import httpx
+
+    from scanner.platform.vuln import PlannerExecutor
+
+    db, pid = _db()
+    opaque_url = "https://shop.example.com/account/update"
+    _seed_executor_profile(db, pid, opaque_url, [{
+        "name": "__VIEWSTATE", "kind": "other", "location": "query",
+        "value_sample": "ABCDEF"}])
+    download_url = "https://shop.example.com/download"
+    _seed_executor_profile(db, pid, download_url, [{
+        "name": "file", "kind": "path", "location": "query",
+        "value_sample": "../docs/readme.txt"}])
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"ok": True})
+
+    executor = PlannerExecutor.for_program(
+        db, pid, {"egress_guard": False},
+        transport=httpx.MockTransport(handler))
+
+    out = asyncio.run(executor.execute_plan(
+        _mutation_plan(opaque_url, "param_value"), authorized=False))
+    step = out["steps"][0]
+    assert step["status"] == "executed", step
+    assert step["detail"]["parameter"] == "__VIEWSTATE"
+    # Baseline sends the sample, mutated sends the flipped last char.
+    assert any("ABCDEF" in u for u in seen)
+    assert any("ABCDE0" in u for u in seen)
+
+    seen.clear()
+    out = asyncio.run(executor.execute_plan(
+        _mutation_plan(download_url, "encoding_mutation"),
+        authorized=False))
+    step = out["steps"][0]
+    assert step["status"] == "executed", step
+    assert step["detail"]["parameter"] == "file"
+    # Mutated value reaches the wire percent-encoded (%2e%2e%2f...,
+    # itself re-encoded by effective_url's urlencode to %252e...).
+    assert any("%252e%252e%252fdocs" in u.lower() for u in seen)
+
+    # No suitable parameter in the stored profile: skipped, not faked.
+    out = asyncio.run(executor.execute_plan(
+        _mutation_plan(opaque_url, "encoding_mutation"),
+        authorized=False))
+    assert out["steps"][0]["status"] == "skipped"
+    assert "no path-like parameter" in out["steps"][0]["reason"]
+    db.close()
+
+
+def _api_keys(db, admin="da-admin", viewer="da-viewer"):
+    from sqlalchemy import select
+
+    from scanner.core.db import User
+    from scanner.platform.auth.auth import Auth
+
+    auth = Auth(db)
+    auth.create_user(admin, f"{admin}@example.com", "Str0ng!Passw0rd",
+                     role="admin")
+    auth.create_user(viewer, f"{viewer}@example.com", "Str0ng!Passw0rd",
+                     role="viewer")
+    with db.session() as s:
+        keys = {u.username: u.api_key for u in s.execute(
+            select(User).where(User.username.in_([admin, viewer])
+                               )).scalars().all()}
+    return auth, keys[admin], keys[viewer]
+
+
+def test_api_deep_assessment_manual_routes_and_gates():
+    from scanner.platform.api.api import API
+
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    auth, admin_key, viewer_key = _api_keys(db)
+    api = API(db, auth)
+    admin = {"X-API-Key": admin_key}
+    viewer = {"X-API-Key": viewer_key}
+
+    status, body = api.handle("GET", "/api/intelligence/deep-assessment",
+                              {}, None)
+    assert status == 401
+
+    status, body = api.handle(
+        "GET", f"/api/intelligence/deep-assessment?program_id={pid}",
+        admin, None)
+    assert status == 200, body
+    assert body["profiles"] == 3 and body["requeued"] == 0
+    assert body["boundary_rows"] and body["flows_detail"]
+    assert body["flows_detail"][0]["verification"]["status"] == \
+        "inferred_only"
+    assert body["hypotheses_detail"] == []
+
+    status, _ = api.handle(
+        "POST", f"/api/intelligence/deep-assessment?program_id={pid}",
+        viewer, {})
+    assert status == 403
+
+    status, body = api.handle(
+        "POST", f"/api/intelligence/deep-assessment?program_id={pid}",
+        admin, {})
+    assert status == 200 and body["requeued"] >= 1
+    assert body["hypotheses_detail"]
+    assert db.list_hypotheses(pid, category="client_side_control_reliance")
+    db.close()
+
+
+def test_api_deep_assessment_fastapi_routes_and_gates():
+    from fastapi.testclient import TestClient
+
+    from scanner.platform.api.api import create_app
+
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    auth, admin_key, viewer_key = _api_keys(db, "fa-admin", "fa-viewer")
+    client = TestClient(create_app(db, auth))
+    admin = {"X-API-Key": admin_key}
+    viewer = {"X-API-Key": viewer_key}
+    path = f"/intelligence/deep-assessment?program_id={pid}"
+
+    assert client.get(path).status_code == 401
+    resp = client.get(path, headers=admin)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["profiles"] == 3 and body["boundary_rows"]
+
+    assert client.post(path, headers=viewer).status_code == 403
+    resp = client.post(path, headers=admin)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["hypotheses_detail"]
+    assert db.list_hypotheses(pid, category="workflow_state_skip")
+    db.close()
+
+
+def test_gui_workspace_deep_assessment_module_loads():
+    from scanner.gui import workspace
+
+    db, pid = _db()
+    _seed_profiles(db, pid)
+    DeepAssessmentEngine.for_program(db, pid).run(record=True)
+
+    spec = workspace.MODULE_BY_ID.get("deep-assessment")
+    assert spec is not None
+    assert spec["start"]["modules"] == ["deep_assessment"]
+
+    loaded = workspace.load(db, pid, {}, "deep-assessment")
+    assert loaded["cards"]
+    subtabs = {s["id"]: s for s in loaded["subtabs"]}
+    assert {"boundaries", "hypotheses", "flows"} <= set(subtabs)
+    for sub in subtabs.values():
+        assert sub["result"]["columns"]
+    boundary_rows = subtabs["boundaries"]["result"]["rows"]
+    assert any(r["parameter"] == "role" for r in boundary_rows)
+    flow_rows = subtabs["flows"]["result"]["rows"]
+    assert flow_rows and flow_rows[0]["verification"] == "inferred_only"
     db.close()

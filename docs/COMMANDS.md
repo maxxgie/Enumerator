@@ -368,6 +368,13 @@ python -m scanner.main vuln show --program 1 --class xss
 
 `vuln scan` runs evidence-driven, non-destructive checks for `xss|sqli|ssti|ssrf|redirect|upload|traversal` (plus internal `command`/`xxe`). Payloads are safe markers only (`vuln.payload_level: safe` by default, `balanced` adds more); every candidate requires a differential response and a negative control and never relies on a signature alone. Egress is guarded to in-scope http(s) targets, private/loopback is blocked unless `vuln.allow_private` is set, and no external collaborator is contacted unless `vuln.collaborator_domain` is configured. `vuln show` lists recorded candidates. API: `GET /api/vuln/candidates`, `POST /api/vuln/scan`.
 
+```powershell
+python -m scanner.main research deep-assessment --program 1
+python -m scanner.main research deep-assessment --program 1 --record
+```
+
+`research deep-assessment` runs offline trust-boundary/flow reasoning over stored endpoint profiles (dry-run unless `--record`): persists boundary hypotheses, `boundary_analysis` decisions and profile trust annotations, and enqueues classification-aware crawl re-queues. See `docs/deep_assessment.md`. API: `GET /api/intelligence/deep-assessment`, `POST /intelligence/deep-assessment`.
+
 ---
 
 ## 12g. Browser automation

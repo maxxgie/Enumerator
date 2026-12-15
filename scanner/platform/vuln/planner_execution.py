@@ -174,7 +174,15 @@ class PlannerExecutor:
 
     # -- per-engine dispatch -------------------------------------------------
     async def _step_mutation(self, plan, step, authorized, record) -> dict:
-        from .mutation import MUTATORS, MutationEngine, RequestSpec
+        from .mutation import (
+            MUTATORS,
+            MutationEngine,
+            RequestSpec,
+            cookie_tamper,
+            encoding_mutation,
+            param_value_mutation,
+            strip_auth,
+        )
 
         kind = step.get("kind", "")
         if kind not in MUTATORS:
@@ -183,14 +191,77 @@ class PlannerExecutor:
                               "(session-lifecycle review)"}
         engine = MutationEngine.for_program(self.db, self.program_id,
                                             self.cfg, transport=self.transport)
-        spec = RequestSpec(method=plan.get("method") or "GET",
-                           url=plan.get("url") or "")
-        out = engine.execute(spec, kind, description=step.get("step", ""),
-                             authorized=authorized, record=record)
+        url = plan.get("url") or ""
+        method = plan.get("method") or "GET"
+        base = RequestSpec(method=method, url=url)
+        mutated = base
+        target: str | None = None
+        if kind == "strip_auth":
+            mutated = strip_auth(base)
+        elif kind in {"encoding_mutation", "param_value"}:
+            # Parameter-targeted mutators need a concrete parameter from
+            # the stored profile (planner steps carry none): path-like
+            # parameters for canonicalisation differentials, opaque /
+            # client-unverified parameters for single-field tamper.
+            profile = None
+            try:
+                profile = self.db.get_endpoint_profile(
+                    self.program_id, url, method=method)
+            except Exception:
+                profile = None
+            params = [p for p in ((profile or {}).get("params") or [])
+                      if isinstance(p, dict) and p.get("name")]
+            if kind == "encoding_mutation":
+                cand = next(
+                    (p for p in params
+                     if p.get("kind") in {"path", "filename", "redirect"}
+                     or p.get("location") == "path"), None)
+                if cand is None:
+                    return {"status": "skipped",
+                            "reason": "no path-like parameter in stored profile "
+                                      "for encoding differential"}
+                name = str(cand["name"])
+                base.params = {name: str(cand.get("value_sample") or "test")}
+                mutated = encoding_mutation(base, name)
+                target = name
+            else:  # param_value: opaque-state single-field tamper
+                from .deep_assessment import _OPAQUE_NAME_RE
+
+                def _is_opaque(p: dict) -> bool:
+                    boundary = p.get("trust_boundary") or {}
+                    signals = " ".join(boundary.get("signals") or [])
+                    return bool(_OPAQUE_NAME_RE.search(str(p.get("name") or ""))
+                                or "opaque/encoded" in signals
+                                or boundary.get("source_trust") == "client_unverified")
+
+                cand = next((p for p in params if _is_opaque(p)), None) \
+                    or (params[0] if params else None)
+                if cand is None:
+                    return {"status": "skipped",
+                            "reason": "no opaque-state parameter in stored "
+                                      "profile to tamper"}
+                name = str(cand["name"])
+                sample = str(cand.get("value_sample") or "testvalue1")
+                flipped = (sample[:-1] + ("0" if not sample.endswith("0") else "1")
+                           if sample else "tampered")
+                location = str(cand.get("location") or "").lower()
+                itype = str(cand.get("input_type") or cand.get("type") or "").lower()
+                if location == "cookie" or (location == "form" and itype == "hidden"
+                                            and sample):
+                    base.headers = {"Cookie": f"{name}={sample}"}
+                    mutated = cookie_tamper(base, name, flipped)
+                else:
+                    base.params = {name: sample}
+                    mutated = param_value_mutation(base, name, flipped)
+                target = name
+        out = engine.execute(mutated, kind, description=step.get("step", ""),
+                             authorized=authorized, record=record,
+                             baseline_spec=base.copy())
         if out.get("blocked"):
             return {"status": "blocked", "reason": out.get("reason", "")}
         diff = out.get("diff") or {}
         return {"detail": {"executed": True,
+                           "parameter": target,
                            "mutation_id": out.get("mutation_id"),
                            "behavior_changed": diff.get("behavior_changed"),
                            "meaningfulness": diff.get("meaningfulness"),

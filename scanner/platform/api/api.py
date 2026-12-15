@@ -563,6 +563,21 @@ class API:
             asset = (query.get("asset") or [None])[0]
             return 200, AttackSurfaceEngine.for_program(
                 self.db, pid).picture(pid, asset)
+        if method in ("GET", "POST") and path == "/api/intelligence/deep-assessment":
+            from ..vuln.deep_assessment import DeepAssessmentEngine
+            pid = int((query.get("program_id") or ["1"])[0])
+            if method == "POST" and not self.auth.has_permission(role, "scan:run"):
+                return 403, {"error": "forbidden"}
+            b = body or {}
+            record = method == "POST" or (
+                query.get("record") or ["0"])[0] in ("1", "true", "True")
+            limit = int((query.get("limit") or [b.get("limit") or "2000"])[0])
+            sink = (query.get("sink") or [b.get("sink")])[0]
+            source_trust = (query.get("source_trust")
+                            or [b.get("source_trust")])[0]
+            return 200, DeepAssessmentEngine.for_program(
+                self.db, pid).summary(record=record, limit=limit,
+                                      sink=sink, source_trust=source_trust)
         if method == "GET" and path == "/api/workflows":
             pid = int((query.get("program_id") or ["0"])[0])
             root = (query.get("root") or [""])[0]
@@ -1896,6 +1911,27 @@ def create_app(db: Database, auth, audit=None,
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
         return engine.reasoning.generate_hypotheses_from_context()
+
+    @app.get("/intelligence/deep-assessment")
+    def intelligence_deep_assessment(program_id: int = Query(...),
+                                     record: bool = Query(default=False),
+                                     limit: int = Query(default=2000),
+                                     sink: str | None = Query(default=None),
+                                     source_trust: str | None = Query(default=None),
+                                     user=Depends(require_key)):
+        from ..vuln.deep_assessment import DeepAssessmentEngine
+        return DeepAssessmentEngine.for_program(db, program_id).summary(
+            record=record, limit=limit, sink=sink, source_trust=source_trust)
+
+    @app.post("/intelligence/deep-assessment")
+    def intelligence_run_deep_assessment(program_id: int = Query(...),
+                                         limit: int = Query(default=2000),
+                                         sink: str | None = Query(default=None),
+                                         source_trust: str | None = Query(default=None),
+                                         user=Depends(require_perm("scan:run"))):
+        from ..vuln.deep_assessment import DeepAssessmentEngine
+        return DeepAssessmentEngine.for_program(db, program_id).summary(
+            record=True, limit=limit, sink=sink, source_trust=source_trust)
 
     @app.get("/intelligence/priorities")
     def intelligence_priorities(program_id: int = Query(...),

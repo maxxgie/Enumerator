@@ -37,6 +37,7 @@ PAGES: dict[str, tuple[str, str]] = {
     "browser": ("Browser", "scan:read"),
     "validate": ("Validations", "scan:read"),
     "parameters": ("Parameters", "scan:read"),
+    "deep_assessment": ("Deep Assessment", "scan:read"),
     "findings": ("Findings", "scan:read"),
     "evidence": ("Evidence", "scan:read"),
     "reports": ("Reports", "report:read"),
@@ -129,6 +130,18 @@ def _overview(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     stats = dict(db.stats())
     stats["program_risk"] = rs.score
     stats["program_risk_level"] = rs.level
+    try:
+        from ..platform.vuln.deep_assessment import DEEP_CATEGORIES
+        boundaries = db.list_trust_boundaries(program_id, limit=100000) \
+            if hasattr(db, "list_trust_boundaries") else []
+        stats["trust_boundaries"] = len(boundaries)
+        stats["high_risk_boundaries"] = sum(
+            1 for b in boundaries if int(b.get("risk_points") or 0) >= 40)
+        stats["deep_hypotheses"] = len([
+            h for h in db.list_hypotheses(program_id, limit=100000)
+            if h.get("category") in DEEP_CATEGORIES])
+    except Exception:
+        stats.setdefault("trust_boundaries", 0)
     return [stats]
 
 
@@ -192,6 +205,22 @@ def _parameters(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_parameter_intel(program_id, limit=100000)
 
 
+def _deep_assessment(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
+    rows: list[dict] = []
+    if hasattr(db, "list_trust_boundaries"):
+        for b in db.list_trust_boundaries(program_id, limit=500):
+            rows.append({
+                "url": b.get("url"), "method": b.get("method"),
+                "parameter": b.get("parameter"), "kind": b.get("kind"),
+                "location": b.get("location"),
+                "source_trust": b.get("source_trust"),
+                "sink": b.get("sink"),
+                "risk_points": b.get("risk_points"),
+                "expected_defence": b.get("expected_defence"),
+            })
+    return rows
+
+
 def _findings(db, program_id: int, cfg: DashboardConfig) -> list[dict]:
     return db.list_findings(limit=100000, program_id=program_id)
 
@@ -237,6 +266,7 @@ _BUILDERS: dict[str, Callable[..., list[dict]]] = {
     "browser": _browser,
     "validate": _validate,
     "parameters": _parameters,
+    "deep_assessment": _deep_assessment,
     "findings": _findings,
     "evidence": _evidence,
     "reports": _reports,

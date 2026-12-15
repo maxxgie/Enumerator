@@ -30,6 +30,7 @@ from .cli.operations import (
     historical,
     hunt,
     kb,
+    mobile,
     monitor,
     oob,
     parameters,
@@ -5233,6 +5234,7 @@ cli.add_command(monitor)
 cli.add_command(hunt)
 cli.add_command(contracts)
 cli.add_command(knowledge)
+cli.add_command(mobile)
 
 
 def entrypoint() -> None:
@@ -5246,7 +5248,7 @@ def entrypoint() -> None:
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
               "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters", "console",
-                "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "contracts", "knowledge", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V"}
+                "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "contracts", "knowledge", "mobile", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

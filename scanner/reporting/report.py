@@ -405,6 +405,51 @@ class Report:
         return self._save_rows_report(
             "network", f"Network Services {program_id}", enriched, out_dir)
 
+    def save_mobile_report(self, db, program_id: int,
+                           out_dir: str | Path | None = None) -> dict:
+        """Write mobile app inventory + component exposure (JSON + Markdown)."""
+        rows: list[dict] = []
+        try:
+            apps = db.list_mobile_apps(program_id, limit=1000)
+        except Exception:
+            apps = []
+        try:
+            comps = db.list_mobile_components(program_id, limit=5000)
+        except Exception:
+            comps = []
+        by_id = {a.get("id"): a.get("package_name") or "" for a in apps}
+        for app in apps:
+            rows.append({
+                "section": "mobile_app",
+                "package_name": app.get("package_name") or "",
+                "label": app.get("label") or "",
+                "version": app.get("version_name") or "",
+                "target_sdk": app.get("target_sdk") or "",
+                "debuggable": app.get("debuggable"),
+                "allow_backup": app.get("allow_backup"),
+                "cleartext": app.get("uses_cleartext_traffic"),
+                "sha256": str(app.get("sha256") or "")[:16],
+                "hosts": ", ".join(app.get("hosts") or []),
+                "framework": app.get("framework") or "",
+                "risk_score": app.get("risk_score"),
+                "risk_band": app.get("risk_band") or "",
+                "platform": app.get("platform") or "android",
+            })
+        for comp in comps:
+            if not comp.get("exported"):
+                continue
+            rows.append({
+                "section": "mobile_component",
+                "package_name": by_id.get(comp.get("app_id"), ""),
+                "kind": comp.get("kind") or "",
+                "name": comp.get("name") or "",
+                "permission": comp.get("permission") or "",
+                "authorities": comp.get("authorities") or "",
+                "grant_uri_permissions": comp.get("grant_uri_permissions"),
+            })
+        return self._save_rows_report("mobile", f"Mobile Security {program_id}",
+                                      rows, out_dir)
+
     def save_unified_report(self, db, program_id: int,
                             out_dir: str | Path | None = None) -> dict:
         """Write the unified assessment model (Phase 10).
@@ -503,6 +548,20 @@ class Report:
                     "detail": (f"decision={dec.get('decision') or ''} "
                                f"confidence={dec.get('confidence') or ''} "
                                f"{dec.get('rationale') or ''}"[:240]),
+                    "count": 1})
+        except Exception:
+            pass
+        try:
+            for app in db.list_mobile_apps(program_id, limit=200):
+                rows.append({
+                    "section": "mobile_app",
+                    "kind": app.get("package_name") or "",
+                    "asset": app.get("label") or app.get("package_name") or "",
+                    "detail": (f"v{app.get('version_name') or ''} "
+                               f"targetSdk={app.get('target_sdk') or ''} "
+                               f"debuggable={app.get('debuggable')} "
+                               f"cleartext={app.get('uses_cleartext_traffic')} "
+                               f"hosts={len(app.get('hosts') or [])}")[:240],
                     "count": 1})
         except Exception:
             pass

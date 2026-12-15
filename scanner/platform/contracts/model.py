@@ -22,6 +22,7 @@ KNOWLEDGE_KINDS = (
     "javascript", "dns_record", "certificate", "email", "cloud_asset",
     "relationship", "observation", "vulnerability", "evidence",
     "finding", "hypothesis", "report", "task", "configuration",
+    "mobile_app", "mobile_component",
 )
 
 # Module categories used for planning/health grouping.

@@ -473,6 +473,82 @@ async def security_legacy(ctx: WorkflowContext) -> dict:
     return {"scan_id": scan_id, "checks": checks, "findings": found}
 
 
+async def mobile(ctx: WorkflowContext) -> dict:
+    """Analyze configured APKs into shared knowledge, endpoints and findings.
+
+    Config keys: ``mobile_apk_paths`` (list, or newline string from the GUI),
+    ``mobile_apk``/``apk_path`` (single), ``mobile_verify_hosts`` (bool —
+    assetlinks/AASA checks, needs network), ``mobile_pull_packages`` (list of
+    package names to pull via ADB first), ``mobile_adb_serial``,
+    ``mobile_pull_dir``.
+    """
+    db, pid = ctx.db, ctx.program_id
+    cfg = ctx.cfg_dict if isinstance(ctx.cfg_dict, dict) else {}
+
+    def _as_list(value) -> list:
+        if isinstance(value, str):
+            return [line.strip() for line in value.splitlines() if line.strip()]
+        return list(value or [])
+
+    paths = _as_list(cfg.get("mobile_apk_paths"))
+    single = cfg.get("mobile_apk") or cfg.get("apk_path")
+    if single:
+        paths.insert(0, str(single))
+    pulled: list[str] = []
+    pull_errors: list[str] = []
+    pull_packages = _as_list(cfg.get("mobile_pull_packages"))
+    if pull_packages:
+        import tempfile
+
+        from ..platform.mobile import pull_apk
+
+        out_dir = str(cfg.get("mobile_pull_dir") or tempfile.mkdtemp(prefix="enumerator-pull-"))
+        for pkg in pull_packages:
+            result = pull_apk(
+                pkg, out_dir, serial=str(cfg.get("mobile_adb_serial") or "")
+            )
+            if result.get("error"):
+                pull_errors.append(f"{pkg}: {result['error']}")
+            pulled.extend(result.get("pulled") or [])
+        paths.extend(pulled)
+    if not paths:
+        reason = "no mobile_apk_paths configured"
+        if pull_packages:
+            reason = "ADB pull produced no APKs"
+        return {
+            "skipped": True,
+            "reason": reason,
+            "pull_errors": pull_errors,
+        }
+    from ..platform.mobile import MobileEngine
+
+    verify_hosts = bool(cfg.get("mobile_verify_hosts"))
+    engine = MobileEngine.for_program(db, pid)
+    results = []
+    for apk_path in paths:
+        try:
+            results.append(
+                engine.analyze_apk(str(apk_path), verify_hosts=verify_hosts)
+            )
+        except Exception as exc:
+            results.append({"path": str(apk_path), "error": str(exc)})
+    analyzed = [r for r in results if "package_name" in r]
+    return {
+        "analyzed": len(analyzed),
+        "packages": [r["package_name"] for r in analyzed],
+        "endpoints": sum(r["counts"]["endpoints"] for r in analyzed),
+        "hosts": sum(r["counts"]["hosts"] for r in analyzed),
+        "observations": sum(len(r["observations"]) for r in analyzed),
+        "promoted": sum(len(r["promoted"]) for r in analyzed),
+        "pulled": pulled,
+        "pull_errors": pull_errors,
+        "verify_hosts": verify_hosts,
+        "results": [
+            {"package_name": r.get("package_name"), "path": r.get("path"),
+             "error": r.get("error"), "counts": r.get("counts")} for r in results],
+    }
+
+
 async def reporting(ctx: WorkflowContext) -> dict:
     db, _pid, root = ctx.db, ctx.program_id, ctx.root
     from ..reporting.report import Report
@@ -1067,4 +1143,7 @@ MODULES = [
     ModuleSpec("active_confirm", "Actively confirm injection candidates with payloads, differential and OOB markers.",
                ["crawl", "parameters"], active_confirm),
     ModuleSpec("report", "Render reports from the database.", ["recon"], reporting),
+    ModuleSpec("mobile", "Analyze APKs: manifest, components, permissions, "
+               "certificates, SDKs, endpoints and mobile security findings.",
+               [], mobile),
 ]

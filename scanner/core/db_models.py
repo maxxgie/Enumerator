@@ -130,6 +130,9 @@ __all__ = [
     'MailSecurityFinding',
     'Membership',
     'Meta',
+    'MobileApp',
+    'MobileCertificate',
+    'MobileComponent',
     'NetworkAsset',
     'NetworkExposure',
     'NetworkService',
@@ -3154,3 +3157,93 @@ class GraphNodeSource(Base):
     confidence: Mapped[int] = mapped_column(Integer, default=50)
     extra_data: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class MobileApp(Base):
+    __tablename__ = "mobile_apps"
+    __table_args__ = (
+        Index("ix_mobileapp_program", "program_id"),
+        Index("ix_mobileapp_package", "package_name"),
+        Index("ix_mobileapp_sha", "sha256"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    package_name: Mapped[str] = mapped_column(String, default="")
+    label: Mapped[str] = mapped_column(String, default="")
+    version_name: Mapped[str] = mapped_column(String, default="")
+    version_code: Mapped[str] = mapped_column(String, default="")
+    min_sdk: Mapped[str] = mapped_column(String, default="")
+    target_sdk: Mapped[str] = mapped_column(String, default="")
+    compile_sdk: Mapped[str] = mapped_column(String, default="")
+    platform: Mapped[str] = mapped_column(String, default="android")
+    sha256: Mapped[str] = mapped_column(String, default="")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    source_path: Mapped[str] = mapped_column(String, default="")
+    debuggable: Mapped[bool] = mapped_column(Boolean, default=False)
+    allow_backup: Mapped[bool] = mapped_column(Boolean, default=False)
+    uses_cleartext_traffic: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    network_security_config: Mapped[str] = mapped_column(String, default="")
+    permissions: Mapped[str] = mapped_column(Text, default="[]")
+    sdks: Mapped[str] = mapped_column(Text, default="[]")
+    endpoints: Mapped[str] = mapped_column(Text, default="[]")
+    hosts: Mapped[str] = mapped_column(Text, default="[]")
+    deep_links: Mapped[str] = mapped_column(Text, default="[]")
+    secrets: Mapped[str] = mapped_column(Text, default="[]")
+    features: Mapped[str] = mapped_column(Text, default="[]")
+    native_libraries: Mapped[str] = mapped_column(Text, default="[]")
+    dex_files: Mapped[str] = mapped_column(Text, default="[]")
+    manifest: Mapped[str] = mapped_column(Text, default="{}")
+    parse_warnings: Mapped[str] = mapped_column(Text, default="[]")
+    framework: Mapped[str] = mapped_column(String, default="")
+    risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    risk_band: Mapped[str] = mapped_column(String, default="")
+    classes: Mapped[str] = mapped_column(Text, default="[]")
+    native_methods: Mapped[str] = mapped_column(Text, default="[]")
+    ipc_classes: Mapped[str] = mapped_column(Text, default="{}")
+    native_libraries_detail: Mapped[str] = mapped_column(Text, default="[]")
+    network_security: Mapped[str] = mapped_column(Text, default="{}")
+    source_files: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+    components: Mapped[list[MobileComponent]] = relationship(back_populates="app")
+    certificates: Mapped[list[MobileCertificate]] = relationship(back_populates="app")
+
+
+class MobileComponent(Base):
+    __tablename__ = "mobile_components"
+    __table_args__ = (
+        Index("ix_mobilecomp_app", "app_id"),
+        Index("ix_mobilecomp_kind", "kind"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("mobile_apps.id"))
+    kind: Mapped[str] = mapped_column(String, default="")
+    name: Mapped[str] = mapped_column(String, default="")
+    exported: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    permission: Mapped[str] = mapped_column(String, default="")
+    authorities: Mapped[str] = mapped_column(String, default="")
+    grant_uri_permissions: Mapped[bool] = mapped_column(Boolean, default=False)
+    intent_filters: Mapped[str] = mapped_column(Text, default="[]")
+    attributes: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+    app: Mapped[MobileApp] = relationship(back_populates="components")
+
+
+class MobileCertificate(Base):
+    __tablename__ = "mobile_certificates"
+    __table_args__ = (Index("ix_mobilecert_app", "app_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("mobile_apps.id"))
+    sha256: Mapped[str] = mapped_column(String, default="")
+    sha1: Mapped[str] = mapped_column(String, default="")
+    subject: Mapped[str] = mapped_column(String, default="")
+    issuer: Mapped[str] = mapped_column(String, default="")
+    serial: Mapped[str] = mapped_column(String, default="")
+    scheme: Mapped[str] = mapped_column(String, default="")
+    not_before: Mapped[str] = mapped_column(String, default="")
+    not_after: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+    app: Mapped[MobileApp] = relationship(back_populates="certificates")

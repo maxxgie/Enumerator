@@ -61,6 +61,20 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             {"kind": "workflow", "modules": ["crawl"], "label": "Run Crawl"}),
     _module("cloud", "Cloud", "Infrastructure", "Cloud and CDN assets from network records.",
             {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
+    _module("mobile", "Mobile Security", "Application",
+            "Android APK analysis: components, permissions, certificates, SDKs, "
+            "endpoints, deep links and mobile findings.",
+            {"kind": "workflow", "modules": ["mobile"], "label": "Run Mobile Analysis"},
+            options={"mobile_apk_paths": {"type": "textarea",
+                     "label": "APK paths (one per line)", "placeholder": "C:\\path\\app.apk"},
+                     "mobile_verify_hosts": {"type": "boolean",
+                     "label": "Verify deep-link domains (assetlinks/AASA, network)"},
+                     "mobile_pull_packages": {"type": "textarea",
+                     "label": "Android packages to pull via ADB first (one per line)"},
+                     "mobile_adb_serial": {"type": "text",
+                     "label": "ADB serial (blank = default device)"},
+                     "mobile_pull_dir": {"type": "text",
+                     "label": "ADB pull output directory (blank = temp)"}}),
     _module("storage", "Storage", "Infrastructure", "Storage-related exposures and assets.",
             {"kind": "workflow", "modules": ["network"], "label": "Run Network"}),
     _module("email", "Email Intelligence", "Collection", "Mail routing, authentication and metadata.",
@@ -242,7 +256,7 @@ def _scope_match(row: dict, scope: str) -> bool:
         return True
     needle = scope.lower().strip().rstrip(".")
     for key in ("value", "asset_value", "host", "domain", "url", "asset",
-                "path", "name", "ip"):
+                "path", "name", "package_name", "ip"):
         candidate = str(row.get(key, "")).lower()
         if candidate and (needle in candidate or candidate.endswith("." + needle)):
             return True
@@ -775,6 +789,118 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         out["subtabs"] = [
             _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),
             _subtab("certs", "Certificates", [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"]], _filter(certs, s)),
+        ]
+        return out
+
+    if module_id == "mobile":
+        apps = _filter(_program_rows(db, pid, "list_mobile_apps", limit=200), s)
+        comps = _filter(_program_rows(db, pid, "list_mobile_components", limit=1000), s)
+        exported = [c for c in comps if c.get("exported")]
+        endpoints = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
+        mobile_eps = [e for e in endpoints if e.get("source") == "mobile"]
+        bindings = {a.get("id"): a for a in apps}
+        for c in comps:
+            app = bindings.get(c.get("app_id")) or {}
+            c["package_name"] = app.get("package_name", "")
+        out["cards"] = [
+            {"label": "Apps", "value": len(apps)},
+            {"label": "Components", "value": len(comps)},
+            {"label": "Exported", "value": len(exported)},
+            {"label": "Endpoints", "value": len(mobile_eps)},
+            {"label": "High Risk", "value": sum(
+                1 for a in apps
+                if (a.get("risk_score") or 0) >= 50
+                or a.get("risk_band") in ("high", "critical"))},
+        ]
+        # Version diffs (latest vs previous build per package) + SBOM rows.
+        diff_rows: list[dict] = []
+        sbom_rows: list[dict] = []
+        try:
+            from ..platform.mobile.diff import diff_apps
+            from ..platform.mobile.models import MobileApp, SdkInfo
+            from ..platform.mobile.reporting import to_cyclonedx
+
+            by_package: dict[str, list[dict]] = {}
+            for row in apps:
+                by_package.setdefault(row.get("package_name") or "", []).append(row)
+            for package, versions in by_package.items():
+                if len(versions) >= 2 and package:
+                    latest = db.get_mobile_app(versions[0]["id"])
+                    previous = db.get_mobile_app(versions[1]["id"])
+                    if latest and previous:
+                        diff = diff_apps(previous, latest)
+                        for comp in diff.get("newly_exported_components") or []:
+                            diff_rows.append({
+                                "package_name": package,
+                                "from_version": diff.get("from_version"),
+                                "to_version": diff.get("to_version"),
+                                "change": "newly_exported",
+                                "detail": f"{comp.get('kind')}:{comp.get('name')}",
+                            })
+                        if diff.get("signing_key_changed"):
+                            diff_rows.append({
+                                "package_name": package,
+                                "from_version": diff.get("from_version"),
+                                "to_version": diff.get("to_version"),
+                                "change": "signing_key_changed", "detail": "signer differs",
+                            })
+                        for perm in diff.get("permissions_added") or []:
+                            diff_rows.append({
+                                "package_name": package,
+                                "from_version": diff.get("from_version"),
+                                "to_version": diff.get("to_version"),
+                                "change": "permission_added", "detail": perm,
+                            })
+                for row in versions[:1]:
+                    pseudo = MobileApp(
+                        package_name=row.get("package_name") or "",
+                        version_name=row.get("version_name") or "",
+                        version_code=row.get("version_code") or "",
+                        sha256=row.get("sha256") or "",
+                        framework=row.get("framework") or "",
+                        platform=row.get("platform") or "android",
+                        sdks=[SdkInfo(name=str(s.get("name") or ""),
+                                      category=str(s.get("category") or ""),
+                                      version=str(s.get("version") or ""))
+                              for s in (row.get("sdks") or [])],
+                        native_libraries_detail=list(
+                            row.get("native_libraries_detail") or []),
+                    )
+                    for component in to_cyclonedx(pseudo)["components"]:
+                        sbom_rows.append({
+                            "package_name": pseudo.package_name,
+                            "component": component.get("name"),
+                            "version": component.get("version"),
+                            "group": component.get("group"),
+                            "purl": component.get("purl"),
+                        })
+        except Exception:
+            diff_rows, sbom_rows = [], []
+        out["subtabs"] = [
+            _subtab("apps", "Apps",
+                    [["package_name", "Package"], ["label", "Label"],
+                     ["version_name", "Version"], ["target_sdk", "Target SDK"],
+                     ["platform", "Platform"], ["framework", "Framework"],
+                     ["risk_band", "Risk"], ["risk_score", "Score"],
+                     ["sha256", "SHA256"]], apps),
+            _subtab("components", "Components",
+                    [["package_name", "Package"], ["kind", "Kind"], ["name", "Name"],
+                     ["exported", "Exported"], ["permission", "Permission"]], comps),
+            _subtab("exported", "Exported Components",
+                    [["package_name", "Package"], ["kind", "Kind"], ["name", "Name"],
+                     ["permission", "Permission"]], exported),
+            _subtab("endpoints", "Mobile Endpoints",
+                    [["method", "Method"], ["path", "Path"], ["auth_type", "Auth"]], mobile_eps),
+            _subtab("diffs", "Version Diffs",
+                    [["package_name", "Package"], ["from_version", "From"],
+                     ["to_version", "To"], ["change", "Change"],
+                     ["detail", "Detail"]], diff_rows,
+                    empty="No security-relevant changes between successive builds."),
+            _subtab("sbom", "SBOM",
+                    [["package_name", "Package"], ["component", "Component"],
+                     ["version", "Version"], ["group", "Group"],
+                     ["purl", "PURL"]], sbom_rows[:1000],
+                    empty="No SDK/native components recorded."),
         ]
         return out
 

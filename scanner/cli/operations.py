@@ -4143,3 +4143,252 @@ def monitor_notify(channel: str, title: str, message: str, severity: str, config
             console.print(f"{r['channel']}: {status} - {r.get('result', r.get('error'))}")
 
     asyncio.run(run())
+
+@click.group("mobile")
+def mobile() -> None:
+    """Mobile (Android APK) security assessment."""
+
+
+@mobile.command("analyze")
+@click.argument("apk_path", type=click.Path(exists=True))
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--no-submit-findings", is_flag=True,
+              help="Inspect and persist the app without submitting findings.")
+@click.option("--verify-hosts", is_flag=True,
+              help="Also verify deep-link domain ownership (assetlinks/AASA; network).")
+@click.option("--json-out", default=None, help="Write full result JSON here.")
+def mobile_analyze(apk_path: str, db: str, program_id: int,
+                   no_submit_findings: bool, verify_hosts: bool,
+                   json_out: str | None) -> None:
+    """Analyze an APK/AAB/IPA bundle and integrate results into the platform."""
+    from ..platform.mobile import MobileEngine
+
+    database = _database(db)
+    try:
+        engine = MobileEngine.for_program(database, program_id)
+        result = engine.analyze_apk(apk_path,
+                                     submit_findings=not no_submit_findings,
+                                     verify_hosts=verify_hosts)
+    finally:
+        _close(database)
+    console.print(
+        f"[bold]{result['package_name']}[/bold] v{result['version_name']} "
+        f"targetSdk={result['app'].get('target_sdk')}")
+    c = result["counts"]
+    console.print(
+        f"components={c['components']} exported={c['exported']} "
+        f"permissions={c['permissions']} certificates={c['certificates']} "
+        f"sdks={c['sdks']} endpoints={c['endpoints']} hosts={c['hosts']} "
+        f"secrets={c['secrets']} deep_links={c['deep_links']}")
+    for obs in result["observations"]:
+        console.print(
+            f"  {obs['severity']:8} {obs['vuln_class']:<45} {obs['location']}")
+    console.print(
+        f"submitted={len(result['submitted'])} promoted={len(result['promoted'])} "
+        f"db_app_id={result['db_app_id']} risk={result.get('risk_score')}"
+        f"({result.get('risk_band')}) cached={result.get('cached')}")
+    if result.get("diff", {}).get("newly_exported_components"):
+        console.print("[yellow]newly exported:[/yellow] "
+                      + ", ".join(c["name"] for c in result["diff"]["newly_exported_components"]))
+    if json_out:
+        Path(json_out).write_text(json.dumps(result, indent=2, default=str),
+                                  encoding="utf-8")
+
+
+@mobile.command("inspect")
+@click.argument("apk_path", type=click.Path(exists=True))
+@click.option("--json-out", default=None)
+def mobile_inspect(apk_path: str, json_out: str | None) -> None:
+    """Inspect an APK/AAB/IPA without persisting anything."""
+    from ..platform.mobile import inspect_app
+
+    app = inspect_app(apk_path)
+    payload = app.to_dict()
+    if json_out:
+        Path(json_out).write_text(json.dumps(payload, indent=2, default=str),
+                                  encoding="utf-8")
+    console.print(
+        f"[bold]{app.package_name}[/bold] label={app.label!r} "
+        f"version={app.version_name} ({app.version_code}) "
+        f"minSdk={app.min_sdk} targetSdk={app.target_sdk}")
+    console.print(
+        f"components={len(app.components)} exported={len(app.exported_components)} "
+        f"permissions={len(app.permissions)} sdks={len(app.sdks)} "
+        f"endpoints={len(app.endpoints)} hosts={len(app.hosts)} "
+        f"secrets={len(app.secrets)} deep_links={len(app.deep_links)}")
+    for comp in app.exported_components:
+        console.print(f"  exported {comp.kind}: {comp.name}")
+    for cert in app.certificates:
+        console.print(f"  cert[{cert.scheme}] sha256={cert.sha256[:16]}... {cert.subject}")
+
+
+@mobile.command("apps")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--package", default=None)
+@click.option("--limit", type=int, default=200)
+def mobile_apps(db: str, program_id: int, package: str | None, limit: int) -> None:
+    """List analyzed mobile apps in a program."""
+    database = _database(db)
+    try:
+        rows = database.list_mobile_apps(program_id, package, limit=limit)
+    finally:
+        _close(database)
+    for r in rows:
+        console.print(
+            f"{r['id']:>4} {r['package_name']:<40} v{r['version_name']:<12} "
+            f"target={r['target_sdk']:<5} debuggable={r['debuggable']} "
+            f"sha256={str(r['sha256'])[:12]}...")
+
+
+@mobile.command("components")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--exported-only", is_flag=True)
+@click.option("--limit", type=int, default=500)
+def mobile_components(db: str, program_id: int, exported_only: bool,
+                      limit: int) -> None:
+    """List mobile components (optionally exported only)."""
+    database = _database(db)
+    try:
+        rows = database.list_mobile_components(
+            program_id, exported_only=exported_only, limit=limit)
+    finally:
+        _close(database)
+    for r in rows:
+        console.print(
+            f"{r['kind']:<16} exported={r['exported']!s:<5} {r['name']} "
+            f"perm={r['permission'] or '-'} auth={r['authorities'] or '-'}")
+
+
+@mobile.command("sbom")
+@click.argument("path", type=click.Path(exists=True))
+@click.option("--out", default=None, help="Write CycloneDX JSON here (default stdout).")
+def mobile_sbom(path: str, out: str | None) -> None:
+    """Emit a CycloneDX SBOM for an APK/AAB/IPA."""
+    from ..platform.mobile import inspect_app, to_cyclonedx
+
+    payload = json.dumps(to_cyclonedx(inspect_app(path)), indent=2)
+    if out:
+        Path(out).write_text(payload, encoding="utf-8")
+        console.print(f"wrote {out}")
+    else:
+        console.print(payload)
+
+
+@mobile.command("sarif")
+@click.argument("path", type=click.Path(exists=True))
+@click.option("--out", default=None, help="Write SARIF JSON here (default stdout).")
+def mobile_sarif(path: str, out: str | None) -> None:
+    """Emit SARIF for mobile observations on an APK/AAB/IPA."""
+    from ..platform.mobile import analyze, inspect_app, to_sarif
+
+    app = inspect_app(path)
+    payload = json.dumps(to_sarif(app, analyze(app)), indent=2)
+    if out:
+        Path(out).write_text(payload, encoding="utf-8")
+        console.print(f"wrote {out}")
+    else:
+        console.print(payload)
+
+
+@mobile.command("diff")
+@click.argument("old_path", type=click.Path(exists=True))
+@click.argument("new_path", type=click.Path(exists=True))
+def mobile_diff(old_path: str, new_path: str) -> None:
+    """Diff two builds (newly exported surface, permissions, SDKs, signing)."""
+    from ..platform.mobile import diff_apps, inspect_app
+
+    result = diff_apps(inspect_app(old_path).to_dict(),
+                       inspect_app(new_path).to_dict())
+    console.print(json.dumps(result, indent=2))
+
+
+@mobile.command("pull")
+@click.argument("package")
+@click.option("--out-dir", default="pulled", show_default=True)
+@click.option("--serial", default="")
+@click.option("--dry-run", is_flag=True)
+@click.option("--analyze", "analyze_pulled", is_flag=True,
+              help="After pulling, analyze the APK(s) into a program.")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None,
+              help="Program id (required with --analyze).")
+@click.option("--verify-hosts", is_flag=True)
+def mobile_pull(package: str, out_dir: str, serial: str, dry_run: bool,
+                analyze_pulled: bool, db: str, program_id: int | None,
+                verify_hosts: bool) -> None:
+    """Pull an installed app's APK(s) from a device/emulator via ADB."""
+    from ..platform.mobile import pull_apk
+
+    result = pull_apk(package, out_dir, serial=serial, dry_run=dry_run)
+    console.print(json.dumps(result, indent=2))
+    if analyze_pulled and not dry_run and result.get("pulled"):
+        if program_id is None:
+            console.print("[red]--program is required with --analyze[/red]")
+            return
+        from ..platform.mobile import MobileEngine
+
+        database = _database(db)
+        try:
+            engine = MobileEngine.for_program(database, program_id)
+            for pulled_path in result["pulled"]:
+                analyzed = engine.analyze_apk(pulled_path, verify_hosts=verify_hosts)
+                console.print(
+                    f"analyzed {analyzed['package_name']} v{analyzed['version_name']} "
+                    f"risk={analyzed.get('risk_score')}({analyzed.get('risk_band')}) "
+                    f"submitted={len(analyzed['submitted'])}")
+        finally:
+            _close(database)
+
+
+@mobile.command("frida")
+@click.argument("package")
+@click.option("--script", "script_name", default="ssl-pinning-bypass", show_default=True)
+@click.option("--serial", default="")
+@click.option("--timeout", type=int, default=60)
+@click.option("--dry-run", is_flag=True)
+@click.option("--list-scripts", is_flag=True)
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None,
+              help="Record the probe result into this program (knowledge/evidence/findings).")
+def mobile_frida(package: str, script_name: str, serial: str, timeout: int,
+                 dry_run: bool, list_scripts: bool, db: str,
+                 program_id: int | None) -> None:
+    """Run a Frida probe script against an installed app."""
+    from ..platform.mobile import FRIDA_SCRIPTS, run_frida
+
+    if list_scripts:
+        console.print("\n".join(sorted(FRIDA_SCRIPTS)))
+        return
+    result = run_frida(package, script_name, serial=serial,
+                       timeout=timeout, dry_run=dry_run)
+    console.print(result.get("output") or json.dumps(result, indent=2))
+    if program_id is not None and not dry_run and result.get("output"):
+        from ..platform.mobile import MobileEngine
+
+        database = _database(db)
+        try:
+            engine = MobileEngine.for_program(database, program_id)
+            recorded = engine.record_dynamic_result(
+                package, script_name, result["output"])
+            console.print(
+                f"recorded: observed={recorded['observed']} "
+                f"submitted={bool(recorded.get('submitted'))}")
+        finally:
+            _close(database)
+
+
+@mobile.command("devices")
+def mobile_devices() -> None:
+    """List third-party mobile packages visible via ADB (if connected)."""
+    from ..platform.mobile import list_packages, tool_status
+
+    console.print(f"tools: {tool_status()}")
+    result = list_packages()
+    if not result["available"]:
+        console.print(f"[yellow]adb unavailable:[/yellow] {result['error']}")
+        return
+    for pkg in result["packages"]:
+        console.print(pkg)

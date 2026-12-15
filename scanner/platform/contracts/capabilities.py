@@ -211,6 +211,14 @@ CURATED: dict[str, dict] = {
         "outputs": ["cloud_asset", "host", "relationship"],
         "related": ["network", "recon"],
     },
+    "mobile": {
+        "category": "collection",
+        "inputs": [("asset", False), ("configuration", False)],
+        "outputs": ["mobile_app", "mobile_component", "technology",
+                    "endpoint", "api", "certificate", "asset",
+                    "relationship", "observation", "evidence"],
+        "related": ["recon", "api", "security", "attack-surface"],
+    },
 }
 
 

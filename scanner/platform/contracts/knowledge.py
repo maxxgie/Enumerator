@@ -24,6 +24,8 @@ from .events import (
     EVIDENCE_COLLECTED,
     HOST_DISCOVERED,
     KNOWLEDGE_CONTRIBUTED,
+    MOBILE_APP_DISCOVERED,
+    MOBILE_COMPONENT_DISCOVERED,
     SERVICE_IDENTIFIED,
     TECHNOLOGY_DETECTED,
     PlatformEventBus,
@@ -39,6 +41,8 @@ _DISCOVERY_EVENT_BY_KIND = {
     "certificate": CERTIFICATE_DISCOVERED,
     "auth_flow": AUTH_FLOW_DISCOVERED,
     "evidence": EVIDENCE_COLLECTED,
+    "mobile_app": MOBILE_APP_DISCOVERED,
+    "mobile_component": MOBILE_COMPONENT_DISCOVERED,
 }
 
 _EVENT_KIND_BY_DISCOVERY = {v: k for k, v in _DISCOVERY_EVENT_BY_KIND.items()
@@ -193,7 +197,8 @@ class KnowledgeService:
         kinds = ("asset", "host", "service", "technology", "endpoint",
                  "api", "finding", "vulnerability", "evidence",
                  "relationship", "certificate", "parameter",
-                 "javascript", "auth_flow", "observation")
+                 "javascript", "auth_flow", "observation",
+                 "mobile_app", "mobile_component")
         sections: dict[str, dict] = {}
         for kind in kinds:
             rows = self.query(program_id, kind, limit=200)

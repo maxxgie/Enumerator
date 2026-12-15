@@ -136,6 +136,9 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
     MailSecurityFinding,
     Membership,
     Meta,
+    MobileApp,
+    MobileCertificate,
+    MobileComponent,
     NetworkAsset,
     NetworkExposure,
     NetworkService,
@@ -292,6 +295,15 @@ class Database:
             ("tasks", "heartbeat_at", "TEXT"),
             ("legal_holds", "released_at", "TEXT"),
             ("legal_holds", "released_by", "TEXT"),
+            ("mobile_apps", "framework", "TEXT DEFAULT ''"),
+            ("mobile_apps", "risk_score", "INTEGER"),
+            ("mobile_apps", "risk_band", "TEXT DEFAULT ''"),
+            ("mobile_apps", "classes", "TEXT DEFAULT '[]'"),
+            ("mobile_apps", "native_methods", "TEXT DEFAULT '[]'"),
+            ("mobile_apps", "ipc_classes", "TEXT DEFAULT '{}'"),
+            ("mobile_apps", "native_libraries_detail", "TEXT DEFAULT '[]'"),
+            ("mobile_apps", "network_security", "TEXT DEFAULT '{}'"),
+            ("mobile_apps", "source_files", "TEXT DEFAULT '[]'"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -1403,6 +1415,217 @@ class Database:
                 "fetched_at": r["fetched_at"],
             })
         return apps
+
+    def record_mobile_app(self, program_id: int, app: dict) -> int:
+        def _j(value):
+            return json.dumps(value or [], sort_keys=True, default=str)
+
+        with self.session() as s:
+            existing = s.execute(select(MobileApp).where(
+                MobileApp.program_id == program_id,
+                MobileApp.package_name == str(app.get("package_name") or ""),
+                MobileApp.sha256 == str(app.get("sha256") or ""),
+            )).scalar_one_or_none()
+            if existing is None:
+                existing = MobileApp(
+                    program_id=program_id,
+                    package_name=str(app.get("package_name") or ""),
+                    sha256=str(app.get("sha256") or ""),
+                )
+                s.add(existing)
+                s.flush()
+            existing.label = str(app.get("label") or "")
+            existing.version_name = str(app.get("version_name") or "")
+            existing.version_code = str(app.get("version_code") or "")
+            existing.min_sdk = str(app.get("min_sdk") or "")
+            existing.target_sdk = str(app.get("target_sdk") or "")
+            existing.compile_sdk = str(app.get("compile_sdk") or "")
+            existing.platform = str(app.get("platform") or "android")
+            existing.size_bytes = int(app.get("size_bytes") or 0)
+            existing.source_path = str(app.get("source_path") or "")
+            existing.debuggable = bool(app.get("debuggable"))
+            existing.allow_backup = bool(app.get("allow_backup"))
+            cleartext = app.get("uses_cleartext_traffic")
+            existing.uses_cleartext_traffic = None if cleartext is None else bool(cleartext)
+            existing.network_security_config = str(app.get("network_security_config") or "")
+            existing.permissions = _j(app.get("permissions"))
+            existing.sdks = _j(app.get("sdks"))
+            existing.endpoints = _j(app.get("endpoints"))
+            existing.hosts = _j(app.get("hosts"))
+            existing.deep_links = _j(app.get("deep_links"))
+            existing.secrets = _j(app.get("secrets"))
+            existing.features = _j(app.get("features"))
+            existing.native_libraries = _j(app.get("native_libraries"))
+            existing.dex_files = _j(app.get("dex_files"))
+            existing.manifest = json.dumps(app.get("manifest") or {}, sort_keys=True, default=str)
+            existing.parse_warnings = _j(app.get("parse_warnings"))
+            existing.framework = str(app.get("framework") or "")
+            _risk = app.get("risk_score")
+            existing.risk_score = None if _risk is None else int(_risk)
+            existing.risk_band = str(app.get("risk_band") or "")
+            existing.classes = _j(app.get("classes"))
+            existing.native_methods = _j(app.get("native_methods"))
+            existing.ipc_classes = json.dumps(app.get("ipc_classes") or {}, sort_keys=True, default=str)
+            existing.native_libraries_detail = _j(app.get("native_libraries_detail"))
+            existing.network_security = json.dumps(app.get("network_security") or {}, sort_keys=True, default=str)
+            existing.source_files = _j(app.get("source_files"))
+            existing.updated_at = _now()
+            for comp in s.execute(select(MobileComponent).where(
+                    MobileComponent.app_id == existing.id)).scalars().all():
+                s.delete(comp)
+            for cert in s.execute(select(MobileCertificate).where(
+                    MobileCertificate.app_id == existing.id)).scalars().all():
+                s.delete(cert)
+            s.flush()
+            for comp in app.get("components") or []:
+                s.add(MobileComponent(
+                    app_id=existing.id,
+                    kind=str(comp.get("kind") or ""),
+                    name=str(comp.get("name") or ""),
+                    exported=comp.get("exported"),
+                    permission=str(comp.get("permission") or ""),
+                    authorities=str(comp.get("authorities") or ""),
+                    grant_uri_permissions=bool(comp.get("grant_uri_permissions")),
+                    intent_filters=_j(comp.get("intent_filters")),
+                    attributes=json.dumps(comp.get("attributes") or {}, sort_keys=True, default=str),
+                ))
+            for cert in app.get("certificates") or []:
+                s.add(MobileCertificate(
+                    app_id=existing.id,
+                    sha256=str(cert.get("sha256") or ""),
+                    sha1=str(cert.get("sha1") or ""),
+                    subject=str(cert.get("subject") or ""),
+                    issuer=str(cert.get("issuer") or ""),
+                    serial=str(cert.get("serial") or ""),
+                    scheme=str(cert.get("scheme") or ""),
+                    not_before=str(cert.get("not_before") or ""),
+                    not_after=str(cert.get("not_after") or ""),
+                ))
+            s.commit()
+            return existing.id
+
+    def list_mobile_apps(self, program_id: int, package_name: str | None = None,
+                         limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(MobileApp).where(MobileApp.program_id == program_id)
+            if package_name:
+                stmt = stmt.where(MobileApp.package_name == package_name)
+            rows = s.execute(stmt.order_by(MobileApp.id.desc()).limit(limit)).scalars().all()
+            out = []
+            for r in rows:
+                out.append({
+                    "id": r.id, "program_id": r.program_id,
+                    "package_name": r.package_name, "label": r.label,
+                    "version_name": r.version_name, "version_code": r.version_code,
+                    "min_sdk": r.min_sdk, "target_sdk": r.target_sdk,
+                    "compile_sdk": r.compile_sdk, "platform": r.platform,
+                    "sha256": r.sha256, "size_bytes": r.size_bytes,
+                    "source_path": r.source_path, "debuggable": r.debuggable,
+                    "allow_backup": r.allow_backup,
+                    "uses_cleartext_traffic": r.uses_cleartext_traffic,
+                    "network_security_config": r.network_security_config,
+                    "permissions": json.loads(r.permissions or "[]"),
+                    "sdks": json.loads(r.sdks or "[]"),
+                    "endpoints": json.loads(r.endpoints or "[]"),
+                    "hosts": json.loads(r.hosts or "[]"),
+                    "deep_links": json.loads(r.deep_links or "[]"),
+                    "secrets": json.loads(r.secrets or "[]"),
+                    "features": json.loads(r.features or "[]"),
+                    "native_libraries": json.loads(r.native_libraries or "[]"),
+                    "dex_files": json.loads(r.dex_files or "[]"),
+                    "manifest": json.loads(r.manifest or "{}"),
+                    "parse_warnings": json.loads(r.parse_warnings or "[]"),
+                    "framework": r.framework or "",
+                    "risk_score": r.risk_score, "risk_band": r.risk_band or "",
+                    "classes": json.loads(r.classes or "[]"),
+                    "native_methods": json.loads(r.native_methods or "[]"),
+                    "ipc_classes": json.loads(r.ipc_classes or "{}"),
+                    "native_libraries_detail": json.loads(r.native_libraries_detail or "[]"),
+                    "network_security": json.loads(r.network_security or "{}"),
+                    "source_files": json.loads(r.source_files or "[]"),
+                    "created_at": r.created_at, "updated_at": r.updated_at,
+                })
+            return out
+
+    def get_mobile_app(self, app_id: int) -> dict | None:
+        with self.session() as s:
+            app = s.get(MobileApp, int(app_id))
+            if app is None:
+                return None
+            result = {
+                "id": app.id, "program_id": app.program_id,
+                "package_name": app.package_name, "label": app.label,
+                "version_name": app.version_name, "version_code": app.version_code,
+                "min_sdk": app.min_sdk, "target_sdk": app.target_sdk,
+                "compile_sdk": app.compile_sdk,
+                "framework": app.framework or "",
+                "risk_score": app.risk_score, "risk_band": app.risk_band or "",
+                "classes": json.loads(app.classes or "[]"),
+                "native_methods": json.loads(app.native_methods or "[]"),
+                "ipc_classes": json.loads(app.ipc_classes or "{}"),
+                "native_libraries_detail": json.loads(app.native_libraries_detail or "[]"),
+                "network_security": json.loads(app.network_security or "{}"),
+                "source_files": json.loads(app.source_files or "[]"),
+                "platform": app.platform, "sha256": app.sha256,
+                "size_bytes": app.size_bytes, "source_path": app.source_path,
+                "debuggable": app.debuggable, "allow_backup": app.allow_backup,
+                "permissions": json.loads(app.permissions or "[]"),
+                "sdks": json.loads(app.sdks or "[]"),
+                "endpoints": json.loads(app.endpoints or "[]"),
+                "hosts": json.loads(app.hosts or "[]"),
+                "deep_links": json.loads(app.deep_links or "[]"),
+                "secrets": json.loads(app.secrets or "[]"),
+                "components": [
+                    {"id": c.id, "kind": c.kind, "name": c.name, "exported": c.exported,
+                     "permission": c.permission, "authorities": c.authorities,
+                     "grant_uri_permissions": c.grant_uri_permissions,
+                     "intent_filters": json.loads(c.intent_filters or "[]"),
+                     "attributes": json.loads(c.attributes or "{}")}
+                    for c in app.components],
+                "certificates": [
+                    {"id": c.id, "sha256": c.sha256, "sha1": c.sha1, "subject": c.subject,
+                     "issuer": c.issuer, "serial": c.serial, "scheme": c.scheme,
+                     "not_before": c.not_before, "not_after": c.not_after}
+                    for c in app.certificates],
+            }
+            return result
+
+    def get_mobile_app_by_sha256(self, program_id: int, sha256: str) -> dict | None:
+        with self.session() as s:
+            row = s.execute(select(MobileApp.id).where(
+                MobileApp.program_id == program_id,
+                MobileApp.sha256 == str(sha256 or ""),
+            )).first()
+            app_id = row[0] if row else None
+        return self.get_mobile_app(app_id) if app_id else None
+
+    def get_previous_mobile_app(self, program_id: int, package_name: str,
+                                exclude_sha256: str = "") -> dict | None:
+        with self.session() as s:
+            stmt = (select(MobileApp.id)
+                    .where(MobileApp.program_id == program_id,
+                           MobileApp.package_name == str(package_name or "")))
+            if exclude_sha256:
+                stmt = stmt.where(MobileApp.sha256 != str(exclude_sha256))
+            row = s.execute(stmt.order_by(MobileApp.id.desc())).first()
+            app_id = row[0] if row else None
+        return self.get_mobile_app(app_id) if app_id else None
+
+    def list_mobile_components(self, program_id: int, exported_only: bool = False,
+                               limit: int = 500) -> list[dict]:
+        with self.session() as s:
+            stmt = (select(MobileComponent)
+                    .join(MobileApp, MobileApp.id == MobileComponent.app_id)
+                    .where(MobileApp.program_id == program_id))
+            if exported_only:
+                stmt = stmt.where(MobileComponent.exported.is_(True))
+            rows = s.execute(stmt.order_by(MobileComponent.id.desc()).limit(limit)).scalars().all()
+            return [{"id": r.id, "app_id": r.app_id, "kind": r.kind, "name": r.name,
+                     "exported": r.exported, "permission": r.permission,
+                     "authorities": r.authorities,
+                     "grant_uri_permissions": r.grant_uri_permissions,
+                     "intent_filters": json.loads(r.intent_filters or "[]"),
+                     "attributes": json.loads(r.attributes or "{}")} for r in rows]
 
     def record_whois(self, program_id: int, domain: str, data: dict,
                      source: str = "rdap", confidence: int = 90) -> int:

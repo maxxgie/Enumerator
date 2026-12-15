@@ -99,6 +99,9 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
     FindingReport,
     Fingerprint,
     FingerprintHistory,
+    GraphEdge,
+    GraphNode,
+    GraphNodeSource,
     HttpBaseline,
     HttpDiff,
     HttpObservation,
@@ -217,7 +220,7 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
 )
 from .hostname import is_wildcard_hostname, normalize_hostname, valid_hostname
 
-SCHEMA_VERSION = "40"
+SCHEMA_VERSION = "41"
 
 
 class Database:

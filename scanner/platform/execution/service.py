@@ -117,7 +117,29 @@ class ExecutionService:
         return await self.run_execution(ex["id"])
 
     async def run_execution(self, execution_id: int) -> dict:
-        return await self.scheduler().run(int(execution_id))
+        result = await self.scheduler().run(int(execution_id))
+        self._sync_canonical_graph(int(execution_id))
+        return result
+
+    def _sync_canonical_graph(self, execution_id: int) -> None:
+        """Project legacy stores touched by this execution into the graph.
+
+        Best-effort: graph sync must never fail an otherwise completed
+        execution (the CLI ``graph sync`` command can re-run it).
+        """
+        setting = self.settings.get("canonical_graph_sync", True)
+        if setting is False or (isinstance(setting, str)
+                                and setting.strip().lower() in ("false", "0", "no", "off")):
+            return
+        try:
+            ex = self.store.get_execution(int(execution_id))
+            if not ex:
+                return
+            from ...core.canonical_graph_store import CanonicalGraphStore
+
+            CanonicalGraphStore(self.db).sync_program(int(ex["program_id"]))
+        except Exception:
+            pass
 
     def cancel(self, execution_id: int) -> None:
         self.store.cancel_execution(int(execution_id))

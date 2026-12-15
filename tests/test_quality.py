@@ -26,7 +26,7 @@ def _old_scan(db, pid):
 
 
 def test_schema_version_is_30():
-    assert SCHEMA_VERSION == "40"
+    assert SCHEMA_VERSION == "41"
 
 
 def test_docs_schema_version_current():

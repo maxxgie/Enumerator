@@ -4979,7 +4979,191 @@ cli.add_command(rollback_cmd)
 
 cli.add_command(scan)
 cli.add_command(workflow)
+@click.group()
+def graph() -> None:
+    """Canonical asset/evidence graph: merged nodes, edges, and legacy sync."""
+
+
+@graph.command("stats")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--json", "as_json", is_flag=True)
+def graph_stats(db: str, program_id: int, as_json: bool) -> None:
+    import json
+
+    from .core.canonical_graph_store import CanonicalGraphStore
+
+    database = Database(db)
+    try:
+        stats = CanonicalGraphStore(database).stats(program_id)
+        if as_json:
+            click.echo(json.dumps(stats, indent=2, default=str))
+        else:
+            console.print(
+                f"[bold]Graph program {program_id}[/bold]: "
+                f"nodes={stats['nodes']} edges={stats['edges']} "
+                f"sources={stats['sources']}")
+            for kind, count in sorted(stats["by_kind"].items()):
+                console.print(f"  {kind}: {count}")
+            if stats["by_severity"]:
+                console.print(f"  severities={stats['by_severity']}")
+    finally:
+        database.close()
+
+
+@graph.command("list")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", default=None, help="host|url|ip|service|finding|evidence|technology|asset")
+@click.option("--severity", default=None)
+@click.option("--limit", type=int, default=50)
+@click.option("--offset", type=int, default=0)
+@click.option("--json", "as_json", is_flag=True)
+def graph_list(db: str, program_id: int, kind: str | None,
+               severity: str | None, limit: int, offset: int,
+               as_json: bool) -> None:
+    import json
+
+    from .core.canonical_graph_store import CanonicalGraphStore
+
+    database = Database(db)
+    try:
+        rows = CanonicalGraphStore(database).list_nodes(
+            program_id, kind=kind, severity=severity,
+            limit=limit, offset=offset)
+        if as_json:
+            click.echo(json.dumps(rows, indent=2, default=str))
+        else:
+            for row in rows:
+                console.print(
+                    f"[bold]{row['id']}[/bold] {row['kind']} {row['key']} "
+                    f"status={row['status']} severity={row['severity']} "
+                    f"confidence={row['confidence']} "
+                    f"sources={len(row.get('sources') or [])}")
+            if not rows:
+                console.print("no graph nodes (run `graph sync` first)")
+    finally:
+        database.close()
+
+
+@graph.command("show")
+@click.option("--db", default="scanner.db")
+@click.option("--node-id", type=int, required=True)
+@click.option("--json", "as_json", is_flag=True)
+def graph_show(db: str, node_id: int, as_json: bool) -> None:
+    import json
+
+    from .core.canonical_graph_store import CanonicalGraphStore
+
+    database = Database(db)
+    try:
+        node = CanonicalGraphStore(database).get_node(node_id)
+        if node is None:
+            raise click.ClickException(f"graph node {node_id} not found")
+        if as_json:
+            click.echo(json.dumps(node, indent=2, default=str))
+        else:
+            console.print(
+                f"[bold]Node {node['id']}[/bold] {node['kind']} {node['key']}")
+            console.print(
+                f"  label={node['label']} status={node['status']} "
+                f"severity={node['severity']} confidence={node['confidence']}")
+            console.print(f"  attributes={node['attributes']}")
+            for src in node.get("sources") or []:
+                console.print(
+                    f"  ← {src['source_table']}:{src['source_id']}"
+                    f"{' (' + src['source_module'] + ')' if src['source_module'] else ''}")
+    finally:
+        database.close()
+
+
+@graph.command("neighbors")
+@click.option("--db", default="scanner.db")
+@click.option("--node-id", type=int, required=True)
+@click.option("--depth", type=int, default=1)
+@click.option("--json", "as_json", is_flag=True)
+def graph_neighbors(db: str, node_id: int, depth: int, as_json: bool) -> None:
+    import json
+
+    from .core.canonical_graph_store import CanonicalGraphStore
+
+    database = Database(db)
+    try:
+        result = CanonicalGraphStore(database).neighbors(node_id, depth=depth)
+        if result["node"] is None:
+            raise click.ClickException(f"graph node {node_id} not found")
+        if as_json:
+            click.echo(json.dumps(result, indent=2, default=str))
+        else:
+            by_id = {n["id"]: n for n in result["nodes"]}
+            for edge in result["edges"]:
+                src = by_id.get(edge["src_node_id"], {}).get("key", edge["src_node_id"])
+                dst = by_id.get(edge["dst_node_id"], {}).get("key", edge["dst_node_id"])
+                console.print(f"  {src} -[{edge['relation']}]-> {dst}")
+            console.print(
+                f"nodes={len(result['nodes'])} edges={len(result['edges'])}")
+    finally:
+        database.close()
+
+
+@graph.command("find")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", required=True)
+@click.option("--key", required=True)
+@click.option("--json", "as_json", is_flag=True)
+def graph_find(db: str, program_id: int, kind: str, key: str,
+               as_json: bool) -> None:
+    import json
+
+    from .core.canonical_graph_store import CanonicalGraphStore
+
+    database = Database(db)
+    try:
+        node = CanonicalGraphStore(database).find_node(program_id, kind, key)
+        if node is None:
+            raise click.ClickException(f"no {kind} node for key {key!r}")
+        if as_json:
+            click.echo(json.dumps(node, indent=2, default=str))
+        else:
+            console.print(
+                f"[bold]{node['id']}[/bold] {node['kind']} {node['key']} "
+                f"status={node['status']} severity={node['severity']}")
+    finally:
+        database.close()
+
+
+@graph.command("sync")
+@click.option("--db", default="scanner.db")
+@click.option("--program", "program_id", type=int, default=None,
+              help="Program to sync; omit to sync every program")
+@click.option("--json", "as_json", is_flag=True)
+def graph_sync(db: str, program_id: int | None, as_json: bool) -> None:
+    import json
+
+    from .core.canonical_graph_store import CanonicalGraphStore
+
+    database = Database(db)
+    try:
+        store = CanonicalGraphStore(database)
+        if program_id is not None:
+            results = [store.sync_program(program_id)]
+        else:
+            results = store.sync_all_programs()
+        if as_json:
+            click.echo(json.dumps(results, indent=2, default=str))
+        else:
+            for r in results:
+                click.echo(
+                    f"program {r['program_id']}: nodes={r['nodes']} "
+                    f"edges={r['edges']} graph_sources={r['graph_sources']} "
+                    f"synced={r['sources']}")
+    finally:
+        database.close()
+
+
 cli.add_command(execution)
+cli.add_command(graph)
 cli.add_command(platform)
 cli.add_command(config)
 cli.add_command(db)

@@ -10,6 +10,7 @@ settings:
   reasoning_min_confidence: 0.7
   reasoning_daily_active_probe_budget: 0
   reasoning_max_cycle_nodes: 50
+  canonical_graph_sync: true
   http_timeout: 10.0
   dns_timeout: 5.0
   dns_retries: 2

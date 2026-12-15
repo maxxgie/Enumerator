@@ -349,4 +349,4 @@ def test_execution_cli_group(fresh_db, program_id, tmp_path):
 
 
 def test_schema_version_bumped():
-    assert SCHEMA_VERSION == "40"
+    assert SCHEMA_VERSION == "41"

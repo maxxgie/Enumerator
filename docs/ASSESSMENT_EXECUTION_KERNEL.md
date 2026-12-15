@@ -546,3 +546,25 @@ deliberately last among features because it depends on 5–8 being trustworthy.
 - [ ] Alembic is the source of truth at v40; runtime column shim deleted.
 - [ ] `security_legacy` and legacy `Job` queue deleted; parity harness green.
 - [ ] Full test suite + `ruff` green; CI runs `slow` on PRs for AEK suites.
+
+## Appendix C. Canonical asset/evidence graph (schema v41)
+
+AEK records *what ran*; the canonical graph is the single merged view of
+*what was found*. Legacy stores (domains/subdomains, targets, intel assets,
+network assets/IPs/ports, web/crawl URLs, endpoints, findings, security
+findings, and the `evidence` / `evidence_records` / `security_evidence`
+stores) are projected into three tables — `graph_nodes`, `graph_edges`,
+`graph_node_sources` — by `scanner/core/canonical_graph_store.py`
+(`CanonicalGraphStore`). Nodes merge by normalized identity
+(`(program_id, kind, key)`; hosts lowercased, URLs normalized, findings by
+`host|title`), keep the max confidence/severity, union attributes, and retain
+a provenance row per contributing legacy row (unique by
+`(source_table, source_id)`, so sync is idempotent). Legacy tables are
+never modified.
+
+Sync triggers: AEK completion hook in `ExecutionService.run_execution`
+(gated by `canonical_graph_sync`, default on; failures never fail the
+execution) and manually via the `graph` CLI group
+(`scanner main.py graph stats|list|show|neighbors|find|sync`, `--db`,
+`--program`). Next stages: traffic workbench over `url` nodes/edges, then
+the GUI workspace reading the graph instead of per-store queries.

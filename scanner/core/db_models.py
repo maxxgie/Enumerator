@@ -93,6 +93,9 @@ __all__ = [
     'FindingReport',
     'Fingerprint',
     'FingerprintHistory',
+    'GraphEdge',
+    'GraphNode',
+    'GraphNodeSource',
     'HttpBaseline',
     'HttpDiff',
     'HttpObservation',
@@ -3073,3 +3076,81 @@ class ActionProposal(Base):
     decided_by: Mapped[str] = mapped_column(String, default="")
     created_at: Mapped[str] = mapped_column(String, default=_now)
     decided_at: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class GraphNode(Base):
+    """Canonical graph entity: one merged node per real-world entity.
+
+    ``kind`` vocabulary: host | url | ip | service | finding | evidence |
+    technology | asset (free-form IntelAsset types allowed). ``key`` is the
+    normalized identity within (program_id, kind); label/status/severity/
+    confidence/extra_data merge across every legacy writer via GraphNodeSource
+    provenance rows.
+    """
+    __tablename__ = "graph_nodes"
+    __table_args__ = (
+        UniqueConstraint("program_id", "kind", "key",
+                         name="uq_graphnode_program_kind_key"),
+        Index("ix_graphnode_program_kind", "program_id", "kind"),
+        Index("ix_graphnode_program_severity", "program_id", "severity"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    key: Mapped[str] = mapped_column(String, nullable=False)
+    label: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="active")
+    severity: Mapped[str] = mapped_column(String, default="informational")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    first_seen: Mapped[str] = mapped_column(String, default=_now)
+    last_seen: Mapped[str] = mapped_column(String, default=_now)
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class GraphEdge(Base):
+    """Canonical graph relationship between two GraphNodes (deduplicated)."""
+    __tablename__ = "graph_edges"
+    __table_args__ = (
+        UniqueConstraint("program_id", "src_node_id", "dst_node_id", "relation",
+                         name="uq_graphedge_program_src_dst_relation"),
+        Index("ix_graphedge_program", "program_id"),
+        Index("ix_graphedge_src", "src_node_id"),
+        Index("ix_graphedge_dst", "dst_node_id"),
+        Index("ix_graphedge_relation", "relation"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int] = mapped_column(Integer, ForeignKey("programs.id"), nullable=False)
+    src_node_id: Mapped[int] = mapped_column(Integer, ForeignKey("graph_nodes.id"), nullable=False)
+    dst_node_id: Mapped[int] = mapped_column(Integer, ForeignKey("graph_nodes.id"), nullable=False)
+    relation: Mapped[str] = mapped_column(String, nullable=False)
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    source_module: Mapped[str] = mapped_column(String, default="")
+    source_ref: Mapped[str] = mapped_column(String, default="")
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+    updated_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class GraphNodeSource(Base):
+    """Provenance: a legacy row that contributed to a canonical GraphNode."""
+    __tablename__ = "graph_node_sources"
+    __table_args__ = (
+        UniqueConstraint("source_table", "source_id",
+                         name="uq_graphnodesource_table_id"),
+        Index("ix_graphnodesource_node", "node_id"),
+        Index("ix_graphnodesource_program", "program_id"),
+        {"extend_existing": True}
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    node_id: Mapped[int] = mapped_column(Integer, ForeignKey("graph_nodes.id"), nullable=False)
+    program_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_table: Mapped[str] = mapped_column(String, nullable=False)
+    source_id: Mapped[str] = mapped_column(String, nullable=False)
+    source_module: Mapped[str] = mapped_column(String, default="")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    extra_data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)

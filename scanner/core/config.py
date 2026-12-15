@@ -182,6 +182,9 @@ class Settings(BaseModel):
     reasoning_min_confidence: float = Field(0.7, ge=0.0, le=1.0)
     reasoning_daily_active_probe_budget: int = Field(0, ge=0)
     reasoning_max_cycle_nodes: int = Field(50, ge=1)
+    # Canonical asset/evidence graph (schema v41): project legacy stores into
+    # graph_nodes/graph_edges on AEK completion when enabled.
+    canonical_graph_sync: bool = True
 
     @field_validator("speed")
     @classmethod

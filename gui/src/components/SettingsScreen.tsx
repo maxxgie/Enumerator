@@ -84,6 +84,7 @@ const SECTIONS: SectionDef[] = [
           num('reasoning_min_confidence', 'Min proposal confidence', { help: '0.0–1.0; proposals below this are recorded, never executed.' }),
           num('reasoning_daily_active_probe_budget', 'Daily active-probe budget', { help: 'Per-program cap on reasoning-triggered active probes. 0 = observe-only.' }),
           num('reasoning_max_cycle_nodes', 'Max reasoning cycle nodes', { help: 'Node budget per reasoning cycle.' }),
+          tog('canonical_graph_sync', 'Canonical graph sync on execution completion', 'Projects legacy asset/evidence/finding stores into the canonical graph (schema v41) after each AEK execution. Off = manual `graph sync` only.'),
         ],
       },
       {

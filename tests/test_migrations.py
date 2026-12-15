@@ -27,7 +27,7 @@ def test_migration_chain_is_linear_single_head() -> None:
     revisions = set(mods)
     downs = {m.down_revision for m in mods.values()}
     heads = revisions - downs
-    assert heads == {"0016_schema_v40"}, f"unexpected head(s): {heads}"
+    assert heads == {"0017_schema_v41"}, f"unexpected head(s): {heads}"
     # every down_revision points at an existing revision (or base None)
     for rev, m in mods.items():
         assert m.down_revision is None or m.down_revision in revisions, (

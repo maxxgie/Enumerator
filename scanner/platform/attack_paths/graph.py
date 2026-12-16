@@ -132,9 +132,9 @@ class AttackPathGraph:
         """Export graph to GraphML format."""
         if nx and isinstance(self.graph, nx.DiGraph):
             import io
-            f = io.StringIO()
+            f = io.BytesIO()
             nx.write_graphml(self.graph, f)
-            return f.getvalue()
+            return f.getvalue().decode("utf-8")
         # Simple GraphML fallback
         lines = ['<?xml version="1.0" encoding="UTF-8"?>',
                  '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">',

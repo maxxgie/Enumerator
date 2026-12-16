@@ -484,7 +484,7 @@ ENGINE_ERROR_PATTERNS: dict[TemplateEngine, list[str]] = {
     ],
     TemplateEngine.TWIG: [
         r"Twig_Error",
-        r"Twig\Error",
+        r"Twig\\Error",
         r"Unexpected token",
         r"Twig_Template",
     ],

@@ -73,10 +73,10 @@ class AssetGraphBuilder:
     def _add_technology_nodes(self, graph: AssetRelationshipGraph):
         """Add technology nodes (CMS, frameworks, servers)."""
         # From tech fingerprints
-        fingerprints = self.store.db.list_tech_fingerprints(self.program_id, limit=500)
+        fingerprints = self.store.db.list_tech_hits(self.program_id, limit=500)
         seen = set()
         for fp in fingerprints:
-            tech_name = fp.get("name", "").lower()
+            tech_name = str(fp.get("technology") or fp.get("name") or "").lower()
             tech_version = fp.get("version", "")
             key = f"{tech_name}:{tech_version}"
             if key in seen:
@@ -93,13 +93,13 @@ class AssetGraphBuilder:
                     "category": fp.get("category"),
                     "confidence": fp.get("confidence"),
                 },
-                criticality=2 if fp.get("confidence", 0) > 70 else 1,
+                criticality=2 if (fp.get("confidence") or 0) > 0.7 else 1,
             )
             graph.add_node(node)
 
     def _add_finding_nodes(self, graph: AssetRelationshipGraph):
         """Add finding nodes (vulnerabilities, misconfigurations)."""
-        findings = self.store.db.list_findings(self.program_id, limit=500)
+        findings = self.store.db.list_findings(limit=500, program_id=self.program_id)
         for finding in findings:
             node = GraphNode(
                 id=f"finding:{finding.get('id', '')}",
@@ -119,7 +119,8 @@ class AssetGraphBuilder:
 
     def _add_credential_nodes(self, graph: AssetRelationshipGraph):
         """Add credential nodes."""
-        creds = self.store.db.list_credentials(self.program_id, limit=200)
+        fetch = getattr(self.store.db, "list_credentials", None)
+        creds = fetch(self.program_id, limit=200) if fetch else []
         for cred in creds:
             node = GraphNode(
                 id=f"cred:{cred.get('id', '')}",
@@ -173,7 +174,7 @@ class AssetGraphBuilder:
                 graph.add_node(node)
 
         # Add findings that affect crown jewels
-        findings = self.store.db.list_findings(self.program_id, limit=500)
+        findings = self.store.db.list_findings(limit=500, program_id=self.program_id)
         for finding in findings:
             if finding.get("severity") in ("critical", "high"):
                 node = GraphNode(

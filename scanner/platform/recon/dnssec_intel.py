@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from typing import Any
 
 
@@ -16,7 +16,7 @@ class DnssecStatus(StrEnum):
     ERROR = "error"                # Validation error
 
 
-class DnssecAlgorithm(StrEnum):
+class DnssecAlgorithm(IntEnum):
     """DNSSEC algorithms (from IANA)."""
     RSAMD5 = 1        # Obsolete
     DH = 2            # Obsolete

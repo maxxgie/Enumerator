@@ -212,17 +212,17 @@ class AttackPathExporter:
             "",
         ])
         
-        for i, path in enumerate(self.paths, 1):
-            score = path.get("score", 0)
-            length = path.get("length", len(path.get("nodes", [])))
+        for i, apath in enumerate(self.paths, 1):
+            score = apath.get("score", 0)
+            length = apath.get("length", len(apath.get("nodes", [])))
             lines.extend([
                 f"### Path {i} (Score: {score:.2f}, Length: {length})",
                 "",
                 "#### Nodes",
                 "",
             ])
-            
-            for node in path.get("nodes", []):
+
+            for node in apath.get("nodes", []):
                 node_type = node.get("node_type", "unknown")
                 label = node.get("label", node.get("id", "unknown"))
                 severity = node.get("severity", "info")
@@ -230,7 +230,7 @@ class AttackPathExporter:
             
             lines.extend(["", "#### Edges", ""])
             
-            for edge in path.get("edges", []):
+            for edge in apath.get("edges", []):
                 src = edge.get("from") or edge.get("source")
                 dst = edge.get("to") or edge.get("target")
                 relation = edge.get("relation", "chains_into")

@@ -530,7 +530,7 @@ def detect_saml_vulnerabilities(parsed: dict[str, Any]) -> list[dict[str, Any]]:
         })
 
     # Check NameID format
-    nameid_format = parsed.get('nameid_format', '')
+    nameid_format = parsed.get('nameid_format') or ''
     if 'unspecified' in nameid_format:
         vulns.append({
             'type': 'weak_nameid_format',

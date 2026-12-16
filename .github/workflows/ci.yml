@@ -61,7 +61,7 @@ jobs:
           python -m mypy scanner --ignore-missing-imports --no-error-summary || true
       - name: Run fast tests (output captured for annotations)
         env:
-          COV_ARGS: ${{ matrix.python-version == '3.12' && '--cov=scanner --cov-report=term-missing:skip-covered --cov-report=xml:coverage.xml --cov-fail-under=58' || '' }}
+          COV_ARGS: ${{ matrix.python-version == '3.12' && '--cov=scanner --cov-report=term-missing:skip-covered --cov-report=xml:coverage.xml --cov-fail-under=62' || '' }}
         run: |
           python -m pytest tests/ -q -n auto --dist loadfile -m "not slow" $COV_ARGS 2>&1 | tee pytest-output.txt
           exit ${PIPESTATUS[0]}

@@ -45,3 +45,36 @@ def test_nginx_rate_limit_zone_is_declared():
         encoding="utf-8")
     assert "limit_req_zone" in text
     assert "zone=api" in text
+
+
+def test_kubernetes_manifest_is_consistent():
+    import yaml
+
+    docs = [d for d in yaml.safe_load_all(
+        (ROOT / "deploy" / "kubernetes.yaml").read_text(encoding="utf-8"))
+        if d]
+    by_kind = {d["kind"]: d for d in docs}
+    assert {"PersistentVolumeClaim", "Deployment", "Service",
+            "HorizontalPodAutoscaler"} <= set(by_kind)
+
+    deployment = by_kind["Deployment"]
+    pod_spec = deployment["spec"]["template"]["spec"]
+    container = pod_spec["containers"][0]
+    # PVC referenced by the pod exists in the manifest.
+    claim = pod_spec["volumes"][0]["persistentVolumeClaim"]["claimName"]
+    assert claim == by_kind["PersistentVolumeClaim"]["metadata"]["name"]
+    # Selector/labels line up across Deployment and Service.
+    labels = deployment["spec"]["template"]["metadata"]["labels"]
+    assert deployment["spec"]["selector"]["matchLabels"] == labels
+    assert by_kind["Service"]["spec"]["selector"] == labels
+    # Service targetPort matches the container port and `serve --port`.
+    assert by_kind["Service"]["spec"]["ports"][0]["targetPort"] == \
+        container["ports"][0]["containerPort"]
+    args = container["args"]
+    assert args[0] == "serve"
+    assert args[args.index("--port") + 1] == str(container["ports"][0]["containerPort"])
+    # Readiness probe must hit a route the platform app actually serves.
+    assert container["readinessProbe"]["httpGet"]["path"] == "/health"
+    # HPA targets the Deployment in this manifest.
+    ref = by_kind["HorizontalPodAutoscaler"]["spec"]["scaleTargetRef"]
+    assert ref["name"] == deployment["metadata"]["name"]

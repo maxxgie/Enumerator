@@ -1,19 +1,8 @@
 # Development/HA example only. Single-node production uses
 # deploy/docker-compose.prod.yml. This manifest still uses SQLite and must not
 # be treated as a production database deployment.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: scanner-config
-data:
-  config.yaml: |
-    settings: {concurrency: 50, report_dir: reports, audit_log: reports/audit.jsonl}
-    scope: {allow: ["example.com"], exclude: []}
-    fingerprints: []
----
-# Development/HA example only. Single-node production uses
-# deploy/docker-compose.prod.yml. This manifest still uses SQLite and must not
-# be treated as a production database deployment.
+# Note: `serve` takes its settings from defaults/environment (see
+# scanner/main.py), so there is deliberately no ConfigMap to mount.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -44,7 +33,7 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /data}
           readinessProbe:
-            httpGet: {path: /api/health, port: 8088}
+            httpGet: {path: /health, port: 8088}
             initialDelaySeconds: 5
       volumes:
         - name: data

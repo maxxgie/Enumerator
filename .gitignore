@@ -22,6 +22,14 @@ env/
 scanner.db
 workspaces/
 
+# Reference material kept locally only (root-level PDFs)
+/*.pdf
+
+# Coverage artifacts
+.coverage
+coverage.xml
+htmlcov/
+
 # Generated reports / evidence / audit output
 reports/*
 !reports/.gitkeep

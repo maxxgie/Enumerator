@@ -1,7 +1,14 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *default-logging
     env_file: [.env]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-scanner}
@@ -22,6 +29,7 @@ services:
       dockerfile: deploy/Dockerfile
     image: takeover-scanner:prod
     restart: unless-stopped
+    logging: *default-logging
     env_file: [.env]
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}
@@ -55,6 +63,7 @@ services:
       dockerfile: deploy/Dockerfile
     image: takeover-scanner:prod
     restart: unless-stopped
+    logging: *default-logging
     env_file: [.env]
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-scanner}
@@ -78,6 +87,7 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - scanner
     ports:

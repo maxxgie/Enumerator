@@ -43,7 +43,7 @@ class ContentHistory:
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def _path(self, host: str) -> Path:
-        safe = host.replace("/", "_")
+        safe = host.replace("/", "_").replace("\\", "_").replace("..", "__")
         return self.dir / f"{safe}.json"
 
     def snapshot(self, host: str, status: str, content_hash: str | None) -> dict:
@@ -105,12 +105,15 @@ class Validator:
             status = r.get("status")
             if status not in ("vulnerable", "needs_manual_verification"):
                 continue
+            subdomain = r.get("subdomain")
+            if not subdomain:
+                continue
             statuses = [status]
             if self.verifier is not None and self.repeats > 1:
                 for _ in range(self.repeats - 1):
                     try:
                         again = await self.verifier.run([{
-                            "host": r["subdomain"],
+                            "host": subdomain,
                             "cname_chain": r.get("cname_chain", []),
                             "final_target": r.get("final_target"),
                             "wildcard": False,
@@ -124,9 +127,9 @@ class Validator:
             diff = {"changed": False, "previous_hash": None,
                     "current_hash": content_hash}
             if self.history is not None:
-                diff = self.history.snapshot(r["subdomain"], status, content_hash)
+                diff = self.history.snapshot(subdomain, status, content_hash)
             out.append(ValidationResult(
-                subdomain=r["subdomain"], status=status, stable=stable,
+                subdomain=subdomain, status=status, stable=stable,
                 repeats=len(statuses), content_changed=bool(diff.get("changed", False)),
                 previous_hash=cast("str | None", diff.get("previous_hash")),
                 current_hash=cast("str | None", diff.get("current_hash")),
@@ -147,5 +150,6 @@ class Validator:
 
     @staticmethod
     def digest(bundle: ValidationResult) -> str:
-        body = json.dumps(bundle.evidence, sort_keys=True, ensure_ascii=False)
+        body = json.dumps(bundle.evidence, sort_keys=True, ensure_ascii=False,
+                          default=str)
         return hashlib.sha256(body.encode("utf-8")).hexdigest()

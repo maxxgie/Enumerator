@@ -131,6 +131,13 @@ class WorkflowEngine:
                                                 "missing dependencies: " + ", ".join(missing)))
                     continue
                 await self.run(missing)
+                still_missing = [d for d in spec.dependencies
+                                 if (self.db.workflow_get(self.program_id, self.root, d) or {})
+                                 .get("status") != "completed"]
+                if still_missing:
+                    results.append(ModuleResult(name, "blocked", {},
+                                                "missing dependencies: " + ", ".join(still_missing)))
+                    continue
             self.db.workflow_set(self.program_id, self.root, name, "running", {})
             try:
                 result = await spec.runner(self._context())

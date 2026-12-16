@@ -6900,12 +6900,19 @@ class Database:
                             refresh_body: dict | None,
                             refresh_headers: dict | None) -> int:
         import json as _json
+        creds_json = _json.dumps(credentials or {})
+        try:
+            from .crypto_store import encrypt_text, load_key
+            load_key()
+            creds_json = encrypt_text(creds_json)
+        except Exception:
+            pass
         with self.session() as s:
             row = AuthProfile(
                 program_id=program_id, name=name, role="user",
-                user_ref="", cookies_encrypted="",
+                user_ref="", cookies_encrypted=creds_json,
                 storage_state_encrypted="",
-                scopes=_json.dumps(credentials or {}),
+                scopes="{}",
                 created_at=_now(),
             )
             s.add(row)
@@ -6964,7 +6971,8 @@ class Database:
                 ScanSchedule.name == name)).scalar_one_or_none()
             if row is None:
                 row = ScanSchedule(
-                    program_id=1, name=name,
+                    program_id=int(getattr(schedule, "program_id", 1) or 1),
+                    name=name,
                     cron_expression=str(
                         getattr(schedule, "cron_expression", None)
                         or "0 * * * *"),

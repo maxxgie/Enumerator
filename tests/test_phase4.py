@@ -76,10 +76,13 @@ def test_dashboard_route():
     with tempfile.TemporaryDirectory() as d:
         db = Database(Path(d) / "t.db")
         auth = Auth(db)
+        auth.create_user("alice", "a@x.com", "Str0ng!Passw0rd", role="admin")
         app = create_app(db, auth)
         from fastapi.testclient import TestClient
         client = TestClient(app)
         r = client.get("/dashboard")
+        assert r.status_code == 401
+        r = client.get("/dashboard", headers={"X-API-Key": _first_key(db)})
         assert r.status_code == 200 and "Subdomain" in r.text
         db.close()
 

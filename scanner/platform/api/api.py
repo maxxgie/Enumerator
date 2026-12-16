@@ -3114,7 +3114,7 @@ def create_app(db: Database, auth, audit=None,
         return {"job_id": job_id, "root": body.root, "status": "queued"}
 
     @app.get("/dashboard", response_class=HTMLResponse)
-    def dashboard():
+    def dashboard(user=Depends(require_key)):
         from ...reporting.dashboard import render
         return render(db)
 

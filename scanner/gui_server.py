@@ -1811,7 +1811,7 @@ def create_gui_app(
                     return _ops_error("no program selected")
                 rules = await asyncio.to_thread(database.list_scope_rules,
                                                 int(pid))
-                roots = [r.get("value") for r in (rules or [])
+                roots = [str(r.get("value") or "") for r in (rules or [])
                          if r.get("kind") == "allow"]
                 return {"status": "ok",
                         "output": "\n".join(roots) or "(no allow roots)"}

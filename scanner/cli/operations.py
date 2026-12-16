@@ -701,9 +701,9 @@ def report_generate(finding_id: int, fmt: str | None, template_name: str | None,
     from ..core.config import load_config
     from ..reporting.bugcrowd import BugcrowdReportBuilder
     database = _database(db)
-    _finding_or_fail(database, finding_id)
+    finding = _finding_or_fail(database, finding_id)
     cfg = load_config(config).model_dump()
-    program_id = database.get_finding(finding_id)["program_id"] or 1
+    program_id = finding["program_id"] or 1
     try:
         out = BugcrowdReportBuilder.for_program(
             database, program_id, cfg).generate(
@@ -3737,7 +3737,8 @@ def _run_hunt_phase(session_id: int, phase_name: str, db: str, force: bool = Fal
                 console.print(f"  Command: enumerator hunt {session['current_phase']} --session {session_id}")
     except Exception as e:
         database.fail_hunt_phase(session_id, phase_name, str(e))
-        _send_hunt_notification(session, phase_name, "failed")
+        if session is not None:
+            _send_hunt_notification(session, phase_name, "failed")
         raise
     finally:
         _close(database)
@@ -3928,13 +3929,13 @@ def hunt_export(session_id: int, output_format: str, output: str | None, db: str
             if findings:
                 content += "| ID | Title | Class | Severity | Target | Status |\n"
                 content += "|----|-------|-------|----------|--------|--------|\n"
-                for f in findings:
-                    title = str(f.get("title") or "").replace("|", "\\|")
-                    vuln_class = str(f.get("class") or "").replace("|", "\\|")
-                    target = str(f.get("target") or f.get("subdomain") or "").replace("|", "\\|")
-                    content += (f"| {f.get('id')} | {title} | {vuln_class} | "
-                                f"{f.get('severity') or ''} | {target} | "
-                                f"{f.get('status') or ''} |\n")
+                for finding in findings:
+                    title = str(finding.get("title") or "").replace("|", "\\|")
+                    vuln_class = str(finding.get("class") or "").replace("|", "\\|")
+                    target = str(finding.get("target") or finding.get("subdomain") or "").replace("|", "\\|")
+                    content += (f"| {finding.get('id')} | {title} | {vuln_class} | "
+                                f"{finding.get('severity') or ''} | {target} | "
+                                f"{finding.get('status') or ''} |\n")
                 content += "\n"
             else:
                 content += "_No findings recorded for this program._\n\n"
@@ -4043,6 +4044,9 @@ def hunt_tui(session_id: int, db: str) -> None:
                         console.print("[green]All phases completed![/green]")
                 elif cmd == 'r':
                     session = database.get_hunt_session(session_id)
+                    if not session:
+                        console.print("[red]Session not found[/red]")
+                        continue
                     current = session["current_phase"]
                     console.print(f"Running {current} phase...")
                     database.close()

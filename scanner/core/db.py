@@ -15,6 +15,7 @@ import socket
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import (
     create_engine,
@@ -6891,6 +6892,108 @@ class Database:
             if r:
                 s.delete(r)
                 s.commit()
+
+    # ---- auth profile CRUD ----
+    def create_auth_profile(self, program_id: int, name: str,
+                            auth_type: str, credentials: dict,
+                            refresh_url: str | None, refresh_method: str,
+                            refresh_body: dict | None,
+                            refresh_headers: dict | None) -> int:
+        import json as _json
+        with self.session() as s:
+            row = AuthProfile(
+                program_id=program_id, name=name, role="user",
+                user_ref="", cookies_encrypted="",
+                storage_state_encrypted="",
+                scopes=_json.dumps(credentials or {}),
+                created_at=_now(),
+            )
+            s.add(row)
+            s.commit()
+            return int(row.id)
+
+    def update_auth_profile(self, program_id: int, profile_id: int,
+                            **fields: Any) -> bool:
+        import json as _json
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return False
+            if "name" in fields and fields["name"] is not None:
+                row.name = fields["name"]
+            if "credentials" in fields:
+                row.scopes = _json.dumps(fields["credentials"] or {})
+            if "is_active" in fields:
+                row.role = "user"
+            s.commit()
+            return True
+
+    def delete_auth_profile(self, program_id: int, profile_id: int) -> bool:
+        with self.session() as s:
+            row = s.execute(select(AuthProfile).where(
+                AuthProfile.program_id == program_id,
+                AuthProfile.id == profile_id)).scalar_one_or_none()
+            if row is None:
+                return False
+            s.delete(row)
+            s.commit()
+            return True
+
+    def _ss_from_row(self, row: ScanSchedule) -> Any:
+        from scanner.platform.monitoring.engine import ScanSchedule as _SS
+        from scanner.platform.monitoring.engine import ScheduleType
+        return _SS(
+            schedule_id=row.name, name=row.name,
+            schedule_type=ScheduleType.CRON,
+            cron_expression=row.cron_expression,
+            interval_seconds=None,
+            target_url="", scan_config={},
+            enabled=bool(row.is_active),
+            last_run=row.last_run, next_run=row.next_run,
+            run_count=int(row.run_count or 0), metadata={})
+
+    # ---- monitoring schedules ----
+    def save_scan_schedule(self, schedule: Any) -> None:
+        import json as _json
+        with self.session() as s:
+            name = getattr(schedule, "name", None) or str(
+                getattr(schedule, "schedule_id", ""))
+            row = s.execute(select(ScanSchedule).where(
+                ScanSchedule.name == name)).scalar_one_or_none()
+            if row is None:
+                row = ScanSchedule(
+                    program_id=1, name=name,
+                    cron_expression=str(
+                        getattr(schedule, "cron_expression", None)
+                        or "0 * * * *"),
+                    modules=_json.dumps([]),
+                    is_active=bool(getattr(schedule, "enabled", True)),
+                    next_run=None,
+                    extra_data=_json.dumps({}, default=str),
+                )
+                s.add(row)
+            else:
+                row.cron_expression = str(
+                    getattr(schedule, "cron_expression", None)
+                    or row.cron_expression)
+                row.is_active = bool(getattr(schedule, "enabled", True))
+                row.updated_at = _now()
+            s.commit()
+
+    def get_scan_schedules(self) -> list[Any]:
+        with self.session() as s:
+            rows = s.execute(select(ScanSchedule)).scalars().all()
+            return [self._ss_from_row(r) for r in rows]
+
+    def get_scan_schedule(self, schedule_id: str) -> Any | None:
+        with self.session() as s:
+            row = s.execute(select(ScanSchedule).where(
+                ScanSchedule.name == schedule_id)).scalar_one_or_none()
+            if row is None:
+                return None
+            return self._ss_from_row(row)
 
     # ---- Phase 8: intel cache ----
     def cache_intel(self, host: str, source: str, data: dict) -> None:

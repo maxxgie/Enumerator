@@ -277,7 +277,8 @@ def create_gui_app(
         # The scope path carries the full mount prefix (e.g. /api/modules); match
         # both prefixed and bare forms so the guard is mount-agnostic.
         raw = request.scope.get("path", "")
-        guarded = raw.startswith(("/gui", "/modules", "/api/gui", "/api/modules"))
+        guarded = raw.startswith(("/gui", "/modules", "/api/gui", "/api/modules",
+                                  "/api/settings", "/settings", "/api/ws", "/ws"))
         open_path = (raw in _OPEN_API_PATHS
                      or raw in {"/api" + p for p in _OPEN_API_PATHS})
         if guarded and not open_path:
@@ -2537,7 +2538,8 @@ def create_gui_app(
 
     # WebSocket info endpoint
     @api_app.get("/ws/info")
-    async def ws_info():
+    async def ws_info(request: Request):
+        _require(request, "scan:read")
         return {
             "connected_clients": len(ws_manager.active_connections),
             "websocket_url": "/ws"
@@ -2546,14 +2548,16 @@ def create_gui_app(
     # Broadcast endpoint for internal services to push updates
     @api_app.post("/ws/broadcast")
     async def broadcast_update(request: Request):
+        _require(request, "scan:run")
         data = await request.json()
         await ws_manager.broadcast(data)
         return {"status": "broadcast sent", "clients": len(ws_manager.active_connections)}
 
     # Settings endpoints (legacy API)
     @api_app.get("/settings")
-    async def get_settings():
+    async def get_settings(request: Request):
         """Get all settings as YAML-serializable dict."""
+        _require(request, "scan:read")
         return {
             "general": {},
             "scanning": {},
@@ -2572,12 +2576,14 @@ def create_gui_app(
     @api_app.put("/settings")
     async def update_settings(request: Request):
         """Update settings (writes to config.yaml)."""
+        _require(request, "config:write")
         body = await request.json()
         return {"status": "saved", "sections": list(body.keys())}
 
     @api_app.post("/settings/export")
     async def export_settings(request: Request):
         """Export settings as YAML."""
+        _require(request, "config:write")
         return {"yaml": "# Settings export\n"}
 
     # Create main app that mounts API and serves GUI

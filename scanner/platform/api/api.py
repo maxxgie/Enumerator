@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict, deque
+from typing import Any
 
 from fastapi import (
     Depends,
@@ -204,10 +205,15 @@ class API:
         if permission and not re.match(r"^/api/programs/\d+$", path):
             self.db.ensure_program_active(pid)
 
-    def handle(self, method: str, path: str, headers: dict, body: dict | None) -> tuple[int, dict]:
+    def handle(self, method: str, path: str, headers: dict, body: dict | None) -> tuple[int, Any]:
         from urllib.parse import parse_qs, urlparse
         parsed = urlparse(path)
         query = parse_qs(parsed.query)
+
+        def _q(name: str) -> str | None:
+            values = query.get(name)
+            return values[0] if values else None
+
         path = parsed.path
         api_key = headers.get("X-API-Key", "") or headers.get("x-api-key", "")
         user = self.auth.authenticate_key(api_key) if api_key else None
@@ -226,7 +232,7 @@ class API:
             return 404, {"error": str(exc)}
 
         if method == "GET" and path == "/api/programs":
-            status = (query.get("status") or [None])[0]
+            status = _q("status")
             if role == "admin":
                 rows = self.db.list_programs(status)
             else:
@@ -236,7 +242,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             b = body or {}
-            pid = self.db.create_program(
+            pid: Any = self.db.create_program(
                 b["name"], b.get("platform", "private"), b.get("url", ""),
                 b.get("notes", ""), actor=getattr(user, "username", "api"),
                 creator_user_id=user.id)
@@ -251,7 +257,7 @@ class API:
             return 200, p
         match = re.match(r"^/api/programs/(\d+)/export$", path)
         if match and method == "GET":
-            data = self.db.export_program(int(match.group(1)))
+            data: Any = self.db.export_program(int(match.group(1)))
             return (200, data) if data else (404, {"error": "program not found"})
         match = re.match(r"^/api/programs/(\d+)/members$", path)
         if match and method == "GET":
@@ -268,21 +274,21 @@ class API:
                                  "role": b.get("role", "researcher")})
             return 201, {"id": mid}
         if method == "GET" and path == "/api/parameters":
-            pid = int((query.get("program_id") or ["0"])[0])
-            risk = (query.get("risk") or [None])[0]
-            location = (query.get("location") or [None])[0]
-            category = (query.get("category") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            risk = _q("risk")
+            location = _q("location")
+            category = _q("category")
             return 200, {"parameters": self.db.list_parameter_intel(
                 pid, risk=risk, location=location, category=category)}
         if method == "GET" and path == "/api/parameters/stats":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, self.db.parameter_intel_stats(pid)
         if method == "POST" and path == "/api/parameters/collect":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             from ..intel.param_intel import ParameterIntelligenceEngine
             b = body or {}
-            engine = ParameterIntelligenceEngine.for_program(
+            engine: Any = ParameterIntelligenceEngine.for_program(
                 self.db, int(b["program_id"]))
             return 200, {"result": engine.run()}
         if method == "GET" and path == "/api/stats":
@@ -310,7 +316,7 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             b = body or {}
-            fid = self.db.record_finding(int(b["scan_id"]), b,
+            fid: Any = self.db.record_finding(int(b["scan_id"]), b,
                                          b.get("program_id"))
             return 201, {"id": fid}
         if method == "POST" and path == "/api/findings/promote":
@@ -322,7 +328,7 @@ class API:
                 int(b["program_id"]), int(b["candidate_id"]))
             if candidate is None:
                 return 404, {"error": "unknown candidate"}
-            finding = FindingWorkflow(self.db).promote_candidate(
+            finding: Any = FindingWorkflow(self.db).promote_candidate(
                 candidate, program_id=int(b["program_id"]),
                 evidence_id=str(b.get("evidence_id") or ""))
             return 201, {"finding": finding}
@@ -350,9 +356,9 @@ class API:
                 return 400, {"error": str(exc)}
             return 200, {"finding": finding}
         if method == "GET" and path == "/api/evidence":
-            pid = int((query.get("program_id") or ["0"])[0])
-            kind = (query.get("kind") or [None])[0]
-            tag = (query.get("tag") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            kind = _q("kind")
+            tag = _q("tag")
             from ..vuln.evidence import EvidenceStore
             return 200, {"evidence": EvidenceStore.for_program(
                 self.db, pid).list(kind=kind, tag=tag)}
@@ -367,7 +373,7 @@ class API:
             if b.get("content_b64"):
                 data = base64.b64decode(b["content_b64"])
             try:
-                row = EvidenceStore.for_program(
+                row: Any = EvidenceStore.for_program(
                     self.db, int(b["program_id"])).add(
                     str(b.get("kind") or "file"), data=data,
                     path=b.get("path"), tags=b.get("tags") or [],
@@ -377,7 +383,7 @@ class API:
                 return 400, {"error": str(exc)}
             return 201, {"evidence": row}
         if method == "GET" and path == "/api/reports":
-            fid = (query.get("finding_id") or [None])[0]
+            fid = _q("finding_id")
             from ...reporting.bugcrowd import BugcrowdReportBuilder
             fid_int = int(fid) if fid else None
             return 200, {"reports": self.db.list_finding_reports(
@@ -400,8 +406,8 @@ class API:
                 return 400, {"error": str(exc)}
             return 201, {"report": out}
         if method == "GET" and path == "/api/tech":
-            pid = (query.get("program_id") or [None])[0]
-            category = (query.get("category") or [None])[0]
+            pid = _q("program_id")
+            category = _q("category")
             if pid:
                 asset_ids = {a["id"] for a in self.db.list_network_assets(
                     int(pid))}
@@ -410,10 +416,10 @@ class API:
                 return 200, {"tech": links}
             return 200, {"tech": self.db.list_technologies(category=category)}
         if method == "GET" and path == "/api/kb":
-            pid = (query.get("program_id") or [None])[0]
-            kind = (query.get("kind") or [None])[0]
-            tag = (query.get("tag") or [None])[0]
-            q = (query.get("q") or [None])[0]
+            pid = _q("program_id")
+            kind = _q("kind")
+            tag = _q("tag")
+            q = _q("q")
             from ..intel.kb import KBStore
             store = KBStore.for_program(
                 self.db, int(pid) if pid else 0)
@@ -438,8 +444,8 @@ class API:
                 evidence_id=b.get("evidence_id"))
             return 201, {"kb": entry}
         if method == "GET" and path == "/api/automation":
-            pid = (query.get("program_id") or [None])[0]
-            wid = (query.get("workflow_id") or [None])[0]
+            pid = _q("program_id")
+            wid = _q("workflow_id")
             if wid:
                 return 200, {"runs": self.db.list_auto_runs(int(wid))}
             return 200, {"workflows": self.db.list_auto_workflows(
@@ -464,15 +470,15 @@ class API:
             except (ValueError, OSError) as exc:
                 return 400, {"error": str(exc)}
         if method == "GET" and path == "/api/dashboard":
-            pid = int((query.get("program_id") or ["1"])[0])
-            name = (query.get("page") or ["overview"])[0]
-            search = (query.get("q") or [None])[0]
+            pid = int(_q("program_id") or "1")
+            name = (_q("page") or "overview")
+            search = _q("q")
             try:
-                limit = int((query.get("limit") or ["0"])[0]) or None
+                limit = int(_q("limit") or "0") or None
             except ValueError:
                 limit = None
             try:
-                offset = int((query.get("offset") or ["0"])[0])
+                offset = int(_q("offset") or "0")
             except ValueError:
                 offset = 0
             from ...reporting.dashboard import page as dash_page
@@ -485,11 +491,11 @@ class API:
                 return 404, {"error": str(exc)}
             return 200, model
         if method == "GET" and path == "/api/analytics":
-            pid = int((query.get("program_id") or ["1"])[0])
-            start = (query.get("start") or [None])[0]
-            end = (query.get("end") or [None])[0]
-            metric = (query.get("metric") or [None])[0]
-            fmt = (query.get("format") or [None])[0]
+            pid = int(_q("program_id") or "1")
+            start = _q("start")
+            end = _q("end")
+            metric = _q("metric")
+            fmt = _q("format")
             from ...reporting.analytics import AnalyticsEngine
             engine = AnalyticsEngine.for_program(self.db, pid)
             try:
@@ -497,13 +503,13 @@ class API:
                     return 200, {"export": engine.export(pid, fmt, start, end)}
                 if metric:
                     return 200, engine.trend(pid, metric, start, end)
-                if (query.get("aggregate") or ["0"])[0] not in ("0", "", "false"):
+                if (_q("aggregate") or "0") not in ("0", "", "false"):
                     engine.aggregate(pid)
                 return 200, engine.summary(pid, start, end)
             except ValueError as exc:
                 return 400, {"error": str(exc)}
         if method == "GET" and path == "/api/quality":
-            pid = int((query.get("program_id") or ["1"])[0])
+            pid = int(_q("program_id") or "1")
             from ...core.config import load_config
             from ..vuln.quality import SecurityQualityAudit
             cfg = load_config("scanner/config.yaml")
@@ -518,7 +524,7 @@ class API:
                 b.get("asset_value"))
             return 201, {"hold_id": hid}
         if method == "GET" and path == "/api/quality/holds":
-            raw_pid = (query.get("program_id") or [None])[0]
+            raw_pid = _q("program_id")
             pid = int(raw_pid) if raw_pid else None
             return 200, {"holds": self.db.list_legal_holds(pid)}
         hold_match = re.match(r"^/api/quality/holds/(\d+)$", path)
@@ -532,13 +538,13 @@ class API:
             return 200, {"released": True,
                          "hold_id": int(hold_match.group(1))}
         if method == "GET" and path == "/api/intelligence/records":
-            pid = int((query.get("program_id") or ["0"])[0])
-            kind = (query.get("kind") or [None])[0]
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            kind = _q("kind")
+            asset: Any = _q("asset")
             return 200, {"records": self.db.list_intel(pid, kind, asset)}
         if method == "GET" and path.startswith("/api/intelligence/assets/"):
             asset = path[len("/api/intelligence/assets/"):]
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {
                 "records": self.db.list_intel(pid, asset_value=asset),
                 "dns": self.db.list_dns(asset),
@@ -546,62 +552,60 @@ class API:
                 "tech": self.db.list_tech(asset)}
         if method == "GET" and path == "/api/intelligence/graph":
             from ..intel.intelligence import IntelStore
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, IntelStore.for_program(self.db, pid).graph()
         if method == "GET" and path == "/api/intelligence/changes":
             from ..intel.intelligence import IntelStore
-            pid = int((query.get("program_id") or ["0"])[0])
-            since = (query.get("since") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            since = _q("since")
             return 200, {"changes": IntelStore.for_program(
                 self.db, pid).changes(since)}
         if method == "GET" and path == "/api/intelligence/scores":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"scores": self.db.list_scores(pid)}
         if method == "GET" and path == "/api/intelligence/picture":
             from ..recon.attack_surface import AttackSurfaceEngine
-            pid = int((query.get("program_id") or ["1"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "1")
+            asset = _q("asset")
             return 200, AttackSurfaceEngine.for_program(
                 self.db, pid).picture(pid, asset)
         if method in ("GET", "POST") and path == "/api/intelligence/deep-assessment":
             from ..vuln.deep_assessment import DeepAssessmentEngine
-            pid = int((query.get("program_id") or ["1"])[0])
+            pid = int(_q("program_id") or "1")
             if method == "POST" and not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             b = body or {}
             record = method == "POST" or (
-                query.get("record") or ["0"])[0] in ("1", "true", "True")
-            limit = int((query.get("limit") or [b.get("limit") or "2000"])[0])
-            sink = (query.get("sink") or [b.get("sink")])[0]
-            source_trust = (query.get("source_trust")
-                            or [b.get("source_trust")])[0]
+                _q("record") or "0") in ("1", "true", "True")
+            limit = int(_q("limit") or b.get("limit") or "2000")
+            sink = (_q("sink") or b.get("sink"))
+            source_trust = (_q("source_trust") or b.get("source_trust"))
             return 200, DeepAssessmentEngine.for_program(
                 self.db, pid).summary(record=record, limit=limit,
                                       sink=sink, source_trust=source_trust)
         if method in ("GET", "POST") \
                 and path == "/api/intelligence/source-assessment":
             from ..source_assessment import SourceAssessmentEngine
-            pid = int((query.get("program_id") or ["1"])[0])
+            pid = int(_q("program_id") or "1")
             if method == "POST" and not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             b = body or {}
-            src_path = (query.get("path") or [b.get("path")])[0]
-            semgrep_config = (query.get("semgrep_config")
-                              or [b.get("semgrep_config")])[0]
+            src_path = (_q("path") or b.get("path"))
+            semgrep_config = (_q("semgrep_config") or b.get("semgrep_config"))
             record = method == "POST" or (
-                query.get("record") or ["0"])[0] in ("1", "true", "True")
-            cfg: dict = {}
+                _q("record") or "0") in ("1", "true", "True")
+            src_cfg: dict = {}
             if semgrep_config:
-                cfg["semgrep_config"] = semgrep_config
+                src_cfg["semgrep_config"] = semgrep_config
             try:
                 return 200, SourceAssessmentEngine.for_program(
-                    self.db, pid, cfg).summary(root=src_path,
+                    self.db, pid, src_cfg).summary(root=src_path,
                                                 record=record)
             except ValueError as exc:
                 return 400, {"error": str(exc)}
         if method == "GET" and path == "/api/workflows":
-            pid = int((query.get("program_id") or ["0"])[0])
-            root = (query.get("root") or [""])[0]
+            pid = int(_q("program_id") or "0")
+            root = (_q("root") or "")
             return 200, {"workflows": self.db.workflow_list(pid, root)}
         if method == "POST" and path == "/api/workflows/run":
             if not self.auth.has_permission(role, "scan:run"):
@@ -625,15 +629,15 @@ class API:
             from ...security.engine import SecurityEngine
             return 200, {"modules": SecurityEngine(self.db, 0, "").list_modules()}
         if method == "GET" and path == "/api/security/runs":
-            pid = int((query.get("program_id") or ["0"])[0])
-            root = (query.get("root") or [""])[0]
-            check = (query.get("check") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            root = (_q("root") or "")
+            check = _q("check")
             return 200, {"runs": self.db.list_security_runs(pid, root, check)}
         if method == "GET" and path == "/api/security/evidence":
-            run_id = int((query.get("run_id") or ["0"])[0])
+            run_id = int(_q("run_id") or "0")
             return 200, {"evidence": self.db.list_security_evidence(run_id or None)}
         if method == "GET" and path == "/api/security/findings":
-            run_id = int((query.get("run_id") or ["0"])[0])
+            run_id = int(_q("run_id") or "0")
             return 200, {"findings": self.db.list_security_findings(run_id or None)}
         if method == "POST" and path == "/api/security/run":
             if not self.auth.has_permission(role, "scan:run"):
@@ -646,20 +650,20 @@ class API:
                 force=bool(b.get("force")))
             return 200, {"results": results}
         if method == "GET" and path == "/api/network/services":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"services": self.db.list_network_services(pid, asset)}
         if method == "GET" and path == "/api/network/scans":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"scans": self.db.list_port_scans(pid, asset)}
         if method == "GET" and path == "/api/network/exposures":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"exposures": self.db.list_network_exposures(pid, asset)}
         if method == "GET" and path == "/api/network/banners":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"banners": self.db.list_banner_evidence(pid, asset)}
         if method == "POST" and path == "/api/network/scan":
             if not self.auth.has_permission(role, "scan:run"):
@@ -670,17 +674,17 @@ class API:
             from ..network.port_scanner import parse_port_spec
             from ..network.scanner import NetworkScanner
             b = body or {}
-            cfg: dict = {}
+            net_cfg: dict = {}
             if b.get("timeout") is not None:
-                cfg["network_timeout"] = float(b["timeout"])
+                net_cfg["network_timeout"] = float(b["timeout"])
             if b.get("concurrency") is not None:
-                cfg["network_concurrency"] = int(b["concurrency"])
+                net_cfg["network_concurrency"] = int(b["concurrency"])
             if b.get("udp") is not None:
-                cfg["udp_enabled"] = bool(b["udp"])
+                net_cfg["udp_enabled"] = bool(b["udp"])
             if b.get("udp_ports"):
-                cfg["network_udp_ports"] = list(b["udp_ports"])
+                net_cfg["network_udp_ports"] = list(b["udp_ports"])
             engine = NetworkScanner.for_program(
-                self.db, int(b["program_id"]), cfg,
+                self.db, int(b["program_id"]), net_cfg,
                 authorized=True if b.get("authorize_ports") else None)
             kwargs: dict = {}
             if b.get("profile"):
@@ -696,7 +700,7 @@ class API:
                     parse_port_spec(resume) if isinstance(resume, str)
                     else [int(p) for p in resume])
             try:
-                result = asyncio.run(engine.collect(b["target"], **kwargs))
+                result: Any = asyncio.run(engine.collect(b["target"], **kwargs))
             except ScopeError:
                 return 403, {"error": "scope or authorization refusal"}
             return 200, {"result": result}
@@ -716,10 +720,10 @@ class API:
             return 200, {"contract": contract.to_dict()}
         if method == "GET" and path == "/api/knowledge":
             from ..contracts import KnowledgeService
-            pid = int((query.get("program_id") or ["0"])[0])
-            kind = (query.get("kind") or ["asset"])[0]
-            asset = (query.get("asset") or [None])[0]
-            limit = int((query.get("limit") or ["200"])[0])
+            pid = int(_q("program_id") or "0")
+            kind = (_q("kind") or "asset")
+            asset = _q("asset")
+            limit = int(_q("limit") or "200")
             return 200, {"kind": kind,
                          "records": KnowledgeService(self.db).query(
                              pid, kind, asset, limit=limit)}
@@ -735,20 +739,20 @@ class API:
                 confidence=int(b.get("confidence") or 50))
             return 200, {"result": result}
         if method == "GET" and path == "/api/email/infrastructure":
-            pid = int((query.get("program_id") or ["0"])[0])
-            domain = (query.get("domain") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            domain = _q("domain")
             return 200, {"infrastructure": self.db.list_email_infrastructure(pid, domain)}
         if method == "GET" and path == "/api/email/findings":
-            pid = int((query.get("program_id") or ["0"])[0])
-            domain = (query.get("domain") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            domain = _q("domain")
             return 200, {"findings": self.db.list_mail_security_findings(pid, domain)}
         if method == "GET" and path == "/api/email/metadata":
-            pid = int((query.get("program_id") or ["0"])[0])
-            domain = (query.get("domain") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            domain = _q("domain")
             return 200, {"metadata": self.db.list_domain_metadata(pid, domain)}
         if method == "GET" and path == "/api/email/whois-history":
-            pid = int((query.get("program_id") or ["0"])[0])
-            domain = (query.get("domain") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            domain = _q("domain")
             return 200, {"history": self.db.list_whois_history(pid, domain)}
         if method == "POST" and path == "/api/email/scan":
             if not self.auth.has_permission(role, "scan:run"):
@@ -761,27 +765,27 @@ class API:
             result = asyncio.run(engine.collect(b["target"]))
             return 200, {"result": result}
         if method == "GET" and path == "/api/web/parameters":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
-            ptype = (query.get("parameter_type") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
+            ptype = _q("parameter_type")
             return 200, {"parameters": self.db.list_web_parameters(
                 pid, asset, ptype)}
         if method == "GET" and path == "/api/web/robots":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"robots": self.db.list_robots_entries(pid, asset)}
         if method == "GET" and path == "/api/web/sitemap":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"sitemap": self.db.list_sitemap_urls(pid, asset)}
         if method == "GET" and path == "/api/web/favicons":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
             return 200, {"favicons": self.db.list_favicon_fingerprints(pid, asset)}
         if method == "GET" and path == "/api/web/technologies":
-            pid = int((query.get("program_id") or ["0"])[0])
-            asset = (query.get("asset") or [None])[0]
-            category = (query.get("category") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            asset = _q("asset")
+            category = _q("category")
             return 200, {"technologies": self.db.list_technology_stacks(
                 pid, asset, category)}
         if method == "POST" and path == "/api/web/scan":
@@ -796,28 +800,28 @@ class API:
             result = asyncio.run(engine.collect(b["target"]))
             return 200, {"result": result}
         if method == "GET" and path == "/api/crawl/jobs":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"jobs": self.db.list_crawl_jobs(pid)}
         if method == "GET" and path == "/api/crawl/urls":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_job = (query.get("job_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_job: Any = _q("job_id")
             job_id = int(raw_job) if raw_job else None
             return 200, {"urls": self.db.list_crawl_urls(pid, job_id)}
         if method == "GET" and path == "/api/crawl/graph":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_job = (query.get("job_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_job = _q("job_id")
             job_id = int(raw_job) if raw_job else None
             from ..crawl.engine import CrawlEngine
             engine = CrawlEngine.for_program(self.db, pid)
             return 200, engine.export_graph(job_id)
         if method == "GET" and path == "/api/crawl/params":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_job = (query.get("job_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_job = _q("job_id")
             job_id = int(raw_job) if raw_job else None
             return 200, {"params": self.db.list_crawl_params(pid, job_id)}
         if method == "GET" and path == "/api/crawl/forms":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_job = (query.get("job_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_job = _q("job_id")
             job_id = int(raw_job) if raw_job else None
             return 200, {"forms": self.db.list_crawl_forms(pid, job_id)}
         if method == "POST" and path == "/api/crawl/run":
@@ -835,21 +839,21 @@ class API:
                 render_js=b.get("render_js")))
             return 200, {"result": result}
         if method == "GET" and path == "/api/api/specs":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"specs": self.db.list_api_specs(pid)}
         if method == "GET" and path == "/api/api/endpoints":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_spec = (query.get("spec_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_spec = _q("spec_id")
             spec_id = int(raw_spec) if raw_spec else None
             rows = self.db.list_api_endpoints(pid)
             if spec_id is not None:
                 rows = [r for r in rows if r.get("spec_id") == spec_id]
             return 200, {"endpoints": rows}
         if method == "GET" and path == "/api/api/tests":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_endpoint = (query.get("endpoint_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_endpoint = _q("endpoint_id")
             endpoint_id = int(raw_endpoint) if raw_endpoint else None
-            kind = (query.get("kind") or [None])[0]
+            kind = _q("kind")
             return 200, {"tests": self.db.list_api_tests(
                 pid, endpoint_id=endpoint_id, kind=kind)}
         if method == "POST" and path == "/api/api/specs":
@@ -886,17 +890,17 @@ class API:
                 identities=list(b.get("identities") or [])))
             return 200, {"result": result}
         if method == "GET" and path == "/api/access/profiles":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"profiles": self.db.list_auth_profiles(pid)}
         if method == "GET" and path == "/api/access/tests":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_endpoint = (query.get("endpoint_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_endpoint = _q("endpoint_id")
             endpoint_id = int(raw_endpoint) if raw_endpoint else None
-            kind = (query.get("kind") or [None])[0]
+            kind = _q("kind")
             return 200, {"tests": self.db.list_access_tests(
                 pid, endpoint_id=endpoint_id, kind=kind)}
         if method == "GET" and path == "/api/access/map":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"map": self.db.list_permission_map(pid)}
         if method == "POST" and path == "/api/access/profiles":
             if not self.auth.has_permission(role, "scan:run"):
@@ -932,8 +936,8 @@ class API:
             engine = AccessTestingEngine.for_program(self.db, int(b["program_id"]))
             return 200, {"result": engine.rebuild_permission_map()}
         if method == "GET" and path == "/api/auth/flows":
-            pid = int((query.get("program_id") or ["0"])[0])
-            kind = (query.get("kind") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            kind = _q("kind")
             return 200, {"flows": self.db.list_auth_flows(pid, kind=kind)}
         if method == "POST" and path == "/api/auth/analyze":
             if not self.auth.has_permission(role, "scan:run"):
@@ -961,9 +965,9 @@ class API:
             return 200, {"result": engine.analyze_jwt(
                 str(b["token"]), secret=b.get("secret"))}
         if method == "GET" and path == "/api/vuln/candidates":
-            pid = int((query.get("program_id") or ["0"])[0])
-            vuln_class = (query.get("class") or [None])[0]
-            status = (query.get("status") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            vuln_class = _q("class")
+            status = _q("status")
             return 200, {"candidates": self.db.list_vuln_candidates(
                 pid, vuln_class=vuln_class, status=status)}
         if method == "POST" and path == "/api/vuln/scan":
@@ -985,11 +989,11 @@ class API:
                 return 400, {"error": str(exc)}
             return 200, {"result": result}
         if method == "GET" and path == "/api/browser/runs":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"runs": self.db.list_browser_runs(pid)}
         if method == "GET" and path == "/api/validate":
-            pid = int((query.get("program_id") or ["0"])[0])
-            status = (query.get("status") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            status = _q("status")
             from ..vuln.validation import ValidationEngine
             engine = ValidationEngine.for_program(self.db, pid, self.cfg)
             return 200, engine.validate_run(status=status)
@@ -1024,30 +1028,30 @@ class API:
                 return 400, {"error": str(exc)}
             return 200, {"result": result}
         if method == "GET" and path == "/api/http/observations":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_url = (query.get("url_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_url = _q("url_id")
             url_id = int(raw_url) if raw_url else None
-            kind = (query.get("kind") or [None])[0]
+            kind = _q("kind")
             return 200, {"observations": self.db.list_http_observations(
                 pid, url_id=url_id, kind=kind)}
         if method == "GET" and path == "/api/js/files":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_file = (query.get("js_file_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_file = _q("js_file_id")
             js_file_id = int(raw_file) if raw_file else None
             if js_file_id is not None:
                 row = self.db.get_js_file(pid, js_file_id)
                 return 200, {"files": [row] if row else []}
             return 200, {"files": self.db.list_js_files(pid)}
         if method == "GET" and path == "/api/js/secrets":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_file = (query.get("js_file_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_file = _q("js_file_id")
             js_file_id = int(raw_file) if raw_file else None
-            kind = (query.get("kind") or [None])[0]
+            kind = _q("kind")
             return 200, {"secrets": self.db.list_js_secrets(
                 pid, js_file_id=js_file_id, kind=kind)}
         if method == "GET" and path == "/api/js/endpoints":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_file = (query.get("js_file_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_file = _q("js_file_id")
             js_file_id = int(raw_file) if raw_file else None
             return 200, {"endpoints": self.db.list_js_endpoints(
                 pid, js_file_id=js_file_id)}
@@ -1069,29 +1073,29 @@ class API:
                     limit=int(b.get("limit", 500))))
             return 200, {"result": result}
         if method == "GET" and path == "/api/crawler/jobs":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"jobs": self.db.list_crawl_jobs(pid)}
         if method == "GET" and path == "/api/crawler/urls":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_job = (query.get("job_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_job = _q("job_id")
             job_id = int(raw_job) if raw_job else None
             return 200, {"urls": self.db.list_crawl_urls(pid, job_id)}
         if method == "GET" and path == "/api/crawler/params":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_job = (query.get("job_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_job = _q("job_id")
             job_id = int(raw_job) if raw_job else None
             return 200, {"params": self.db.list_parameters(pid)}
         if method == "GET" and path == "/api/crawler/endpoints":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"endpoints": self.db.list_endpoints(pid)}
         if method == "GET" and path == "/api/crawler/js":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"javascript": self.db.list_js_files(pid)}
         if method == "GET" and path == "/api/crawler/technologies":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"technologies": self.db.list_tech_hits(pid)}
         if method == "GET" and path == "/api/crawler/stats":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"stats": self.db.crawler_stats(pid)}
         if method == "POST" and path in ("/api/crawler/run", "/api/crawler/resume"):
             if not self.auth.has_permission(role, "scan:run"):
@@ -1111,19 +1115,19 @@ class API:
                     render_js=b.get("render_js")))
             return 200, {"result": result}
         if method == "GET" and path == "/api/recon/jobs":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             return 200, {"sources": self.db.list_recon_sources(pid)}
         if method == "GET" and path == "/api/recon/results":
-            pid = int((query.get("program_id") or ["0"])[0])
-            raw_source = (query.get("source_id") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            raw_source = _q("source_id")
             source_id = int(raw_source) if raw_source else None
             return 200, {"results": self.db.list_recon_results(pid, source_id),
                          "ips": self.db.list_ip_assets(pid),
                          "technologies": self.db.list_tech_hits(pid)}
         if method == "GET" and path == "/api/recon/export":
-            pid = int((query.get("program_id") or ["0"])[0])
-            root = (query.get("root") or [""])[0]
-            out_dir = (query.get("out_dir") or [""])[0]
+            pid = int(_q("program_id") or "0")
+            root = (_q("root") or "")
+            out_dir: Any = (_q("out_dir") or "")
             if not root or not out_dir:
                 return 400, {"error": "root and out_dir required"}
             from ..recon.recon_intel import ReconEngine
@@ -1152,28 +1156,28 @@ class API:
             result = asyncio.run(engine.import_nmap(b["path"]))
             return 200, {"result": result}
         if method == "GET" and path == "/api/assets":
-            pid = int((query.get("program_id") or ["0"])[0])
-            type_ = (query.get("type") or [None])[0]
-            status = (query.get("status") or [None])[0]
-            tag = (query.get("tag") or [None])[0]
-            raw_crit = (query.get("min_criticality") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            type_ = _q("type")
+            status = _q("status")
+            tag = _q("tag")
+            raw_crit = _q("min_criticality")
             min_crit = int(raw_crit) if raw_crit else None
             return 200, {"assets": self.db.list_targets(
                 pid, type_, status=status, tag=tag,
                 min_criticality=min_crit)}
         if method == "GET" and path == "/api/assets/relations":
-            pid = int((query.get("program_id") or ["0"])[0])
-            value = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            value = _q("asset")
             return 200, {"relations": self.db.list_relations(
                 pid, asset_value=value)}
         if method == "GET" and path == "/api/assets/history":
-            pid = int((query.get("program_id") or ["0"])[0])
-            value = (query.get("asset") or [None])[0]
+            pid = int(_q("program_id") or "0")
+            value = _q("asset")
             return 200, {"history": self.db.list_asset_history(pid, value),
                          "timeline": self.db.list_timeline(pid, value)}
         match = re.match(r"^/api/assets/(\d+)/relations$", path)
         if match and method == "GET":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             asset = self.db.get_target_by_id(pid, int(match.group(1)))
             if not asset:
                 return 404, {"error": "asset not found"}
@@ -1181,7 +1185,7 @@ class API:
                 pid, asset_value=asset["value"])}
         match = re.match(r"^/api/assets/(\d+)/history$", path)
         if match and method == "GET":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             asset = self.db.get_target_by_id(pid, int(match.group(1)))
             if not asset:
                 return 404, {"error": "asset not found"}
@@ -1190,9 +1194,9 @@ class API:
                 pid, asset["value"])}
         match = re.match(r"^/api/assets/(\d+)/evidence$", path)
         if match and method == "GET":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             asset = self.db.get_target_by_id(pid, int(match.group(1)))
-            out_dir = (query.get("out_dir") or [None])[0]
+            out_dir = _q("out_dir")
             if not asset:
                 return 404, {"error": "asset not found"}
             if not out_dir:
@@ -1202,13 +1206,13 @@ class API:
             return 200, engine.evidence(asset["value"], out_dir)
         match = re.match(r"^/api/assets/(\d+)$", path)
         if match and method == "GET":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             asset = self.db.get_target_by_id(pid, int(match.group(1)))
             if not asset:
                 return 404, {"error": "asset not found"}
             return 200, asset
         if method == "GET" and path == "/api/assets/export":
-            pid = int((query.get("program_id") or ["0"])[0])
+            pid = int(_q("program_id") or "0")
             from ..recon import AssetIntelligenceEngine
             engine = AssetIntelligenceEngine.for_program(self.db, pid)
             return 200, {"graph": engine.snapshot()}
@@ -1694,7 +1698,8 @@ def create_app(db: Database, auth, audit=None,
                                       user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        snapshot_id = engine.change_detector.create_snapshot(label, description)
+        snapshot_id = engine.change_detector.create_snapshot(
+            label, description=description)
         return {"snapshot_id": snapshot_id}
 
     @app.get("/intelligence/snapshots")
@@ -1710,17 +1715,19 @@ def create_app(db: Database, auth, audit=None,
                                     user=Depends(require_key)):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        diff = engine.change_detector.get_snapshot_diff(snapshot_id)
+        diff = engine.change_detector.get_changes(snapshot_id)
         return {"diff": diff}
 
     @app.get("/intelligence/correlations")
     def intelligence_correlations(program_id: int = Query(...),
-                                   group_id: int | None = Query(default=None),
+                                   group_id: str | None = Query(default=None),
                                    user=Depends(require_key)):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
         if group_id:
-            return {"group": engine.correlator.get_group(group_id)}
+            group = next((g for g in engine.correlator.get_correlation_groups()
+                          if g.get("group") == group_id), None)
+            return {"group": group}
         return {"groups": engine.correlator.get_correlation_groups()}
 
     @app.post("/intelligence/correlate")
@@ -1890,8 +1897,8 @@ def create_app(db: Database, auth, audit=None,
                                    user=Depends(require_perm("scan:run"))):
         from ..intel.intelligence_engine import IntelligenceEngine
         engine = IntelligenceEngine(db, program_id)
-        result = engine.pipeline.run_pipeline(pipeline_id)
-        return {"result": result}
+        engine.pipeline.start_pipeline(pipeline_id)
+        return {"ok": True}
 
     @app.post("/intelligence/pipelines/{pipeline_id}/pause")
     def intelligence_pause_pipeline(program_id: int = Query(...),
@@ -2087,7 +2094,7 @@ def create_app(db: Database, auth, audit=None,
                        user=Depends(require_key)):
         from ..contracts import ensure_builtins
         registry = ensure_builtins(db)
-        rows = registry.to_dict(db)
+        rows: list[dict] = registry.to_dict(db)
         if category:
             rows = [r for r in rows if r["category"] == category]
         return {"contracts": rows}
@@ -2284,14 +2291,14 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/js/collect")
     async def js_collect(body: dict, user=Depends(require_perm("scan:run"))):
-        from ..intel.intel import JsAnalyzer
+        from ..intel.js_intel import JsAnalyzer
         engine = JsAnalyzer.for_program(db, int(body["program_id"]))
         return {"result": await engine.collect_job(
             int(body["job_id"]), limit=int(body.get("limit", 500)))}
 
     @app.post("/js/analyze")
     async def js_analyze(body: dict, user=Depends(require_perm("scan:run"))):
-        from ..intel.intel import JsAnalyzer
+        from ..intel.js_intel import JsAnalyzer
         engine = JsAnalyzer.for_program(db, int(body["program_id"]))
         raw_job = body.get("job_id")
         return {"result": await engine.analyze(
@@ -2552,7 +2559,7 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/parameters/collect")
     def parameters_collect(body: dict,
                            user=Depends(require_perm("scan:run"))):
-        from ..intel.intel import ParameterIntelligenceEngine
+        from ..intel.param_intel import ParameterIntelligenceEngine
         engine = ParameterIntelligenceEngine.for_program(
             db, int(body["program_id"]))
         return {"result": engine.run()}
@@ -2900,11 +2907,27 @@ def create_app(db: Database, auth, audit=None,
     @app.get("/schedule/runs")
     def schedule_runs(limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0),
                       user=Depends(require_key)):
+        import json
+
         from sqlalchemy import select as _select
+
+        def _run_error(raw: str | None) -> Any:
+            try:
+                stats = json.loads(raw or "{}")
+            except (TypeError, ValueError):
+                return None
+            if isinstance(stats, dict):
+                if stats.get("error"):
+                    return stats["error"]
+                for step in (stats.get("steps") or {}).values():
+                    if isinstance(step, dict) and step.get("error"):
+                        return step["error"]
+            return None
+
         with db.session() as s:
             rows = s.execute(_select(AutoWorkflowRun).order_by(AutoWorkflowRun.id.desc()).limit(limit).offset(offset)).scalars().all()
             return {"runs": [{"id": r.id, "workflow_id": r.workflow_id, "status": r.status,
-                              "started_at": r.started_at, "finished_at": r.finished_at, "error": r.error} for r in rows]}
+                              "started_at": r.started_at, "finished_at": r.finished_at, "error": _run_error(r.stats)} for r in rows]}
 
     # ---- Audit security ----
     @app.get("/audit/security")
@@ -2977,7 +3000,7 @@ def create_app(db: Database, auth, audit=None,
                 tag: str | None = Query(default=None),
                 q: str | None = Query(default=None),
                 user=Depends(require_key)):
-        from ..intel.intel import KBStore
+        from ..intel.kb import KBStore
         store = KBStore.for_program(db, program_id or 0)
         if q:
             return {"kb": store.search(q, kind=kind, tag=tag,
@@ -2986,7 +3009,7 @@ def create_app(db: Database, auth, audit=None,
 
     @app.post("/kb", status_code=201)
     def kb_add(body: dict, user=Depends(require_perm("scan:run"))):
-        from ..intel.intel import KBStore
+        from ..intel.kb import KBStore
         entry = KBStore.for_program(db, int(body.get("program_id") or 0)).add(
             str(body.get("kind") or "note"), str(body.get("title") or ""),
             str(body.get("body") or ""), tags=body.get("tags") or [],

@@ -53,6 +53,7 @@ jobs:
             scanner/workflow/workflows.py \
             scanner/cli/research_cli.py \
             scanner/core/db.py \
+            scanner/platform/api/api.py \
             --ignore-missing-imports --follow-imports=skip
       - name: Type check (advisory)
         continue-on-error: true

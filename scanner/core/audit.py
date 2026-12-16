@@ -83,6 +83,7 @@ class StructuredLogger:
         self.logger.propagate = False
         if not self.logger.handlers:
             fmt = logging.Formatter("%(message)s")
+            handler: logging.Handler
             if logfile:
                 Path(logfile).parent.mkdir(parents=True, exist_ok=True)
                 handler = RotatingFileHandler(

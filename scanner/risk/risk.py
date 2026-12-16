@@ -18,7 +18,7 @@ def score(result: dict) -> dict:
 
     service = (result.get("matched_service") or "").lower()
     conf = result.get("confidence")
-    conf_score = {"high": 90, "medium": 60, "low": 30}.get(conf, 20)
+    conf_score = {"high": 90, "medium": 60, "low": 30}.get(conf or "", 20)
 
     impact = 80 if service in HIGH_IMPACT_SERVICES else 50
     exploitability = 85 if conf == "high" else 45

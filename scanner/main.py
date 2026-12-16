@@ -8,6 +8,7 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import click
 from rich.console import Console
@@ -71,7 +72,7 @@ from .risk.assets import AssetInventory
 from .risk.monitor import Monitor
 from .verify.fingerprints import FingerprintDB
 from .verify.proof import ProofEngine
-from .verify.validate import Validator
+from .verify.validate import ValidationResult, Validator
 from .verify.verifier import Verifier
 from .version import VERSION
 
@@ -199,15 +200,15 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
 
     if settings.get("enable_san_promotion", True) and settings.get("enable_tls", True):
         seen = {r["subdomain"] for r in results}
-        extra: set[str] = set()
+        san_extra: set[str] = set()
         for r in results:
             for name in (r.get("tls") or {}).get("san", []) or []:
                 name = name.lower().strip().rstrip(".")
                 if name.endswith(root) and name not in seen and "*" not in name:
-                    extra.add(name)
-        if extra:
-            console.print(f"[dim]TLS SANs promoted {len(extra)} new host(s).[/dim]")
-            san_records = [await resolver.resolve_record(h) for h in sorted(extra)]
+                    san_extra.add(name)
+        if san_extra:
+            console.print(f"[dim]TLS SANs promoted {len(san_extra)} new host(s).[/dim]")
+            san_records = [await resolver.resolve_record(h) for h in sorted(san_extra)]
             results.extend(await verifier.run(san_records))
 
     if settings.get("enable_accuracy", True):
@@ -242,13 +243,13 @@ async def scan_root(root: str, cfg_dict: dict, scope: Scope, fpdb: FingerprintDB
                 encoding="utf-8")
         by_host = {v.subdomain: v for v in validations}
         for r in results:
-            v = by_host.get(r["subdomain"])
-            if v is not None:
+            vr: ValidationResult | None = by_host.get(r["subdomain"])
+            if vr is not None:
                 r["validation"] = {
-                    "stable": v.stable, "repeats": v.repeats,
-                    "content_changed": v.content_changed,
-                    "evidence_digest": Validator.digest(v),
-                    "safe_poc": v.safe_poc,
+                    "stable": vr.stable, "repeats": vr.repeats,
+                    "content_changed": vr.content_changed,
+                    "evidence_digest": Validator.digest(vr),
+                    "safe_poc": vr.safe_poc,
                 }
         if validations:
             console.print(f"[dim]Validated {len(validations)} candidate(s); "
@@ -381,6 +382,7 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
     audit = AuditLog(settings.audit_log)
     report = Report(settings.report_dir)
     database = Database(db)
+    scope: Scope | ProgramScope
     if program_id:
         try:
             database.ensure_program_active(program_id)
@@ -439,8 +441,9 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
                     console.print(f"[dim]Authorized by '{auth.program}' "
                                   f"(roots={auth.roots}).[/dim]")
                 all_results.extend(
-                    await scan_root(root, cfg_dict, scope, fpdb, audit, report,
-                                    metrics, resume, notifier, _run_dir(root)))
+                    await scan_root(root, cfg_dict, cast(Scope, scope), fpdb,
+                                    audit, report, metrics, resume, notifier,
+                                    _run_dir(root)))
             except AuthorizationError as exc:
                 console.print(f"[bold red]AUTHORIZATION ERROR:[/bold red] {exc}")
                 audit.write("authorization_error", root=root, error=str(exc))
@@ -487,9 +490,9 @@ def main(target: str, config: str, passive: bool, dns_deep: bool, output: str | 
     else:
         saved = report.save(targets, results, elapsed)
         console.print("[bold]Reports:[/bold] " + ", ".join(
-            saved[k] for k in ("json", "csv", "markdown", "html", "xml", "sarif") if k in saved))
+            str(saved[k]) for k in ("json", "csv", "markdown", "html", "xml", "sarif") if k in saved))
     if program_id and saved.get("markdown"):
-        report.append_program_timeline(saved["markdown"], database, program_id)
+        report.append_program_timeline(str(saved["markdown"]), database, program_id)
     if program_id:
         report.save_asset_report(database, program_id)
         database.add_history(program_id, "report_generated",

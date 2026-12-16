@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from ..core.db import Database
 
@@ -43,8 +44,8 @@ class SecurityContext:
     verify_ssl: bool = True
     _response_cache: dict = field(default_factory=dict)
     identities: list = field(default_factory=list)
-    identity_pool: object | None = None
-    primary_identity: object | None = None
+    identity_pool: Any | None = None
+    primary_identity: Any | None = None
     explicit_checks: list = field(default_factory=list)
 
     async def client_for(self, identity, timeout: float | None = None,
@@ -284,7 +285,7 @@ class SecurityEngine:
             return await self._run_misconfig_lifecycle(ctx, asset, transport)
         client = await ctx.client_for(ctx.primary_identity)
         try:
-            return await module.runner.run(ctx, client)
+            return await module.runner.run(ctx, client)  # type: ignore[attr-defined]
         finally:
             await client.aclose()
 

@@ -59,6 +59,18 @@ jobs:
             scanner/security/packs.py \
             scanner/cli/operations.py \
             scanner/gui_server.py \
+            scanner/main.py \
+            scanner/core/audit.py \
+            scanner/core/config.py \
+            scanner/core/metrics.py \
+            scanner/core/scope.py \
+            scanner/reporting/report.py \
+            scanner/risk/monitor.py \
+            scanner/risk/risk.py \
+            scanner/security/engine.py \
+            scanner/verify/tls.py \
+            scanner/verify/validate.py \
+            scanner/workflow/engine.py \
             --ignore-missing-imports --follow-imports=skip
       - name: Type check (advisory)
         continue-on-error: true

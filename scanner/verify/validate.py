@@ -15,6 +15,7 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 
 def _now() -> str:
@@ -126,9 +127,9 @@ class Validator:
                 diff = self.history.snapshot(r["subdomain"], status, content_hash)
             out.append(ValidationResult(
                 subdomain=r["subdomain"], status=status, stable=stable,
-                repeats=len(statuses), content_changed=diff["changed"],
-                previous_hash=diff["previous_hash"],
-                current_hash=diff["current_hash"],
+                repeats=len(statuses), content_changed=bool(diff.get("changed", False)),
+                previous_hash=cast("str | None", diff.get("previous_hash")),
+                current_hash=cast("str | None", diff.get("current_hash")),
                 evidence={
                     "http_status": r.get("http_status"),
                     "matched_service": r.get("matched_service"),

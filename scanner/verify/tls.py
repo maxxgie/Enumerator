@@ -41,6 +41,8 @@ def cert_hosts(host: str, timeout: float = 10.0) -> list[str]:
         with socket.create_connection((host, 443), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=host) as ssock:
                 der = ssock.getpeercert(binary_form=True)
+                if der is None:
+                    return []
                 info = _parse_cert(der)
                 names.update(info.get("san", []))
                 cn = info.get("subject", "")
@@ -63,6 +65,11 @@ def analyze(host: str, timeout: float = 10.0) -> dict:
         with socket.create_connection((host, 443), timeout=timeout) as sock:
             with ctx.wrap_socket(sock, server_hostname=host) as ssock:
                 der = ssock.getpeercert(binary_form=True)
+                if der is None:
+                    result["ok"] = True
+                    result["weak_tls"] = ssock.version() in ("SSLv2", "SSLv3", "TLSv1", "TLSv1.1")
+                    result["tls_version"] = ssock.version()
+                    return result
                 info = _parse_cert(der)
                 result.update(info)
                 result["ok"] = True

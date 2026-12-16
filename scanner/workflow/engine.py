@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from ..core.db import Database
+from ..core.scope import Scope
 
 
 @dataclass
@@ -21,7 +22,7 @@ class WorkflowContext:
     program_id: int
     root: str
     cfg_dict: dict
-    scope: object
+    scope: Scope | None
     audit: object
     metrics: object
     fpdb: object
@@ -99,6 +100,8 @@ class WorkflowEngine:
         # legacy sequential semantics below byte-for-byte).
         _cfg = self.cfg_dict if isinstance(self.cfg_dict, dict) else {}
         _settings = _cfg.get("settings") if isinstance(_cfg.get("settings"), dict) else _cfg
+        if not isinstance(_settings, dict):
+            _settings = {}
         if _settings.get("execution_kernel") is True:
             from ..platform.execution.service import ExecutionService
 

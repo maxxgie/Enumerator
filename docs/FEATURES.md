@@ -3,6 +3,7 @@
 Self-hosted, offline-capable **attack-surface / subdomain-takeover detection and
 management platform** for bug-bounty and enterprise security teams. Pure Python
 (?3.11) backend + React/TypeScript desktop-style GUI served by the backend itself.
+Database: SQLite or PostgreSQL at schema v41 (Alembic-managed migrations).
 No external SaaS is required to run: external intel sources are opt-in, AI has a
 local heuristic fallback, and notifications/integrations degrade to local files.
 

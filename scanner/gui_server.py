@@ -2615,6 +2615,10 @@ def create_gui_app(
     # WebSocket endpoint for live updates
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket):
+        token = websocket.cookies.get("gui_token")
+        if not token or not auth.session_valid(token):
+            await websocket.close(code=4401)
+            return
         await ws_manager.connect(websocket)
         try:
             # Send initial connection message

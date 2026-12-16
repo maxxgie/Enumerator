@@ -3218,6 +3218,16 @@ def create_app(db: Database, auth, audit=None,
     @app.websocket("/ws/live")
     async def ws_live(ws: WebSocket):
         import asyncio
+        key = ws.headers.get("x-api-key", "")
+        user = auth.authenticate_key(key) if key else None
+        if user is None:
+            token = ws.cookies.get("gui_token", "")
+            session_valid = getattr(auth, "session_valid", None)
+            if token and session_valid is not None and session_valid(token):
+                user = auth.decode_token(token)
+        if user is None:
+            await ws.close(code=4401)
+            return
         await ws.accept()
         try:
             while True:

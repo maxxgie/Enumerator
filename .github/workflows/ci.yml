@@ -54,6 +54,8 @@ jobs:
             scanner/cli/research_cli.py \
             scanner/core/db.py \
             scanner/platform/api/api.py \
+            scanner/platform/business_logic/engine.py \
+            scanner/cli/menu.py \
             --ignore-missing-imports --follow-imports=skip
       - name: Type check (advisory)
         continue-on-error: true

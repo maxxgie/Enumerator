@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from ..core.db import Database
 from . import discovery, display
@@ -37,11 +38,11 @@ class ConsoleApp:
     def __init__(self, engagement: Engagement | None = None,
                  input_func: Callable[[], str] = input,
                  max_iterations: int | None = None):
-        self.engagement = engagement
+        self.engagement: Any = engagement
         self.input_func = input_func
         self.max_iterations = max_iterations
-        self.db: Database | None = None
-        self.wf: InteractiveWorkflow | None = None
+        self.db: Any = None
+        self.wf: Any = None
 
     def _open(self) -> None:
         if self.db is not None:
@@ -136,7 +137,7 @@ class ConsoleApp:
             ("1", "List assets", self._assets),
             ("2", "Criticality ranking", self._criticality),
             ("3", "Relations graph", self._relations),
-            ("4", "Asset history", self._history),
+            ("4", "Asset history", self._asset_history),
             ("5", "Export graph", self._export),
         ])
 
@@ -408,7 +409,7 @@ class ConsoleApp:
                       [[r.get("src_value"), r.get("relation"),
                         r.get("dst_value")] for r in rows])
 
-    def _history(self) -> None:
+    def _asset_history(self) -> None:
         assert self.db is not None
         rows = self.db.list_asset_history(self.engagement.program_id)
         display.table("Asset history", ["asset", "event", "created_at"],

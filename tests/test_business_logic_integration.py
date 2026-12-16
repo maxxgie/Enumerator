@@ -285,6 +285,29 @@ class TestIDORFinder:
         assert result.accessible is True
         assert result.evidence["test_value"] == "2"
 
+    @pytest.mark.asyncio
+    async def test_test_idor_request_error_recorded(self):
+        """Transport errors yield an inaccessible result carrying the error."""
+        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client.get.side_effect = RuntimeError("connection refused")
+
+        finder = IDORFinder(mock_client)
+        endpoint = Endpoint(
+            path="/api/users",
+            method="GET",
+            parameters=[
+                Parameter(name="id", param_type=ParamType.INTEGER, location="query"),
+            ],
+        )
+
+        results = await finder.test_idor(endpoint, "id", "1", ["2"])
+
+        assert len(results) == 1
+        result = results[0]
+        assert result.accessible is False
+        assert result.response_status == 0
+        assert result.error == "connection refused"
+
 
 class TestLogicPatternLibrary:
     """Test the business logic pattern library."""

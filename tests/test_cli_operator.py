@@ -107,3 +107,34 @@ def test_menu_has_new_operator_entries_and_exits():
     from scanner.cli.menu import MAIN_MENU
     keys = {k for k, _ in MAIN_MENU}
     assert {"14", "16", "17"} <= keys
+
+
+def test_history_and_asset_history_dispatch_to_distinct_backends(monkeypatch):
+    # Regression: a duplicate _history definition once shadowed the
+    # workflow run-history handler, so main-menu "17" showed asset
+    # history and run history was unreachable.
+    from types import SimpleNamespace
+
+    from scanner.cli import menu as menu_module
+    from scanner.cli.menu import ConsoleApp
+
+    app = ConsoleApp(input_func=lambda prompt="": "")
+    calls = []
+    app.wf = SimpleNamespace(
+        run_history=lambda: calls.append("run_history") or [])
+    app._history()
+    assert calls == ["run_history"]
+
+    seen = {}
+
+    def _list_asset_history(pid):
+        seen["pid"] = pid
+        return []
+
+    app.db = SimpleNamespace(list_asset_history=_list_asset_history)
+    app.engagement = SimpleNamespace(program_id=7)
+    monkeypatch.setattr(menu_module.display, "table",
+                        lambda *a, **k: seen.setdefault("table", a[0]))
+    app._asset_history()
+    assert seen["pid"] == 7
+    assert seen["table"] == "Asset history"

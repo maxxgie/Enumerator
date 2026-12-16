@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -98,6 +99,7 @@ class IDORResult:
     response_status: int
     response_body: str | None = None
     evidence: dict = field(default_factory=dict)
+    error: str | None = None
 
 
 @dataclass
@@ -189,7 +191,7 @@ class ParamPermuter:
         return mutations
 
     def _apply_strategy(self, param: Parameter, value: Any, strategy: MutationStrategy) -> list[Any]:
-        results = []
+        results: list[Any] = []
 
         if strategy == MutationStrategy.BOUNDARY:
             if param.param_type in (ParamType.INTEGER, ParamType.FLOAT):
@@ -319,8 +321,8 @@ class ParamPermuter:
                 results.extend(["not-object", "123", "[]", "true"])
 
         # Deduplicate while preserving order and handling unhashable types
-        seen = set()
-        unique = []
+        seen: set[Any] = set()
+        unique: list[Any] = []
         for item in results:
             try:
                 if item not in seen:
@@ -397,7 +399,7 @@ class RaceConditionTester:
         )
 
     def _detect_state_changes(self, responses: list[dict]) -> list[dict]:
-        changes = []
+        changes: list[dict[str, Any]] = []
         status_codes = [r.get("status") for r in responses if "status" in r]
         bodies = [r.get("body") for r in responses if "body" in r]
 
@@ -483,7 +485,7 @@ class Pattern:
     severity: str
     param_types: list[ParamType]
     locations: list[str]
-    check_fn: callable
+    check_fn: Callable[..., bool]
 
     def matches(self, endpoint: Endpoint, param: Parameter, response: httpx.Response) -> bool:
         if param.param_type not in self.param_types:
@@ -660,6 +662,7 @@ class BusinessLogicEngine:
 
         start = time.time()
         try:
+            assert self.client is not None
             if endpoint.method.upper() == "GET":
                 resp = await self.client.get(endpoint.path, params=params)
             else:

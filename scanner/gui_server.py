@@ -1791,7 +1791,7 @@ def create_gui_app(
 
         def _submit(module_id: str, mode: str | None = None) -> dict:
             root = _default_root(database, pid) or ""
-            task_id = gui_module_runner.submit(database, int(pid), module_id,
+            task_id = gui_module_runner.submit(database, int(pid or 0), module_id,
                                                root, cfg, mode=mode)
             return {"module": module_id, "task_id": task_id}
 
@@ -2440,7 +2440,7 @@ def create_gui_app(
         actor = _require(request, "scan:run")
         body = await _ops_body(request)
         try:
-            keep_id = int(body.get("keep_id"))
+            keep_id = int(body.get("keep_id") or "")
             duplicate_ids = [int(x) for x in (body.get("duplicate_ids") or [])]
         except (TypeError, ValueError):
             return _ops_error("keep_id and duplicate_ids must be integers")

@@ -4,7 +4,7 @@ import hashlib
 import json
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 from rich.console import Console
@@ -1880,7 +1880,7 @@ def auth_profile_update(db: str, program_id: int, profile_id: int, name: str | N
     import json
     database = _database(db)
     try:
-        updates = {}
+        updates: dict[str, Any] = {}
         if name is not None:
             updates["name"] = name
         if value is not None:

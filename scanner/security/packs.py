@@ -20,6 +20,7 @@ import re
 import secrets
 import urllib.parse
 from datetime import datetime, timedelta
+from typing import Any
 
 from ..platform.vuln.api_testing import ApiTestingEngine
 from .engine import ModuleOutput, SecurityModule
@@ -148,7 +149,7 @@ def _tech_available(ctx, names: tuple[str, ...]) -> bool:
 class OpenApiIngestChecks(_Base):
     """Force-multiplier: ingest OpenAPI/Swagger specs into intel + params."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         base = f"https://{ctx.asset}"
@@ -210,7 +211,7 @@ class ContentDiscoveryChecks(_Base):
     coded in this module).
     """
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         base = f"https://{ctx.asset}/"
@@ -249,7 +250,7 @@ class CmsPackChecks(_Base):
     runs.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         base = f"https://{ctx.asset}"
@@ -279,7 +280,7 @@ class CmsPackChecks(_Base):
 class PiiSweepChecks(_Base):
     """Offline sweep of crawled URLs/bodies for PII and secrets."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         evidence, findings = [], []
@@ -314,7 +315,7 @@ class PiiSweepChecks(_Base):
 class TakeoverEnrichChecks(_Base):
     """Offline dangling-CNAME enrichment from DNS + cert SANs."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         targets = [t["value"] for t in
@@ -350,7 +351,7 @@ class TakeoverVerifyChecks(_Base):
     provably unclaimed. Opt-in.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("takeover-verify"):
@@ -398,7 +399,7 @@ class TakeoverVerifyChecks(_Base):
 class JwtAttackChecks(_Base):
     """Offline weak-HMAC cracking + untrusted header parameter checks."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         base = f"https://{ctx.asset}/"
@@ -447,7 +448,7 @@ class JwtAttackChecks(_Base):
 class SsrfDepthChecks(_Base):
     """Opt-in: Enhanced SSRF depth testing with protocol handlers, WAF bypass, OOB detection."""
 
-    rules = []
+    rules: list[Any] = []
 
     # Protocol handlers to test
     PROTOCOL_PAYLOADS = {
@@ -607,7 +608,7 @@ class SsrfMetadataChecks(_Base):
     Requires ENUMERATOR_ENABLE_SSRF_METADATA=1.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     # Cloud metadata endpoints to probe
     AWS_ENDPOINTS = (
@@ -814,7 +815,7 @@ class SsrfMetadataChecks(_Base):
 class DnsDeepChecks(_Base):
     """Opt-in: AXFR attempt against discovered nameservers (needs dnspython)."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("dns-deep"):
@@ -858,7 +859,7 @@ class DnsDeepChecks(_Base):
 class StorageProbeChecks(_Base):
     """Opt-in: active public-bucket probing for discovered storage assets."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("storage-probe"):
@@ -901,7 +902,7 @@ class StorageTakeoverChecks(_Base):
     (no CNAME required) for S3, GCS, and Azure Blob storage.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     # Common bucket name patterns for brute-force enumeration
     _BUCKET_PATTERNS = (
@@ -975,7 +976,7 @@ class StorageTakeoverChecks(_Base):
     async def _check_storage_bucket(self, ctx, client, provider: str,
                                     asset_type: str, bucket: str, source: str):
         """Check a specific storage bucket/blob for public access."""
-        evidence, findings = []
+        evidence, findings = [], []
         urls = []
 
         if provider == "aws":
@@ -1061,7 +1062,7 @@ class StorageTakeoverChecks(_Base):
 class BizLogicChecks(_Base):
     """Opt-in: price/quantity/coupon tampering probes on discovered params."""
 
-    rules = []
+    rules: list[Any] = []
 
     _TAMPER = ("-1", "0", "999999", "1e309")
 
@@ -1113,7 +1114,7 @@ class DeserializationChecks(_Base):
     DNS/HTTP callbacks and WAF bypass techniques.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     # Java ysoserial gadget chains (serialized object bytes)
     _JAVA_GADGETS = {
@@ -1413,7 +1414,7 @@ class OAuthAttackChecks(_Base):
     misconfigurations in authorization flows.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     # OIDC/OAuth discovery endpoints
     _DISCOVERY_PATHS = (
@@ -1789,7 +1790,7 @@ class OAuthAttackChecks(_Base):
 
         if hit:
             findings.append(_finding(
-                f"OAuth flaw: {test_info.get('test').replace('_', ' ').title()}",
+                f"OAuth flaw: {(test_info.get('test') or '').replace('_', ' ').title()}",
                 f"OAuth endpoint {url} appears vulnerable to {test_info.get('test')}. "
                 f"Server responded with HTTP {r.status_code} without proper validation.",
                 "high" if "redirect" in test_info.get("test", "") or "pkce" in test_info.get("test", "") else "medium",
@@ -1830,7 +1831,7 @@ class OAuthAttackChecks(_Base):
 
         if hit:
             findings.append(_finding(
-                f"OAuth client credentials flaw: {test_info.get('test').replace('_', ' ').title()}",
+                f"OAuth client credentials flaw: {(test_info.get('test') or '').replace('_', ' ').title()}",
                 f"Token endpoint {token_endpoint} issued access token with {test_info.get('test')}.",
                 "critical",
                 95, token_endpoint, "798",
@@ -1849,7 +1850,7 @@ class GraphQLSchemaChecks(_Base):
     complexity. Exports SDL for offline analysis.
     """
 
-    rules = []
+    rules: list[Any] = []
 
     _INTROSPECTION_QUERY = """
     {
@@ -1991,7 +1992,8 @@ class GraphQLSchemaChecks(_Base):
             evidence=evidence, findings=findings)
 
     async def _probe_endpoint(self, ctx, client, endpoint: str) -> tuple[list, list]:
-        evidence, findings = []
+        evidence: list[Any] = []
+        findings: list[Any] = []
 
         # 1. Basic introspection
         r = await ctx.cached_get(client, endpoint, method="POST",
@@ -2160,7 +2162,7 @@ class GraphQLSchemaChecks(_Base):
 class ApiTestingChecks(_Base):
     """Opt-in: run API security tests (IDOR, BOLA, rate limit, mass assignment, etc.) against discovered endpoints."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("API_TESTING"):
@@ -2200,7 +2202,7 @@ class ApiTestingChecks(_Base):
 class ApiBolaChecks(_Base):
     """Opt-in: focused BOLA (Broken Object Level Authorization) and property-level auth testing."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("API_BOLA"):
@@ -2260,7 +2262,7 @@ class ApiBolaChecks(_Base):
 class CloudNativeChecks(_Base):
     """Opt-in: Kubernetes, Docker, and container registry exposure detection."""
 
-    rules = []
+    rules: list[Any] = []
 
     # Kubernetes API server endpoints
     K8S_ENDPOINTS = (
@@ -2439,7 +2441,7 @@ class CloudNativeChecks(_Base):
 class CrownJewelChecks(_Base):
     """Opt-in: Crown jewel identification - high-value asset discovery."""
 
-    rules = []
+    rules: list[Any] = []
 
     # High-value path patterns
     CROWN_JEWEL_PATHS = {
@@ -2510,7 +2512,7 @@ class CrownJewelChecks(_Base):
                                 details={"reason": "opt-in via ENUMERATOR_ENABLE_CROWN_JEWEL=1"})
 
         base = f"https://{ctx.asset}/"
-        evidence, findings = []
+        evidence, findings = [], []
 
         # Also check discovered assets from DB
         assets = ctx.db.list_targets(ctx.program_id, limit=200)
@@ -2622,7 +2624,7 @@ class CrownJewelChecks(_Base):
 class AssetGraphChecks(_Base):
     """Opt-in: Build and analyze asset relationship graph."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("ASSET_GRAPH"):
@@ -2723,7 +2725,7 @@ class AssetGraphChecks(_Base):
 class EmailTakeoverChecks(_Base):
     """Opt-in: Email provider subdomain takeover detection."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("EMAIL_TAKEOVER"):
@@ -2801,7 +2803,7 @@ class EmailTakeoverChecks(_Base):
 class DnssecChecks(_Base):
     """Opt-in: DNSSEC validation and analysis."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("DNSSEC"):
@@ -2982,7 +2984,7 @@ class DnssecChecks(_Base):
 class FastFluxDgaChecks(_Base):
     """Opt-in: Fast Flux and DGA (Domain Generation Algorithm) detection."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("FASTFLUX_DGA"):
@@ -3097,7 +3099,7 @@ class FastFluxDgaChecks(_Base):
 class CnameChainChecks(_Base):
     """Opt-in: CNAME chain loop detection and hijacking risk analysis."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("CNAME_CHAIN"):
@@ -3213,7 +3215,7 @@ class CnameChainChecks(_Base):
 class SstiChecks(_Base):
     """Opt-in: Server-Side Template Injection (SSTI) advanced payloads and detection."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("SSTI"):
@@ -3386,7 +3388,7 @@ class SstiChecks(_Base):
 class PrototypePollutionChecks(_Base):
     """Opt-in: Prototype Pollution detection for JavaScript/Node.js applications."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("PROTOTYPE_POLLUTION"):
@@ -3508,7 +3510,7 @@ class PrototypePollutionChecks(_Base):
 class MassAssignmentChecks(_Base):
     """Opt-in: Mass Assignment and Rate Limit Bypass detection."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("MASS_ASSIGNMENT"):
@@ -3679,7 +3681,7 @@ class MassAssignmentChecks(_Base):
 class SamlSsoChecks(_Base):
     """Opt-in: SAML/SSO vulnerability testing."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("SAML_SSO"):
@@ -3862,7 +3864,7 @@ class SamlSsoChecks(_Base):
 class WebSocketSecurityChecks(_Base):
     """Opt-in: Enhanced WebSocket security testing."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("WEBSOCKET_SECURITY"):
@@ -4005,7 +4007,7 @@ class WebSocketSecurityChecks(_Base):
 class DomXssChecks(_Base):
     """Opt-in: DOM-based XSS and postMessage testing."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         if not _risky_enabled("DOM_XSS"):
@@ -4169,7 +4171,7 @@ class DomXssChecks(_Base):
 class ExecutiveReportingChecks(_Base):
     """Executive reporting and risk posture assessment."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         # This module doesn't require opt-in - it generates reports from existing data
@@ -4417,7 +4419,7 @@ class ExecutiveReportingChecks(_Base):
 class DnsEmailChecks(_Base):
     """Passive: score missing/weak email authentication (SPF/DMARC/DKIM)."""
 
-    rules = []
+    rules: list[Any] = []
 
     async def run(self, ctx, client):
         targets = [t["value"] for t in

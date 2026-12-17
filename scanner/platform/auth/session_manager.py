@@ -6,7 +6,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 import httpx
 from cryptography.fernet import Fernet
@@ -589,46 +589,69 @@ class RoleBasedTester:
         endpoints: list[dict],
         baseline_role: int,
     ) -> list[dict]:
-        """Test if higher-privilege roles can access lower-privilege endpoints."""
+        """Test for privilege escalation across roles.
+
+        For each endpoint, tests all roles and flags any case where a
+        lower-privilege role can access an endpoint that a higher-privilege
+        role can access but the lower role should not be permitted to.
+        Role privilege order (low to high): viewer < operator < admin.
+        """
+        # Role privilege rank derived from static ROLES grants.
+        _ROLE_RANK = {"viewer": 1, "operator": 2, "admin": 3}
+
         profiles = self.db.list_robust_auth_profiles(self.program_id)
         profile_map = {p["id"]: p for p in profiles}
 
-        baseline_profile = profile_map.get(baseline_role)
-        if not baseline_profile:
-            return []
+        def _rank(pid: int) -> int:
+            name = str(profile_map.get(pid, {}).get("name", "viewer")).lower()
+            for r, rank in _ROLE_RANK.items():
+                if r in name:
+                    return rank
+            return 1
+
+        # Test all roles against all endpoints, building an access matrix.
+        access: dict[int, dict[int, dict]] = {}  # profile_id -> {endpoint_index: result}
+        for profile in profiles:
+            pid = profile["id"]
+            access[pid] = {}
+            for idx, endpoint in enumerate(endpoints):
+                url = endpoint.get("url")
+                if not isinstance(url, str):
+                    access[pid][idx] = {"accessible": False, "error": "no url"}
+                    continue
+                method = endpoint.get("method", "GET")
+                result = await self.test_endpoint_access(url, method, [pid])
+                access[pid][idx] = result.get(pid, {})
 
         findings = []
-        for endpoint in endpoints:
+        for idx, endpoint in enumerate(endpoints):
             url = endpoint.get("url")
-            method = endpoint.get("method", "GET")
-
-            # Test with baseline role
-            baseline_result = await self.test_endpoint_access(cast(str, url), method, [baseline_role])
-            baseline_accessible = baseline_result.get(baseline_role, {}).get("accessible", False)
-
-            if not baseline_accessible:
+            if not isinstance(url, str):
                 continue
-
-            # Test with other roles
-            for profile in profiles:
-                if profile["id"] == baseline_role:
-                    continue
-
-                result = await self.test_endpoint_access(cast(str, url), method, [profile["id"]])
-                accessible = result.get(profile["id"], {}).get("accessible", False)
-
-                if accessible and profile["id"] != baseline_role:
-                    # Higher privilege role can access - check if this is expected
-                    findings.append({
-                        "url": url,
-                        "method": method,
-                        "baseline_role": baseline_role,
-                        "tested_role": profile["id"],
-                        "tested_role_name": profile["name"],
-                        "unexpected_access": True,
-                        "status_code": result.get(profile["id"], {}).get("status_code"),
-                    })
-
+            method = endpoint.get("method", "GET")
+            # Collect roles that can access this endpoint.
+            accessible_roles = [
+                pid for pid, res in ((p["id"], access[p["id"]].get(idx, {})) for p in profiles)
+                if res.get("accessible", False)
+            ]
+            # For each accessible role, check if any lower-privilege role
+            # can also access it (potential privilege escalation).
+            for pid in accessible_roles:
+                pid_rank = _rank(pid)
+                for other_pid in accessible_roles:
+                    if other_pid == pid:
+                        continue
+                    if _rank(other_pid) < pid_rank:
+                        findings.append({
+                            "url": url,
+                            "method": method,
+                            "higher_role": pid,
+                            "higher_role_name": profile_map[pid].get("name"),
+                            "lower_role": other_pid,
+                            "lower_role_name": profile_map[other_pid].get("name"),
+                            "privilege_escalation": True,
+                            "status_code": access[other_pid][idx].get("status_code"),
+                        })
         return findings
 
 

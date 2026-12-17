@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from ...core.scope import host_of, path_of
 
@@ -42,6 +43,10 @@ class Authorization:
         if not r_host:
             return False
         r_path = path_of(root)
+        # Enforce max_depth: count path segments beyond the root host.
+        depth = len([s for s in r_path.split("/") if s])
+        if depth > self.max_depth:
+            return False
         for a in self.roots:
             a_host = host_of(a)
             if not a_host:
@@ -86,4 +91,31 @@ def enforce(root: str, cfg: dict, action: str = "scan",
         raise AuthorizationError(
             f"root '{root}' action '{action}' not covered by program "
             f"'{auth.program}' (roots={auth.roots}, expires={auth.expires})")
+    return auth
+
+
+def enforce_user(root: str, cfg: dict, identity: Any, action: str = "scan") -> Authorization:
+    """Fail-closed authorization check including user-level RBAC.
+
+    Combines config-level authorization (roots/expiry/actions) with the
+    authenticated identity's role/permissions. Raises AuthorizationError on
+    refusal at either layer.
+    """
+    auth = enforce(root, cfg, action=action, authorized_flag=True)
+
+    # User-level RBAC check: require the identity's role to permit the action.
+    role = getattr(identity, "role", None) or getattr(identity, "get", lambda *_: None)("role")
+    if role is None:
+        raise AuthorizationError("identity has no role; authorization refused")
+    try:
+        from .auth import ROLES
+        grants = set(ROLES.get(role, set()))
+        if "*" not in grants and action not in grants:
+            raise AuthorizationError(
+                f"role '{role}' not permitted for action '{action}' on root '{root}'")
+    except AuthorizationError:
+        raise
+    except Exception:
+        # If the RBAC layer cannot be evaluated, fail closed.
+        raise AuthorizationError("could not evaluate user-level authorization; refusing")
     return auth

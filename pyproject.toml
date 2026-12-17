@@ -27,7 +27,7 @@ dependencies = [
 sso = ["signxml", "fido2"]
 redis = ["redis"]
 otel = ["opentelemetry-api", "opentelemetry-sdk"]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist", "pytest-cov"]
+dev = ["pytest", "pytest-asyncio", "pytest-xdist", "pytest-cov", "hypothesis"]
 
 [project.scripts]
 takeover-scanner = "scanner.main:cli"

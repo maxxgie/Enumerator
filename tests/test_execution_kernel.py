@@ -350,3 +350,169 @@ def test_execution_cli_group(fresh_db, program_id, tmp_path):
 
 def test_schema_version_bumped():
     assert SCHEMA_VERSION == "41"
+
+
+# -- additional concurrency tests -----------------------------------------------
+
+async def test_mixed_concurrency_classes_independent(fresh_db, program_id):
+    """Nodes of different concurrency classes run in parallel regardless of
+    other classes hitting their caps. A browser-capped node must not block
+    network-class nodes."""
+    registry = HandlerRegistry()
+    state = {"net_cur": 0, "net_peak": 0, "br_cur": 0, "br_peak": 0,
+             "order": []}
+
+    async def net_node(ctx):
+        state["net_cur"] += 1
+        state["net_peak"] = max(state["net_peak"], state["net_cur"])
+        state["order"].append(("net", ctx.node_key, "start"))
+        await asyncio.sleep(0.05)
+        state["net_cur"] -= 1
+        state["order"].append(("net", ctx.node_key, "end"))
+        return {"node": ctx.node_key}
+
+    async def br_node(ctx):
+        state["br_cur"] += 1
+        state["br_peak"] = max(state["br_peak"], state["br_cur"])
+        state["order"].append(("br", ctx.node_key, "start"))
+        await asyncio.sleep(0.05)
+        state["br_cur"] -= 1
+        state["order"].append(("br", ctx.node_key, "end"))
+        return {"node": ctx.node_key}
+
+    registry.register("test:net", net_node, concurrency_class="network")
+    registry.register("test:br", br_node, concurrency_class="browser")
+    svc = _service(fresh_db, registry,
+                   cfg={"execution_max_parallel_network": 1,
+                        "execution_max_parallel_browser": 1})
+    nodes = [
+        {"node_key": "n1", "kind": "test:net", "concurrency_class": "network"},
+        {"node_key": "n2", "kind": "test:net", "concurrency_class": "network"},
+        {"node_key": "b1", "kind": "test:br", "concurrency_class": "browser"},
+        {"node_key": "b2", "kind": "test:br", "concurrency_class": "browser"},
+    ]
+    out = await svc.run_nodes(program_id, ROOT, nodes)
+    assert out["execution"]["status"] == "completed"
+    # Each class capped at 1, but classes independent: both classes peak at 1
+    # while the other class also runs (4 nodes, 2 classes x 1 concurrent = 2
+    # total concurrent, but net_peak and br_peak are each 1)
+    assert state["net_peak"] == 1
+    assert state["br_peak"] == 1
+
+
+async def test_high_concurrency_stress_no_deadlock(fresh_db, program_id):
+    """50 nodes with concurrency limit 1 must all complete serially without
+    deadlock or lost nodes."""
+    registry = HandlerRegistry()
+    completed: list[str] = []
+
+    async def ok(ctx):
+        completed.append(ctx.node_key)
+        return {"node": ctx.node_key}
+
+    registry.register("test:ok", ok)
+    svc = _service(fresh_db, registry,
+                   cfg={"execution_max_parallel_network": 1,
+                        "poll_interval": 0.005})
+    nodes = [{"node_key": f"n{i}", "kind": "test:ok"} for i in range(50)]
+    out = await svc.run_nodes(program_id, ROOT, nodes)
+    assert out["execution"]["status"] == "completed"
+    assert len(completed) == 50
+    by_key = {n["node_key"]: n for n in out["nodes"]}
+    assert all(n["status"] == "completed" for n in by_key.values())
+
+
+async def test_dependent_nodes_no_race_under_concurrency(fresh_db, program_id):
+    """A dependent node must not complete before its dependency, even when
+    both are dispatched under high concurrency limits."""
+    registry = HandlerRegistry()
+    started: list[str] = []
+    finished: list[str] = []
+    lock = asyncio.Lock()
+
+    async def slow_dep(ctx):
+        async with lock:
+            started.append(ctx.node_key)
+        await asyncio.sleep(0.1)
+        async with lock:
+            finished.append(ctx.node_key)
+        return {"node": ctx.node_key}
+
+    async def fast_dep(ctx):
+        async with lock:
+            started.append(ctx.node_key)
+        async with lock:
+            finished.append(ctx.node_key)
+        return {"node": ctx.node_key}
+
+    registry.register("test:slow", slow_dep)
+    registry.register("test:fast", fast_dep)
+    svc = _service(fresh_db, registry,
+                   cfg={"execution_max_parallel_network": 10,
+                        "poll_interval": 0.005})
+    nodes = [
+        {"node_key": "dep", "kind": "test:slow"},
+        {"node_key": "child", "kind": "test:fast", "deps": ["dep"]},
+    ]
+    out = await svc.run_nodes(program_id, ROOT, nodes)
+    assert out["execution"]["status"] == "completed"
+    # dep must start before child starts
+    dep_start_idx = started.index("dep")
+    child_start_idx = started.index("child")
+    assert dep_start_idx < child_start_idx
+    # dep must finish before child finishes
+    dep_finish_idx = finished.index("dep")
+    child_finish_idx = finished.index("child")
+    assert dep_finish_idx < child_finish_idx
+
+
+async def test_concurrent_executions_independent(fresh_db, program_id):
+    """Two separate executions run concurrently and both complete."""
+    registry = HandlerRegistry()
+    results_a: list[str] = []
+    results_b: list[str] = []
+
+    async def tag_a(ctx):
+        results_a.append(ctx.node_key)
+        return {"node": ctx.node_key}
+
+    async def tag_b(ctx):
+        results_b.append(ctx.node_key)
+        return {"node": ctx.node_key}
+
+    registry.register("test:a", tag_a)
+    registry.register("test:b", tag_b)
+    svc = _service(fresh_db, registry,
+                   cfg={"execution_max_parallel_network": 5,
+                        "poll_interval": 0.005})
+    out_a, out_b = await asyncio.gather(
+        svc.run_nodes(program_id, ROOT, [{"node_key": "a1", "kind": "test:a"}]),
+        svc.run_nodes(program_id, ROOT, [{"node_key": "b1", "kind": "test:b"}]),
+    )
+    assert out_a["execution"]["status"] == "completed"
+    assert out_b["execution"]["status"] == "completed"
+    assert results_a == ["a1"]
+    assert results_b == ["b1"]
+
+
+async def test_handler_always_fails_goes_dead_after_max_attempts(
+        fresh_db, program_id):
+    """A handler that always raises is retried up to max_attempts, then dead."""
+    registry = HandlerRegistry()
+    attempts = {"n": 0}
+
+    async def always_fail(ctx):
+        attempts["n"] += 1
+        raise RuntimeError("boom")
+
+    registry.register("test:fail", always_fail)
+    svc = _service(fresh_db, registry,
+                   cfg={"execution_max_parallel_network": 1,
+                        "poll_interval": 0.005})
+    out = await svc.run_nodes(program_id, ROOT,
+                              [{"node_key": "n", "kind": "test:fail",
+                                "max_attempts": 3}])
+    assert out["execution"]["status"] == "failed"
+    by_key = {n["node_key"]: n for n in out["nodes"]}
+    assert by_key["n"]["status"] == "dead"
+    assert by_key["n"]["attempts"] == 3

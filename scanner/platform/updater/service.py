@@ -51,7 +51,7 @@ def _config_from(cfg) -> UpdateConfig:
     if isinstance(cfg, dict):
         data = cfg.get("update") if isinstance(cfg.get("update"), dict) else cfg
         return UpdateConfig.model_validate(data or {})
-    return UpdateConfig()
+    return UpdateConfig(timeout_seconds=30.0, retries=2)
 
 
 class UpdateService:
@@ -192,7 +192,7 @@ class UpdateService:
         # must be the file whose digest the manifest promised.
         verify_checksum(installer_path, info.artifact.sha256, info.artifact.size)
         backup = self.prepare_backup()
-        state = {
+        state: dict[str, str] = {
             "status": "pending",
             "product": "Enumerator",
             "from_version": self.current_version,
@@ -218,7 +218,7 @@ class UpdateService:
             args.append("--relaunch")
         proc = installer_mod.launch_helper(args, log_file=update_dir() / "updates.log")
         self._log(f"updater helper launched pid={proc.pid} for version {info.latest_version}")
-        state["helper_pid"] = proc.pid
+        state["helper_pid"] = str(proc.pid)
         return state
 
     def rollback(self, *, pid: int | None = None, relaunch: bool = True) -> dict:

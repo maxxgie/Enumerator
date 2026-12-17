@@ -96,7 +96,7 @@ class RunStore:
                 break
         return out
 
-    def pending(self, run_id: str) -> list[str]:
+    def pending(self, run_id: str) -> list[str]:  # type: ignore[valid-type]
         """Modules from a run that have not completed (for resume)."""
         record = self.get(run_id)
         if not record:

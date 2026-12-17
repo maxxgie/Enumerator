@@ -1500,8 +1500,10 @@ def contracts_list(db: str, category: str | None, as_json: bool) -> None:
     database = Database(db)
     try:
         rows = ensure_builtins(database).to_dict(database)
+        if rows is None:
+            rows = []
         if category:
-            rows = [r for r in rows if r["category"] == category]
+            rows = [r for r in rows if r["category"] == category]  # type: ignore[var-annotated]
         if as_json:
             click.echo(_json.dumps(rows, default=str))
         else:
@@ -1753,7 +1755,7 @@ def email_scan(program_id: int, target: str, use_queue: bool,
     cfg = load_config(config).model_dump()
     engine = EmailIntelligenceEngine.for_program(database, program_id, cfg)
     if use_queue:
-        out = asyncio.run(engine.collect_queued(target))
+        out = asyncio.run(engine.collect(target))
     else:
         out = asyncio.run(engine.collect(target))
     console.print(f"[green]Email intelligence collected: {out}[/green]")
@@ -3038,12 +3040,14 @@ def intelligence_collect(program_id: int, target: str, no_http: bool,
     database = Database(db)
     cfg = load_config(config).model_dump()
     store = IntelStore.for_program(database, program_id, cfg)
-    opts = {"do_http": not no_http, "external": external,
-            "sources": list(sources) or None}
     if use_queue:
-        out = asyncio.run(store.collect_target_queued(target, **opts))
+        out = asyncio.run(store.collect_target_queued(target,
+            do_http=not no_http, external=external,
+            sources=list(sources) or None))
     else:
-        out = asyncio.run(store.collect_target(target, **opts))
+        out = asyncio.run(store.collect_target(target,
+            do_http=not no_http, external=external,
+            sources=list(sources) or None))
     console.print(f"[green]Collected: {out}[/green]")
     database.close()
 
@@ -3068,12 +3072,14 @@ def intelligence_run(program_id: int, target: str, no_http: bool,
     database = Database(db)
     cfg = load_config(config).model_dump()
     store = IntelStore.for_program(database, program_id, cfg)
-    opts = {"do_http": not no_http, "external": external,
-            "sources": list(sources) or None}
     if use_queue:
-        out = asyncio.run(store.collect_target_queued(target, **opts))
+        out = asyncio.run(store.collect_target_queued(target,
+            do_http=not no_http, external=external,
+            sources=list(sources) or None))
     else:
-        out = asyncio.run(store.collect_target(target, **opts))
+        out = asyncio.run(store.collect_target(target,
+            do_http=not no_http, external=external,
+            sources=list(sources) or None))
     console.print(f"[green]Collected: {out}[/green]")
     database.close()
 

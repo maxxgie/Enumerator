@@ -167,7 +167,7 @@ def extract_fetch_calls(body: str, js_url: str = "") -> list[dict]:
         verb = match.group(1).upper()
         window_end = match.end() + 600
         method = verb
-        extra: list[str] = []
+        extra = []
         if verb == "REQUEST":
             method_match = _METHOD_RE.search(text[match.end():window_end])
             method = method_match.group(1).upper() if method_match else "GET"

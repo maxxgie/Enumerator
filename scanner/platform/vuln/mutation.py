@@ -19,6 +19,8 @@ Safety model (consistent with the rest of the platform):
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import copy
 import json
 import re
@@ -446,15 +448,15 @@ class MutationEngine:
                     "summary": "baseline skipped: state-changing and "
                                "not authorized"}
         else:
-            diff = diff_responses(base_out["analysis"], mut_out["analysis"])
+            diff = diff_responses(cast(dict[Any, Any], base_out["analysis"]), cast(dict[Any, Any], mut_out["analysis"]))
         result = {
             "executed": True, "blocked": False, "kind": kind,
             "description": description or kind,
             "url": spec.effective_url(), "method": method,
             "baseline": base_out["analysis"],
             "mutated": mut_out["analysis"],
-            "baseline_summary": summarize_response(base_out["analysis"]),
-            "mutated_summary": summarize_response(mut_out["analysis"]),
+            "baseline_summary": summarize_response(cast(dict[Any, Any], base_out["analysis"])),
+            "mutated_summary": summarize_response(cast(dict[Any, Any], mut_out["analysis"])),
             "diff": diff, "behavior_changed": diff["behavior_changed"],
             "meaningfulness": diff["meaningfulness"],
             "error": mut_out.get("error") or base_out.get("error") or "",

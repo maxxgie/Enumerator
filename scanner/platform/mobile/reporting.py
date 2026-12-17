@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from .models import MobileApp
 
 _SEVERITY_LEVEL = {
@@ -20,7 +22,7 @@ def _purl(app: MobileApp, name: str, version: str) -> str:
 
 
 def to_cyclonedx(app: MobileApp) -> dict:
-    components = []
+    components: list[dict[str, Any]] = []
     for sdk in app.sdks:
         components.append(
             {

@@ -8,6 +8,8 @@ the default fetcher uses urllib with a short timeout and size cap.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import urllib.request
 from collections.abc import Callable
@@ -32,7 +34,7 @@ def check_assetlinks(
     fetch = fetch or _default_fetch
     url = f"https://{host}/.well-known/assetlinks.json"
     raw = fetch(url)
-    result = {
+    result: dict[str, Any] = {
         "host": host,
         "url": url,
         "fetched": raw is not None,

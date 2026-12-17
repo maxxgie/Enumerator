@@ -10,6 +10,7 @@ import socket
 import ssl
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 BLOCKED_V4 = [
     ipaddress.ip_network("10.0.0.0/8"),
@@ -55,7 +56,7 @@ class EgressGuard:
         ips = sorted({i[4][0] for i in infos})
         if self.allow_private:
             return {"ok": True, "host": host, "ips": ips, "blocked": False}
-        blocked = [ip for ip in ips if self._is_blocked(ip)]
+        blocked = [ip for ip in ips if self._is_blocked(cast(str, ip))]
         return {"ok": not blocked, "host": host, "ips": ips,
                 "blocked": bool(blocked), "blocked_ips": blocked}
 

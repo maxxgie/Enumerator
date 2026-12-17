@@ -441,24 +441,24 @@ class ConsoleSession:
             return
         try:
             if self.history_file and self.history_file.is_file():
-                readline.read_history_file(str(self.history_file))
+                readline.read_history_file(str(self.history_file))  # type: ignore[attr-defined]
         except Exception:
             pass
 
         def _complete(text: str, state: int):
             try:
-                buffer = readline.get_line_buffer()
-                begidx = readline.get_begidx()
+                buffer = readline.get_line_buffer()  # type: ignore[attr-defined]
+                begidx = readline.get_begidx()  # type: ignore[attr-defined]
             except Exception:
                 buffer, begidx = text, 0
             preceding = shlex.split(buffer[:begidx]) if buffer else []
             options = completions(text, preceding)
             return options[state] if state < len(options) else None
 
-        readline.set_completer(_complete)
-        readline.parse_and_bind("tab: complete")
+        readline.set_completer(_complete)  # type: ignore[attr-defined]
+        readline.parse_and_bind("tab: complete")  # type: ignore[attr-defined]
         try:
-            readline.set_history_length(1000)
+            readline.set_history_length(1000)  # type: ignore[attr-defined]
         except Exception:
             pass
 

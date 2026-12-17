@@ -285,7 +285,7 @@ def detect_email_provider(dns_records: list[dict[str, Any]]) -> list[dict[str, A
     txt_records = [r for r in dns_records if r.get("type") == "TXT"]
 
     for provider_id, fp in EMAIL_PROVIDERS.items():
-        matches = {"cname": [], "mx": [], "txt": []}
+        matches: dict[str, list[dict[str, Any]]] = {"cname": [], "mx": [], "txt": []}
         confidence = 0
 
         # Check CNAME

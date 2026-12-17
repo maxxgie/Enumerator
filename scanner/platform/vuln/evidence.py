@@ -63,8 +63,8 @@ class EvidenceStore:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("evidence") if isinstance(
-            data.get("evidence"), dict) else {}
+        ev = data.get("evidence")
+        nested = ev if isinstance(ev, dict) else {}
         if name in nested:
             return nested[name]
         return default
@@ -129,7 +129,7 @@ class EvidenceStore:
         self._audit().write("evidence_added", program_id=self.program_id,
                             evidence_id=evidence_id, kind=kind,
                             sha256=digest, encrypted=encrypted)
-        return self.db.get_evidence(evidence_id)
+        return self.db.get_evidence(evidence_id) or {}
 
     def add_screenshot_png(self, data: bytes, *, url: str | None = None,
                            finding_id: int | None = None,

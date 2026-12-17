@@ -7,7 +7,7 @@ import statistics
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 
 class RiskLevel(StrEnum):
@@ -152,7 +152,7 @@ def calculate_risk_score(findings: list[dict], asset_criticality: float = 1.0) -
     }
 
     total_weighted = 0
-    cia_totals = {"confidentiality": 0, "integrity": 0, "availability": 0}
+    cia_totals: dict[str, float] = {"confidentiality": 0.0, "integrity": 0.0, "availability": 0.0}
     exploitability_scores = []
     remediation_scores = []
     business_impact_scores = []
@@ -341,7 +341,7 @@ def generate_technical_report(posture: ProgramRiskPosture, findings: list[dict])
 """
 
     report += "\n## Asset Risk Profiles\n"
-    for asset in posture.asset_risk_profiles[:20]:
+    for asset in cast(Any, posture).asset_risk_profiles[:20]:
         report += f"""
 ### {asset.asset} ({asset.asset_type})
 - **Risk Score:** {asset.risk_score.overall}/100

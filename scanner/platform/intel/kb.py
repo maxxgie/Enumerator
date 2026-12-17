@@ -14,6 +14,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any, List
 from pathlib import Path
 
 from ...core.crypto_store import load_key
@@ -43,7 +44,8 @@ class KBStore:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("kb") if isinstance(data.get("kb"), dict) else {}
+        kb = data.get("kb")
+        nested = kb if isinstance(kb, dict) else {}
         return nested.get(name, default)
 
     def _key(self):
@@ -69,7 +71,7 @@ class KBStore:
         return Fernet(key).decrypt((row.get("body") or "").encode()).decode()
 
     def add(self, kind: str, title: str, body: str, *,
-            tags: list | None = None, program_id: int | None = None,
+            tags: list[Any] | None = None, program_id: int | None = None,
             finding_id: int | None = None, asset_id: int | None = None,
             evidence_id: int | None = None) -> dict:
         kind = (kind or "note").lower()
@@ -83,7 +85,7 @@ class KBStore:
             self.db.attach_kb_evidence(entry_id, int(evidence_id))
         self.db.add_history(pid, "kb_entry_added", "cli",
                             {"entry_id": entry_id, "kind": kind})
-        return self.get(entry_id)
+        return self.get(entry_id) or {}
 
     def get(self, entry_id: int) -> dict | None:
         row = self.db.get_kb_entry(int(entry_id))
@@ -95,7 +97,7 @@ class KBStore:
         return row
 
     def list(self, kind: str | None = None, tag: str | None = None,
-             program_id: int | None = None) -> list[dict]:
+             program_id: int | None = None) -> List[dict]:
         rows = self.db.list_kb_entries(kind=kind, program_id=program_id,
                                        tag=tag)
         for r in rows:
@@ -132,7 +134,7 @@ class KBStore:
                 "finding_id": finding_id, "asset_id": asset_id}
 
     def search(self, query: str, kind: str | None = None,
-               tag: str | None = None, program_id: int | None = None) -> list[dict]:
+               tag: str | None = None,              program_id: int | None = None) -> List[dict]:
         terms = _tokenize(query)
         if not terms:
             return self.list(kind=kind, tag=tag, program_id=program_id)

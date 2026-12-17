@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import httpx
 
@@ -194,7 +195,8 @@ class ReconEngine:
         results = await asyncio.gather(
             *(plugins[k](client, root) for k in kinds),
             return_exceptions=True)
-        return {kind: (set() if isinstance(res, Exception) else res)
+        return {kind: (set() if isinstance(res, Exception)
+                       else cast(set[str], res))
                 for kind, res in zip(kinds, results, strict=False)}
 
     async def _active(self, client: httpx.AsyncClient,
@@ -553,7 +555,7 @@ class ReconEngine:
                            indent=2, default=str), encoding="utf-8")
         previous = (rows[1]["data"].get("merged", {})
                     if len(rows) > 1 else {})
-        diff = self._diff(previous, manifest.get("merged", {}))
+        diff = self._diff(previous, cast(dict, manifest.get("merged", {})))
         diff_path = out / "diff.json"
         diff_path.write_text(json.dumps(diff, indent=2), encoding="utf-8")
         return {"root": root, "manifest": str(manifest_path),
@@ -598,7 +600,7 @@ class ReconEngine:
                     if state is None or state.get("state") != "open":
                         continue
                     if port.get("portid", "").isdigit():
-                        ports.append(int(port.get("portid")))
+                        ports.append(int(cast(str, port.get("portid"))))
                     service = port.find("service")
                     if service is not None:
                         services.append(service.get("name", ""))
@@ -625,14 +627,14 @@ class ReconEngine:
                 match = re.search(r"\(([^)]+)\)", left)
                 ip_match = re.search(r"Host:\s*([0-9a-fA-F:.]+)", left)
                 ip = ip_match.group(1) if ip_match else ""
-                host = (match.group(1) if match else
-                        left.split("Host:")[1].strip()).lower()
-                if not host or not self._in_scope(host):
+                host_str = cast(str, (match.group(1) if match else
+                        left.split("Host:")[1].strip())).lower()
+                if not host_str or not self._in_scope(host_str):
                     continue
-                if not valid_hostname(host) and not _is_ip(host):
+                if not valid_hostname(host_str) and not _is_ip(host_str):
                     continue
-                ports: list[int] = []
-                services: list[str] = []
+                ports = []
+                services = []
                 for item in right.split(","):
                     fields = item.strip().split("/")
                     if len(fields) >= 2 and fields[0].isdigit():
@@ -640,9 +642,9 @@ class ReconEngine:
                         if len(fields) >= 4:
                             services.append(fields[3])
                 asset_id = self.db.upsert_target(
-                    self.program_id, host, "subdomain")
+                    self.program_id, host_str, "subdomain")
                 self.db.record_recon_result(
-                    source_id, host, 0.9,
+                    source_id, host_str, 0.9,
                     {"kind": "nmap", "ports": ports, "services": services},
                     asset_id)
                 if ip:

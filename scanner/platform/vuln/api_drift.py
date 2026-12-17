@@ -23,6 +23,8 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from ...core.db import Database
+
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
                       r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _HEX_RE = re.compile(r"^[0-9a-fA-F]{16,}$")
@@ -152,7 +154,7 @@ def compare(declared: list[dict], observed: list[dict]) -> dict:
 
 @dataclass
 class ApiDriftEngine:
-    db: object
+    db: Database
     program_id: int
     cfg: dict = field(default_factory=dict)
 

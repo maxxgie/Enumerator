@@ -6,6 +6,8 @@ reusable evidence, findings, and recommendations.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import asyncio
 import json
 import os
@@ -1269,6 +1271,8 @@ class UploadXssChecks(_Base):
     _FILE_NAME_TOKENS = ("file", "upload", "avatar", "image", "photo",
                          "picture", "document", "attachment", "media",
                          "import")
+    _UPLOAD_PAGE_TOKENS = ("upload", "avatar", "profile", "import", "media",
+                           "file", "attachment", "account", "edit", "new")
 
     async def run(self, ctx, client):
         explicit = list(getattr(ctx, "explicit_checks", []) or [])
@@ -1571,7 +1575,7 @@ class UploadXssChecks(_Base):
                     f"{fetch['url']} with active content type "
                     f"{fetch['content_type']!r} and the probe marker "
                     f"intact (upload-xss probe {probe['id']}).",
-                    "high", 80, fetch["url"], "434",
+                    "high", 80, cast(str, fetch["url"]), "434",
                     "Force a safe Content-Type (and Content-Disposition) "
                     "for uploads and serve them from a separate origin.",
                     ["https://cwe.mitre.org/data/definitions/434.html"],

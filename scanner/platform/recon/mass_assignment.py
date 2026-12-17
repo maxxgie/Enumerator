@@ -129,7 +129,7 @@ def generate_mass_assignment_payloads() -> list[MassAssignmentPayload]:
         ))
 
     # Nested object injection
-    nested_payloads = [
+    nested_payloads: list[dict[str, Any]] = [
         {"user": {"isAdmin": True}},
         {"profile": {"role": "admin"}},
         {"account": {"type": "premium"}},

@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 
 class PrototypePollutionVector(StrEnum):
@@ -187,7 +187,7 @@ PROTOTYPE_POLLUTION_PAYLOADS: list[PrototypePollutionPayload] = [
     PrototypePollutionPayload(
         name="array_proto_pollution",
         vector=PrototypePollutionVector.PROTO_POLLUTION,
-        payload=[{"__proto__": {"arrayPolluted": True}}],
+        payload=cast(dict[str, Any], [{"__proto__": {"arrayPolluted": True}}]),
         description="Array-based prototype pollution",
     ),
 
@@ -255,7 +255,7 @@ def detect_pollution_in_response(response_text: str, payload: dict) -> bool:
 
 def flatten_dict(d: dict, parent_key: str = "", sep: str = ".") -> dict:
     """Flatten nested dictionary."""
-    items = []
+    items: list[tuple[str, Any]] = []
     for k, v in d.items():
         new_key = f"{parent_key}{sep}{k}" if parent_key else k
         if isinstance(v, dict):
@@ -265,9 +265,9 @@ def flatten_dict(d: dict, parent_key: str = "", sep: str = ".") -> dict:
     return dict(items)
 
 
-def generate_pollution_test_payloads() -> list[dict]:
+def generate_pollution_test_payloads() -> list[dict[str, Any] | str]:
     """Generate test payloads for prototype pollution testing."""
-    payloads = []
+    payloads: list[dict[str, Any] | str] = []
 
     # Basic pollution tests
     for pp in PROTOTYPE_POLLUTION_PAYLOADS:
@@ -288,7 +288,7 @@ def check_library_version(library: str, version: str) -> dict[str, Any]:
         return {"vulnerable": False, "library": library, "version": version}
 
     vuln_info = VULNERABLE_LIBRARIES[library]
-    results = {"vulnerable": False, "library": library, "version": version, "details": []}
+    results: dict[str, Any] = {"vulnerable": False, "library": library, "version": version, "details": []}
 
     for func, vuln_version in vuln_info.items():
         # Simple version comparison (would use packaging.version in production)

@@ -11,7 +11,7 @@ import hashlib
 import json
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -23,7 +23,7 @@ def load_fingerprint_plugins(group: str = "subdomain_takeover_plugins") -> list[
     fps: list[Fingerprint] = []
     try:
         eps = entry_points()
-        selected = eps.select(group=group) if hasattr(eps, "select") else eps.get(group, [])
+        selected = eps.select(group=group) if hasattr(eps, "select") else cast(Any, eps).get(group, [])
     except Exception:
         return fps
     for ep in selected:

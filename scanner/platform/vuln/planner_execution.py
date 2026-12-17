@@ -23,6 +23,8 @@ testable offline. Candidate outcomes are recorded as learning history.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -190,7 +192,7 @@ class PlannerExecutor:
                     "reason": f"no programmatic mutator for '{kind}' "
                               "(session-lifecycle review)"}
         engine = MutationEngine.for_program(self.db, self.program_id,
-                                            self.cfg, transport=self.transport)
+                                            self.cfg, transport=cast(Any, self.transport))
         url = plan.get("url") or ""
         method = plan.get("method") or "GET"
         base = RequestSpec(method=method, url=url)
@@ -375,8 +377,7 @@ class PlannerExecutor:
             if self.requester is not None:
                 kwargs["requester"] = self.requester
             cache["vuln"] = engine.audit_discovered(
-                classes=step.get("classes") or _default_classes(),
-                **kwargs)
+                classes=step.get("classes") or _default_classes(), **cast(dict[str, Any], kwargs))
         out = cache["vuln"]
         url = plan.get("url") or ""
         mine = [r for r in out.get("results") or []

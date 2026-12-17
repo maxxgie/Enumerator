@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from typing import cast
 
 import httpx
 
@@ -96,6 +97,7 @@ class Verifier:
         self.limiter.wait(host)
         for attempt in range(3):
             try:
+                assert self._client is not None
                 resp = await self._client.get(
                     url, headers={"User-Agent": self.ua.next()})
                 if resp.status_code in (429, 503) and attempt < 2:
@@ -147,7 +149,10 @@ class Verifier:
             await asyncio.sleep(self.per_request_delay)
         schemes = ["https"] + (["http"] if self.http_fallback else [])
         paths = list(getattr(fp, "verify_paths", None) or self.verify_paths)
-        status, body, headers, redirect = 0, "", {}, ""
+        status: int = 0
+        body: str = ""
+        headers: dict = {}
+        redirect: str = ""
         for scheme in schemes:
             for path in paths:
                 status, body, headers, redirect = await self._fetch(
@@ -312,7 +317,7 @@ class Verifier:
         async with httpx.AsyncClient(verify=self.verify_ssl, timeout=self.timeout,
                                      follow_redirects=True, proxy=self.proxy,
                                      limits=limits,
-                                     transport=self.transport) as client:
+                                     transport=cast(httpx.AsyncBaseTransport | None, self.transport)) as client:
             self._client = client
 
             async def guarded(rec: dict) -> dict:

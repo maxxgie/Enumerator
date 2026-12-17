@@ -6,7 +6,7 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Callable
 
 from ...core.db import (
     Database,
@@ -267,7 +267,7 @@ class KnowledgeGraph:
     def find_paths(self, src_asset_id: int, dst_asset_id: int, max_depth: int = 4) -> list[list[dict]]:
         """Find paths between two assets using BFS."""
         with self.db.session_factory() as session:
-            adj = {}
+            adj: dict[int, list[tuple[int, IntelRelationship]]] = {}
             rels = session.query(IntelRelationship).filter(
                 IntelRelationship.program_id == self.program_id
             ).all()
@@ -275,8 +275,8 @@ class KnowledgeGraph:
                 adj.setdefault(rel.src_asset_id, []).append((rel.dst_asset_id, rel))
                 adj.setdefault(rel.dst_asset_id, []).append((rel.src_asset_id, rel))
 
-            paths = []
-            queue = [(src_asset_id, [src_asset_id], [])]
+            paths: list[list[dict]] = []
+            queue: list[tuple[int, list[int], list[dict]]] = [(src_asset_id, [src_asset_id], [])]
 
             while queue and len(paths) < 10:
                 current, path, edges = queue.pop(0)
@@ -1002,7 +1002,7 @@ class SecurityKnowledgeBase:
     def search(self, query: str) -> dict:
         """Search knowledge base for relevant information."""
         query_lower = query.lower()
-        results = {
+        results: dict[str, list] = {
             "technologies": [],
             "concepts": [],
             "patterns": [],
@@ -1649,7 +1649,7 @@ class ConfidenceScorer:
         if not evidence_ids:
             return 0
         
-        total_score = 0
+        total_score: float = 0
         with self.db.session_factory() as session:
             for eid in evidence_ids:
                 evidence = session.query(EvidenceRecord).filter(EvidenceRecord.id == eid).first()
@@ -1684,7 +1684,7 @@ class ConfidenceScorer:
         if not source_modules:
             return 0
         
-        max_reliability = 0
+        max_reliability: float = 0
         for module in source_modules:
             reliability = self.SOURCE_RELIABILITY.get(module, 0.2)
             max_reliability = max(max_reliability, reliability)
@@ -1696,7 +1696,7 @@ class ConfidenceScorer:
         if not relationship_types:
             return 0
         
-        max_strength = 0
+        max_strength: float = 0
         for rel_type in relationship_types:
             strength = self.RELATIONSHIP_STRENGTH.get(rel_type, 0.3)
             max_strength = max(max_strength, strength)
@@ -1945,7 +1945,7 @@ class FindingCorrelator:
             groups = session.query(FindingCorrelation).filter(
                 FindingCorrelation.program_id == self.program_id
             ).all()
-            group_map = {}
+            group_map: dict[str, dict[str, Any]] = {}
             for g in groups:
                 if g.correlation_group not in group_map:
                     group_map[g.correlation_group] = {
@@ -2555,7 +2555,7 @@ class ReasoningEngine:
 
     def _build_asset_relationship_map(self) -> dict[int, list[dict]]:
         """Build a map of asset relationships."""
-        relationships = {}
+        relationships: dict[int, list[dict]] = {}
         with self.db.session_factory() as session:
             rels = session.query(IntelRelationship).filter(
                 IntelRelationship.program_id == self.program_id
@@ -2842,7 +2842,7 @@ class ReasoningEngine:
         relationships = self._build_asset_relationship_map()
         
         # Identify application areas
-        areas = {
+        areas: dict[str, list] = {
             "authentication": [],
             "account_management": [],
             "api_layer": [],
@@ -3323,7 +3323,7 @@ class EntityResolver:
             resolutions = query.all()
             
             # Group by normalized value
-            by_normalized = {}
+            by_normalized: dict[tuple[str, str], list] = {}
             for r in resolutions:
                 key = (r.entity_type, r.normalized_value)
                 if key not in by_normalized:
@@ -3770,7 +3770,7 @@ class EventSystem:
     program_id: int
     
     # Consumer registry: event_type -> list of consumer functions
-    _consumers: dict[str, list[callable]] = field(default_factory=dict, init=False)
+    _consumers: dict[str, list[Callable]] = field(default_factory=dict, init=False)
     _running: bool = field(default=False, init=False)
 
     # Standard event types
@@ -3790,13 +3790,13 @@ class EventSystem:
         "entity_resolved": "Entity resolved to canonical form",
     }
 
-    def register_consumer(self, event_type: str, consumer: callable):
+    def register_consumer(self, event_type: str, consumer: Callable):
         """Register a consumer function for an event type."""
         if event_type not in self._consumers:
             self._consumers[event_type] = []
         self._consumers[event_type].append(consumer)
 
-    def register_consumer_for_all(self, consumer: callable):
+    def register_consumer_for_all(self, consumer: Callable):
         """Register a consumer for all event types."""
         self.register_consumer("*", consumer)
 
@@ -4392,7 +4392,7 @@ class PipelineManager:
             
             return len(missing) == 0, missing
 
-    def execute_pipeline(self, pipeline_id: int, executor: callable) -> dict:
+    def execute_pipeline(self, pipeline_id: int, executor: Callable) -> dict:
         """Execute a pipeline with a custom executor function for each stage.
         
         Args:
@@ -4443,7 +4443,8 @@ class PipelineManager:
                         session.commit()
                 return {"error": str(e), "failed_stage": current_stage}
         
-        return self.get_pipeline(pipeline_id)
+        result = self.get_pipeline(pipeline_id)
+        return result if result is not None else {}
 
 
 @dataclass
@@ -4458,7 +4459,7 @@ class ContextualCorrelationEngine:
     
     def build_contextual_correlations(self) -> dict:
         """Build correlations across all module types."""
-        correlations = {
+        correlations: dict[str, list] = {
             "auth_user_management": [],
             "frontend_backend_api": [],
             "technology_risk_areas": [],
@@ -4701,7 +4702,7 @@ class IntelligenceMemory:
         changes = self._get_snapshot_changes(previous_snapshot_id, current_snapshot_id)
         
         # Categorize changes
-        categorized = {
+        categorized: dict[str, list] = {
             "new_assets": [],
             "removed_assets": [],
             "modified_assets": [],
@@ -4877,7 +4878,7 @@ class IntelligenceMemory:
             return [
                 {
                     "id": s.id,
-                    "label": s.label,
+                    "name": s.name,
                     "description": s.description,
                     "asset_count": s.asset_count,
                     "relationship_count": s.relationship_count,
@@ -4960,7 +4961,7 @@ class IntelligenceReportGenerator:
         """Generate summary of asset relationships."""
         relationships = self.reasoning._build_asset_relationship_map()
         total_rels = sum(len(v) for v in relationships.values())
-        rel_types = {}
+        rel_types: dict[str, int] = {}
         for rels in relationships.values():
             for r in rels:
                 rel_types[r["type"]] = rel_types.get(r["type"], 0) + 1
@@ -5010,7 +5011,7 @@ class IntelligenceReportGenerator:
                 EvidenceRecord.program_id == self.program_id
             ).all()
             
-            evidence_by_type = {}
+            evidence_by_type: dict[str, int] = {}
             for e in evidence:
                 evidence_by_type[e.evidence_type] = evidence_by_type.get(e.evidence_type, 0) + 1
             
@@ -5145,7 +5146,7 @@ class IntelligenceReportGenerator:
     
     def _group_by_category(self, technologies: list[dict]) -> dict:
         """Group technologies by category."""
-        by_cat = {}
+        by_cat: dict[str, list[dict]] = {}
         for t in technologies:
             cat = t.get("category", "unknown")
             if cat not in by_cat:
@@ -5160,9 +5161,9 @@ class IntelligenceReportGenerator:
                 IntelResearchNote.program_id == self.program_id
             ).all()
             
-            notes_by_type = {}
-            notes_by_status = {}
-            notes_by_priority = {}
+            notes_by_type: dict[str, int] = {}
+            notes_by_status: dict[str, int] = {}
+            notes_by_priority: dict[str, int] = {}
             
             for n in notes:
                 notes_by_type[n.note_type] = notes_by_type.get(n.note_type, 0) + 1
@@ -5560,7 +5561,7 @@ class IntelligenceEngine:
                     "id": n.id,
                     "type": n.note_type,
                     "title": n.title,
-                    "content": n.content,
+                    "body": n.body,
                     "status": n.status,
                     "priority": n.priority,
                     "evidence_ids": json.loads(n.evidence_ids) if n.evidence_ids else [],

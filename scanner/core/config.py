@@ -343,21 +343,21 @@ class UpdateConfig(BaseModel):
 
 
 class Config(BaseModel):
-    settings: Settings = Field(default_factory=Settings)
-    scope: ScopeConfig = Field(default_factory=ScopeConfig)
-    authorization: AuthorizationConfig = Field(default_factory=AuthorizationConfig)
-    api: ApiConfig = Field(default_factory=ApiConfig)
-    access: AccessConfig = Field(default_factory=AccessConfig)
-    auth_security: AuthSecurityConfig = Field(default_factory=AuthSecurityConfig)
-    vuln: VulnConfig = Field(default_factory=VulnConfig)
-    browser: BrowserConfig = Field(default_factory=BrowserConfig)
-    validation: ValidationConfig = Field(default_factory=ValidationConfig)
-    evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)
-    report: ReportConfig = Field(default_factory=ReportConfig)
-    tech: TechConfig = Field(default_factory=TechConfig)
-    kb: KBConfig = Field(default_factory=KBConfig)
-    dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
-    update: UpdateConfig = Field(default_factory=UpdateConfig)
+    settings: Settings = Field(default_factory=Settings)  # type: ignore[arg-type]
+    scope: ScopeConfig = Field(default_factory=ScopeConfig)  # type: ignore[arg-type]
+    authorization: AuthorizationConfig = Field(default_factory=AuthorizationConfig)  # type: ignore[arg-type]
+    api: ApiConfig = Field(default_factory=ApiConfig)  # type: ignore[arg-type]
+    access: AccessConfig = Field(default_factory=AccessConfig)  # type: ignore[arg-type]
+    auth_security: AuthSecurityConfig = Field(default_factory=AuthSecurityConfig)  # type: ignore[arg-type]
+    vuln: VulnConfig = Field(default_factory=VulnConfig)  # type: ignore[arg-type]
+    browser: BrowserConfig = Field(default_factory=BrowserConfig)  # type: ignore[arg-type]
+    validation: ValidationConfig = Field(default_factory=ValidationConfig)  # type: ignore[arg-type]
+    evidence: EvidenceConfig = Field(default_factory=EvidenceConfig)  # type: ignore[arg-type]
+    report: ReportConfig = Field(default_factory=ReportConfig)  # type: ignore[arg-type]
+    tech: TechConfig = Field(default_factory=TechConfig)  # type: ignore[arg-type]
+    kb: KBConfig = Field(default_factory=KBConfig)  # type: ignore[arg-type]
+    dashboard: DashboardConfig = Field(default_factory=DashboardConfig)  # type: ignore[arg-type]
+    update: UpdateConfig = Field(default_factory=UpdateConfig)  # type: ignore[arg-type]
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urljoin
 
 import requests
@@ -246,7 +246,7 @@ class SchemaParser:
                 operation_id=item.get("name"),
                 summary=item.get("name", ""),
                 request_body=self._parse_postman_body(body),
-                parameters=self._parse_postman_params(url) if isinstance(url, dict) else [],
+                parameters=cast(list[dict], self._parse_postman_params(url)) if isinstance(url, dict) else [],
             )
             self.endpoints.append(endpoint)
         elif "item" in item:
@@ -445,7 +445,7 @@ class TestCaseGenerator:
 
         # Parse all parameters
         all_params = {}
-        for param in endpoint.parameters:
+        for param in cast(list[SchemaParameter], endpoint.parameters):
             all_params[f"{param.location}:{param.name}"] = param
 
         # Generate test cases for each strategy
@@ -698,7 +698,7 @@ class APITestRunner:
                 data=data,
                 json=json_data,
                 headers=headers,
-                auth=self.auth,
+                auth=cast(Any, self.auth),
                 timeout=self.timeout,
             )
             elapsed = (time.time() - start) * 1000
@@ -766,7 +766,7 @@ class APITestRunner:
     def _run_assertions(self, test_case: TestCase, resp: requests.Response,
                         result: TestResult) -> dict:
         """Run custom assertions."""
-        assertions = {}
+        assertions: dict[str, dict[str, Any]] = {}
 
         # Status code assertion
         assertions["status_code"] = {

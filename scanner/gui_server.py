@@ -209,9 +209,11 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 await asyncio.to_thread(database.finish_job, job["id"], "done",
                                         summary)
                 continue
-            engine = ReconEngine.for_program(
+            if not isinstance(root, str):
+                continue
+            recon = ReconEngine.for_program(
                 database, default_program_id or 1)
-            result = await engine.run(root, mode="passive")
+            result = await recon.run(root, mode="passive")
             summary = {"total": len(result.get("subdomains", []) or []),
                        "result": result}
             await asyncio.to_thread(database.finish_job, job["id"], "done",
@@ -318,12 +320,7 @@ def create_gui_app(
                            ip=request.client.host if request.client else "")
         if not token:
             return {"status": "error", "error": "login failed after setup"}
-        resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token))})
-        resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
-                        path="/")
-        return resp
-
-    @api_app.post("/gui/login")
+        resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token) or {})})
     async def gui_login(request: Request):
         try:
             body = await request.json()
@@ -340,10 +337,9 @@ def create_gui_app(
                                 status_code=401)
         if audit:
             audit.write("gui_login", username=username)
-        resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token))})
+        resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token) or {})})
         resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
                         path="/")
-        return resp
 
     @api_app.post("/gui/logout")
     async def gui_logout(request: Request):
@@ -366,7 +362,7 @@ def create_gui_app(
     # The React "System -> Users" screen drives these. Passwords are never
     # returned; only role/status metadata crosses the wire.
     def _serialize_user(u: User) -> dict:
-        locked = bool(u.locked_until) and u.locked_until > _utcnow()
+        locked = u.locked_until is not None and u.locked_until > _utcnow()
         return {
             "id": u.id,
             "username": u.username,
@@ -410,6 +406,8 @@ def create_gui_app(
             audit.write("gui_user_create", actor=actor.get("username"), target=username)
         with database.session() as s:
             u = s.get(User, uid)
+            if not u:
+                return JSONResponse({"status": "error", "error": "user not found"}, status_code=404)
             return JSONResponse({"status": "ok", "user": _serialize_user(u)})
 
     @api_app.patch("/gui/users/{user_id}")
@@ -682,7 +680,7 @@ def create_gui_app(
             raw = {}
         raw_settings = raw.get("settings") \
             if isinstance(raw.get("settings"), dict) else {}
-        body = _preserve_config_secrets(body, raw_settings)
+        body = _preserve_config_secrets(body, raw_settings or {})
         merged = _deep_merge(raw, {"settings": body})
         try:
             cfg = validate_config(merged)
@@ -812,7 +810,7 @@ def create_gui_app(
         authorized = bool(body.get("authorized"))
         try:
             if engine_name == "vuln":
-                engine = VulnResearchEngine.for_program(database, int(pid), cfg.model_dump())
+                engine: Any = VulnResearchEngine.for_program(database, int(pid), cfg.model_dump())
                 classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe", "xss", "traversal"))
                 if body.get("location"):
                     result = await _call(engine.audit, str(body["location"]), param=body.get("param"), classes=classes)
@@ -1404,6 +1402,8 @@ def create_gui_app(
         import asyncio as _a
         pid = payload.get("program_id") or default_program_id or 1
         root = payload.get("root") or _default_root(database, pid)
+        if not isinstance(root, str):
+            return {"status": "error", "error": "invalid root"}
         engine = ReconEngine.for_program(database, pid)
         return _a.run(engine.run(root, mode=payload.get("mode", "passive")))
 
@@ -2043,6 +2043,8 @@ def create_gui_app(
             return _ops_error("; ".join(problems))
         with database.session() as s:
             db_user = s.get(User, row.id)
+            if not db_user:
+                return _ops_error("user not found", 404)
             db_user.password_hash = hash_password(new_password)
             db_user.password_changed_at = _utcnow()
             db_user.failed_attempts = 0
@@ -2146,7 +2148,7 @@ def create_gui_app(
                 client = httpx.AsyncClient(proxy=proxy, timeout=15.0,
                                            follow_redirects=True)
             except TypeError:
-                client = httpx.AsyncClient(proxies=proxy, timeout=15.0,
+                client = httpx.AsyncClient(proxy=proxy, timeout=15.0,
                                            follow_redirects=True)
             async with client:
                 resp = await client.get(url)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any, cast
 
 from ...core.execution_store import ExecutionStore
 from .bootstrap import OPT_IN_SECURITY_MODULES, register_workflow_modules
@@ -83,7 +84,7 @@ class ExecutionService:
                       "lease_seconds": int(self.settings.get("execution_lease_seconds", 120) or 120)}
             kwargs.update(self._scheduler_kwargs)
             self._scheduler = ExecutionScheduler(
-                self.store, self.registry, self.make_context, **kwargs)
+                self.store, self.registry, self.make_context, **cast(Any, kwargs))
         return self._scheduler
 
     # -- creation / running ----------------------------------------------------

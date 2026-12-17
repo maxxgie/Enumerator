@@ -11,6 +11,8 @@ No arbitrary code execution — steps are fixed handlers over persisted data.
 
 from __future__ import annotations
 
+from typing import Any, Callable, cast
+
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -40,7 +42,8 @@ def validate_definition(definition: dict) -> tuple[list[str], list[str]]:
     order: list[str] = []
     for i, item in enumerate(raw):
         if isinstance(item, str):
-            name, deps = item, []
+            name: str = item
+            deps: list[Any] = []
         elif isinstance(item, dict):
             name = item.get("name") or item.get("step") or ""
             deps = item.get("depends_on") or []
@@ -109,8 +112,8 @@ class AutomationEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("workflow") if isinstance(
-            data.get("workflow"), dict) else {}
+        nested = cast(dict, data.get("workflow") if isinstance(
+            data.get("workflow"), dict) else {})
         return nested.get(name, default)
 
     def create_workflow(self, name: str, definition: dict) -> dict:
@@ -120,12 +123,12 @@ class AutomationEngine:
         wid = self.db.create_auto_workflow(self.program_id, name, definition)
         self.db.add_history(self.program_id, "workflow_created", "cli",
                             {"workflow_id": wid, "name": name})
-        return self.db.get_auto_workflow(wid)
+        return self.db.get_auto_workflow(wid) or {}
 
     def list_workflows(self) -> list[dict]:
         return self.db.list_auto_workflows(self.program_id)
 
-    def _step_handler(self, step: str) -> callable:
+    def _step_handler(self, step: str) -> Callable:
         handlers = {
             "recon": self._step_recon,
             "assets": self._step_assets,
@@ -190,7 +193,7 @@ class AutomationEngine:
             raise ValueError("; ".join(errors))
         run_id = self.db.create_auto_run(workflow_id, "running")
         max_retry = int(self._conf("retry", 2))
-        stats = {"steps": {}, "total_steps": len(order)}
+        stats: dict[str, Any] = {"steps": {}, "total_steps": len(order)}
         # resume: skip steps already succeeded in the latest prior run
         done: set[str] = set()
         if resume:
@@ -206,7 +209,7 @@ class AutomationEngine:
                 stats["steps"][step] = {"status": "skipped", "reason": "resumed"}
                 continue
             step_id = self.db.add_auto_step(run_id, step, "running", 0, {})
-            args = {}
+            args: dict[str, Any] = {}
             raw = wf["definition"].get("steps") if isinstance(
                 wf["definition"], dict) else wf["definition"]
             for item in raw or []:

@@ -11,6 +11,7 @@ with a deterministic alphabetical order inside the block.
 
 from __future__ import annotations
 
+from .model import ModuleContract
 from .registry import ModuleRegistry
 
 
@@ -61,15 +62,15 @@ def _sccs(names: list[str], edges: dict[str, set[str]]) -> list[list[str]]:
         if start in assigned:
             continue
         comp: list[str] = []
-        stack = [start]
+        comp_stack: list[str] = [start]
         assigned.add(start)
-        while stack:
-            node = stack.pop()
+        while comp_stack:
+            node = comp_stack.pop()
             comp.append(node)
             for dep in edges[node]:
                 if dep not in assigned:
                     assigned.add(dep)
-                    stack.append(dep)
+                    comp_stack.append(dep)
         comps.append(sorted(comp))
     return comps
 
@@ -113,7 +114,7 @@ def plan_modules(registry: ModuleRegistry,
     if only is not None:
         contracts = [c for c in contracts if c.name in only]
     elif capabilities or kinds:
-        selected: dict[str, object] = {}
+        selected: dict[str, ModuleContract] = {}
         for contract in contracts:
             if (capabilities and capabilities & set(contract.capabilities)) or (kinds and kinds & set(contract.output_kinds)):
                 selected[contract.name] = contract

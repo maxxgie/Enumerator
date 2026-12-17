@@ -7,6 +7,8 @@ never replays credentials or cracks secrets.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import hashlib
 import json
 import re
@@ -218,12 +220,12 @@ class AuthSecurityEngine:
     def _sanitize_step(step: dict) -> dict:
         if not isinstance(step, dict):
             return {}
-        request = step.get("request") if isinstance(step.get("request"), dict) else {}
-        response = step.get("response") if isinstance(step.get("response"), dict) else {}
+        request = cast(dict, step.get("request")) if isinstance(step.get("request"), dict) else {}
+        response = cast(dict, step.get("response")) if isinstance(step.get("response"), dict) else {}
         headers = {str(key): _redact_text(str(value))
-                   for key, value in (request.get("headers") or {}).items()}
+                   for key, value in (cast(dict, request.get("headers")) or {}).items()}
         response_headers = {str(key): _redact_text(str(value))
-                            for key, value in (response.get("headers") or {}).items()}
+                            for key, value in (cast(dict, response.get("headers")) or {}).items()}
         return {
             "name": str(step.get("name") or ""),
             "request": {
@@ -257,7 +259,7 @@ class AuthSecurityEngine:
                             {"flow_id": flow_id, "kind": kind, "url": safe_url})
         self._audit().write("auth_flow_captured", program_id=self.program_id,
                             flow_id=flow_id, kind=kind, url=safe_url)
-        return self.db.get_auth_flow(self.program_id, flow_id)
+        return self.db.get_auth_flow(self.program_id, flow_id) or {}
 
     def _record(self, flow_id: int, rule: str, severity: str,
                 evidence: dict) -> dict:

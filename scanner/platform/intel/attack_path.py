@@ -35,13 +35,13 @@ class AttackPathEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("attack_path") if isinstance(
-            data.get("attack_path"), dict) else {}
+        ap = data.get("attack_path")
+        nested = ap if isinstance(ap, dict) else {}
         if name in nested:
             return nested[name]
-        settings = data.get("settings") if isinstance(
-            data.get("settings"), dict) else {}
-        return settings.get(name, default)
+        settings = data.get("settings")
+        nested_settings = settings if isinstance(settings, dict) else {}
+        return nested_settings.get(name, default)
 
     def build(self, limit: int = 200) -> dict:
         findings = self.db.list_security_findings(self.program_id,
@@ -85,7 +85,7 @@ class AttackPathEngine:
         for c in candidates:
             cid = f"candidate:{c.get('id')}"
             for link in self.db.list_finding_links(
-                    self.program_id, candidate_id=int(c.get("id"))):
+                    self.program_id, candidate_id=int(c.get("id") or 0)):
                 fid = f"finding:{link.get('finding_id')}"
                 if fid in nodes:
                     edges.append({"from": cid, "to": fid,

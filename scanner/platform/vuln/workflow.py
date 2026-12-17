@@ -41,12 +41,12 @@ class WorkflowEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("workflow") if isinstance(
-            data.get("workflow"), dict) else {}
+        workflow_cfg = data.get("workflow")
+        nested = workflow_cfg if isinstance(workflow_cfg, dict) else {}
         if name in nested:
             return nested[name]
-        settings = data.get("settings") if isinstance(
-            data.get("settings"), dict) else {}
+        settings_cfg = data.get("settings")
+        settings = settings_cfg if isinstance(settings_cfg, dict) else {}
         return settings.get(name, default)
 
     def _audit(self) -> AuditLog:
@@ -76,19 +76,19 @@ class WorkflowEngine:
     async def _stage(self, stage: str, authorized: bool) -> dict:
         if stage == "recon":
             from ..recon import ReconEngine
-            engine = ReconEngine.for_program(self.db, self.program_id,
-                                             self.cfg)
+            recon_engine = ReconEngine.for_program(self.db, self.program_id,
+                                                   self.cfg)
             program = self.db.get_program(self.program_id) or {}
             root = str(program.get("name") or self.program_id)
-            out = await engine.run(root, mode="passive")
+            out = await recon_engine.run(root, mode="passive")
             assets = out.get("assets", 0)
             asset_count = assets if isinstance(assets, int) else len(assets or [])
             return {"status": "ok", "assets": asset_count}
         if stage == "detect":
             from ..vuln import VulnResearchEngine
-            engine = VulnResearchEngine.for_program(self.db, self.program_id,
-                                                    self.cfg, scope=self.scope)
-            out = engine.audit_discovered(limit=100)
+            vuln_engine = VulnResearchEngine.for_program(self.db, self.program_id,
+                                                         self.cfg, scope=self.scope)
+            out = vuln_engine.audit_discovered(limit=100)
             findings = sum(len(item.get("candidates") or [])
                            for item in out.get("results") or []
                            if isinstance(item, dict))
@@ -97,24 +97,24 @@ class WorkflowEngine:
                     "skipped": out.get("skipped", 0)}
         if stage == "validate":
             from ..vuln import ValidationEngine
-            engine = ValidationEngine.for_program(self.db, self.program_id,
-                                                  self.cfg, scope=self.scope)
-            out = engine.validate_run()
+            validation_engine = ValidationEngine.for_program(self.db, self.program_id,
+                                                             self.cfg, scope=self.scope)
+            out = validation_engine.validate_run()
             return {"status": "ok", "validations": out.get("count", 0)}
         if stage == "report":
             import json as _json
             from pathlib import Path as _Path
             report_dir = _Path(str(self._conf("report_dir", "reports")))
             report_dir.mkdir(parents=True, exist_ok=True)
-            findings = self.db.list_findings(200, 0, None, None, None,
-                                             self.program_id)
+            db_findings = self.db.list_findings(200, 0, None, None, None,
+                                                self.program_id)
             path = report_dir / f"workflow_{self.program_id}.json"
             path.write_text(_json.dumps(
-                {"program_id": self.program_id, "findings": findings,
-                 "count": len(findings), "generated_at": _now()},
+                {"program_id": self.program_id, "findings": db_findings,
+                 "count": len(db_findings), "generated_at": _now()},
                 indent=2, default=str), encoding="utf-8")
             return {"status": "ok", "report": str(path),
-                    "findings": len(findings)}
+                    "findings": len(db_findings)}
         return {"status": "skipped", "reason": "unknown stage"}
 
 

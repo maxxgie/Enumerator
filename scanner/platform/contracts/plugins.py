@@ -22,6 +22,7 @@ import importlib.util
 import sys
 import traceback
 from pathlib import Path
+from typing import Any
 
 from .model import ModuleContract
 from .registry import ModuleRegistry
@@ -30,7 +31,7 @@ from .registry import ModuleRegistry
 def load_plugin_file(registry: ModuleRegistry, path: str | Path) -> dict:
     """Load one plugin file into ``registry``; returns a report row."""
     path = Path(path)
-    row = {"file": str(path), "loaded": [], "error": ""}
+    row: dict[str, Any] = {"file": str(path), "loaded": [], "error": ""}
     try:
         module_name = f"enumerator_plugin_{path.stem}_{abs(hash(str(path))) % 10**8}"
         spec = importlib.util.spec_from_file_location(module_name, path)
@@ -59,7 +60,7 @@ def load_plugin_file(registry: ModuleRegistry, path: str | Path) -> dict:
 def load_plugins(registry: ModuleRegistry, directory: str | Path) -> dict:
     """Load every plugin in ``directory``; returns a load report."""
     directory = Path(directory)
-    report = {"directory": str(directory), "loaded": [], "errors": []}
+    report: dict[str, Any] = {"directory": str(directory), "loaded": [], "errors": []}
     if not directory.is_dir():
         report["errors"].append(
             {"file": str(directory), "error": "not a directory"})
@@ -77,7 +78,7 @@ def load_plugins(registry: ModuleRegistry, directory: str | Path) -> dict:
 
 def load_plugin_module(registry: ModuleRegistry, dotted_path: str) -> dict:
     """Load an importable plugin module by dotted path."""
-    row = {"module": dotted_path, "loaded": [], "error": ""}
+    row: dict[str, Any] = {"module": dotted_path, "loaded": [], "error": ""}
     try:
         module = importlib.import_module(dotted_path)
         contract = getattr(module, "CONTRACT", None)

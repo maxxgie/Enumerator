@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from typing import cast
 
 from ..core.db import Database
 from ..core.hostname import valid_hostname
+from ..core.scope import ProgramScope
 from ..platform.intel import IntelStore
 from ..platform.intel.intelligence_engine import IntelligenceEngine
+from ..verify.fingerprints import FingerprintDB
 from .engine import ModuleSpec, WorkflowContext
 
 
@@ -41,7 +44,7 @@ async def recon(ctx: WorkflowContext) -> dict:
     from ..platform.recon import ReconEngine
     if ctx.scope is None:
         raise ValueError("scope is required for reconnaissance")
-    engine = ReconEngine(db=db, program_id=pid, scope=ctx.scope,
+    engine = ReconEngine(db=db, program_id=pid, scope=cast(ProgramScope, ctx.scope),
                          cfg=ctx.cfg_dict)
     result = await engine.run(root, ctx.cfg_dict.get("recon_mode", "passive"))
     
@@ -69,7 +72,7 @@ async def crawl(ctx: WorkflowContext) -> dict:
     from ..platform.crawl.engine import derive_entry_candidates
     if ctx.scope is None:
         raise ValueError("scope is required for crawling")
-    engine = CrawlEngine(db=db, program_id=pid, scope=ctx.scope,
+    engine = CrawlEngine(db=db, program_id=pid, scope=cast(ProgramScope, ctx.scope),
                          cfg=ctx.cfg_dict)
     cfg = ctx.cfg_dict if isinstance(ctx.cfg_dict, dict) else {}
     targets = _targets_in_scope(db, pid, ctx.scope)
@@ -397,7 +400,7 @@ async def takeover(ctx: WorkflowContext) -> dict:
     domain_id = db.upsert_domain(root)
     scan_id = db.record_scan(domain_id, {"total": len(records)}, _now(),
                              program_id=pid)
-    verifier = Verifier(ctx.cfg_dict, ctx.fpdb, ctx.audit, ctx.metrics)
+    verifier = Verifier(ctx.cfg_dict, cast(FingerprintDB, ctx.fpdb), ctx.audit, ctx.metrics)
     results = await verifier.run(records)
     proof = ProofEngine()
     for r in results:

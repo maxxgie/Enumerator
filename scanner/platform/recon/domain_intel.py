@@ -8,6 +8,7 @@ history row for later diffing.
 from __future__ import annotations
 
 import asyncio
+from typing import Any, cast
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -87,7 +88,7 @@ class RDAPClient:
 
     def fetch(self, domain: str) -> tuple[int, dict | None]:
         with httpx.Client(base_url=self.base_url, timeout=self.timeout,
-                          transport=self.transport,
+                          transport=cast(httpx.BaseTransport | None, self.transport),
                           follow_redirects=True) as client:
             response = client.get(domain)
             if response.status_code == 404:

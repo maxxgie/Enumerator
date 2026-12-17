@@ -7,6 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -129,8 +130,12 @@ class CloudAssetEngine:
 
     def _load_wordlist(self) -> None:
         """Load custom wordlist for bucket enumeration."""
+        wordlist_path = self.cfg.wordlist_path
+        if wordlist_path is None:
+            self._wordlist = []
+            return
         try:
-            with open(self.cfg.wordlist_path, encoding="utf-8", errors="ignore") as f:
+            with open(wordlist_path, encoding="utf-8", errors="ignore") as f:
                 self._wordlist = [line.strip() for line in f if line.strip() and not line.startswith("#")]
         except Exception:
             self._wordlist = []
@@ -238,7 +243,7 @@ class CloudAssetEngine:
         if not self._enabled("aws"):
             return []
 
-        assets = []
+        assets: list[CloudAsset] = []
         candidates = self._generate_s3_names(root)
         sem = asyncio.Semaphore(max(1, int(self.cfg.rate_limit)))
 
@@ -308,7 +313,7 @@ class CloudAssetEngine:
         if not self._enabled("gcp"):
             return []
 
-        assets = []
+        assets: list[CloudAsset] = []
         candidates = self._generate_gcs_names(root)
         sem = asyncio.Semaphore(max(1, int(self.cfg.rate_limit)))
 
@@ -387,12 +392,13 @@ class CloudAssetEngine:
                 root = ET.fromstring(r.text)
                 for container in root.findall(".//Container"):
                     name_elem = container.find("Name")
-                    if name_elem is not None:
+                    if name_elem is not None and name_elem.text:
+                        container_name = name_elem.text
                         containers.append(CloudAsset(
                             provider="azure",
                             asset_type="azure_blob_container",
-                            name=name_elem.text,
-                            url=f"https://{account}.blob.core.windows.net/{name_elem.text}",
+                            name=container_name,
+                            url=f"https://{account}.blob.core.windows.net/{container_name}",
                             region="global",
                             public_access=True,
                             permissions={"listable": True, "readable": True},
@@ -472,7 +478,7 @@ class CloudAssetEngine:
         except Exception:
             pass  # Allow passive enumeration
 
-        manifest = {
+        manifest: dict[str, Any] = {
             "root": root,
             "started_at": datetime.now(UTC).isoformat(),
             "providers": {},
@@ -490,6 +496,7 @@ class CloudAssetEngine:
 
         for provider in selected:
             try:
+                assets: list[CloudAsset]
                 if provider == "aws":
                     assets = await self.enumerate_aws(root)
                 elif provider == "gcp":
@@ -499,7 +506,7 @@ class CloudAssetEngine:
                 else:
                     continue
 
-                provider_manifest = {
+                provider_manifest: dict[str, Any] = {
                     "provider": provider,
                     "assets_found": len(assets),
                     "public_assets": sum(1 for a in assets if a.public_access),

@@ -297,6 +297,10 @@ class AccessTestingEngine:
         self._audit().write("access_profile_added", program_id=self.program_id,
                             profile_id=profile_id, name=name, role=role)
         row = self.db.get_auth_profile(self.program_id, profile_id)
+        if row is None:
+            return {"id": "", "name": name, "role": role,
+                    "user_ref": "", "scopes": [],
+                    "has_cookies": False, "has_storage_state": False}
         return {"id": row["id"], "name": row["name"], "role": row["role"],
                 "user_ref": row["user_ref"], "scopes": row["scopes"],
                 "has_cookies": bool(row["cookies_encrypted"]),

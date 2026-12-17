@@ -13,6 +13,7 @@ import ipaddress
 import socket
 import threading
 from collections.abc import Callable
+from typing import cast
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -203,7 +204,7 @@ class NetworkScanner:
             infos = socket.getaddrinfo(asset, None)
         except OSError:
             return []
-        return sorted({i[4][0] for i in infos})
+        return sorted({cast(str, i[4][0]) for i in infos})
 
     async def collect(self, asset: str, *, profile: str | None = None,
                       ports: list[int] | None = None,

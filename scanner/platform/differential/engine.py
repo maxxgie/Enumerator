@@ -196,7 +196,7 @@ class DiffEngine:
     def compare(self, baseline: EndpointBaseline,
                 current: EndpointBaseline) -> DiffResult:
         """Compare two endpoint snapshots."""
-        changes = {}
+        changes: dict[str, Any] = {}
         severity = "none"
 
         # Status code change
@@ -324,7 +324,7 @@ class BehavioralDriftDetector:
         """Detect unusual status code patterns."""
         from collections import Counter
 
-        by_endpoint = Counter()
+        by_endpoint: Counter[tuple[str, str, int]] = Counter()
         for b in baselines:
             by_endpoint[(b.url, b.method, b.status_code)] += 1
 

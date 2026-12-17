@@ -231,7 +231,8 @@ class TechEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("tech") if isinstance(data.get("tech"), dict) else {}
+        tech = data.get("tech")
+        nested = tech if isinstance(tech, dict) else {}
         return nested.get(name, default)
 
     def _rules(self) -> list[dict]:

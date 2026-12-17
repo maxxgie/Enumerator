@@ -167,7 +167,8 @@ class Resolver:
         }
         for rtype in ("MX", "NS", "TXT", "SOA", "CAA", "PTR", "DNAME", "SRV"):
             record[f"{rtype.lower()}_records"] = await self._query(host, rtype)
-        record["spf_records"] = [t for t in record["txt_records"]
+        txt_records = record["txt_records"]
+        record["spf_records"] = [t for t in (txt_records if isinstance(txt_records, list) else [])
                                  if "v=spf1" in t.lower()]
         record["dmarc_records"] = await self._query(f"_dmarc.{host}", "TXT")
         record["dnssec"] = await self._dnssec(host)
@@ -183,7 +184,7 @@ class Resolver:
                     dns.zone.from_xfr,
                     dns.query.xfr(ns, root, timeout=self.timeout))
                 names.extend(n.to_text().rstrip(".") for n in z.nodes
-                             if n != "@" and n.endswith(root))
+                             if n != "@" and str(n).endswith(root))
             except Exception:
                 continue
         return sorted(set(names))

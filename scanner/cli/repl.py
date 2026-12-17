@@ -51,7 +51,7 @@ def _print_result(output_func: Callable[[str], None], name: str, result) -> None
 
 class Repl:
     def __init__(self, engagement: Engagement,
-                 input_func: Callable[[], str] = input,
+                 input_func: Callable[[str], str] = input,
                  output_func: Callable[[str], None] = print):
         self.eng = engagement
         self.input_func = input_func
@@ -182,7 +182,7 @@ def _engagement_for(config_path: str) -> Engagement:
                                  name=Path(config_path).stem)
 
 
-def run_repl(config_path: str, *, input_func: Callable[[], str] = input,
+def run_repl(config_path: str, *, input_func: Callable[[str], str] = input,
              output_func: Callable[[str], None] = print) -> None:
     engagement = _engagement_for(config_path)
     Repl(engagement, input_func=input_func, output_func=output_func).loop()

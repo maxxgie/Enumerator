@@ -16,6 +16,8 @@ key is configured) before use.
 
 from __future__ import annotations
 
+from typing import cast
+
 import json
 import sys
 from pathlib import Path
@@ -33,7 +35,7 @@ def _load_update_config(config_path: str | None) -> UpdateConfig:
     path = Path(config_path) if config_path else default_config_path()
     if path.is_file():
         return load_config(path).update
-    return UpdateConfig()
+    return UpdateConfig(timeout_seconds=30.0, retries=2)
 
 
 def _service(config_path: str | None, *, channel: str | None = None,
@@ -68,7 +70,7 @@ def version_cmd(as_json: bool) -> None:
     click.echo(f"{PRODUCT_NAME} {VERSION}")
     click.echo(f"Python: {payload['python']}")
     click.echo(f"Executable: {payload['executable']}")
-    for key, value in payload["paths"].items():
+    for key, value in cast(dict[str, str], payload["paths"]).items():
         click.echo(f"  {key}: {value}")
 
 

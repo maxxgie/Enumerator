@@ -19,6 +19,8 @@ with the adaptive reasoning engine. No new tables.
 
 from __future__ import annotations
 
+from typing import Any
+
 from .events import (
     API_DISCOVERED,
     ASSET_DISCOVERED,
@@ -136,7 +138,7 @@ class IntelligenceCorrelator:
                 rows = []
             if rows:
                 present[kind] = rows
-        summary = {"asset": asset, "kinds": sorted(present),
+        summary: dict[str, Any] = {"asset": asset, "kinds": sorted(present),
                    "relationships": 0, "hypotheses": 0}
         if not present:
             return summary

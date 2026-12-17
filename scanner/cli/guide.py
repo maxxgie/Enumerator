@@ -20,7 +20,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from collections.abc import Sequence
+
 import click
+
+from typing import cast
 
 from ..core.config import export_config, load_config, validate_config
 from ..core.db import Database
@@ -152,7 +156,7 @@ def _grouped(names: list[str]) -> list[tuple[str, list[str]]]:
 
 
 class Guide:
-    def __init__(self, input_func: Callable[[], str] = input,
+    def __init__(self, input_func: Callable[[str], str] = input,
                  output_func: Callable[[str], None] = print) -> None:
         self.input_func = input_func
         self.output_func = output_func
@@ -206,9 +210,10 @@ class Guide:
             return
         if sub in ("new", "use"):
             if not rest:
-                rest = self._prompt_target(sub)
-                if rest is None:
+                prompted = self._prompt_target(sub)
+                if prompted is None:
                     return
+                rest = prompted
             self._target_builtin(sub, rest)
             return
         if sub == "scope":
@@ -439,9 +444,9 @@ class Guide:
     # -- node helpers ---------------------------------------------------
     def _node(self) -> click.Command:
         from ..main import cli
-        node: click.Command = cli
+        node: click.Group = cast(click.Group, cli)
         for part in self.path:
-            node = node.commands[part]  # type: ignore[index]
+            node = cast(click.Group, node.commands[part])
         return node
 
     def _root(self) -> click.Group:
@@ -774,6 +779,6 @@ class Guide:
             thread.join(timeout=1)
 
 
-def run_guide(*, input_func: Callable[[], str] = input,
+def run_guide(*, input_func: Callable[[str], str] = input,
               output_func: Callable[[str], None] = print) -> None:
     Guide(input_func=input_func, output_func=output_func).loop()

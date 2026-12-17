@@ -456,16 +456,16 @@ class VulnResearchEngine:
         sources = [root,
                    root.get("vuln") if isinstance(root.get("vuln"), dict) else {},
                    root.get("settings") if isinstance(root.get("settings"), dict) else {}]
-        checker = next((s.get("oob_checker") for s in sources
-                        if callable(s.get("oob_checker"))), None)
+        checker = next((s.get("oob_checker") for s in sources if s
+                        and callable(s.get("oob_checker"))), None)
         if checker is not None:
             try:
                 return bool(checker(token))
             except Exception:
                 return False
-        interactions = next((s.get("oob_interactions") for s in sources
-                             if isinstance(s.get("oob_interactions"),
-                                           (list, tuple))), None)
+        interactions = next((s.get("oob_interactions") for s in sources if s
+                             and isinstance(s.get("oob_interactions"),
+                                            (list, tuple))), None)
         if interactions is not None:
             return any(token in str(item) for item in interactions)
         return False
@@ -933,7 +933,7 @@ class VulnResearchEngine:
                         pairs.append((param, value))
                     out_body = urlencode(pairs)
             return mat["url"], out_body, mat.get("headers", {})
-        headers: dict = {}
+        headers = {}
         if method == "GET" or not body:
             parts = urlsplit(base_url)
             query = parse_qsl(parts.query, keep_blank_values=True)
@@ -1049,11 +1049,11 @@ class VulnResearchEngine:
                 # Fires only when the expected result appears AND the source
                 # expression does not: a page merely containing "49" (prices,
                 # ids) or echoing the literal payload is not template eval.
-                oracle = SSTI_ORACLES.get(probe_id)
-                if oracle is None and probe_id not in SSTI_ORACLES:
-                    oracle = ("49", ("7*7", "7 * 7"))
-                if oracle is not None:
-                    expected, exprs = oracle
+                ssti_oracle = SSTI_ORACLES.get(probe_id)
+                if ssti_oracle is None and probe_id not in SSTI_ORACLES:
+                    ssti_oracle = ("49", ("7*7", "7 * 7"))
+                if ssti_oracle is not None and isinstance(ssti_oracle, tuple):
+                    expected, exprs = ssti_oracle
                     if (expected in body and expected not in _body(baseline)
                             and not any(e in body for e in exprs)):
                         triggered, reason = True, "template_eval_marker"
@@ -1285,6 +1285,7 @@ class VulnResearchEngine:
         # payload's syntax appears even though only the benign marker was
         # sent; benign marker reflection alone is expected when the parameter
         # echoes its value and must not downgrade a real syntax reflection.
+        neg_payload_value: list[str] | str
         if vuln_class in SYNTAX_CLASSES:
             neg_payload_value = [str(p["value"]) for p in payloads]
         else:

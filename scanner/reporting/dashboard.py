@@ -75,7 +75,7 @@ def _level(score: int) -> str:
 def risk_score(db, program_id: int,
                config: DashboardConfig | None = None) -> RiskScore:
     """Explainable program risk = f(asset criticality, severity, exposure)."""
-    cfg = config or DashboardConfig()
+    cfg = config or DashboardConfig()  # type: ignore[call-arg]
     sev_w = cfg.severity_weight
     findings = db.list_findings(limit=100000, program_id=program_id)
     targets = db.list_targets(program_id, limit=100000)
@@ -328,7 +328,7 @@ def page(db, program_id: int, name: str, role: str,
     if not ("*" in grants or perm in grants):
         raise PermissionError(f"role '{role}' lacks '{perm}' for page '{name}'")
 
-    cfg = config or DashboardConfig()
+    cfg = config or DashboardConfig()  # type: ignore[call-arg]
     lim = limit or cfg.page_size
     rows = _BUILDERS[name](db, program_id, cfg)
     rows = _filter(rows, search)

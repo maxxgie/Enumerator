@@ -46,13 +46,13 @@ class BannerGrabber:
                 cert = sock.getpeercert() or {}
                 cipher = sock.cipher()
                 sans = cert.get("subjectAltName") or ()
+                sans_list = [str(v) for _t, v in (sans if isinstance(sans, (list, tuple)) else [])]
                 result["tls"] = {
                     "subject": _flatten_name(cert.get("subject")),
                     "issuer": _flatten_name(cert.get("issuer")),
                     "version": sock.version() or "",
                     "cipher": cipher[0] if cipher else "",
-                    "subject_alt_name": ", ".join(
-                        str(v) for _t, v in sans),
+                    "subject_alt_name": ", ".join(sans_list),
                     "not_valid_after": str(cert.get("notValidAfter") or ""),
                 }
             if port in HTTP_PORTS:

@@ -809,7 +809,8 @@ class Database:
                 r.error = error[:4000]
             if status in ("completed", "failed"):
                 r.finished_at = _now()
-            r.updated_at = _now() if hasattr(r, "updated_at") else r.started_at
+            if hasattr(r, "updated_at"):
+                r.updated_at = _now()  # type: ignore[attr-defined]
             s.commit()
 
     def add_security_evidence(self, run_id: int, check_name: str, asset: str,
@@ -2626,11 +2627,14 @@ class Database:
                 IntelligenceScore.asset_value == asset_value
             )).scalar_one_or_none()
             if row:
-                row.update(exposure=exposure, tech_risk=tech_risk,
-                           importance=importance, auth_presence=auth_presence,
-                           sensitivity=sensitivity, total=total,
-                           reasons=json.dumps(reasons),
-                           computed_at=_now())
+                row.exposure = exposure
+                row.tech_risk = tech_risk
+                row.importance = importance
+                row.auth_presence = auth_presence
+                row.sensitivity = sensitivity
+                row.total = total
+                row.reasons = json.dumps(reasons)
+                row.computed_at = _now()
             else:
                 s.add(IntelligenceScore(
                     program_id=program_id, asset_value=asset_value,
@@ -3516,8 +3520,8 @@ class Database:
             params = s.execute(pr_stmt).scalars().all()
             for row in endpoints:
                 s.delete(row)
-            for row in params:
-                s.delete(row)
+            for param in params:
+                s.delete(param)
             removed["endpoints"] = len(endpoints) + len(params)
             s.commit()
         return removed
@@ -6958,7 +6962,8 @@ class Database:
             interval_seconds=None,
             target_url="", scan_config={},
             enabled=bool(row.is_active),
-            last_run=row.last_run, next_run=row.next_run,
+            last_run=float(row.last_run) if row.last_run is not None else None,
+            next_run=float(row.next_run) if row.next_run is not None else None,
             run_count=int(row.run_count or 0), metadata={})
 
     # ---- monitoring schedules ----
@@ -7526,7 +7531,7 @@ class Database:
                 "blast_radius": json.loads(row.blast_radius or "{}"),
                 "status": row.status, "validated_at": row.validated_at,
                 "evidence_ids": json.loads(row.evidence_ids or "[]"),
-                "metadata": json.loads(row.metadata or "{}"),
+                "metadata": json.loads(row.extra_data or "{}"),
                 "created_at": row.created_at, "updated_at": row.updated_at,
                 "steps": [{
                     "id": st.id, "finding_id": st.finding_id, "name": st.name,
@@ -7570,7 +7575,7 @@ class Database:
             if blast_radius is not None:
                 row.blast_radius = json.dumps(blast_radius)
             if metadata is not None:
-                row.metadata = json.dumps(metadata)
+                row.extra_data = json.dumps(metadata)
             row.updated_at = _now()
             if status == "validated":
                 row.validated_at = _now()

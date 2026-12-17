@@ -55,8 +55,8 @@ class ValidationEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("validation") if isinstance(
-            data.get("validation"), dict) else {}
+        val = data.get("validation")
+        nested = val if isinstance(val, dict) else {}
         root = data if isinstance(data, dict) else {}
         if name in nested:
             return nested[name]
@@ -213,7 +213,7 @@ class ValidationEngine:
         if vuln_class in SYNTAX_CLASSES:
             neg_payload_value = [str(p["value"]) for p in payloads]
         else:
-            neg_payload_value = str(negative["value"])
+            neg_payload_value = [str(negative["value"])]
         neg_result = v._evaluate(vuln_class, baseline, marker,
                                  "negative_control", neg_probe or {},
                                  payload_value=neg_payload_value)

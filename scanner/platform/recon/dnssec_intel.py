@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from typing import Any
 
@@ -53,17 +53,17 @@ class DnssecValidationResult:
     domain: str
     status: DnssecStatus
     trust_anchor: str | None = None
-    validated_records: list[DnssecRecord] = None
-    errors: list[str] = None
-    warnings: list[str] = None
-    chain_of_trust: list[dict] = None
+    validated_records: list[DnssecRecord] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    chain_of_trust: list[dict] = field(default_factory=list)
     algorithm_strength: str = "unknown"  # weak, deprecated, strong, unknown
     key_size: int | None = None
     nsec3_present: bool = False
     nsec3_iterations: int | None = None
     nsec3_salt: str | None = None
-    ds_records: list[dict] = None
-    dnskey_records: list[dict] = None
+    ds_records: list[dict] = field(default_factory=list)
+    dnskey_records: list[dict] = field(default_factory=list)
 
     def __post_init__(self):
         if self.validated_records is None:

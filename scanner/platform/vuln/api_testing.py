@@ -67,7 +67,9 @@ def _json(value: str, default):
         return default
 
 
-def _redact_text(value: str, limit: int = 1000) -> str:
+def _redact_text(value: str | bytes, limit: int = 1000) -> str:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", errors="replace")
     text = (value or "")[:limit]
     text = re.sub(r"AKIA[0-9A-Z]{16}", "<redacted>", text)
     text = re.sub(r"AIza[0-9A-Za-z\-_]{35}", "<redacted>", text)
@@ -690,7 +692,7 @@ class ApiTestingEngine:
         return match.group(0).strip("/") if match else ""
 
     async def _test_idor(self, client: httpx.AsyncClient, endpoint: dict,
-                         identities: dict, kind: str = "idor") -> dict:
+                         identities: list[str], kind: str = "idor") -> dict:
         object_param = self._object_param(endpoint)
         if not object_param:
             return self._record(endpoint, kind, "negative", {
@@ -726,7 +728,7 @@ class ApiTestingEngine:
                        "no cross-identity object data difference or access enforced")})
 
     async def _test_bola(self, client: httpx.AsyncClient, endpoint: dict,
-                         identities: dict) -> dict:
+                         identities: list[str]) -> dict:
         return await self._test_idor(client, endpoint, identities, kind="bola")
 
     async def _test_ratelimit(self, client: httpx.AsyncClient,

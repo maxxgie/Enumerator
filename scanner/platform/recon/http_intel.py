@@ -6,6 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC
+from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -87,14 +88,14 @@ def _header(headers: dict[str, str], name: str) -> str:
     return headers.get(name.lower(), "")
 
 
-def _cookie_pairs(value: str) -> list[dict[str, str]]:
-    cookies: list[dict[str, str]] = []
+def _cookie_pairs(value: str) -> list[dict[str, Any]]:
+    cookies: list[dict[str, Any]] = []
     for line in (value or "").splitlines():
         first = line.split(";", 1)[0].strip()
         if not first or "=" not in first:
             continue
         name, _, val = first.partition("=")
-        attrs = {}
+        attrs: dict[str, str] = {}
         for part in line.split(";")[1:]:
             if "=" in part:
                 k, _, v = part.partition("=")

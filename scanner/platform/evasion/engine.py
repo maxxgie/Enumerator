@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import random
 import re
@@ -324,7 +326,7 @@ class PayloadMutator:
 class WAFDetector:
     """Detect WAF presence and type."""
 
-    WAF_SIGNATURES = {
+    WAF_SIGNATURES: dict[WAFType, dict[str, Any]] = {
         WAFType.CLOUDFLARE: {
             "headers": ["cf-ray", "cf-cache-status", "__cfduid", "cf-request-id"],
             "cookies": ["__cfduid", "__cf_bm", "cf_clearance"],
@@ -436,7 +438,7 @@ class WAFDetector:
                     evidence[waf_type].append(f"block_page: {bsig}")
 
         # Find best match
-        best_waf = max(scores, key=scores.get)
+        best_waf = max(scores, key=lambda w: scores[w])
         best_score = scores[best_waf]
 
         result = WAFDetectionResult(

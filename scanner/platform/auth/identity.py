@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -412,7 +412,7 @@ class IdentityPool:
             if existing.has_auth:
                 return existing
 
-        username = username or f"enumtest{self.program_id}@example.com"
+        username = cast(str, username or f"enumtest{self.program_id}@example.com")
         password = password or ("EnumTest-" + secrets.token_urlsafe(12))
         entries = [u for u in (entry_candidates or []) if u and _in_scope(u)]
         login_candidates = ([login_url] if login_url else []) + entries + [
@@ -432,7 +432,7 @@ class IdentityPool:
         def _fill(form: dict) -> tuple[dict[str, str], str, str, str]:
             data: dict[str, str] = {}
             u_field, p_field = _field_names(form)
-            effective = username
+            effective: str = cast(str, username)
 
             def _constrain(value: str, field: dict) -> str:
                 # Respect short username fields (e.g. uid maxlength=16):
@@ -456,19 +456,19 @@ class IdentityPool:
                 elif fname == u_field or lname in (
                         "username", "user", "email", "login", "identity",
                         "name", "fullname", "full_name"):
-                    data[fname] = _constrain(username, f)
+                    data[fname] = _constrain(cast(str, username), f)
                     if fname == u_field:
                         effective = data[fname]
                 elif f["type"] == "hidden":
                     data[fname] = f.get("value", "")
                 elif f["type"] == "email":
-                    data[fname] = username
+                    data[fname] = cast(str, username)
                     if fname == u_field:
                         effective = data[fname]
                 elif "confirm" in lname:
                     data[fname] = password
                 else:
-                    data[fname] = f.get("value", "") or _constrain(username, f)
+                    data[fname] = f.get("value", "") or _constrain(cast(str, username), f)
                     if fname == u_field:
                         effective = data[fname]
             return data, u_field or "username", p_field or "password", effective

@@ -125,13 +125,15 @@ def parse_manifest(data: bytes) -> ReleaseManifest:
         if not isinstance(entry, dict):
             raise ManifestError("manifest artifact entries must be objects")
         name = entry.get("name")
+        if name is None:
+            raise ManifestError("manifest artifact entries must have a name")
         if name in seen:
             raise ManifestError(f"duplicate artifact in manifest: {name!r}")
         seen.add(name)
         artifacts.append(Artifact(
             name=str(name),
             sha256=str(entry.get("sha256", "")).lower(),
-            size=entry.get("size"),
+            size=int(entry.get("size") or 0),
             kind=str(entry.get("kind") or "file"),
             url=str(entry["url"]) if entry.get("url") else None,
         ))

@@ -162,11 +162,13 @@ class AttackSurfaceEngine:
 
         from ..intel.intelligence import IntelStore
         store = IntelStore.for_program(self.db, program_id)
-        opts = {"do_http": do_http, "external": external,
-                "sources": sources or None}
         if queued:
-            out = asyncio.run(store.collect_target_queued(target, **opts))
+            out = asyncio.run(store.collect_target_queued(target, do_http=do_http,
+                                                          external=external,
+                                                          sources=sources or None))
         else:
-            out = asyncio.run(store.collect_target(target, **opts))
+            out = asyncio.run(store.collect_target(target, do_http=do_http,
+                                                   external=external,
+                                                   sources=sources or None))
         return {"collected": out,
                 "picture": self.picture(program_id, target)}

@@ -13,8 +13,10 @@ import os
 import shutil
 import subprocess
 import sys
+
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from ...core.paths import install_root, update_dir
 from .models import UpdateError
@@ -49,8 +51,9 @@ def installer_command(installer: str | Path, *, log_file: str | Path | None = No
 def find_helper_exe() -> Path | None:
     """Locate the bundled ``Updater.exe`` helper, if this build has one."""
     candidates = [install_root() / _HELPER_NAME]
-    if getattr(sys, "_MEIPASS", None):
-        candidates.insert(0, Path(sys._MEIPASS) / _HELPER_NAME)
+    meipass = cast(str | None, getattr(sys, "_MEIPASS", None))
+    if meipass:
+        candidates.insert(0, Path(meipass) / _HELPER_NAME)
     for candidate in candidates:
         if candidate.is_file():
             return candidate

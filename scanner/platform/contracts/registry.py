@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import threading
 from datetime import datetime
+from typing import List
 
 from .model import ModuleContract
 
@@ -113,16 +114,16 @@ class ModuleRegistry:
                          if capability in c.capabilities]
         return sorted(contracts, key=lambda c: c.name)
 
-    def producers(self, kind: str) -> list[ModuleContract]:
+    def producers(self, kind: str) -> List[ModuleContract]:
         return [c for c in self.list() if c.produces(kind)]
 
-    def consumers(self, kind: str) -> list[ModuleContract]:
+    def consumers(self, kind: str) -> List[ModuleContract]:
         return [c for c in self.list() if c.consumes(kind)]
 
-    def publishers(self, event_kind: str) -> list[ModuleContract]:
+    def publishers(self, event_kind: str) -> List[ModuleContract]:
         return [c for c in self.list() if event_kind in c.publishes]
 
-    def subscribers(self, event_kind: str) -> list[ModuleContract]:
+    def subscribers(self, event_kind: str) -> List[ModuleContract]:
         return [c for c in self.list()
                 if event_kind in c.consumes_events]
 
@@ -133,7 +134,7 @@ class ModuleRegistry:
             count += 1
         return count
 
-    def to_dict(self, db=None) -> list[dict]:
+    def to_dict(self, db=None) -> List[dict]:
         health = self.health(db) if db is not None else {}
         rows = []
         for contract in self.list():

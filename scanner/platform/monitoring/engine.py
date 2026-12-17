@@ -3,6 +3,7 @@ import hashlib
 import smtplib
 import ssl
 import time
+from typing import cast
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.mime.multipart import MIMEMultipart
@@ -364,12 +365,12 @@ class NotificationEngine:
 
     async def _send_email(self, channel: NotificationConfig, title: str, message: str, severity: Severity) -> dict:
         config = channel.config
-        smtp_host = config.get("smtp_host")
-        smtp_port = config.get("smtp_port", 587)
-        username = config.get("username")
-        password = config.get("password")
-        from_addr = config.get("from_addr")
-        to_addrs = config.get("to_addrs", [])
+        smtp_host = cast(str, config.get("smtp_host"))
+        smtp_port = cast(int, config.get("smtp_port", 587))
+        username = cast(str, config.get("username"))
+        password = cast(str, config.get("password"))
+        from_addr = cast(str, config.get("from_addr"))
+        to_addrs = cast(list[str], config.get("to_addrs", []))
 
         if not all([smtp_host, username, password, from_addr, to_addrs]):
             raise ValueError("Missing email configuration")

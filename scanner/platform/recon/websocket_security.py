@@ -8,7 +8,7 @@ import json
 import secrets
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, cast
 
 
 class WebSocketVector(StrEnum):
@@ -225,7 +225,7 @@ def generate_websocket_payloads() -> list[WebSocketPayload]:
         ))
 
     # Extension abuse
-    ext_payloads = [
+    ext_payloads: list[dict[str, object]] = [
         {"opcode": 1, "data": "test", "headers": {"Sec-WebSocket-Extensions": "permessage-deflate"}},
         {"opcode": 1, "data": "test", "headers": {"Sec-WebSocket-Extensions": "x-webkit-deflate-frame"}},
     ]
@@ -234,7 +234,7 @@ def generate_websocket_payloads() -> list[WebSocketPayload]:
             name=f"extension_{i}",
             vector=WebSocketVector.EXTENSION_ABUSE,
             frames=[ep],
-            description=f"Extension abuse: {ep['headers'].get('Sec-WebSocket-Extensions')}",
+            description=f"Extension abuse: {cast(dict[str, object], ep['headers']).get('Sec-WebSocket-Extensions')}",
         ))
 
     return payloads

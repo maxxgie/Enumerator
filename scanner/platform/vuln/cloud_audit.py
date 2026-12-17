@@ -633,7 +633,7 @@ class CloudIamAuditEngine:
         return out
 
     def promote(self, findings: list[dict], source: str = "cloud-iam") -> dict:
-        promoted = []
+        promoted: list[dict] = []
         if not self.db:
             return {"promoted": promoted, "count": 0}
         for f in findings:

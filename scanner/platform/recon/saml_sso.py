@@ -456,7 +456,7 @@ def parse_saml_assertion(xml_str: str) -> dict[str, Any] | None:
             'xenc': 'http://www.w3.org/2001/04/xmlenc#'
         }
 
-        result = {}
+        result: dict[str, Any] = {}
 
         # Find assertion
         assertion = root.find('.//saml:Assertion', ns)

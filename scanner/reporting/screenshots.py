@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 try:
     from playwright.sync_api import sync_playwright
 except Exception:
-    sync_playwright = None
+    sync_playwright: Any = None  # type: ignore[no-redef]
 
 
 class Screenshotter:

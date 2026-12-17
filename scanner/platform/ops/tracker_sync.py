@@ -61,10 +61,11 @@ class TrackerSync:
         self.workflow = FindingWorkflow(db)
         cfg = cfg or {}
         integ: dict = {}
-        settings = cfg.get("settings") if isinstance(
-            cfg.get("settings"), dict) else {}
-        if isinstance(settings.get("integrations"), dict):
-            integ.update(settings["integrations"])
+        _settings = cfg.get("settings")
+        settings = _settings if isinstance(_settings, dict) else {}
+        _integrations = settings.get("integrations")
+        if isinstance(_integrations, dict):
+            integ.update(_integrations)
         if isinstance(cfg.get("integrations"), dict):
             integ.update(cfg["integrations"])
         self.integ = integ

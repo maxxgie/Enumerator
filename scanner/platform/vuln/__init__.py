@@ -29,4 +29,4 @@ from .ssrf import *  # noqa: F403
 from .validation import *  # noqa: F403
 from .vuln_lifecycle import *  # noqa: F403
 from .vuln_research import *  # noqa: F403
-from .workflow import *  # noqa: F403
+from .workflow import *  # noqa: F403  # type: ignore[assignment]

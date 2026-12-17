@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 import hashlib
 from pathlib import Path
 
@@ -222,18 +224,20 @@ class MobileEngine:
 
         link_hosts = {_urlparse(link).hostname for link in app.deep_links}
         link_hosts.discard(None)
-        for host in sorted((set(app.hosts) | endpoint_hosts | link_hosts) - {""}):
-            if self._is_ip(host):
+        all_hosts = ((set(app.hosts) | endpoint_hosts | link_hosts) - {""}) - {None}
+        for host in sorted(cast(set[str], all_hosts)):
+            host_str = cast(str, host)
+            if self._is_ip(host_str):
                 self.knowledge.contribute(
                     pid,
                     "host",
-                    host,
+                    host_str,
                     MODULE,
-                    data={"ip": host, "package_name": package},
+                    data={"ip": host_str, "package_name": package},
                     confidence=80,
                 )
                 continue
-            if not self._is_hostname(host):
+            if not self._is_hostname(host_str):
                 continue
             try:
                 self.db.upsert_target(

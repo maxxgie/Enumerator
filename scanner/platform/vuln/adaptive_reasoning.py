@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import cast
 from urllib.parse import urlparse
 
 from ...core.db import Database
@@ -292,7 +293,7 @@ class AdaptiveReasoningEngine:
                 1 for s in net_services
                 if s.get("risk_level") in ("high", "critical")),
             "network_service_names": sorted(
-                {s.get("service") for s in net_services
+                {cast(str, s.get("service")) for s in net_services
                  if s.get("service")})[:20],
         }
 
@@ -642,7 +643,7 @@ class AdaptiveReasoningEngine:
                     for h in self.db.list_hypotheses(self.program_id,
                                                      url=url, limit=200)]
             params = []
-        chain = []
+        chain: list[dict] = []
         for hyp in hyps:
             cat = str(hyp.get("category") or "")
             rank = _CHAIN_RANK.get(cat, 2)

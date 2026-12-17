@@ -10,6 +10,7 @@ from __future__ import annotations
 import random
 import string
 from dataclasses import dataclass, field
+from typing import cast
 
 
 def _rand_label(k: int = 16) -> str:
@@ -127,7 +128,8 @@ async def second_pass(results: list[dict], verifier,
     order = {"no_fingerprint_match": 0, "needs_manual_verification": 1,
              "vulnerable": 2}
     retry = [r for r in results
-             if order.get(r.get("status"), 0) >= order.get(threshold, 1)]
+             if order.get(cast(str, r.get("status") or ""), 0)
+             >= order.get(cast(str, threshold), 1)]
     if not retry:
         return results
     confirmed = await verifier.run(retry)

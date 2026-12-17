@@ -10,7 +10,9 @@ retired admin paths). Contacts only the archive services, never the target.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any, cast
 from urllib.parse import parse_qsl, urlsplit
 
 from ...core.audit import AuditLog
@@ -62,9 +64,9 @@ class PassiveSourceEngine:
             if name == "urlscan":
                 kwargs["api_key"] = str(self.cfg.get("urlscan_api_key") or "")
             try:
-                urls = await fetcher(root, **kwargs)
+                urls = await cast(Callable[..., Any], fetcher)(root, **kwargs)
             except TypeError:
-                urls = await fetcher(root, audit=audit)
+                urls = await cast(Callable[..., Any], fetcher)(root, audit=audit)
             stored = 0
             seen: set[str] = set()
             for url in urls:

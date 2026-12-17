@@ -40,7 +40,7 @@ class WorkerRegistry:
 
     def register(self, worker_id: str, hostname: str = "",
                  capacity: int = 1) -> dict:
-        return self.db.register_worker(worker_id, hostname, capacity)
+        return self.db.register_worker(worker_id, hostname, capacity) or {}
 
     def heartbeat(self, worker_id: str, status: str = "idle",
                   load: int = 0, health: dict | None = None) -> dict | None:

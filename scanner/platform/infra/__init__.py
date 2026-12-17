@@ -11,5 +11,4 @@ from .scheduler import *  # noqa: F403
 from .security import *  # noqa: F403
 from .tasks import *  # noqa: F403
 from .telemetry import *  # noqa: F403
-from .worker import *  # noqa: F403
 from .workers import *  # noqa: F403

@@ -124,6 +124,9 @@ def sign_manifest(manifest_bytes: bytes, private_key_pem: str) -> str:
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
     key = load_pem_private_key(private_key_pem.encode("utf-8"), password=None)
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("manifest signing requires an Ed25519 private key")
     return base64.b64encode(key.sign(manifest_bytes)).decode("ascii")
 
 

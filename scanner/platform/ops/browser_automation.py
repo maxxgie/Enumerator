@@ -12,6 +12,7 @@ audited.
 from __future__ import annotations
 
 import hashlib
+from typing import cast
 import json
 import re
 from dataclasses import dataclass, field
@@ -149,7 +150,7 @@ class PlaywrightDriver(BrowserDriver):
         return self._page.screenshot(full_page=True)
 
     def storage_state(self) -> dict:
-        return self._context.storage_state()
+        return cast(dict, self._context.storage_state())
 
     def close(self) -> None:
         try:
@@ -230,7 +231,7 @@ class BrowserAutomationEngine:
         self._audit().write("browser_session_created",
                             program_id=self.program_id,
                             session_id=session_id, profile_id=profile_id)
-        return self.db.get_browser_session(self.program_id, session_id)
+        return self.db.get_browser_session(self.program_id, session_id) or {}
 
     def record(self, name: str, actions: list) -> dict:
         """Persist a recorded workflow from a list of action steps."""
@@ -243,7 +244,7 @@ class BrowserAutomationEngine:
                             program_id=self.program_id,
                             workflow_id=workflow_id, name=name,
                             steps=len(steps))
-        return self.db.get_workflow(self.program_id, workflow_id)
+        return self.db.get_workflow(self.program_id, workflow_id) or {}
 
     @staticmethod
     def _normalize_step(step: dict) -> dict:
@@ -299,7 +300,7 @@ class BrowserAutomationEngine:
             session = self.new_session()
             session_id = int(session["id"])
         else:
-            session = self.db.get_browser_session(self.program_id, int(session_id))
+            session = self.db.get_browser_session(self.program_id, int(session_id)) or {}
             if session is None:
                 raise ValueError(f"unknown browser session: {session_id}")
         owns_driver = driver is None

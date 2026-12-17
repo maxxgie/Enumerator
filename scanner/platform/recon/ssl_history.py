@@ -7,6 +7,7 @@ import base64
 import struct
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any, cast
 from urllib.parse import urljoin
 
 import httpx
@@ -271,7 +272,7 @@ class SSLHistoryEngine:
             sans = []
             try:
                 san_ext = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME)
-                for name in san_ext.value:
+                for name in cast(Any, san_ext.value):
                     if isinstance(name, x509.DNSName):
                         sans.append(name.value.lower())
             except x509.ExtensionNotFound:
@@ -281,7 +282,7 @@ class SSLHistoryEngine:
             try:
                 cn = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
                 if cn and cn not in sans:
-                    sans.append(cn.lower())
+                    sans.append(cn.lower() if isinstance(cn, str) else cn.decode().lower())
             except (IndexError, AttributeError):
                 pass
 
@@ -393,7 +394,7 @@ class SSLHistoryEngine:
         # Get STH to know tree size
         sth = await self.get_sth(client, log.url)
         if not sth:
-            result["errors"].append("Failed to get STH")
+            cast(list[str], result["errors"]).append("Failed to get STH")
             return result
 
         tree_size = sth.get("tree_size", 0)
@@ -448,7 +449,7 @@ class SSLHistoryEngine:
 
         for r in results:
             if isinstance(r, Exception):
-                result["errors"].append(str(r))
+                cast(list[str], result["errors"]).append(str(r))
             elif isinstance(r, tuple):
                 result["certificates"] += r[0]
                 result["subdomains"] += r[1]
@@ -467,7 +468,7 @@ class SSLHistoryEngine:
             r = await client.get(
                 f"https://crt.sh/?q=%25.{root}&output=json")
             if r.status_code != 200:
-                result["errors"].append(f"crt.sh returned {r.status_code}")
+                cast(list[str], result["errors"]).append(f"crt.sh returned {r.status_code}")
                 return result
 
             data = r.json()
@@ -493,7 +494,7 @@ class SSLHistoryEngine:
                     try:
                         san_ext = cert.extensions.get_extension_for_oid(
                             ExtensionOID.SUBJECT_ALTERNATIVE_NAME)
-                        for name in san_ext.value:
+                        for name in cast(Any, san_ext.value):
                             if isinstance(name, x509.DNSName):
                                 sans.append(name.value.lower())
                     except x509.ExtensionNotFound:
@@ -517,15 +518,15 @@ class SSLHistoryEngine:
                         raw_pem=cert_pem
                     )
 
-                    result["certificates"] += 1
+                    result["certificates"] = cast(int, result["certificates"]) + 1
                     recorded = await self._record_certificate(cert_obj, root, "crt.sh")
-                    result["subdomains"] += recorded
+                    result["subdomains"] = cast(int, result["subdomains"]) + recorded
 
                 except Exception:
                     continue
 
         except Exception as e:
-            result["errors"].append(str(e))
+            cast(list[str], result["errors"]).append(str(e))
 
         return result
 
@@ -569,19 +570,19 @@ class SSLHistoryEngine:
                 if not self._enabled(log.url):
                     continue
 
-                log_result = await self.collect_from_log(client, log, root)
-                manifest["logs"].append(log_result)
-                manifest["total_certificates"] += log_result.get("certificates", 0)
-                manifest["total_subdomains"] += log_result.get("subdomains", 0)
-                manifest["errors"].extend(log_result.get("errors", []))
+            log_result = await self.collect_from_log(client, log, root)
+            cast(list[Any], manifest["logs"]).append(log_result)
+            manifest["total_certificates"] = cast(int, manifest["total_certificates"]) + cast(int, log_result.get("certificates", 0))
+            manifest["total_subdomains"] = cast(int, manifest["total_subdomains"]) + cast(int, log_result.get("subdomains", 0))
+            cast(list[str], manifest["errors"]).extend(cast(list[str], log_result.get("errors", [])))
 
             # Also query crt.sh as fallback
             if self._enabled("crt_sh"):
                 crt_result = await self.collect_via_crt_sh(client, root)
-                manifest["logs"].append(crt_result)
-                manifest["total_certificates"] += crt_result.get("certificates", 0)
-                manifest["total_subdomains"] += crt_result.get("subdomains", 0)
-                manifest["errors"].extend(crt_result.get("errors", []))
+                cast(list[Any], manifest["logs"]).append(crt_result)
+                manifest["total_certificates"] = cast(int, manifest["total_certificates"]) + cast(int, crt_result.get("certificates", 0))
+                manifest["total_subdomains"] = cast(int, manifest["total_subdomains"]) + cast(int, crt_result.get("subdomains", 0))
+                cast(list[str], manifest["errors"]).extend(cast(list[str], crt_result.get("errors", [])))
 
         manifest["finished_at"] = datetime.now(UTC).isoformat()
 

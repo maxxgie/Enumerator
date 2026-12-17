@@ -14,7 +14,7 @@ import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import jwt
@@ -118,7 +118,7 @@ class OIDCProvider:
                 continue
         if key is None:
             raise SSOError("no usable JWKS key for id_token")
-        options = {"verify_aud": bool(meta.get("client_id"))}
+        options = cast(Any, {"verify_aud": bool(meta.get("client_id"))})
         claims = jwt.decode(id_token, key=key,
                             algorithms=["RS256", "ES256", "RS384", "RS512"],
                             audience=meta.get("client_id") or None,

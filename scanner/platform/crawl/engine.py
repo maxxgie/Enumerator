@@ -517,7 +517,7 @@ class CrawlEngine:
                 urls.append(loc)
         return urls
 
-    async def _collect_js(self, client: httpx.AsyncClient, url: str) -> None:
+    async def _collect_js(self, client: httpx.AsyncClient, url: str) -> int:
         response = await self._get(client, url)
         if response is None or response.status_code != 200:
             return 0

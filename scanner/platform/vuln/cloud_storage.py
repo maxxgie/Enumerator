@@ -227,11 +227,13 @@ class CloudStorageEngine:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("cloud") if isinstance(data.get("cloud"), dict) else {}
+        cloud = data.get("cloud")
+        nested = cloud if isinstance(cloud, dict) else {}
         if name in nested:
             return nested[name]
-        settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
-        return settings.get(name, default)
+        settings = data.get("settings")
+        settings_nested = settings if isinstance(settings, dict) else {}
+        return settings_nested.get(name, default)
 
     def _guard(self, url: str) -> str:
         host = (urlsplit(url).hostname or "").lower()

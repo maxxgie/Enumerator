@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Base weights for severity levels
 SEVERITY_WEIGHTS = {
@@ -55,7 +55,7 @@ MITIGATION_FACTORS = {
 class PathScorer:
     """Score attack paths based on criticality factors."""
     
-    config: dict = None
+    config: dict = field(default_factory=dict)
     
     def __post_init__(self):
         self.config = self.config or {}

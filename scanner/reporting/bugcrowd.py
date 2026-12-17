@@ -180,9 +180,9 @@ class BugcrowdReportBuilder:
 
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("report") if isinstance(data.get("report"), dict) \
-            else {}
-        return nested.get(name, default)
+        nested = data.get("report") if isinstance(
+            data.get("report"), dict) else {}
+        return (nested or {}).get(name, default)
 
     def _template_body(self, template_name: str, fmt: str) -> str:
         stored = self.db.get_report_template(template_name)

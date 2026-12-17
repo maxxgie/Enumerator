@@ -16,7 +16,7 @@ from ..reporting.reporting import ReportPlatform
 from ..risk.findings import FindingWorkflow, WorkflowError
 
 if TYPE_CHECKING:
-    from scanner.platform.business_logic import ParamType
+    from scanner.platform.business_logic import ParamType  # type: ignore[attr-defined]
 
 console = Console()
 
@@ -913,8 +913,8 @@ def kb_search(query: str, kind: str | None, tag: str | None,
     from ..platform.intel import KBStore
     database = _database(db)
     cfg = load_config(config).model_dump()
-    for row in KBStore.for_program(database, program_id or 0, cfg).search(
-            query, kind=kind, tag=tag, program_id=program_id):
+    for row in (KBStore.for_program(database, program_id or 0, cfg).search(
+            query, kind=kind, tag=tag, program_id=program_id) or []):
         console.print(f"{row['id']:<6} {row['kind']:<10} {row['title']}")
     _close(database)
 
@@ -1941,7 +1941,7 @@ def baseline_capture(db: str, program_id: int, auth_profile_id: int | None,
         engine = BaselineEngine(database, program_id, auth_profile_id)
 
         if crawl:
-            crawl_engine = CrawlEngine(database, program_id)
+            crawl_engine = CrawlEngine.for_program(database, program_id)
             import asyncio
             baselines = asyncio.run(engine.capture_crawl(crawl_engine, max_urls))
         elif url:
@@ -2658,7 +2658,7 @@ def api_test_endpoints(schema: str) -> None:
     console.print(f"Found {len(parser.endpoints)} endpoints in {parser.schema_type.value} schema")
 
     for ep in parser.endpoints:
-        params = ", ".join(f"{p.name}({p.location})" for p in ep.parameters)
+        params = ", ".join(f"{p.get('name', '')}({p.get('location', '')})" for p in ep.parameters)
         console.print(f"  {ep.method} {ep.path}")
         if ep.summary:
             console.print(f"    {ep.summary}")
@@ -2688,10 +2688,10 @@ def api_test_mutate(schema: str, endpoint: str | None, param: str | None, strate
 
         # Parameters
         for p in ep.parameters:
-            if param and p.name != param:
+            if param and p.get("name", "") != param:
                 continue
-            value = payload_gen.generate(p.schema, strategy)
-            console.print(f"  {p.location}:{p.name} ({p.schema.get('type', 'string')}) = {value}")
+            value = payload_gen.generate(p.get("schema", {}), strategy)
+            console.print(f"  {p.get('location', '')}:{p.get('name', '')} ({p.get('schema', {}).get('type', 'string')}) = {value}")
 
         # Request body
         if ep.request_body:
@@ -3109,7 +3109,7 @@ def business_logic_scan(url: str, spec: str | None, auth_headers: tuple, base_pa
     """Scan endpoints for business logic vulnerabilities."""
     import asyncio
 
-    from scanner.platform.business_logic import BusinessLogicEngine, Endpoint, Parameter, ParamType
+    from scanner.platform.business_logic import BusinessLogicEngine, Endpoint, Parameter, ParamType  # type: ignore[attr-defined]
 
     auth_dict = {}
     for h in auth_headers:
@@ -3181,7 +3181,7 @@ def business_logic_idor(url: str, endpoint: str, param: str, original_value: str
 
     import httpx
 
-    from scanner.platform.business_logic import Endpoint, IDORFinder, Parameter, ParamType
+    from scanner.platform.business_logic import Endpoint, IDORFinder, Parameter, ParamType  # type: ignore[attr-defined]
 
     auth_dict = {}
     for h in auth_headers:
@@ -3228,7 +3228,7 @@ def business_logic_race(url: str, endpoint: str, method: str, params: tuple,
 
     import httpx
 
-    from scanner.platform.business_logic import Endpoint, Parameter, ParamType, RaceConditionTester
+    from scanner.platform.business_logic import Endpoint, Parameter, ParamType, RaceConditionTester  # type: ignore[attr-defined]
 
     auth_dict = {}
     for h in auth_headers:
@@ -3266,7 +3266,7 @@ def business_logic_race(url: str, endpoint: str, method: str, params: tuple,
 
 
 def _parse_spec_to_endpoints(spec_data: dict) -> list:
-    from scanner.platform.business_logic import Endpoint, Parameter
+    from scanner.platform.business_logic import Endpoint, Parameter  # type: ignore[attr-defined]
     endpoints = []
 
     if "paths" in spec_data:
@@ -3292,7 +3292,7 @@ def _parse_spec_to_endpoints(spec_data: dict) -> list:
 
 
 def _map_openapi_type(t: str) -> ParamType:
-    from scanner.platform.business_logic import ParamType
+    from scanner.platform.business_logic import ParamType  # type: ignore[attr-defined]
     mapping = {
         "integer": ParamType.INTEGER,
         "number": ParamType.FLOAT,
@@ -3328,7 +3328,7 @@ def monitor_schedule(name: str, url: str, cron: str | None, interval: int | None
     import json
     import time
 
-    from scanner.platform.monitoring import ScanSchedule, ScheduleType
+    from scanner.platform.monitoring import ScanSchedule, ScheduleType  # type: ignore[attr-defined]
 
     config = {}
     if scan_config:
@@ -4119,7 +4119,7 @@ def monitor_notify(channel: str, title: str, message: str, severity: str, config
     import asyncio
     import json
 
-    from scanner.platform.monitoring import (
+    from scanner.platform.monitoring import (  # type: ignore[attr-defined]
         NotificationChannel,
         NotificationConfig,
         NotificationEngine,

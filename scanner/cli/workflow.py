@@ -336,7 +336,7 @@ class InteractiveWorkflow:
 
     def run_worker(self, max_jobs: int = 1) -> int:
         from ..main import scan_root
-        from ..platform.infra import Worker
+        from ..platform.infra.worker import Worker
         from ..verify.fingerprints import FingerprintDB
 
         cfg = self.cfg_dict

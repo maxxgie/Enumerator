@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from ...core.db import Database
 from ...core.hostname import valid_hostname
@@ -54,7 +55,6 @@ def detect_technologies(headers: dict | None, body: str = "",
                    "method": "signature", "confidence": 70}
             hits.append(hit)
             if db is not None and program_id is not None and asset is not None:
-                from .intel import IntelStore
                 IntelStore.for_program(db, program_id).record_tech(asset, hit)
     return hits
 
@@ -334,7 +334,7 @@ class IntelStore:
                 async with httpx.AsyncClient(timeout=15.0,
                                              follow_redirects=True) as client:
                     r = await client.get(f"https://{target}/")
-                    from ..intel.intel import detect as detect_tech
+                    from .tech_intel import detect as detect_tech
                     for tech in detect_tech(dict(r.headers), r.text, self.db):
                         self.record_tech(target, tech)
                     self.record(target, "http", {
@@ -543,7 +543,7 @@ def save_report(report: dict, out: str, fmt: str = "json") -> str:
             c.save()
             return str(path)
         except Exception:
-            path.write_text(render_report(report, "md"), encoding="utf-8")
+            path.write_text(cast(str, render_report(report, "md")), encoding="utf-8")
             return str(path)
-    path.write_text(render_report(report, fmt), encoding="utf-8")
+    path.write_text(cast(str, render_report(report, fmt)), encoding="utf-8")
     return str(path)

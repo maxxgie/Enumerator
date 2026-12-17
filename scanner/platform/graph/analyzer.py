@@ -55,11 +55,11 @@ class AssetGraphAnalyzer:
 
     def compute_metrics(self) -> GraphMetrics:
         """Compute basic graph metrics."""
-        nodes_by_type = defaultdict(int)
+        nodes_by_type: defaultdict[str, int] = defaultdict(int)
         for node in self.graph.nodes.values():
             nodes_by_type[node.node_type.value] += 1
 
-        edges_by_type = defaultdict(int)
+        edges_by_type: defaultdict[str, int] = defaultdict(int)
         for edge in self.graph.edges.values():
             edges_by_type[edge.edge_type.value] += 1
 

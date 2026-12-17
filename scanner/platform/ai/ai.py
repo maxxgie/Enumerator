@@ -30,7 +30,8 @@ class AI:
     def __init__(self, cfg: dict | None = None,
                  transport: httpx.BaseTransport | None = None):
         cfg = cfg or {}
-        nested = cfg.get("ai") if isinstance(cfg.get("ai"), dict) else {}
+        ai_cfg = cfg.get("ai")
+        nested = ai_cfg if isinstance(ai_cfg, dict) else {}
         self.transport = transport
         self.api_key = (cfg.get("ai_api_key") or nested.get("api_key")
                         or os.environ.get("OPENAI_API_KEY"))

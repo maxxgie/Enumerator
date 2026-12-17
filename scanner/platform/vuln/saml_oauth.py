@@ -106,7 +106,9 @@ def analyze_saml_response(xml: str) -> dict:
         return out
     for ref in root.iter():
         if _localname(ref.tag) == "Reference" and ref.get("URI"):
-            out["signed_refs"].append(ref.get("URI").lstrip("#"))
+            uri = ref.get("URI")
+            if uri:
+                out["signed_refs"].append(uri.lstrip("#"))
     signed = set(out["signed_refs"])
     assertions = [e for e in root.iter() if _localname(e.tag) == "Assertion"]
     for a in assertions:
@@ -350,7 +352,7 @@ class SamlProbeEngine:
 
     def promote_candidates(self, probe: dict) -> dict:
         """Persist findings for confirmed SAML candidates."""
-        promoted = []
+        promoted: list[dict] = []
         if not self.db or probe.get("status") != "completed":
             return {"promoted": promoted, "count": 0}
         for r in probe.get("candidates") or []:
@@ -603,7 +605,7 @@ class OAuthProbeEngine:
                 "candidates": [r for r in results if r["candidate"]]}
 
     def promote_candidates(self, probe: dict) -> dict:
-        promoted = []
+        promoted: list[dict] = []
         if not self.db or probe.get("status") != "completed":
             return {"promoted": promoted, "count": 0}
         for r in probe.get("candidates") or []:

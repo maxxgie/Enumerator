@@ -10,6 +10,8 @@ idempotent. Legacy tables are never modified by this store.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import hashlib
 import json
 import re
@@ -448,7 +450,7 @@ class CanonicalGraphStore:
         depth = max(0, min(int(depth or 1), 6))
         seen: dict[int, dict] = {}
         edges: list[dict] = []
-        frontier = deque()
+        frontier: deque[tuple[int, int]] = deque()
         start = self.get_node(int(node_id))
         if start is None:
             return {"node": None, "nodes": [], "edges": []}
@@ -705,7 +707,7 @@ class CanonicalGraphStore:
                                "original_value": e.get("original_value") or "",
                                "aliases": _loads(e.get("aliases"), [])})
             counts["entity_resolutions"] += 1
-            canon = intel_map.get(e.get("canonical_asset_id"))
+            canon = intel_map.get(cast(int, e.get("canonical_asset_id")))
             if canon and canon != n["id"]:
                 self.add_edge(pid, canon, n["id"], "alias_of",
                               source_ref=f"entity_resolutions:{e['id']}")
@@ -798,7 +800,7 @@ class CanonicalGraphStore:
                                "auth": ep.get("auth") or "unknown",
                                "source": ep.get("source") or "",
                                "params": _loads(ep.get("params"), [])})
-            parent = weburl_map.get(ep.get("web_url_id"))
+            parent = weburl_map.get(cast(int, ep.get("web_url_id")))
             if parent and parent != n["id"]:
                 self.add_edge(pid, parent, n["id"], "contains",
                               source_ref=f"endpoints:{ep['id']}")
@@ -820,7 +822,7 @@ class CanonicalGraphStore:
         # legacy findings
         for f in findings:
             asset_ref = f.get("target") or f.get("subdomain") or ""
-            key = _finding_key(asset_ref, f.get("title") or f.get("vuln_class") or f.get("cwe"))
+            key = _finding_key(asset_ref, str(f.get("title") or f.get("vuln_class") or f.get("cwe") or ""))
             n = up("finding", key, label=f.get("title") or key,
                    status=f.get("workflow_status") or f.get("status") or "",
                    severity=f.get("severity") or "",
@@ -883,8 +885,7 @@ class CanonicalGraphStore:
                               source_ref=f"security_evidence:{ev['id']}")
         for f in secfinds_all:
             run = runs.get(f["run_id"]) or {}
-            key = _finding_key(f.get("asset") or f.get("endpoint") or "",
-                               f.get("title") or f.get("cwe"))
+            key = _finding_key(f.get("asset") or f.get("endpoint") or "", str(f.get("title") or f.get("cwe") or ""))
             n = up("finding", key, label=f.get("title") or key,
                    status=f.get("workflow_status") or "",
                    severity=f.get("severity") or "",
@@ -902,7 +903,7 @@ class CanonicalGraphStore:
             if hn and hn["id"] != n["id"]:
                 self.add_edge(pid, n["id"], hn["id"], "observed_on",
                               source_ref=f"security_findings:{f['id']}")
-            en = sec_ev_map.get(f.get("evidence_id"))
+            en = sec_ev_map.get(cast(int, f.get("evidence_id")))
             if en and en != n["id"]:
                 self.add_edge(pid, n["id"], en, "evidenced_by",
                               source_ref=f"security_findings:{f['id']}")
@@ -926,12 +927,12 @@ class CanonicalGraphStore:
                                "tags": _loads(ev.get("tags"), []),
                                "extra": _loads(ev.get("extra_data"), {})})
             counts["evidence_records"] += 1
-            an = intel_map.get(ev.get("asset_id"))
+            an = intel_map.get(cast(int, ev.get("asset_id")))
             if an and an != n["id"]:
                 self.add_edge(pid, an, n["id"], "evidenced_by",
                               source_ref=f"evidence_records:{ev['id']}",
                               source_module=ev.get("source_module") or "")
-            fn = finding_map.get(ev.get("finding_id"))
+            fn = finding_map.get(cast(int, ev.get("finding_id")))
             if fn and fn != n["id"]:
                 self.add_edge(pid, fn, n["id"], "evidenced_by",
                               source_ref=f"evidence_records:{ev['id']}",
@@ -939,7 +940,7 @@ class CanonicalGraphStore:
 
         # technologies used by intel assets
         for ta in techassets:
-            asset_node_id = intel_map.get(ta.get("asset_id"))
+            asset_node_id = intel_map.get(cast(int, ta.get("asset_id")))
             tech = techs.get(ta.get("technology_id")) or {}
             if not asset_node_id or not tech.get("name"):
                 continue
@@ -957,13 +958,13 @@ class CanonicalGraphStore:
 
         # recon results
         for r in reconresults:
-            src = recon_srcs.get(r.get("source_id")) or {}
+            recon_src = recon_srcs.get(cast(int, r.get("source_id"))) or {}
             n = asset_node(r.get("asset_value"),
                            source={"table": "recon_results", "id": r["id"],
-                                   "module": src.get("kind") or ""},
+                                   "module": recon_src.get("kind") or ""},
                            confidence=parse_confidence(r.get("confidence"), 50),
-                           attributes={"source_kind": src.get("kind") or "",
-                                       "query": src.get("query") or ""})
+                           attributes={"source_kind": recon_src.get("kind") or "",
+                                       "query": recon_src.get("query") or ""})
             if n:
                 counts["recon_results"] += 1
 

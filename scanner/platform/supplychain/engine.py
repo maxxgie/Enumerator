@@ -10,6 +10,8 @@ Implements:
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import hashlib
 import json
 import re
@@ -594,7 +596,7 @@ class CVEMatcher:
             headers = {}
             if self.api_keys.get("nvd"):
                 headers["apiKey"] = self.api_keys["nvd"]
-            response = await self.client.get(url, params=params, headers=headers)
+            response = await self.client.get(url, params=cast(Any, params), headers=headers)
             if response.status_code == 200:
                 data = response.json()
                 for vuln in data.get("vulnerabilities", []):
@@ -913,7 +915,7 @@ class MaliciousPkgDetector:
         """Check for dependency confusion vulnerability."""
         # Check if package name exists in multiple registries
         # This is a simplified check - real implementation would query registries
-        evidence = {}
+        evidence: dict[str, Any] = {}
         if dep.ecosystem == "npm":
             # Check for scoped packages that might be confused
             if not dep.name.startswith("@"):

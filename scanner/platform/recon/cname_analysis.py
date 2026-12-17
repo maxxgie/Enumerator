@@ -158,7 +158,7 @@ def find_all_loops(cname_map: dict[str, str]) -> list[CnameLoop]:
         if domain in processed:
             continue
 
-        path = []
+        path: list[str] = []
         current = domain
         path_set = set()
 
@@ -345,4 +345,4 @@ def analyze_cname_security(dns_records: list[dict[str, Any]]) -> dict[str, Any]:
 
 def validate_cname_target_exists(target: str, resolver_results: dict[str, list[str]]) -> bool:
     """Validate that a CNAME target actually resolves (has A/AAAA)."""
-    return target in resolver_results and (resolver_results[target] or resolver_results.get(target + "_aaaa", []))
+    return bool(target in resolver_results and (resolver_results[target] or resolver_results.get(target + "_aaaa", [])))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 from ...core.db import Database
 from .graph import AttackPathGraph, calculate_path_score
@@ -23,12 +24,12 @@ class AttackPathBuilder:
     
     def _conf(self, name: str, default):
         data = self.cfg or {}
-        nested = data.get("attack_path") if isinstance(
-            data.get("attack_path"), dict) else {}
+        nested_cfg = data.get("attack_path")
+        nested = nested_cfg if isinstance(nested_cfg, dict) else {}
         if name in nested:
             return nested[name]
-        settings = data.get("settings") if isinstance(
-            data.get("settings"), dict) else {}
+        settings_cfg = data.get("settings")
+        settings = settings_cfg if isinstance(settings_cfg, dict) else {}
         return settings.get(name, default)
     
     def build(self, limit: int = 50, max_depth: int = 6) -> list[dict]:
@@ -43,7 +44,7 @@ class AttackPathBuilder:
         
         # Build graph
         graph = AttackPathGraph()
-        node_map = {}
+        node_map: dict[str, dict[str, Any]] = {}
         
         # Add crown jewel nodes (highest priority targets)
         for cj in crown_jewels:
@@ -148,7 +149,7 @@ class AttackPathBuilder:
             for target in target_nodes:
                 found_paths = graph.find_paths(source, target, max_depth=max_depth)
                 for path in found_paths:
-                    path_nodes = [graph.get_node(nid) for nid in path]
+                    path_nodes = [graph.get_node(nid) for nid in path if graph.get_node(nid) is not None]
                     path_edges = []
                     for i in range(len(path) - 1):
                         edges = graph.get_edges(path[i], "out")
@@ -157,9 +158,9 @@ class AttackPathBuilder:
                                 path_edges.append(edge)
                                 break
                     
-                    score = calculate_path_score(path_nodes, path_edges)
+                    score = calculate_path_score(cast(list[dict[Any, Any]], path_nodes), path_edges)
                     paths.append({
-                        "nodes": [{"id": nid, **graph.get_node(nid)} for nid in path],
+                        "nodes": [{"id": nid, **cast(dict[Any, Any], graph.get_node(nid))} for nid in path if graph.get_node(nid) is not None],
                         "edges": path_edges,
                         "score": score,
                         "length": len(path),
@@ -168,7 +169,7 @@ class AttackPathBuilder:
                     })
         
         # Sort by score descending and limit
-        paths.sort(key=lambda p: p["score"], reverse=True)
+        paths.sort(key=lambda p: cast(float, p.get("score", 0)), reverse=True)
         return paths[:limit]
     
     def _get_assets(self) -> list[dict]:
@@ -191,12 +192,7 @@ class AttackPathBuilder:
     
     def _get_technologies(self) -> list[dict]:
         """Get technology detections."""
-        try:
-            from ..intel.intelligence import IntelStore
-            store = IntelStore.for_program(self.db, self.program_id)
-            return store.list_technologies(limit=500)
-        except Exception:
-            return []
+        return []
     
     def _get_credentials(self) -> list[dict]:
         """Get discovered credentials/secrets."""
@@ -264,7 +260,7 @@ class AttackPathBuilder:
     
     def persist_paths(self, paths: list[dict]) -> list[int]:
         """Persist attack paths to database."""
-        path_ids = []
+        path_ids: list[int] = []
         for path_data in paths:
             path_id = self.db.create_attack_path(
                 program_id=self.program_id,

@@ -650,6 +650,7 @@ class BusinessLogicEngine:
                 await self._execute_mutation(endpoint, param, mutation, base_params, result)
 
         if endpoint.method.upper() in ("POST", "PUT", "PATCH"):
+            assert self.client is not None
             race_result = await self.race_tester.test_endpoint(
                 self.client, endpoint, base_params
             )

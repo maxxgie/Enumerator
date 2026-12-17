@@ -181,7 +181,7 @@ class AssetGraphExporter:
             "",
         ]
 
-        nodes_by_type = {}
+        nodes_by_type: dict[str, list] = {}
         for node in self.graph.nodes.values():
             nodes_by_type.setdefault(node.node_type.value, []).append(node)
 
@@ -197,7 +197,7 @@ class AssetGraphExporter:
         lines.append("## Edges by Type")
         lines.append("")
 
-        edges_by_type = {}
+        edges_by_type: dict[str, list] = {}
         for edge in self.graph.edges.values():
             edges_by_type.setdefault(edge.edge_type.value, []).append(edge)
 

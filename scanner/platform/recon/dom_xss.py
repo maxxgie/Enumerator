@@ -80,7 +80,7 @@ class DOMSink:
     name: str
     vector: DOMXSSVector
     element: str | None
-    property: str
+    property: str | None
     method: str | None
     description: str
 
@@ -248,7 +248,7 @@ def generate_postmessage_payloads() -> list[PostMessagePayload]:
         ))
 
     # Message tampering
-    tamper_tests = [
+    tamper_tests: list[dict[str, Any]] = [
         {"type": "auth", "token": "stolen_token"},
         {"type": "redirect", "url": "https://evil.com"},
         {"type": "eval", "code": "alert(1)"},

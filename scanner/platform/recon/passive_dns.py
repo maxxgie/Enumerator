@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -192,7 +192,7 @@ class PassiveDNSEngine:
             return {"names": set(), "raw": {}}
 
         api_key = self.cfg.farsight_key or self.cfg.dnsdb_key
-        headers = {"Accept": "application/json", "X-API-Key": api_key}
+        headers = cast(dict[str, str], {"Accept": "application/json", "X-API-Key": api_key})
         names: set[str] = set()
         raw: dict = {}
 
@@ -447,10 +447,11 @@ class PassiveDNSEngine:
                     source_manifest.append({"kind": name, "error": str(result), "count": 0})
                     continue
 
-                names = {h for h in result["names"] if self._in_scope(h)}
+                r = cast(dict[str, Any], result)
+                names = {h for h in r["names"] if self._in_scope(h)}
                 all_names.update(names)
 
-                source_id = await self._record_source(name, root, names, result["raw"])
+                source_id = await self._record_source(name, root, names, r["raw"])
                 source_manifest.append({"kind": name, "source_id": source_id, "count": len(names)})
 
             return {

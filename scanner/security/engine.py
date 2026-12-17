@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from ..core.db import Database
 
@@ -69,7 +69,7 @@ class SecurityContext:
                                  follow_redirects=follow_redirects,
                                  headers=headers, cookies=cookies,
                                  verify=self.verify_ssl,
-                                 transport=self.transport)
+                                 transport=cast(Any, self.transport))
 
     def identity_by_name(self, name: str):
         for ident in self.identities:

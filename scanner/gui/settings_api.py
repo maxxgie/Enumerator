@@ -9,7 +9,7 @@ from __future__ import annotations
 import types
 import typing
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -162,8 +162,8 @@ def _preserve_config_secrets(body: dict, raw_settings: dict) -> dict:
             value = notify.get(sub)
             if value == SECRET_CLEAR_SENTINEL:
                 notify[sub] = None
-            elif value in (None, "") and sub in raw_notify:
-                notify[sub] = raw_notify[sub]
+            elif value in (None, "") and sub in cast(dict, raw_notify):
+                notify[sub] = cast(dict, raw_notify)[sub]
         body["notify"] = notify
     return body
 

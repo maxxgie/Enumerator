@@ -102,11 +102,16 @@ class PermutationEngine:
             base.extend(self.wordlist)
         # Deduplicate while preserving order
         seen = set()
-        return [w for w in base if not (w in seen or seen.add(w))]
+        result = []
+        for w in base:
+            if w not in seen:
+                seen.add(w)
+                result.append(w)
+        return result
 
     def altdns_permutations(self, subdomain: str) -> set[str]:
         """Generate altdns-style permutations for a subdomain."""
-        results = set()
+        results: set[str] = set()
         parts = subdomain.split(".")
         if len(parts) < 2:
             return results
@@ -149,7 +154,7 @@ class PermutationEngine:
 
     def dnsgen_permutations(self, subdomains: list[str]) -> set[str]:
         """Generate dnsgen-style ML-based permutations from known subdomains."""
-        results = set()
+        results: set[str] = set()
 
         if len(subdomains) < 2:
             return results
@@ -201,12 +206,12 @@ class PermutationEngine:
 
     def reciprocal_permutations(self, subdomains: list[str]) -> set[str]:
         """Generate permutations by swapping subdomain parts reciprocally."""
-        results = set()
+        results: set[str] = set()
         if len(subdomains) < 2:
             return results
 
         # Group by domain
-        by_domain = {}
+        by_domain: dict[str, set[str]] = {}
         for sub in subdomains:
             parts = sub.split(".")
             if len(parts) >= 2:
@@ -237,7 +242,7 @@ class PermutationEngine:
 
     def tld_permutations(self, subdomain: str) -> set[str]:
         """Generate permutations by trying alternative TLDs."""
-        results = set()
+        results: set[str] = set()
         parts = subdomain.split(".")
         if len(parts) < 2:
             return results
@@ -276,7 +281,7 @@ class PermutationEngine:
         if ".." in label:
             return False
         # Must be alphanumeric + hyphen only
-        return re.match(r"^[a-zA-Z0-9\-\._]+$", label)
+        return bool(re.match(r"^[a-zA-Z0-9\-\._]+$", label))
 
     def generate(
         self,
@@ -292,7 +297,7 @@ class PermutationEngine:
             if self.config.enable_dnsgen:
                 techniques.append("dnsgen")
 
-        all_results = set()
+        all_results: set[str] = set()
 
         # Filter seeds to only those under root_domain
         filtered_seeds = [

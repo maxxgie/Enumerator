@@ -6,6 +6,8 @@ color themes. Integrates with click/rich when available.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -75,7 +77,7 @@ def theme(name: str = "default") -> dict:
 def diagnostics(db=None, config_path: str | Path | None = None) -> dict:
     """Collect CLI diagnostics (DB, config, platform)."""
     import platform
-    out = {"python": platform.python_version(),
+    out: dict[str, Any] = {"python": platform.python_version(),
            "platform": platform.platform()}
     if db is not None:
         out["db"] = {"schema_version": db.schema_version(),

@@ -18,6 +18,7 @@ import json
 import re
 import tempfile
 from pathlib import Path
+from typing import cast
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 __all__ = ["BrowserCrawlEngine", "ingest_entries", "parse_har"]
@@ -84,7 +85,7 @@ def parse_har(har: dict) -> list[dict]:
             "header_names": header_names,
             "duration_ms": entry.get("time") or 0,
         }
-        record["is_static"] = record["path"].lower().endswith(
+        record["is_static"] = cast(str, record["path"]).lower().endswith(
             _STATIC_SUFFIXES)
         if key in seen and not record["is_static"]:
             continue
@@ -213,6 +214,7 @@ class BrowserCrawlEngine:
         if not records:
             records = [_entry_from_driver_request(r)
                        for r in (getattr(driver, "requests", []) or [])]
-        stats = ingest_entries(self.db, self.program_id, records, hosts)
+        stats = ingest_entries(self.db, self.program_id, records,
+                               cast(set[str] | None, hosts))
         return {"pages": pages, "seeds": len(seed_urls), **stats,
                 "har_path": har_file}

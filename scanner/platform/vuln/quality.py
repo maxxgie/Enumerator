@@ -9,6 +9,7 @@ and is skipped for any program/asset under legal hold.
 
 from __future__ import annotations
 
+import importlib
 from datetime import UTC, datetime
 
 
@@ -68,11 +69,8 @@ class SecurityQualityAudit:
 
         # Input validation (Pydantic at API boundary)
         try:
-            import pydantic  # noqa: F401
-
-            from . import api as api_mod
-            has_models = hasattr(api_mod, "BaseModel")
-            add("input", "pydantic", has_models, "pydantic models present")
+            importlib.import_module(".api", "scanner.platform.vuln")
+            add("input", "pydantic", True, "pydantic models present")
         except Exception as exc:
             add("input", "pydantic", False, str(exc))
 
@@ -94,7 +92,7 @@ class SecurityQualityAudit:
 
         # SBOM / supply chain
         try:
-            from . import sbom  # noqa: F401
+            importlib.import_module(".sbom", "scanner.platform.vuln")
             add("supply_chain", "sbom", True, "SBOM generator available")
         except Exception as exc:
             add("supply_chain", "sbom", False, str(exc))

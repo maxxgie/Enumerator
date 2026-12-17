@@ -6,6 +6,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any, cast
 
 import httpx
 from cryptography.fernet import Fernet
@@ -602,7 +603,7 @@ class RoleBasedTester:
             method = endpoint.get("method", "GET")
 
             # Test with baseline role
-            baseline_result = await self.test_endpoint_access(url, method, [baseline_role])
+            baseline_result = await self.test_endpoint_access(cast(str, url), method, [baseline_role])
             baseline_accessible = baseline_result.get(baseline_role, {}).get("accessible", False)
 
             if not baseline_accessible:
@@ -613,7 +614,7 @@ class RoleBasedTester:
                 if profile["id"] == baseline_role:
                     continue
 
-                result = await self.test_endpoint_access(url, method, [profile["id"]])
+                result = await self.test_endpoint_access(cast(str, url), method, [profile["id"]])
                 accessible = result.get(profile["id"], {}).get("accessible", False)
 
                 if accessible and profile["id"] != baseline_role:

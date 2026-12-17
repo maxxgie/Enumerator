@@ -16,7 +16,7 @@ class AssetGraphBuilder:
 
     db: Database
     program_id: int
-    store: IntelStore = None
+    store: IntelStore | None = None
 
     def __post_init__(self):
         if self.store is None:
@@ -51,6 +51,7 @@ class AssetGraphBuilder:
 
     def _add_asset_nodes(self, graph: AssetRelationshipGraph):
         """Add asset nodes (domains, subdomains, IPs)."""
+        assert self.store is not None
         assets = self.store.db.list_targets(self.program_id, limit=1000)
         for asset in assets:
             value = asset.get("value", "")
@@ -72,6 +73,7 @@ class AssetGraphBuilder:
 
     def _add_technology_nodes(self, graph: AssetRelationshipGraph):
         """Add technology nodes (CMS, frameworks, servers)."""
+        assert self.store is not None
         # From tech fingerprints
         fingerprints = self.store.db.list_tech_hits(self.program_id, limit=500)
         seen = set()
@@ -99,6 +101,7 @@ class AssetGraphBuilder:
 
     def _add_finding_nodes(self, graph: AssetRelationshipGraph):
         """Add finding nodes (vulnerabilities, misconfigurations)."""
+        assert self.store is not None
         findings = self.store.db.list_findings(limit=500, program_id=self.program_id)
         for finding in findings:
             node = GraphNode(
@@ -119,6 +122,7 @@ class AssetGraphBuilder:
 
     def _add_credential_nodes(self, graph: AssetRelationshipGraph):
         """Add credential nodes."""
+        assert self.store is not None
         fetch = getattr(self.store.db, "list_credentials", None)
         creds = fetch(self.program_id, limit=200) if fetch else []
         for cred in creds:
@@ -138,6 +142,7 @@ class AssetGraphBuilder:
 
     def _add_endpoint_nodes(self, graph: AssetRelationshipGraph):
         """Add API endpoint nodes."""
+        assert self.store is not None
         endpoints = self.store.db.list_api_endpoints(self.program_id, limit=500)
         for ep in endpoints:
             node = GraphNode(
@@ -156,6 +161,7 @@ class AssetGraphBuilder:
 
     def _add_crown_jewel_nodes(self, graph: AssetRelationshipGraph):
         """Add crown jewel nodes (high-value assets)."""
+        assert self.store is not None
         # Assets with high criticality
         assets = self.store.db.list_targets(self.program_id, limit=500)
         for asset in assets:

@@ -15,7 +15,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlparse
 
 from playwright.async_api import (
@@ -506,7 +506,7 @@ class BrowserVulnScanner:
 
     async def _on_console(self, msg: ConsoleMessage) -> None:
         """Handle console messages."""
-        text = msg.text()
+        text = msg.text
         if "alert(" in text or "XSS" in text.upper():
             pass  # Could log for analysis
 
@@ -681,7 +681,7 @@ class BrowserVulnScanner:
         """Run all vulnerability scans."""
         await self.attach_listeners()
 
-        results = {}
+        results: dict[str, Any] = {}
         results["dom_xss"] = await self.scan_dom_xss(url)
         results["prototype_pollution"] = await self.scan_prototype_pollution(url)
         results["post_message"] = await self.scan_post_message(url)
@@ -864,7 +864,7 @@ class ClientSideEngine:
             args=["--disable-web-security", "--disable-features=IsolateOrigins"]
         )
         self.context = await self.browser.new_context(
-            viewport=self.viewport,
+            viewport=cast(Any, self.viewport),
             user_agent=self.user_agent,
             ignore_https_errors=True,
         )
@@ -901,27 +901,33 @@ class ClientSideEngine:
         )
 
         try:
-            await self.page.goto(url, wait_until="domcontentloaded")
+            page = cast(Any, self.page)
+            await page.goto(url, wait_until="domcontentloaded")
             await asyncio.sleep(2)
 
             # SPA route discovery
             if "spa" in scan_types:
-                routes = await self.spa_crawler.discover_routes(url)
+                crawler = cast(Any, self.spa_crawler)
+                routes = await crawler.discover_routes(url)
                 result.routes_discovered = routes
 
             # Vulnerability scanning
             if "dom_xss" in scan_types:
-                result.dom_xss_findings = await self.scanner.scan_dom_xss(url)
+                scanner = cast(Any, self.scanner)
+                result.dom_xss_findings = await scanner.scan_dom_xss(url)
 
             if "prototype_pollution" in scan_types:
-                result.prototype_pollution_findings = await self.scanner.scan_prototype_pollution(url)
+                scanner = cast(Any, self.scanner)
+                result.prototype_pollution_findings = await scanner.scan_prototype_pollution(url)
 
             if "post_message" in scan_types:
-                result.post_message_findings = await self.scanner.scan_post_message(url)
+                scanner = cast(Any, self.scanner)
+                result.post_message_findings = await scanner.scan_post_message(url)
 
             # Taint tracking
             if "taint" in scan_types:
-                result.taint_flows = await self.taint_tracker.analyze_flows()
+                tracker = cast(Any, self.taint_tracker)
+                result.taint_flows = await tracker.analyze_flows()
 
         except Exception as e:
             result.console_errors.append(str(e))
@@ -957,6 +963,6 @@ async def scan_spa(start_url: str, headless: bool = True) -> list[str]:
     engine = ClientSideEngine(headless=headless)
     try:
         await engine.start()
-        return await engine.spa_crawler.discover_routes(start_url)
+        return await cast(SPACrawler, engine.spa_crawler).discover_routes(start_url)
     finally:
         await engine.stop()

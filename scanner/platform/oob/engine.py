@@ -365,6 +365,8 @@ class OOBServer:
 
     def _store_interaction(self, interaction: OOBInteraction):
         """Store interaction in database."""
+        if self.db is None:
+            return
         with self.db.session() as s:
             from scanner.core.db import OOBCallback as CallbackModel
             row = CallbackModel(

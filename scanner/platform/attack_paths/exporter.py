@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from .graph import AttackPathGraph
 
@@ -13,8 +14,8 @@ from .graph import AttackPathGraph
 class AttackPathExporter:
     """Export attack paths to multiple formats."""
     
-    paths: list[dict] = None
-    graph: AttackPathGraph = None
+    paths: list[dict] = field(default_factory=list)
+    graph: AttackPathGraph | None = None
     
     def __post_init__(self):
         if self.graph is None:
@@ -26,18 +27,19 @@ class AttackPathExporter:
         """Add a path to the exporter."""
         self.paths.append(path)
         # Also add to graph
+        graph = cast(AttackPathGraph, self.graph)
         for node in path.get("nodes", []):
             node_id = node.get("id")
             if node_id:
                 attrs = {k: v for k, v in node.items() if k != "id"}
-                self.graph.add_node(node_id, **attrs)
+                graph.add_node(node_id, **attrs)
         for edge in path.get("edges", []):
             src = edge.get("from") or edge.get("source")
             dst = edge.get("to") or edge.get("target")
             if src and dst:
                 attrs = {k: v for k, v in edge.items() 
                         if k not in ("from", "to", "source", "target")}
-                self.graph.add_edge(src, dst, **attrs)
+                graph.add_edge(src, dst, **attrs)
     
     def add_paths(self, paths: list[dict]) -> None:
         """Add multiple paths."""
@@ -48,7 +50,7 @@ class AttackPathExporter:
         """Export to JSON format."""
         data = {
             "attack_paths": self.paths,
-            "graph": self.graph.to_dict(),
+            "graph": cast(AttackPathGraph, self.graph).to_dict(),
             "summary": self._generate_summary(),
         }
         json_str = json.dumps(data, indent=indent, default=str)
@@ -247,8 +249,8 @@ class AttackPathExporter:
         """Generate summary statistics."""
         node_ids = set()
         edge_keys = set()
-        node_types = {}
-        relation_types = {}
+        node_types: dict[str, int] = {}
+        relation_types: dict[str, int] = {}
         scores = []
         
         for p in self.paths:

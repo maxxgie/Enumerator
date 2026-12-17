@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 
 SPEED_PRESETS = {
     "fast": {"concurrency": 200, "per_request_delay": 0.0},
@@ -69,7 +70,7 @@ class ScanQueue:
     failed: list[str] = field(default_factory=list)
     priorities: dict[str, int] = field(default_factory=dict)
     max_hosts: int | None = None
-    on_progress: object = None  # callable(ScanStats) -> None
+    on_progress: Callable[[ScanStats], None] | None = None
     stats: ScanStats = field(default_factory=ScanStats)
 
     def add(self, host: str, priority: int = 0) -> None:

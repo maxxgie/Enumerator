@@ -274,7 +274,7 @@ class AssetIntelligenceEngine:
         current = self.db.list_dns(host, limit=200)
         history = self.db.list_asset_history(
             self.program_id, host, limit=200)
-        previous = []
+        previous: list = []
         for row in history:
             payload = row.get("payload") or {}
             if row.get("event") == "dns_snapshot":

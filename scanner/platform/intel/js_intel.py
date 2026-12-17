@@ -210,9 +210,9 @@ def extract_libraries(body: str, headers: dict | None = None) -> list[dict]:
     for header in ("x-powered-by", "server"):
         value = (headers or {}).get(header, "")
         for name, pattern in LIBRARY_PATTERNS:
-            match = pattern.search(value or "")
-            if match:
-                version = match.group(1) if match.groups() else ""
+            m = pattern.search(value or "")
+            if m:
+                version = m.group(1) if m.groups() else ""
                 key = (name, version, header)
                 if key not in seen:
                     seen.add(key)
@@ -391,6 +391,8 @@ async def verify_secrets(body: str, cfg: dict | None = None) -> dict:
                                                   for k in ("iss", "sub", "aud", "exp")
                                                   if payload.get(k) is not None}}
                     continue
+                if verifier is None:
+                    continue
                 method, url_template, auth_template = verifier
                 url = url_template.format(value=raw)
                 headers = {}
@@ -529,6 +531,7 @@ class JsAnalyzer:
         if map_ref:
             map_url = urljoin(fetched.get("final_url") or url, map_ref)
             if self.cfg.get("js_follow_source_maps", True):
+                assert self._client is not None
                 mapped = await self._fetch(
                     self._client, map_url,
                     int(self.cfg.get("js_max_file_bytes", 2097152)))

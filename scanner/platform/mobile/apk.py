@@ -622,12 +622,15 @@ def _inspect_zip(
         parsed.assets = sorted(n for n in names if n.startswith("assets/"))[:2000]
         texts: list[str] = []
         budget = max_dex_bytes
+        all_dex_strings: list[str] = []
+        total_dex_bytes = 0
         for dex_name in parsed.dex_files:
             if budget <= 0:
                 break
             info = archive.getinfo(dex_name)
             take = min(info.file_size, budget)
             budget -= take
+            total_dex_bytes += take
             try:
                 raw = archive.read(dex_name)[:take]
             except Exception:
@@ -649,6 +652,7 @@ def _inspect_zip(
                 parsed.source_files.extend(
                     s for s in dex_info.source_files if s not in parsed.source_files
                 )
+                all_dex_strings.extend(dex_info.strings)
                 for cls, sup in dex_info.superclasses.items():
                     if sup in ("Landroid/os/Binder;", "Ljava/lang/Object;"):
                         if sup == "Landroid/os/Binder;":
@@ -826,7 +830,13 @@ def _inspect_zip(
         parsed.native_methods = list(dict.fromkeys(parsed.native_methods))[:500]
         # Packer / obfuscation detection over the finalized inventory.
         parsed.packer_info = detect_packer(
-            names, parsed.classes, parsed.native_libraries, parsed.dex_api_usage
+            names,
+            parsed.classes,
+            parsed.native_libraries,
+            parsed.dex_api_usage,
+            dex_bytes=total_dex_bytes,
+            dex_strings=all_dex_strings,
+            archive=archive,
         )
         parsed.manifest["packer"] = parsed.packer_info
         return parsed

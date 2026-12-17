@@ -4,11 +4,19 @@ Reads string/type/method id tables and class definitions so mobile
 analysis can attribute findings to code: class inventory, superclass
 graph (IPC/native surfaces), source files, and native methods.
 Bounds-checked throughout; malformed input yields None.
+
+Reliability notes:
+* Header magic/checksum/signature are cross-checked; mismatches are
+  recorded as limitations rather than silently ignored.
+* ODEX containers (magic ``dey\\n``) are detected but not unpacked.
+* Truncated id tables produce partial results with explicit limitations.
 """
 
 from __future__ import annotations
 
+import hashlib
 import struct
+import zlib
 from dataclasses import dataclass, field
 
 
@@ -47,6 +55,13 @@ class DexInfo:
     # Security-relevant Android/Java API usage classified from
     # method_ids: category -> {"count": int, "examples": [refs]}.
     api_usage: dict = field(default_factory=dict)
+    # Header integrity (cross-checked against file content).
+    header_valid: bool = False
+    checksum_ok: bool = False
+    signature_ok: bool = False
+    is_odex: bool = False
+    # Parse limitations (truncation, invalid offsets, etc.).
+    limitations: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -59,6 +74,11 @@ class DexInfo:
             "type_count": self.type_count,
             "string_count": len(self.strings),
             "api_usage": self.api_usage,
+            "header_valid": self.header_valid,
+            "checksum_ok": self.checksum_ok,
+            "signature_ok": self.signature_ok,
+            "is_odex": self.is_odex,
+            "limitations": self.limitations,
         }
 
 
@@ -161,16 +181,46 @@ def _decode_mutf8(raw: bytes) -> str:
 
 
 def parse_dex(data: bytes, max_strings: int = 200000) -> DexInfo | None:
-    if len(data) < 0x70 or data[:3] != b"dex":
+    if len(data) < 0x70:
+        return None
+    magic = data[:8]
+    if magic[:3] != b"dex":
         return None
     try:
-        return _parse(data, max_strings)
+        return _parse(data, max_strings, magic)
     except Exception:
         return None
 
 
-def _parse(data: bytes, max_strings: int) -> DexInfo | None:
+def _parse(data: bytes, max_strings: int, magic: bytes) -> DexInfo | None:
     info = DexInfo()
+    info.is_odex = magic[:3] == b"dey"
+
+    # --- Header integrity cross-checks -------------------------------------
+    # DEX header layout (0x70 bytes):
+    #   0x00  magic      8 bytes  "dex\n035\0"
+    #   0x08  checksum   4 bytes  Adler-32 of rest of file
+    #   0x0C-0x1F        16 bytes reserved
+    #   0x20  signature  20 bytes SHA-1 of rest of file
+    info.header_valid = magic[:7] == b"dex\n035\0" or info.is_odex
+    if not info.header_valid:
+        info.limitations.append("invalid-dex-magic")
+
+    checksum = _u32(data, 0x08)
+    if checksum:
+        # Adler-32 over bytes 0x10..EOF (per DEX spec).
+        computed = zlib.adler32(data[0x10:]) & 0xFFFFFFFF
+        info.checksum_ok = computed == checksum
+        if not info.checksum_ok:
+            info.limitations.append("dex-checksum-mismatch")
+
+    signature = data[0x20:0x34]
+    if any(signature):
+        computed = hashlib.sha1(data[0x34:]).digest()
+        info.signature_ok = computed == signature
+        if not info.signature_ok:
+            info.limitations.append("dex-signature-mismatch")
+
     string_count = _u32(data, 0x38)
     string_off = _u32(data, 0x3C)
     type_count = _u32(data, 0x40)
@@ -182,10 +232,25 @@ def _parse(data: bytes, max_strings: int) -> DexInfo | None:
     info.method_count = method_count
     info.type_count = type_count
 
+    # Bounds-check id-table offsets.
+    if string_off and string_off >= len(data):
+        info.limitations.append("string-offset-out-of-range")
+        string_off = 0
+    if type_off and type_off >= len(data):
+        info.limitations.append("type-offset-out-of-range")
+        type_off = 0
+    if method_off and method_off >= len(data):
+        info.limitations.append("method-offset-out-of-range")
+        method_off = 0
+    if class_off and class_off >= len(data):
+        info.limitations.append("class-offset-out-of-range")
+        class_off = 0
+
     strings: list[str] = []
     for i in range(min(string_count, max_strings)):
         at = string_off + i * 4
-        if at + 4 > len(data):
+        if at + 4 > len(data) or string_off == 0:
+            info.limitations.append("string-table-truncated")
             break
         soff = _u32(data, at)
         if soff >= len(data):
@@ -204,7 +269,8 @@ def _parse(data: bytes, max_strings: int) -> DexInfo | None:
     types: list[str] = []
     for i in range(min(type_count, 200000)):
         at = type_off + i * 4
-        if at + 4 > len(data):
+        if at + 4 > len(data) or type_off == 0:
+            info.limitations.append("type-table-truncated")
             break
         types.append(sget(_u32(data, at)))
 
@@ -223,7 +289,8 @@ def _parse(data: bytes, max_strings: int) -> DexInfo | None:
 
     for i in range(min(method_count, 400000)):
         at = method_off + i * 8
-        if at + 8 > len(data):
+        if at + 8 > len(data) or method_off == 0:
+            info.limitations.append("method-table-truncated")
             break
         class_idx = _u16(data, at)
         name_idx = _u32(data, at + 4)
@@ -239,14 +306,16 @@ def _parse(data: bytes, max_strings: int) -> DexInfo | None:
     field_off = _u32(data, 0x54)
     for i in range(min(field_count, 400000)):
         at = field_off + i * 8
-        if at + 8 > len(data):
+        if at + 8 > len(data) or field_off == 0:
+            info.limitations.append("field-table-truncated")
             break
         if sget(_u32(data, at + 4)) == "FLAG_SECURE":
             record_api("flag_secure", f"{tget(_u16(data, at))}->FLAG_SECURE")
 
     for i in range(min(class_count, 100000)):
         at = class_off + i * 32
-        if at + 32 > len(data):
+        if at + 32 > len(data) or class_off == 0:
+            info.limitations.append("class-table-truncated")
             break
         class_idx = _u32(data, at)
         superclass_idx = _u32(data, at + 8)

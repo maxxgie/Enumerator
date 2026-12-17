@@ -255,7 +255,13 @@ def _scan_privacy_manifests(archive: zipfile.ZipFile, names: list[str]) -> dict:
 
 
 def _scan_provisioning(archive: zipfile.ZipFile, names: list[str]) -> dict:
-    """Extract entitlements from an embedded.mobileprovision (CMS-wrapped plist)."""
+    """Extract entitlements from an embedded.mobileprovision (CMS-wrapped plist).
+
+    A .mobileprovision is a PKCS#7 CMS structure whose signed content is an
+    XML plist.  We first strip PEM armor (if present), then search for the
+    embedded XML plist; plistlib parses it.  No signature verification is
+    performed — the provisioning file is treated as opaque carrier data.
+    """
     result: dict = {}
     for name in names:
         if not name.lower().endswith(".mobileprovision"):
@@ -264,21 +270,68 @@ def _scan_provisioning(archive: zipfile.ZipFile, names: list[str]) -> dict:
             raw = archive.read(name)
         except Exception:
             continue
-        start = raw.find(b"<?xml")
-        if start < 0:
-            continue
-        end = raw.find(b"</plist>", start)
-        chunk = raw[start : end + len(b"</plist>")] if end >= 0 else raw[start:]
-        parsed = _load_plist(chunk)
+        parsed = _parse_provisioning_blob(raw)
         if parsed:
             result = {
                 "source": name,
                 "entitlements": parsed.get("Entitlements") or {},
                 "expiration_date": str(parsed.get("ExpirationDate") or ""),
                 "app_id_name": str(parsed.get("AppIDName") or ""),
+                "team_id": str(parsed.get("TeamIdentifier") or ""),
+                "team_name": str(parsed.get("TeamName") or ""),
+                "platform": str(parsed.get("Platform") or ""),
+                "provisioning_type": str(parsed.get("ProvisionsAllDevices") or ""),
+                "creation_date": str(parsed.get("CreationDate") or ""),
+                "time_to_live": str(parsed.get("TimeToLive") or ""),
             }
             break
     return result
+
+
+def _parse_provisioning_blob(raw: bytes) -> dict:
+    """Parse a single .mobileprovision blob into a plist dict.
+
+    Tries, in order:
+      1. Strip PEM armor and base64-decode.
+      2. Search for embedded XML plist (<?xml ... </plist>).
+      3. Try plistlib on the full buffer (plain plist files).
+    """
+    # 1. Strip PEM armor if present.
+    data = raw
+    pem_start = raw.find(b"-----BEGIN")
+    pem_end = raw.find(b"-----END")
+    if pem_start >= 0 and pem_end > pem_start:
+        try:
+            import base64
+
+            b64_block = raw[pem_start : pem_end + len(b"-----END")]
+            lines = [l for l in b64_block.split(b"\n") if not l.startswith(b"-----")]
+            data = base64.b64decode(b"".join(lines))
+        except Exception:
+            data = raw
+
+    # 2. Search for embedded XML plist.
+    start = data.find(b"<?xml")
+    if start < 0:
+        start = data.find(b"<plist")
+    end = data.find(b"</plist>", start) if start >= 0 else -1
+    if start >= 0:
+        chunk = data[start : end + len(b"</plist>")] if end >= 0 else data[start:]
+        try:
+            parsed = plistlib.loads(chunk)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+
+    # 3. Full-buffer plist (plain, non-CMS plist files).
+    try:
+        parsed = plistlib.loads(data)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+    return {}
 
 
 def inspect_ipa(path: str | Path) -> MobileApp:

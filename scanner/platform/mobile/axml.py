@@ -220,3 +220,86 @@ def parse_manifest(data: bytes) -> list[tuple]:
     if parsed_plain is not None:
         return parsed_plain
     return [("warning", "manifest-parse-failed", {})]
+
+
+def _parse_with_androguard(data: bytes) -> list[tuple] | None:
+    """Best-effort AXML parsing via androguard AXMLPrinter2.
+
+    Used as an external fallback when the built-in binary parser cannot
+    produce usable events. Returns normalized (start/end/text) events or
+    None if androguard is unavailable or also fails.
+    """
+    try:
+        from androguard.core.bytecodes.axml import AXMLPrinter  # type: ignore
+    except Exception:
+        return None
+    try:
+        axpr = AXMLPrinter(data)
+        xml_str = axpr.get_xml()
+        if not xml_str:
+            return None
+        return parse_plain_manifest(xml_str.encode("utf-8"))
+    except Exception:
+        return None
+
+
+def parse_coverage(data: bytes) -> dict:
+    """Parse a manifest and report coverage/fallback diagnostics.
+
+    Returns a dict with:
+      method: "binary" | "plain" | "androguard" | "failed"
+      parsed_ok: bool
+      events: list[tuple] | None
+      warnings: list[str]
+      fallback_used: bool
+    """
+    warnings: list[str] = []
+    fallback_used = False
+
+    # 1. Try plain XML first (fast, no structural assumptions).
+    if data.lstrip().startswith(b"<"):
+        parsed = parse_plain_manifest(data)
+        if parsed is not None:
+            return {
+                "method": "plain",
+                "parsed_ok": True,
+                "events": parsed,
+                "warnings": warnings,
+                "fallback_used": False,
+            }
+        warnings.append("plain-xml-parse-failed")
+
+    # 2. Try built-in binary AXML parser.
+    parsed_bin = parse_binary_manifest(data)
+    if parsed_bin is not None:
+        has_warnings = any(e[0] == "warning" for e in parsed_bin)
+        if has_warnings:
+            warnings.extend(e[1] for e in parsed_bin if e[0] == "warning")
+        return {
+            "method": "binary",
+            "parsed_ok": not has_warnings,
+            "events": parsed_bin,
+            "warnings": warnings,
+            "fallback_used": fallback_used,
+        }
+
+    # 3. External fallback: androguard AXMLPrinter2.
+    parsed_ag = _parse_with_androguard(data)
+    if parsed_ag is not None:
+        fallback_used = True
+        return {
+            "method": "androguard",
+            "parsed_ok": True,
+            "events": parsed_ag,
+            "warnings": warnings,
+            "fallback_used": True,
+        }
+
+    warnings.append("manifest-parse-failed")
+    return {
+        "method": "failed",
+        "parsed_ok": False,
+        "events": None,
+        "warnings": warnings,
+        "fallback_used": fallback_used,
+    }

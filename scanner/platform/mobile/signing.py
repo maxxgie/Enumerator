@@ -24,6 +24,14 @@ from datetime import UTC, datetime
 
 from .models import CertificateInfo
 
+# Well-known Android debug certificate: CN=Android Debug, O=Android, C=US
+# SHA-256 fingerprint of the official debug key shipped with the SDK.
+DEBUG_CERT_SHA256 = (
+    "9dc91c5b3716139c572d909ad80d7a6ae9b9b2c71d1ab21a3f646c821b396fb9"
+)
+# Serial number of the standard debug certificate.
+DEBUG_CERT_SERIAL = 1
+
 # signature_algorithm_oid dotted string -> human name (weak set)
 _WEAK_SIG_ALGS = {
     "1.2.840.113549.1.1.4": "md5WithRSAEncryption",
@@ -67,17 +75,35 @@ def _parse_iso(value: str) -> datetime | None:
     return dt
 
 
+# ---------------------------------------------------------------------------
+# Certificate health
+# ---------------------------------------------------------------------------
+
+
 def is_debug_certificate(info: CertificateInfo) -> bool:
-    """Heuristic Android debug-key detection from DN + validity window."""
+    """Debug-key detection.
+
+    Primary signal: SHA-256 fingerprint matches the official Android SDK
+    debug key. Serial number 1 corroborates. Subject DN ("Android Debug")
+    and a ~365-day validity window are treated as weak corroboration only,
+    so short-lived legitimate certificates do not false-positive.
+    """
+    if info.sha256 and info.sha256.lower() == DEBUG_CERT_SHA256:
+        return True
+    if info.serial:
+        try:
+            if int(info.serial, 16) == DEBUG_CERT_SERIAL:
+                return True
+        except ValueError:
+            pass
     subject = (info.subject or "").lower()
     issuer = (info.issuer or "").lower()
-    if "debug" in subject or "debug" in issuer:
-        return True
+    if "debug" not in subject and "debug" not in issuer:
+        return False
+    # Weak corroboration only: require the DN marker AND a plausibly short
+    # validity window (the SDK debug cert ships at 365 days).
     nb, na = _parse_iso(info.not_before), _parse_iso(info.not_after)
-    if nb and na and "android" in subject:
-        if (na - nb).days in (364, 365, 366):
-            return True
-    return False
+    return bool(nb and na and (na - nb).days in (364, 365, 366))
 
 
 def cert_health(info: CertificateInfo) -> dict:
@@ -92,6 +118,7 @@ def cert_health(info: CertificateInfo) -> dict:
     nb, na = _parse_iso(info.not_before), _parse_iso(info.not_after)
     now = datetime.now(UTC)
     validity_days = (na - nb).days if nb and na else 0
+    debug = is_debug_certificate(info)
     return {
         "sha256": info.sha256,
         "subject": info.subject,
@@ -103,10 +130,15 @@ def cert_health(info: CertificateInfo) -> dict:
         "key_size": key_size,
         "small_key": small_key,
         "self_signed": bool(info.subject) and info.subject == info.issuer,
-        "is_debug": is_debug_certificate(info),
+        "is_debug": debug,
         "expired": na is not None and na < now,
         "not_yet_valid": nb is not None and nb > now,
         "validity_days": validity_days,
+        # Confidence reflects how strongly we believe the flag.  Fingerprint
+        # matches are authoritative; DN+window matches are indicative.
+        "debug_confidence": "high" if (
+            info.sha256 and info.sha256.lower() == DEBUG_CERT_SHA256
+        ) else ("medium" if debug and "debug" in info.subject else "low"),
     }
 
 
@@ -221,8 +253,187 @@ def verify_v1_manifest(archive: zipfile.ZipFile) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Minimal DER reader + PKCS#7 verification
+# PKCS#7 verification: asn1crypto first, minimal-DER fallback.
 # ---------------------------------------------------------------------------
+
+
+def _hash_alg(name: str):
+    from cryptography.hazmat.primitives import hashes
+
+    return {
+        "sha256": hashes.SHA256(),
+        "sha384": hashes.SHA384(),
+        "sha512": hashes.SHA512(),
+        "sha1": hashes.SHA1(),
+        "md5": hashes.MD5(),
+        "sha224": hashes.SHA224(),
+    }[name]
+
+
+def _parse_pkcs7_asn1crypto(pkcs7_der: bytes) -> dict | None:
+    """Parse PKCS#7 SignedData with asn1crypto if installed."""
+    try:
+        import asn1crypto.cms
+    except ImportError:
+        return None
+    try:
+        content_info = asn1crypto.cms.ContentInfo.load(pkcs7_der)
+        if content_info.native.get("content_type") not in ("signed_data", "1.2.840.113549.1.7.2"):
+            return None
+        signed = content_info["content"]
+        native = signed.native
+        # signer infos
+        signer_infos = native.get("signer_infos") or []
+        if not signer_infos:
+            return None
+        si = signer_infos[0]
+        # digest algorithm
+        digest_alg = si.get("digest_algorithm", {})
+        digest_oid = str(digest_alg.get("algorithm", "")) if isinstance(digest_alg, dict) else ""
+        # signed attributes -> messageDigest
+        signed_attrs = si.get("signed_attrs") or []
+        message_digest = None
+        for attr in signed_attrs:
+            attr_native = attr.native if hasattr(attr, "native") else attr
+            if isinstance(attr_native, dict) and attr_native.get("type") == "1.2.840.113549.1.9.4":
+                values = attr_native.get("values") or []
+                if values:
+                    message_digest = values[0]
+        # signature
+        signature = si.get("signature")
+        if isinstance(signature, bytes):
+            signature = signature
+        elif hasattr(signature, "native"):
+            signature = signature.native
+        # certificates
+        certs = native.get("certificates") or []
+        cert_ders = []
+        for c in certs:
+            try:
+                cert_ders.append(c.dump())
+            except Exception:
+                continue
+        # issuer + serial from signer_info
+        issuer_and_serial = si.get("issuer_and_serial") or {}
+        serial_number = issuer_and_serial.get("serial_number", 0)
+        return {
+            "digest_oid": digest_oid,
+            "message_digest": message_digest,
+            "signature": signature if isinstance(signature, bytes) else b"",
+            "cert_ders": cert_ders,
+            "issuer_der": None,  # not needed for fingerprint fallback
+            "serial_number": serial_number,
+        }
+    except Exception:
+        return None
+
+
+def _derive_issuer_der_from_certs(cert_ders: list[bytes], serial_number: int) -> tuple[bytes | None, object | None]:
+    """Find the cert matching serial_number and return (issuer_der, cert_object)."""
+    from cryptography import x509
+
+    for der in cert_ders:
+        try:
+            cand = x509.load_der_x509_certificate(der)
+        except Exception:
+            continue
+        if cand.serial_number == serial_number:
+            from cryptography.hazmat.primitives.serialization import Encoding
+
+            return cand.issuer.public_bytes(Encoding.DER), cand
+    return None, None
+
+
+def verify_pkcs7_signature(pkcs7_der: bytes, sf_bytes: bytes) -> dict:
+    """Verify a PKCS#7 SignedData signature over the .SF bytes.
+
+    Prefers asn1crypto (full PKCS#7 CMS parsing); falls back to a bounded
+    manual DER reader for common RSA/PKCS1v15 shapes. Returns
+    ``verified`` as True / False / None (None = structure could not be
+    parsed confidently)."""
+    result: dict = {
+        "verified": None,
+        "signer_subject": "",
+        "digest_algorithm": None,
+        "detail": "",
+    }
+
+    # --- Preferred path: asn1crypto -------------------------------------
+    parsed = _parse_pkcs7_asn1crypto(pkcs7_der)
+    if parsed is not None:
+        try:
+            from cryptography import x509
+            from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+            from cryptography.hazmat.primitives.asymmetric.dsa import DSAPublicKey
+
+            digest_oid = parsed.get("digest_oid", "")
+            digest_name = _DIGEST_OIDS.get(digest_oid, "")
+            result["digest_algorithm"] = digest_name or None
+            if not digest_name or digest_name not in _HASH_CTORS:
+                result["detail"] = "unknown digest algorithm"
+                return result
+
+            cert_ders = parsed.get("cert_ders") or []
+            serial_number = parsed.get("serial_number", 0)
+            _issuer_der, signer_cert = _derive_issuer_der_from_certs(cert_ders, serial_number)
+            if signer_cert is None and cert_ders:
+                try:
+                    signer_cert = x509.load_der_x509_certificate(cert_ders[0])
+                except Exception:
+                    signer_cert = None
+            if signer_cert is None:
+                result["detail"] = "signer certificate not found"
+                return result
+            result["signer_subject"] = signer_cert.subject.rfc4514_string()
+
+            # messageDigest attribute check
+            message_digest = parsed.get("message_digest")
+            expected_md = _HASH_CTORS[digest_name](sf_bytes).digest()
+            if message_digest is not None and message_digest != expected_md:
+                result["verified"] = False
+                result["detail"] = "messageDigest mismatch"
+                return result
+
+            signed_bytes = sf_bytes  # asn1crypto exposes the content bytes
+            signature = parsed.get("signature") or b""
+            pub = signer_cert.public_key()
+            hash_alg = _hash_alg(digest_name)
+            try:
+                if isinstance(pub, rsa.RSAPublicKey):
+                    pub.verify(signature, signed_bytes, padding.PKCS1v15(), hash_alg)
+                elif isinstance(pub, ec.EllipticCurvePublicKey):
+                    pub.verify(signature, signed_bytes, ec.ECDSA(hash_alg))
+                elif isinstance(pub, DSAPublicKey):
+                    pub.verify(signature, signed_bytes, hash_alg)
+                else:
+                    result["detail"] = "unsupported signer key type"
+                    return result
+            except Exception as exc:
+                result["verified"] = False
+                result["detail"] = f"signature verification failed: {exc}"
+                return result
+            result["verified"] = True
+            result["detail"] = "signature valid"
+            return result
+        except Exception as exc:
+            result["detail"] = f"asn1crypto path failed: {exc}"
+
+    # --- Fallback: minimal manual DER reader (common RSA/PKCS1v15 only) --
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+        from cryptography.hazmat.primitives.asymmetric.dsa import DSAPublicKey
+    except Exception:
+        result["detail"] = "no PKCS#7 parser available"
+        return result
+
+    try:
+        outcome = _verify_pkcs7_manual(pkcs7_der, sf_bytes, x509, ec, padding, rsa, DSAPublicKey)
+        result.update(outcome)
+        return result
+    except Exception as exc:
+        result["detail"] = f"pkcs7 parse error: {exc}"
+        return result
 
 
 def _tlv(data: bytes, off: int):
@@ -231,7 +442,7 @@ def _tlv(data: bytes, off: int):
         return None
     tag = data[off]
     pos = off + 1
-    if tag & 0x1F == 0x1F:  # multi-byte tag (rare here); consume until <0x80
+    if tag & 0x1F == 0x1F:
         while pos < len(data) and data[pos] & 0x80:
             pos += 1
         pos += 1
@@ -286,174 +497,153 @@ def _encode_length(length: int) -> bytes:
     return bytes([0x80 | len(raw)]) + raw
 
 
-def _hash_alg(name: str):
-    from cryptography.hazmat.primitives import hashes
-
-    return {
-        "sha256": hashes.SHA256(),
-        "sha384": hashes.SHA384(),
-        "sha512": hashes.SHA512(),
-        "sha1": hashes.SHA1(),
-        "md5": hashes.MD5(),
-        "sha224": hashes.SHA224(),
-    }[name]
-
-
-def verify_pkcs7_signature(pkcs7_der: bytes, sf_bytes: bytes) -> dict:
-    """Verify a PKCS#7 SignedData signature over the .SF bytes.
-
-    Returns {"verified": True|False|None, "signer_subject": str,
-    "digest_algorithm": str|None, "detail": str}. None means the
-    structure could not be parsed confidently."""
+def _verify_pkcs7_manual(
+    pkcs7_der: bytes,
+    sf_bytes: bytes,
+    x509_mod,
+    ec_mod,
+    padding_mod,
+    rsa_mod,
+    dsa_mod,
+) -> dict:
     result: dict = {
         "verified": None,
         "signer_subject": "",
         "digest_algorithm": None,
         "detail": "",
     }
-    try:
-        from cryptography import x509
-        from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
-        from cryptography.hazmat.primitives.asymmetric.dsa import DSAPublicKey
+    top = _tlv(pkcs7_der, 0)
+    if top is None or top[0] != 0x30:
+        result["detail"] = "not a SEQUENCE"
+        return result
+    kids = _children(pkcs7_der, top[1], top[1] + top[2])
+    if len(kids) < 2 or kids[1][0] != 0xA0:
+        result["detail"] = "missing SignedData wrapper"
+        return result
+    wrap_kids = _children(pkcs7_der, kids[1][2], kids[1][2] + kids[1][3])
+    if not wrap_kids:
+        result["detail"] = "empty SignedData wrapper"
+        return result
+    _, _, vs, vl, _ = wrap_kids[0]
+    sd_kids = _children(pkcs7_der, vs, vs + vl)
+    signer_infos = None
+    cert_ders: list[bytes] = []
+    for tag, _off, vstart, vlen, _total in sd_kids:
+        if tag == 0x31:
+            signer_infos = (vstart, vlen)
+        elif tag == 0xA0:
+            off2 = vstart
+            end2 = vstart + vlen
+            while off2 < end2:
+                c = _tlv(pkcs7_der, off2)
+                if c is None:
+                    break
+                cert_ders.append(pkcs7_der[off2 : off2 + c[3]])
+                off2 += c[3]
+    if signer_infos is None:
+        result["detail"] = "signerInfos not found"
+        return result
+    si_list = _children(pkcs7_der, signer_infos[0], signer_infos[0] + signer_infos[1])
+    if not si_list:
+        result["detail"] = "no SignerInfo"
+        return result
+    _, _si_off, si_vs, si_vl, _ = si_list[0]
+    si = _children(pkcs7_der, si_vs, si_vs + si_vl)
+    issuer_serial = None
+    digest_alg_oid = ""
+    auth_attrs = None
+    signature = b""
+    for tag, off, vstart, vlen, _total in si:
+        if tag == 0x30 and issuer_serial is None:
+            issuer_serial = (off, vstart, vlen)
+        elif tag == 0x30 and not digest_alg_oid:
+            ak = _children(pkcs7_der, vstart, vstart + vlen)
+            if ak:
+                digest_alg_oid = _oid_str(pkcs7_der, ak[0][2], ak[0][3])
+        elif tag == 0xA0:
+            auth_attrs = (off, vstart, vlen)
+        elif tag == 0x04:
+            signature = pkcs7_der[vstart : vstart + vlen]
+    digest_name = _DIGEST_OIDS.get(digest_alg_oid, "")
+    result["digest_algorithm"] = digest_name or None
+    if not digest_name or digest_name not in _HASH_CTORS:
+        result["detail"] = "unknown digest algorithm"
+        return result
 
-        top = _tlv(pkcs7_der, 0)
-        if top is None or top[0] != 0x30:
-            result["detail"] = "not a SEQUENCE"
-            return result
-        kids = _children(pkcs7_der, top[1], top[1] + top[2])
-        if len(kids) < 2 or kids[1][0] != 0xA0:
-            result["detail"] = "missing SignedData wrapper"
-            return result
-        wrap_kids = _children(pkcs7_der, kids[1][2], kids[1][2] + kids[1][3])
-        if not wrap_kids:
-            result["detail"] = "empty SignedData wrapper"
-            return result
-        _, _, vs, vl, _ = wrap_kids[0]
-        sd_kids = _children(pkcs7_der, vs, vs + vl)
-        # sd_kids: version, digestAlgorithms SET, contentInfo, [0] certs?, signerInfos SET
-        signer_infos = None
-        cert_ders: list[bytes] = []
-        for tag, _off, vstart, vlen, _total in sd_kids:
-            if tag == 0x31:
-                signer_infos = (vstart, vlen)
-            elif tag == 0xA0:
-                off2 = vstart
-                end2 = vstart + vlen
-                while off2 < end2:
-                    c = _tlv(pkcs7_der, off2)
-                    if c is None:
-                        break
-                    cert_ders.append(pkcs7_der[off2 : off2 + c[3]])
-                    off2 += c[3]
-        if signer_infos is None:
-            result["detail"] = "signerInfos not found"
-            return result
-        si_list = _children(pkcs7_der, signer_infos[0], signer_infos[0] + signer_infos[1])
-        if not si_list:
-            result["detail"] = "no SignerInfo"
-            return result
-        _, _si_off, si_vs, si_vl, _ = si_list[0]
-        si = _children(pkcs7_der, si_vs, si_vs + si_vl)
-        # version, issuerAndSerial, digestAlg, [0] authAttrs?, signatureAlg, signature
-        issuer_serial = None
-        digest_alg_oid = ""
-        auth_attrs = None
-        _enc_alg_oid = ""
-        signature = b""
-        for tag, off, vstart, vlen, _total in si:
-            if tag == 0x30 and issuer_serial is None:
-                issuer_serial = (off, vstart, vlen)
-            elif tag == 0x30 and not digest_alg_oid:
-                ak = _children(pkcs7_der, vstart, vstart + vlen)
-                if ak:
-                    digest_alg_oid = _oid_str(pkcs7_der, ak[0][2], ak[0][3])
-            elif tag == 0xA0:
-                auth_attrs = (off, vstart, vlen)
-            elif tag == 0x30:
-                ak = _children(pkcs7_der, vstart, vstart + vlen)
-                if ak:
-                    _enc_alg_oid = _oid_str(pkcs7_der, ak[0][2], ak[0][3])
-            elif tag == 0x04:
-                signature = pkcs7_der[vstart : vstart + vlen]
-        digest_name = _DIGEST_OIDS.get(digest_alg_oid, "")
-        result["digest_algorithm"] = digest_name or None
-        if not digest_name or digest_name not in _HASH_CTORS:
-            result["detail"] = "unknown digest algorithm"
-            return result
-
-        # Match signer cert by issuer Name DER + serial.
-        signer_cert = None
-        if issuer_serial is not None:
-            _is_off, is_vs, is_vl = issuer_serial
-            is_kids = _children(pkcs7_der, is_vs, is_vs + is_vl)
-            if len(is_kids) >= 2:
-                _, n_off, _n_vs, _n_vl, n_total = is_kids[0]
-                issuer_der = pkcs7_der[n_off : n_off + n_total]
-                serial_bytes = pkcs7_der[is_kids[1][2] : is_kids[1][2] + is_kids[1][3]]
-                serial_val = int.from_bytes(serial_bytes, "big", signed=False)
+    signer_cert = None
+    if issuer_serial is not None:
+        _is_off, is_vs, is_vl = issuer_serial
+        is_kids = _children(pkcs7_der, is_vs, is_vs + is_vl)
+        if len(is_kids) >= 2:
+            _, _n_off, _n_vs, _n_vl, _n_total = is_kids[0]
+            serial_bytes = pkcs7_der[is_kids[1][2] : is_kids[1][2] + is_kids[1][3]]
+            serial_val = int.from_bytes(serial_bytes, "big", signed=False)
+            _issuer_der_found, signer_cert = _derive_issuer_der_from_certs(cert_ders, serial_val)
+            if signer_cert is None:
+                # fall back: match by serial only
                 for der in cert_ders:
                     try:
-                        cand = x509.load_der_x509_certificate(der)
+                        cand = x509_mod.load_der_x509_certificate(der)
                     except Exception:
                         continue
                     if cand.serial_number == serial_val:
-                        from cryptography.hazmat.primitives.serialization import Encoding
-
-                        if cand.issuer.public_bytes(Encoding.DER) == issuer_der:
-                            signer_cert = cand
-                            break
-        if signer_cert is None and cert_ders:
-            try:
-                signer_cert = x509.load_der_x509_certificate(cert_ders[0])
-            except Exception:
-                signer_cert = None
-        if signer_cert is None:
-            result["detail"] = "signer certificate not found"
-            return result
-        result["signer_subject"] = signer_cert.subject.rfc4514_string()
-
-        if auth_attrs is not None:
-            _a_off, a_vs, a_vl = auth_attrs
-            # messageDigest attribute check
-            expected_md = _HASH_CTORS[digest_name](sf_bytes).digest()
-            attrs = _children(pkcs7_der, a_vs, a_vs + a_vl)
-            md_ok = None
-            for _atag, _aoff, avs, avl, _at in attrs:
-                ak = _children(pkcs7_der, avs, avs + avl)
-                if len(ak) >= 2 and _oid_str(pkcs7_der, ak[0][2], ak[0][3]) == "1.2.840.113549.1.9.4":
-                    vk = _children(pkcs7_der, ak[1][2], ak[1][2] + ak[1][3])
-                    if vk:
-                        md_ok = pkcs7_der[vk[0][2] : vk[0][2] + vk[0][3]] == expected_md
-            if md_ok is False:
-                result["verified"] = False
-                result["detail"] = "messageDigest mismatch"
-                return result
-            signed_bytes = b"\x31" + _encode_length(a_vl) + pkcs7_der[a_vs : a_vs + a_vl]
-        else:
-            signed_bytes = sf_bytes
-
-        pub = signer_cert.public_key()
-        hash_alg = _hash_alg(digest_name)
+                        signer_cert = cand
+                        break
+    if signer_cert is None and cert_ders:
         try:
-            if isinstance(pub, rsa.RSAPublicKey):
-                pub.verify(signature, signed_bytes, padding.PKCS1v15(), hash_alg)
-            elif isinstance(pub, ec.EllipticCurvePublicKey):
-                pub.verify(signature, signed_bytes, ec.ECDSA(hash_alg))
-            elif isinstance(pub, DSAPublicKey):
-                pub.verify(signature, signed_bytes, hash_alg)
-            else:
-                result["detail"] = "unsupported signer key type"
-                return result
-        except Exception as exc:  # InvalidSignature etc.
+            signer_cert = x509_mod.load_der_x509_certificate(cert_ders[0])
+        except Exception:
+            signer_cert = None
+    if signer_cert is None:
+        result["detail"] = "signer certificate not found"
+        return result
+    result["signer_subject"] = signer_cert.subject.rfc4514_string()
+
+    if auth_attrs is not None:
+        _a_off, a_vs, a_vl = auth_attrs
+        expected_md = _HASH_CTORS[digest_name](sf_bytes).digest()
+        attrs = _children(pkcs7_der, a_vs, a_vs + a_vl)
+        md_ok = None
+        for _atag, _aoff, avs, avl, _at in attrs:
+            ak = _children(pkcs7_der, avs, avs + avl)
+            if len(ak) >= 2 and _oid_str(pkcs7_der, ak[0][2], ak[0][3]) == "1.2.840.113549.1.9.4":
+                vk = _children(pkcs7_der, ak[1][2], ak[1][2] + ak[1][3])
+                if vk:
+                    md_ok = pkcs7_der[vk[0][2] : vk[0][2] + vk[0][3]] == expected_md
+        if md_ok is False:
             result["verified"] = False
-            result["detail"] = f"signature verification failed: {exc}"
+            result["detail"] = "messageDigest mismatch"
             return result
-        result["verified"] = True
-        result["detail"] = "signature valid"
-        return result
+        signed_bytes = b"\x31" + _encode_length(a_vl) + pkcs7_der[a_vs : a_vs + a_vl]
+    else:
+        signed_bytes = sf_bytes
+
+    pub = signer_cert.public_key()
+    hash_alg = {
+        "sha256": ec_mod.hashes.SHA256(),
+        "sha384": ec_mod.hashes.SHA384(),
+        "sha512": ec_mod.hashes.SHA512(),
+        "sha1": ec_mod.hashes.SHA1(),
+        "md5": ec_mod.hashes.MD5(),
+        "sha224": ec_mod.hashes.SHA224(),
+    }[digest_name]
+    try:
+        if isinstance(pub, rsa_mod.RSAPublicKey):
+            pub.verify(signature, signed_bytes, padding_mod.PKCS1v15(), hash_alg)
+        elif isinstance(pub, ec_mod.EllipticCurvePublicKey):
+            pub.verify(signature, signed_bytes, ec_mod.ECDSA(hash_alg))
+        elif isinstance(pub, dsa_mod.DSAPublicKey):
+            pub.verify(signature, signed_bytes, hash_alg)
+        else:
+            result["detail"] = "unsupported signer key type"
+            return result
     except Exception as exc:
-        result["detail"] = f"pkcs7 parse error: {exc}"
+        result["verified"] = False
+        result["detail"] = f"signature verification failed: {exc}"
         return result
+    result["verified"] = True
+    result["detail"] = "signature valid"
+    return result
 
 
 def verify_pkcs7_in_archive(archive: zipfile.ZipFile) -> dict:

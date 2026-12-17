@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from typing import cast
-
 import hashlib
 from pathlib import Path
+from typing import cast
 
 from ..contracts.events import DEFAULT_BUS, PlatformEventBus
 from ..contracts.knowledge import KnowledgeService

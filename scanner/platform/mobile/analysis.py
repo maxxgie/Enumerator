@@ -68,6 +68,42 @@ MASVS_BY_CLASS: dict[str, tuple[str, ...]] = {
     "mobile-unsigned-app": ("MASVS-RESILIENCE-1",),
     "mobile-expired-signing-certificate": ("MASVS-RESILIENCE-1",),
     "mobile-new-exported-surface": ("MASVS-PLATFORM-1",),
+    # --- Crypto domain ---
+    "mobile-crypto-api-usage": ("MASVS-CRYPTO-1",),
+    "mobile-weak-cipher-mode": ("MASVS-CRYPTO-1",),
+    "mobile-hardcoded-crypto-key": ("MASVS-CRYPTO-2", "MASVS-STORAGE-1",),
+    "mobile-custom-crypto-implementation": ("MASVS-CRYPTO-1",),
+    # --- Network domain ---
+    "mobile-secret-to-endpoint-flow": ("MASVS-NETWORK-2",),
+    "mobile-insecure-webview-file-access": ("MASVS-PLATFORM-3", "MASVS-NETWORK-1",),
+    "mobile-deep-link-host-mismatch": ("MASVS-PLATFORM-1",),
+    # --- Storage domain ---
+    "mobile-world-readable-file": ("MASVS-STORAGE-1",),
+    "mobile-external-storage-data": ("MASVS-STORAGE-1",),
+    "mobile-unencrypted-database": ("MASVS-STORAGE-1",),
+    # --- Identity domain ---
+    "mobile-biometric-bypass": ("MASVS-AUTH-1",),
+    "mobile-missing-authentication": ("MASVS-AUTH-1",),
+    # --- Data leak domain ---
+    "mobile-clipboard-data-leak": ("MASVS-PRIVACY-1",),
+    "mobile-sensitive-logging": ("MASVS-PRIVACY-1",),
+    "mobile-screenshot-prevention-missing": ("MASVS-STORAGE-1",),
+    # --- Android platform ---
+    "mobile-pending-intent-mutable": ("MASVS-PLATFORM-2",),
+    "mobile-file-provider-traversal": ("MASVS-PLATFORM-1",),
+    "mobile-overlay-permission": ("MASVS-PLATFORM-1",),
+    "mobile-notification-listener": ("MASVS-PRIVACY-1",),
+    # --- iOS platform ---
+    "mobile-ios-keychain-sharing": ("MASVS-STORAGE-1",),
+    "mobile-ios-pasteboard-usage": ("MASVS-PRIVACY-1",),
+    "mobile-ios-ats-exception": ("MASVS-NETWORK-1",),
+    "mobile-ios-biometric-eval-policy": ("MASVS-AUTH-1",),
+    "mobile-ios-icloud-container": ("MASVS-STORAGE-1",),
+    # --- App verticals ---
+    "mobile-enterprise-app": ("MASVS-PLATFORM-1",),
+    "mobile-banking-root-detection-bypass": ("MASVS-RESILIENCE-1",),
+    "mobile-banking-screenshot-missing": ("MASVS-STORAGE-1",),
+    "mobile-healthcare-phi-exposure": ("MASVS-PRIVACY-1",),
 }
 
 # Conservative minimum-version floors for well-known SDKs.
@@ -812,7 +848,272 @@ def analyze(app: MobileApp) -> list[MobileObservation]:
             "no signing certificate found (unsigned APK)",
         )
 
-    # -- iOS specifics ---------------------------------------------------------
+    # -- Crypto domain (enhanced) ----------------------------------------------
+    crypto_usage = (api_usage.get("crypto") or {}) if isinstance(api_usage, dict) else {}
+    crypto_count = int(crypto_usage.get("count") or 0)
+    if crypto_count:
+        add(
+            "mobile-crypto-api-usage",
+            f"{package}/dex:crypto-api",
+            "low",
+            "medium",
+            f"{crypto_count} cryptographic API reference(s), e.g. "
+            f"{crypto_usage.get('examples', [''])[0] if crypto_usage.get('examples') else ''}",
+        )
+    indicators = app.manifest.get("indicators") or []
+    indicators_text = " ".join(str(x) for x in indicators)
+    weak_ciphers = {
+        "ECB": "Electronic Codebook (no IV, pattern leakage)",
+        "CBC": "Cipher Block Chaining (padding oracle risk without IV/MAC)",
+        "DES": "Data Encryption Standard (broken, 56-bit key)",
+        "3DES": "Triple DES (meet-in-the-middle attack)",
+        "RC4": "RC4 stream cipher (biases, deprecated)",
+        "Blowfish": "Blowfish (weak keys, birthday bound)",
+        "MD5": "MD5 hash (collision attacks)",
+        "SHA1": "SHA-1 hash (collision attacks)",
+        "PBES1": "PKCS#5 v1.5 password-based encryption (weak)",
+    }
+    for cipher, reason in weak_ciphers.items():
+        if re.search(re.escape(cipher), indicators_text, re.IGNORECASE):
+            add(
+                "mobile-weak-cipher-mode",
+                f"{package}/dex:crypto:{cipher}",
+                "medium",
+                "medium",
+                f"Weak cipher/mode '{cipher}' present: {reason}",
+            )
+            break  # one finding per app to avoid noise
+    # Hardcoded crypto key candidates from secrets.
+    for secret in app.secrets:
+        if any(k in (secret.kind or "").lower() for k in ("key", "secret", "token", "password")):
+            if secret.confidence >= 70:
+                add(
+                    "mobile-hardcoded-crypto-key",
+                    f"{package}/secret:{secret.kind}:{secret.redacted}",
+                    "high",
+                    "high" if secret.confidence >= 85 else "medium",
+                    f"Hardcoded {secret.kind} candidate {secret.redacted} in "
+                    f"{secret.source} (confidence {secret.confidence})",
+                    promote=secret.confidence >= 85,
+                )
+    # Custom crypto implementation classes.
+    custom_crypto = any(
+        "crypto" in c.lower() or "cipher" in c.lower() for c in app.classes
+    ) and not any(
+        c.startswith(("javax/crypto/", "java/security/")) for c in app.classes
+    )
+    if custom_crypto and crypto_count:
+        add(
+            "mobile-custom-crypto-implementation",
+            f"{package}/dex:custom-crypto",
+            "medium",
+            "low",
+            "Custom crypto classes present alongside crypto API usage "
+            "(roll-your-own crypto risk)",
+        )
+
+    # -- Data flow hints (secret -> sink) --------------------------------------
+    secret_sources = {s.source for s in app.secrets if s.confidence >= 60}
+    for ep in app.endpoints:
+        if ep.source and ep.source in secret_sources:
+            add(
+                "mobile-secret-to-endpoint-flow",
+                f"{package}/flow:{ep.host or ep.url}",
+                "high",
+                "medium",
+                f"Possible secret leak to endpoint {ep.url}: secret sourced from "
+                f"{ep.source} (confidence-based heuristic)",
+                promote=True,
+            )
+            break
+    for secret in app.secrets:
+        if secret.confidence >= 70 and any(
+            k in (secret.source or "").lower() for k in ("log", "timber", "android/util/log")
+        ):
+            add(
+                "mobile-sensitive-logging",
+                f"{package}/secret:{secret.kind}:{secret.redacted}",
+                "medium",
+                "medium",
+                f"Possible sensitive value logged: {secret.kind} in {secret.source} "
+                f"(confidence {secret.confidence})",
+            )
+    for secret in app.secrets:
+        if secret.confidence >= 70 and any(
+            k in (secret.source or "").lower() for k in ("clipboard", "clipboardmanager")
+        ):
+            add(
+                "mobile-clipboard-data-leak",
+                f"{package}/secret:{secret.kind}:{secret.redacted}",
+                "medium",
+                "medium",
+                f"Possible clipboard data exposure: {secret.kind} in {secret.source} "
+                f"(confidence {secret.confidence})",
+            )
+
+    # -- Storage domain ----------------------------------------------------------
+    backup = app.manifest.get("backup") or {}
+    if backup.get("external_storage"):
+        add(
+            "mobile-external-storage-data",
+            f"{package}/AndroidManifest.xml:application",
+            "medium",
+            "medium",
+            "app targets external storage (data accessible by other apps)",
+        )
+    db_names = [a for a in app.assets if a.endswith((".db", ".sqlite", ".sqlite3"))]
+    if db_names and not any(
+        e in indicators_text for e in ("SQLCipher", "encrypted", "cipher")
+    ):
+        add(
+            "mobile-unencrypted-database",
+            f"{package}/assets:{db_names[0]}",
+            "medium",
+            "low",
+            f"Unencrypted database asset detected: {db_names[0]}",
+        )
+    # World-readable file hints from manifest/provider paths.
+    for comp in app.components:
+        if comp.kind == "provider" and comp.authorities:
+            for path in (comp.path_permissions or "").split(","):
+                path = path.strip()
+                if path and ("/*" in path or path.endswith("/")):
+                    add(
+                        "mobile-world-readable-file",
+                        f"{package}/provider:{comp.name}:{path}",
+                        "medium",
+                        "low",
+                        f"FileProvider exposes broad path pattern: {path}",
+                    )
+
+    # -- Identity domain ----------------------------------------------------------
+    auth_usage = (api_usage.get("authentication") or {}) if isinstance(api_usage, dict) else {}
+    if auth_usage.get("count"):
+        biometric = any(
+            "Biometric" in str(e) or "Fingerprint" in str(e)
+            for e in (auth_usage.get("examples") or [])
+        )
+        if not biometric:
+            add(
+                "mobile-biometric-bypass",
+                f"{package}/dex:auth",
+                "medium",
+                "low",
+                "Authentication API used without biometric/strong factor evidence",
+            )
+    # Activities handling sensitive actions without auth indicators.
+    sensitive_actions = [
+        a for a in app.components
+        if a.kind == "activity" and a.exported
+        and any(k in (a.name or "").lower() for k in ("pay", "payment", "transfer", "wallet", "bank"))
+    ]
+    for act in sensitive_actions:
+        add(
+            "mobile-missing-authentication",
+            f"{package}/activity:{act.name}",
+            "high",
+            "low",
+            f"Exported activity {act.name} handles sensitive action without "
+            f"apparent authentication guard",
+        )
+
+    # -- Android platform upgrades ----------------------------------------------
+    if app.platform == "android":
+        for perm in app.permissions:
+            if perm.name == "android.permission.SYSTEM_ALERT_WINDOW":
+                add(
+                    "mobile-overlay-permission",
+                    f"{package}/permission:{perm.name}",
+                    "high",
+                    "high",
+                    "SYSTEM_ALERT_WINDOW requested (overlay / clickjacking surface)",
+                    promote=True,
+                )
+            if perm.name in (
+                "android.permission.NOTIFICATION_LISTENER_SERVICE",
+                "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+            ):
+                add(
+                    "mobile-notification-listener",
+                    f"{package}/permission:{perm.name}",
+                    "medium",
+                    "high",
+                    "Notification listener permission requested (notification interception)",
+                )
+        # PendingIntent mutability / file provider traversal hints.
+        for comp in app.components:
+            if comp.kind == "provider" and comp.authorities:
+                add(
+                    "mobile-file-provider-traversal",
+                    f"{package}/provider:{comp.name}",
+                    "medium",
+                    "medium",
+                    f"FileProvider authority {comp.authorities} - verify "
+                    "path restrictions prevent traversal",
+                )
+            for filt in comp.intent_filters or []:
+                for action in filt.actions:
+                    if "PendingIntent" in action or "FLAG_MUTABLE" in str(filt.attributes):
+                        add(
+                            "mobile-pending-intent-mutable",
+                            f"{package}/{comp.kind}:{comp.name}",
+                            "high",
+                            "medium",
+                            "PendingIntent mutability flag or related intent action detected",
+                        )
+                        break
+
+    # -- App vertical heuristics ------------------------------------------------
+    vertical_signals: dict[str, list[str]] = {}
+    text_blob = " ".join([
+        app.package_name or "", app.label or "", indicators_text,
+        " ".join(c.name for c in app.components),
+        " ".join(p.name for p in app.permissions),
+    ]).lower()
+    banking_kw = ["bank", "payment", "wallet", "transfer", "upi", "fintech", "checkout"]
+    healthcare_kw = ["health", "medical", "phi", "patient", "clinic", "hospital", "ehr"]
+    enterprise_kw = ["enterprise", "mdm", "work", "corporate", "intune", "vmware"]
+    for label, kws in (("banking", banking_kw), ("healthcare", healthcare_kw), ("enterprise", enterprise_kw)):
+        hits = [k for k in kws if k in text_blob]
+        if hits:
+            vertical_signals[label] = hits
+    if "banking" in vertical_signals:
+        if not any("root" in str(e).lower() for e in (api_usage.get("integrity_check", {}).get("examples") or [])):
+            add(
+                "mobile-banking-root-detection-bypass",
+                f"{package}/vertical:banking",
+                "high",
+                "low",
+                "Banking app detected without apparent root/integrity detection",
+            )
+        if not any("screenshot" in str(e).lower() or "secure" in str(e).lower() for e in indicators):
+            add(
+                "mobile-banking-screenshot-missing",
+                f"{package}/vertical:banking",
+                "medium",
+                "low",
+                "Banking app without apparent screenshot prevention (FLAG_SECURE)",
+            )
+    if "healthcare" in vertical_signals:
+        phi_hits = [s for s in app.secrets if any(k in (s.kind or "").lower() for k in ("phi", "patient", "medical", "health"))]
+        if phi_hits:
+            add(
+                "mobile-healthcare-phi-exposure",
+                f"{package}/vertical:healthcare",
+                "high",
+                "medium",
+                f"Possible PHI data candidates detected: {len(phi_hits)}",
+                promote=True,
+            )
+    if "enterprise" in vertical_signals:
+        add(
+            "mobile-enterprise-app",
+            f"{package}/vertical:enterprise",
+            "low",
+            "medium",
+            "Enterprise app signals detected (" +
+            ", ".join(vertical_signals["enterprise"]) + ")",
+        )
     if app.platform == "ios":
         if "unencrypted-binary" in (app.manifest.get("indicators") or []):
             add(
@@ -874,6 +1175,58 @@ def analyze(app: MobileApp) -> list[MobileObservation]:
                     "low",
                     "medium",
                     f"required-reason API {entry.get('api_type')} declared without reasons",
+                )
+        # -- iOS platform upgrades ---------------------------------------------
+        if entitlements.get("keychain-access-groups"):
+            groups = entitlements.get("keychain-access-groups")
+            groups_list = groups if isinstance(groups, list) else [groups]
+            add(
+                "mobile-ios-keychain-sharing",
+                f"{package}/macho:entitlements:keychain-access-groups",
+                "medium",
+                "medium",
+                "keychain-access-groups entitlement present (" +
+                ", ".join(str(g) for g in groups_list) + ")",
+            )
+        ats = ios_info.get("NSAppTransportSecurity") or {}
+        if isinstance(ats, dict):
+            exceptions = ats.get("NSExceptionDomains") or {}
+            if isinstance(exceptions, dict) and exceptions:
+                add(
+                    "mobile-ios-ats-exception",
+                    f"{package}/info-plist:NSAppTransportSecurity",
+                    "medium",
+                    "medium",
+                    "ATS exception domains present: " +
+                    ", ".join(str(k) for k in exceptions),
+                )
+        if entitlements.get("com.apple.developer.icloud-container-environment"):
+            add(
+                "mobile-ios-icloud-container",
+                f"{package}/macho:entitlements:icloud-container",
+                "low",
+                "medium",
+                "iCloud container entitlement present (cloud data sync surface)",
+            )
+        # Pasteboard usage hint from indicators.
+        if any("pasteboard" in str(i).lower() or "uipasteboard" in str(i).lower() for i in indicators):
+            add(
+                "mobile-ios-pasteboard-usage",
+                f"{package}/dex:ios-pasteboard",
+                "low",
+                "low",
+                "UIPasteboard API string present (clipboard data access surface)",
+            )
+        # Biometric evaluation policy hint.
+        if any("lapat" in str(i).lower() or "biometric" in str(i).lower() for i in indicators):
+            if not any("evaluatepolicy" in str(i).lower() for i in indicators):
+                add(
+                    "mobile-ios-biometric-eval-policy",
+                    f"{package}/dex:ios-biometric",
+                    "medium",
+                    "low",
+                    "Biometric API present without apparent LAPolicy evaluation "
+                    "(weak local auth signal)",
                 )
 
     return observations

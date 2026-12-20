@@ -141,18 +141,32 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])
   useEffect(() => {
     let ws: WebSocket | null = null
-    try {
-      ws = new WebSocket(`ws://${window.location.host}/ws`)
-      ws.onmessage = (e) => {
-        try {
-          const msg = JSON.parse(e.data)
-          if (msg && msg.type && !['connected', 'pong'].includes(msg.type)) {
-            loadData(activeSubtabRef.current)
-          }
-        } catch { /* ignore non-JSON */ }
-      }
-    } catch { /* WebSocket unavailable */ }
-    return () => { if (ws) ws.close() }
+    let closed = false
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    const connect = () => {
+      if (closed) return
+      try {
+        ws = new WebSocket(`${proto}://${window.location.host}/ws`)
+        ws.onmessage = (e) => {
+          try {
+            const msg = JSON.parse(e.data)
+            if (msg && msg.type && !['connected', 'pong'].includes(msg.type)) {
+              loadData(activeSubtabRef.current)
+            }
+          } catch { /* ignore non-JSON */ }
+        }
+        ws.onclose = () => {
+          if (!closed) reconnectTimer = setTimeout(connect, 3000)
+        }
+      } catch { /* WebSocket unavailable */ }
+    }
+    connect()
+    return () => {
+      closed = true
+      if (reconnectTimer) clearTimeout(reconnectTimer)
+      if (ws) ws.close()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   if (!module) {
@@ -242,8 +256,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const tableColumns: Column[] = columns.length ? columns : (currentSubtab?.columns || [])
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
   const pagedRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  // Cards come only from the live backend payload. Never fall back to the
+  // static navigation metrics, which would display placeholder numbers as
+  // real data when the backend has no cards (or is unreachable).
   const cards: Array<{ label: string; value: number | string }> =
-    Array.isArray(meta?.cards) && meta.cards.length ? meta.cards : module.metrics
+    Array.isArray(meta?.cards) ? meta.cards : []
   const status = meta?.status || {}
   const config = meta?.config || {}
   const history: RowData[] = Array.isArray(meta?.history) ? meta.history : []
@@ -420,7 +437,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
           { key: 'source', label: 'Source' },
           { key: 'created_at', label: 'Time' }
         ]}
-        data={history.length ? history : [{ asset_value: '—', event: 'No history', source: '', created_at: 'No recorded events for this project' }]}
+        data={history}
         loading={false}
       />
     </div>

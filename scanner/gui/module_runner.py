@@ -258,16 +258,22 @@ def submit(db, program_id: int, module_id: str, root: str, cfg: Any,
 
 
 def build_handlers(db, cfg: Any) -> dict:
-    """Handler map for the GUI worker: one entry per runnable module."""
+    """Handler map for the GUI worker: one entry per runnable module.
+
+    ``cfg`` may be a Config/dict or a zero-argument callable returning the
+    current Config. The callable form lets the long-lived worker pick up
+    settings saved while the server is running (no restart required).
+    """
     handlers: dict = {}
     for module_id, spec in workspace.MODULE_BY_ID.items():
         if not spec.get("start"):
             continue
         name = f"gui.module.{module_id}"
 
-        def handler(payload: dict, _mid=module_id) -> dict:
+        def handler(payload: dict, _mid=module_id, _cfg=cfg) -> dict:
+            live = _cfg() if callable(_cfg) else _cfg
             return execute(db, int(payload["program_id"]), _mid,
-                           str(payload.get("root", "")), cfg,
+                           str(payload.get("root", "")), live,
                            mode=payload.get("mode"),
                            all_roots=bool(payload.get("all_roots")))
 

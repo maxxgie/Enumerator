@@ -60,7 +60,7 @@ function errorText(error: unknown, fallback: string): string {
 
 function App() {
   const { user, theme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
-  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, me, logout } = useApi()
+  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, me, logout, guiGet } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
   const navigate = useNavigate()
@@ -73,15 +73,32 @@ function App() {
   const coldRestoreDoneRef = useRef(false)
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
   const [schemaVersion, setSchemaVersion] = useState(0)
-  // Backend schema version comes from /gui/health on load/refresh; the
-  // status bar shows an em dash until the first successful read.
+  const [version, setVersion] = useState('')
+  const [dbName, setDbName] = useState('')
+  const [rateLimit, setRateLimit] = useState<number | null>(null)
+  // Backend schema version, version and db file name come from /gui/health;
+  // the status bar shows an em dash until the first successful read.
   useEffect(() => {
     let cancelled = false
     fetchHealth().then((h) => {
-      if (!cancelled) setSchemaVersion(Number(h?.schema_version ?? 0) || 0)
+      if (cancelled) return
+      setSchemaVersion(Number(h?.schema_version ?? 0) || 0)
+      if (h?.version) setVersion(String(h.version))
+      if (h?.db_name) setDbName(String(h.db_name))
     })
     return () => { cancelled = true }
   }, [fetchHealth, refreshKey])
+  // Rate chip reflects the configured global rate limit (settings.rate_limit).
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    guiGet('/gui/config').then((r) => {
+      if (cancelled) return
+      const rl = r?.config?.settings?.rate_limit
+      setRateLimit(typeof rl === 'number' ? rl : null)
+    }).catch(() => { /* leave placeholder */ })
+    return () => { cancelled = true }
+  }, [user, guiGet, refreshKey])
   // Status bar values come from the dashboard module's live cards.
   useEffect(() => {
     if (activeProgramId == null) return
@@ -234,8 +251,8 @@ function App() {
       <TitleBar
         mainTabLabel={mainTab?.label || 'Dashboard'}
         moduleLabel={module?.label || 'Dashboard'}
-        version="0.5.0"
-        dbName="scanner.db"
+        version={version || '—'}
+        dbName={dbName || '—'}
         userName={user.name}
         userRole={user.role}
       />
@@ -248,6 +265,9 @@ function App() {
         activeProgramName={activeProgramName}
         onSelectProgram={handleSelectProgram}
         onNewProject={() => setShowProjectSelect(true)}
+        userName={user.name}
+        userRole={user.role}
+        rateLimit={rateLimit}
       />
       <div className="workspace">
         <Rail

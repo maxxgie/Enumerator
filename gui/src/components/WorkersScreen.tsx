@@ -13,21 +13,35 @@ interface QueueStats {
   [k: string]: unknown
 }
 
+interface QueuePayload {
+  workers?: RowData[]
+  paused?: boolean
+  queued_total?: number
+  task_stats?: QueueStats
+  job_stats?: QueueStats
+  stats?: QueueStats
+  [k: string]: unknown
+}
+
 type RowData = Record<string, unknown>
 
 export function WorkersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const { getQueue } = useApi()
   const [workers, setWorkers] = useState<RowData[]>([])
-  const [stats, setStats] = useState<QueueStats>({})
+  const [taskStats, setTaskStats] = useState<QueueStats>({})
+  const [jobStats, setJobStats] = useState<QueueStats>({})
+  const [queuedTotal, setQueuedTotal] = useState(0)
   const [paused, setPaused] = useState(false)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const r = await getQueue()
+      const r = (await getQueue()) as QueuePayload
       setWorkers(Array.isArray(r?.workers) ? r.workers : [])
-      setStats(r?.stats || {})
+      setTaskStats(r?.task_stats || {})
+      setJobStats(r?.job_stats || r?.stats || {})
+      setQueuedTotal(Number(r?.queued_total ?? 0))
       setPaused(!!r?.paused)
     } catch { setWorkers([]) } finally { setLoading(false) }
   }, [getQueue])
@@ -46,9 +60,15 @@ export function WorkersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         meta={<><div>Workers: {workers.length}</div><div>Alive: {alive}</div><div>Queue: {paused ? 'Paused' : 'Running'}</div></>} />
 
       <Panel title="Queue">
-        <div className="rowfoot">
+        <div className="rowfoot" style={{ gap: 16, flexWrap: 'wrap' }}>
           <span className="tag">
-            total={stats.total ?? 0} queued={stats.queued ?? 0} running={stats.running ?? 0} done={stats.done ?? 0} failed={stats.failed ?? 0}
+            Queued total: {queuedTotal}
+          </span>
+          <span className="tag">
+            Tasks: queued={taskStats.queued ?? 0} running={taskStats.running ?? 0} done={taskStats.done ?? 0} failed={taskStats.failed ?? 0}
+          </span>
+          <span className="tag">
+            Jobs: total={jobStats.total ?? 0} queued={jobStats.queued ?? 0} running={jobStats.running ?? 0} done={jobStats.done ?? 0} failed={jobStats.failed ?? 0}
           </span>
         </div>
       </Panel>

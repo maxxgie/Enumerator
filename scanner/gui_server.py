@@ -53,10 +53,18 @@ def _utcnow() -> str:
 def _from_hours(hours: float) -> str:
     return (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
 
-# Shared queue control state for the in-process GUI worker. The React toolbar's
-# Pause/Resume/Cancel buttons flip these flags; the background worker loop below
-# honours them when consuming queued scan jobs.
-_queue_state: dict[str, Any] = {"paused": False, "cancelled": False}
+# Default queue control state for the in-process GUI worker. Each app keeps its
+# own copy on ``app.state.queue_state`` (set in create_gui_app and passed to the
+# worker) so two app instances in the same process never share pause/cancel.
+_DEFAULT_QUEUE_STATE: dict[str, Any] = {"paused": False, "cancelled": False}
+
+
+async def _broadcast(message: dict[str, Any]) -> None:
+    """Push a realtime event to connected GUI clients (best effort)."""
+    try:
+        await ws_manager.broadcast(message)
+    except Exception:
+        pass
 
 
 
@@ -94,7 +102,12 @@ def _default_program_id(database: Database) -> int | None:
 
 
 def _default_root(database: Database, program_id: int | None) -> str | None:
-    """Derive a target root from the program's first allow-scope domain."""
+    """Derive a target root from the program's first allow-scope domain.
+
+    Only domain allow rules are eligible (URL/path rules are not roots), and a
+    wildcard rule like ``*.example.com`` yields its base ``example.com`` since
+    discovery/scanning is driven by the registrable root.
+    """
     if program_id is None:
         return None
     try:
@@ -102,8 +115,16 @@ def _default_root(database: Database, program_id: int | None) -> str | None:
     except Exception:
         rules = None
     for rule in rules or []:
-        if isinstance(rule, dict) and rule.get("kind") == "allow" and rule.get("value"):
-            return rule["value"]
+        if not isinstance(rule, dict):
+            continue
+        kind = str(rule.get("kind") or "allow").lower()
+        ttype = str(rule.get("target_type") or "domain").lower()
+        value = str(rule.get("value") or "").strip().lower().rstrip(".")
+        if kind != "allow" or ttype not in ("domain", "") or not value:
+            continue
+        value = value.removeprefix("*.")
+        if value:
+            return value
     try:
         program = database.get_program(program_id)
         if isinstance(program, dict) and program.get("name"):
@@ -124,7 +145,10 @@ async def lifespan(app: FastAPI):
     # consumer, queued jobs would sit idle forever in the GUI process.
     worker_task = asyncio.create_task(
         _gui_job_worker(app.state.database, app.state.default_program_id,
-                        app.state.cfg))
+                        getattr(app.state, "cfg_getter", None) or app.state.cfg,
+                        default_program_resolver=getattr(
+                            app.state, "default_program_resolver", None),
+                        queue_state=getattr(app.state, "queue_state", None)))
     app.state.job_worker = worker_task
     # Phase 5: intelligence layer consumes platform-bus discoveries
     # (network bridge, knowledge contributions, finding lifecycle)
@@ -143,33 +167,48 @@ async def lifespan(app: FastAPI):
 
 
 async def _gui_job_worker(database: Database, default_program_id: int | None,
-                          cfg: Any = None, poll_interval: float = 1.0) -> None:
+                          cfg: Any = None, poll_interval: float = 1.0,
+                          default_program_resolver: Any = None,
+                          queue_state: dict[str, Any] | None = None) -> None:
     """Single owner of both the job queue and the ``gui`` task queue.
 
     Module runs are TaskQueue tasks; this worker drains them alongside passive
     recon/workflow jobs so global pause/cancel and per-task status (queued,
     paused, cancelled) apply uniformly. Runs execute in worker threads because
     the engines are async and the DB layer is synchronous.
+
+    ``cfg`` may be a zero-argument callable returning the current Config so
+    settings saved at runtime take effect on the next run without a restart.
     """
     worker_id = "gui-worker"
     task_queue = TaskQueue(database)
-    handlers = (gui_module_runner.build_handlers(database, cfg)
+    cfg_get = cfg if callable(cfg) else (lambda _c=cfg: _c)
+    handlers = (gui_module_runner.build_handlers(database, cfg_get)
                 if cfg is not None else {})
+    state = queue_state if queue_state is not None else _DEFAULT_QUEUE_STATE
     while True:
-        if _queue_state.get("paused"):
-            await asyncio.sleep(0.5)
-            continue
-        if _queue_state.get("cancelled"):
-            # Cancel is a one-shot: clear it after cancelling queued work.
+        # Cancel is honoured in every state (including paused): "Stop" from the
+        # toolbar must always be able to clear the queue and lift a pause.
+        if state.get("cancelled"):
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(database.cancel_queued_jobs)
-                queued = await asyncio.to_thread(database.list_tasks, 500,
-                                                 "queued")
-                for task in queued:
-                    with contextlib.suppress(Exception):
-                        await asyncio.to_thread(task_queue.set_status,
-                                                int(task["id"]), "cancelled")
-            _queue_state["cancelled"] = False
+                await asyncio.to_thread(database.cancel_running_jobs)
+                for status in ("queued", "paused"):
+                    pending = await asyncio.to_thread(database.list_tasks,
+                                                      500, status)
+                    for task in pending:
+                        with contextlib.suppress(Exception):
+                            await asyncio.to_thread(task_queue.set_status,
+                                                    int(task["id"]),
+                                                    "cancelled")
+                await _broadcast({"type": "queue", "data": {
+                    "paused": bool(state.get("paused")),
+                    "cancelled": True}})
+            state["cancelled"] = False
+            state["paused"] = False
+        if state.get("paused"):
+            await asyncio.sleep(0.5)
+            continue
         # 1) Module runs: claim from the "gui" task queue first. claim_task only
         #    picks "queued" rows, so paused/cancelled tasks are never claimed.
         try:
@@ -177,17 +216,30 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
         except Exception:
             handle = None
         if handle is not None:
+            await _broadcast({"type": "task", "data": {"id": handle.id,
+                                                      "name": handle.name,
+                                                      "status": "running"}})
             handler = handlers.get(handle.name)
             if handler is None:
                 await asyncio.to_thread(task_queue.fail, handle,
                                         f"no handler for task {handle.name}")
+                await _broadcast({"type": "task", "data": {"id": handle.id,
+                                                          "name": handle.name,
+                                                          "status": "failed"}})
                 continue
             try:
                 result = await asyncio.to_thread(handler, handle.payload)
                 await asyncio.to_thread(task_queue.complete, handle, result)
+                await _broadcast({"type": "task", "data": {"id": handle.id,
+                                                          "name": handle.name,
+                                                          "status": "done"}})
             except Exception as exc:
                 await asyncio.to_thread(task_queue.fail, handle,
                                         f"{type(exc).__name__}: {exc}")
+                await _broadcast({"type": "task", "data": {"id": handle.id,
+                                                          "name": handle.name,
+                                                          "status": "failed",
+                                                          "error": str(exc)}})
             continue
         # 2) Recon / workflow jobs.
         try:
@@ -198,6 +250,9 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             await asyncio.sleep(poll_interval)
             continue
         root = (job or {}).get("root")
+        await _broadcast({"type": "job", "data": {"id": job["id"],
+                                                  "status": "running",
+                                                  "root": root}})
         try:
             if isinstance(root, str) and root.startswith("workflow:"):
                 from .platform.vuln import WorkflowEngine
@@ -208,20 +263,35 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                            "result": result}
                 await asyncio.to_thread(database.finish_job, job["id"], "done",
                                         summary)
+                await _broadcast({"type": "job", "data": {"id": job["id"],
+                                                          "status": "done",
+                                                          "root": root}})
                 continue
             if not isinstance(root, str):
                 continue
-            recon = ReconEngine.for_program(
-                database, default_program_id or 1)
+            recon_pid = None
+            if callable(default_program_resolver):
+                with contextlib.suppress(Exception):
+                    recon_pid = default_program_resolver()
+            recon_pid = recon_pid or default_program_id \
+                or _default_program_id(database) or 1
+            recon = ReconEngine.for_program(database, recon_pid)
             result = await recon.run(root, mode="passive")
             summary = {"total": len(result.get("subdomains", []) or []),
                        "result": result}
             await asyncio.to_thread(database.finish_job, job["id"], "done",
                                     summary)
+            await _broadcast({"type": "job", "data": {"id": job["id"],
+                                                      "status": "done",
+                                                      "root": root}})
         except Exception as exc:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(database.finish_job, job["id"],
                                         "failed", {"error": str(exc)})
+            await _broadcast({"type": "job", "data": {"id": job["id"],
+                                                      "status": "failed",
+                                                      "root": root,
+                                                      "error": str(exc)}})
 
 
 def create_gui_app(
@@ -240,12 +310,32 @@ def create_gui_app(
     auth = Auth(database)
     audit = AuditLog(cfg.settings.audit_log)
 
+    # Live config holder: the settings screens save config.yaml while the server
+    # keeps running. The GUI worker and the workspace loaders must see the new
+    # values without a restart, so every reader looks through this holder
+    # instead of capturing the startup Config object.
+    live_cfg: dict[str, Any] = {"cfg": cfg}
+
+    def current_cfg():
+        return live_cfg["cfg"]
+
+    # Per-app queue control state (pause/cancel), shared between the endpoints
+    # and the background worker but isolated per app instance.
+    queue_state: dict[str, Any] = {"paused": False, "cancelled": False}
+
     # Provision a system API key so the GUI can call the authenticated platform
     # API in-process. The React frontend authenticates via the gui_token cookie
     # (see /gui/login, /gui/setup, /gui/me below).
     system_key = _ensure_system_key(auth)
-    default_program_id = _default_program_id(database)
     persisted_settings = _load_gui_settings(config_path)
+
+    def _resolve_default_program_id() -> int | None:
+        """Current default program (first program), re-resolved on demand.
+
+        Resolved lazily so a program created after startup (or deletion of the
+        current first program) is honoured instead of a value frozen at boot.
+        """
+        return _default_program_id(database)
 
     # Create the base API app
     api_app = create_app(database, auth, audit, cfg=cfg)
@@ -321,6 +411,11 @@ def create_gui_app(
         if not token:
             return {"status": "error", "error": "login failed after setup"}
         resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token) or {})})
+        resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
+                        path="/")
+        return resp
+
+    @api_app.post("/gui/login")
     async def gui_login(request: Request):
         try:
             body = await request.json()
@@ -340,6 +435,7 @@ def create_gui_app(
         resp = JSONResponse({"status": "ok", "user": _with_permissions(auth.decode_token(token) or {})})
         resp.set_cookie("gui_token", token, httponly=True, samesite="strict",
                         path="/")
+        return resp
 
     @api_app.post("/gui/logout")
     async def gui_logout(request: Request):
@@ -481,11 +577,11 @@ def create_gui_app(
         offset: int = 0,
     ):
         """Get data for a specific module subtab, proxied to real backend."""
-        pid = program_id if program_id is not None else default_program_id
+        pid = program_id if program_id is not None else _resolve_default_program_id()
         if module_id in gui_workspace.MODULE_BY_ID:
             try:
                 payload = await asyncio.to_thread(
-                    gui_workspace.load, database, pid, cfg, module_id, None)
+                    gui_workspace.load, database, pid, current_cfg(), module_id, None)
             except Exception as exc:
                 return {"module_id": module_id, "subtab_id": subtab_id,
                         "data": [], "columns": [],
@@ -527,7 +623,7 @@ def create_gui_app(
         for spec in gui_workspace.MODULES:
             try:
                 data = await asyncio.to_thread(gui_workspace.load, database,
-                                               default_program_id, cfg,
+                                               _resolve_default_program_id(), current_cfg(),
                                                spec["id"], None)
                 subtabs = [{"id": t.get("id"), "label": t.get("label")}
                            for t in (data.get("subtabs") or [])]
@@ -547,10 +643,11 @@ def create_gui_app(
     @api_app.get("/modules/settings/config")
     async def get_settings_config():
         """Settings schema + current values, derived from the pydantic model."""
-        current = cfg.settings.model_dump()
+        live = current_cfg()
+        current = live.settings.model_dump()
         return {
             "module_id": "settings",
-            "fields": _settings_fields(cfg.settings),
+            "fields": _settings_fields(live.settings),
             "sections": SECTIONS,
             "settings": current,
         }
@@ -566,7 +663,7 @@ def create_gui_app(
         settings_data = body.get("settings", {}) if isinstance(body, dict) else {}
         if not isinstance(settings_data, dict):
             return {"status": "error", "error": "settings must be an object"}
-        merged = {**cfg.settings.model_dump(), **settings_data}
+        merged = {**current_cfg().settings.model_dump(), **settings_data}
         try:
             validated = Settings(**merged)
         except Exception as exc:
@@ -585,6 +682,8 @@ def create_gui_app(
         except Exception as exc:
             return {"status": "error", "error": str(exc)}
         cfg = full
+        live_cfg["cfg"] = full
+        app.state.cfg = full
         if audit:
             audit.write("gui_settings_save", keys=sorted(settings_data.keys()))
         return {"status": "saved", "settings": validated.model_dump()}
@@ -607,7 +706,7 @@ def create_gui_app(
         if not spec.get("start"):
             return {"status": "unsupported", "module_id": module_id,
                     "error": "module is read-only (no runnable action)"}
-        pid = body.get("program_id") or default_program_id
+        pid = body.get("program_id") or _resolve_default_program_id()
         if pid is None:
             return {"status": "error", "module_id": module_id,
                     "error": "no project selected"}
@@ -624,7 +723,7 @@ def create_gui_app(
             return {"status": "ok" if ok else "error",
                     "module_id": module_id, "task_id": int(task_id),
                     "task_status": status}
-        root = str(body.get("root") or "").strip() or _default_root(database, pid)
+        root = str(body.get("root") or "").strip() or _default_root(database, pid) or ""
         if not root:
             return {"status": "error", "module_id": module_id,
                     "error": "no target root in the program scope"}
@@ -637,8 +736,8 @@ def create_gui_app(
         all_roots = bool(body.get("all_roots"))
         try:
             task_id = await asyncio.to_thread(
-                gui_module_runner.submit, database, int(pid), module_id, root, cfg,
-                mode, all_roots)
+                gui_module_runner.submit, database, int(pid), module_id, root,
+                current_cfg(), mode, all_roots)
         except Exception as exc:
             return {"status": "error", "module_id": module_id,
                     "error": str(exc)}
@@ -664,6 +763,7 @@ def create_gui_app(
     @api_app.post("/gui/config")
     async def gui_config_post(request: Request):
         from .core.config import _deep_merge, validate_config
+        nonlocal persisted_settings
         _require(request, "config:write")
         try:
             body = await request.json()
@@ -696,6 +796,16 @@ def create_gui_app(
         except Exception:
             pass
         path.write_text(yaml.safe_dump(merged, sort_keys=False), encoding="utf-8")
+        # Publish the validated config to the live holder so long-running module
+        # runs, workspace loaders and the settings view immediately use it.
+        live_cfg["cfg"] = cfg
+        app.state.cfg = cfg
+        # Keep the GUI free-form section in sync with what we just wrote so a
+        # later GUI save (integrations, etc.) does not clobber it.
+        try:
+            persisted_settings = _load_gui_settings(config_path)
+        except Exception:
+            pass
         saved = {"settings": cfg.settings.model_dump()}
         _mask_config_secrets(saved)
         return {"status": "ok", "settings": saved["settings"]}
@@ -739,7 +849,7 @@ def create_gui_app(
     # --- Fingerprints (existing db fingerprint tables) --------------------
     @api_app.get("/gui/fingerprints")
     async def gui_fingerprints(program_id: int | None = None, asset: str | None = None):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "ok", "services": [], "favicons": []}
         try:
@@ -757,7 +867,7 @@ def create_gui_app(
     async def gui_detect_findings(program_id: int | None = None,
                                   severity: str | None = None,
                                   status: str | None = None):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         try:
             rows = await asyncio.to_thread(
                 database.list_findings, 200, 0, severity, status, None, pid)
@@ -768,7 +878,7 @@ def create_gui_app(
     @api_app.get("/gui/detect/candidates")
     async def gui_detect_candidates(program_id: int | None = None,
                                     vuln_class: str | None = None):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "ok", "candidates": []}
         try:
@@ -803,14 +913,14 @@ def create_gui_app(
         if not isinstance(body, dict):
             body = {}
         engine_name = (body.get("engine") or "").lower()
-        pid = body.get("program_id") or default_program_id
+        pid = body.get("program_id") or _resolve_default_program_id()
         if not engine_name or pid is None:
             return {"status": "error", "error": "engine and program_id required"}
         limit = int(body.get("limit") or 100)
         authorized = bool(body.get("authorized"))
         try:
             if engine_name == "vuln":
-                engine: Any = VulnResearchEngine.for_program(database, int(pid), cfg.model_dump())
+                engine: Any = VulnResearchEngine.for_program(database, int(pid), current_cfg().model_dump())
                 classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe", "xss", "traversal"))
                 if body.get("location"):
                     result = await _call(engine.audit, str(body["location"]), param=body.get("param"), classes=classes)
@@ -865,7 +975,7 @@ def create_gui_app(
     @api_app.get("/gui/evidence")
     async def gui_evidence(program_id: int | None = None,
                            kind: str | None = None):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "ok", "evidence": []}
         from .platform.vuln import EvidenceStore
@@ -876,7 +986,7 @@ def create_gui_app(
     @api_app.get("/gui/evidence/{evidence_id}")
     async def gui_evidence_show(evidence_id: int,
                                 program_id: int | None = None):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "error", "error": "program_id required"}
         from .platform.vuln import EvidenceStore
@@ -888,7 +998,7 @@ def create_gui_app(
     @api_app.get("/gui/attackpath")
     async def gui_attackpath(program_id: int | None = None,
                              limit: int = 200):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "ok", "nodes": [], "edges": [], "paths": []}
         from .platform.intel import AttackPathEngine
@@ -899,7 +1009,7 @@ def create_gui_app(
     # --- Accuracy / false-positive reduction ------------------------------
     @api_app.get("/gui/accuracy")
     async def gui_accuracy(program_id: int | None = None):
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "ok", "controls": []}
         from .platform.vuln import SecurityQualityAudit
@@ -916,7 +1026,7 @@ def create_gui_app(
             body = {}
         if not isinstance(body, dict):
             body = {}
-        pid = body.get("program_id") or default_program_id
+        pid = body.get("program_id") or _resolve_default_program_id()
         if pid is None:
             return {"status": "error", "error": "program_id required"}
         root = database.enqueue_job(f"workflow:{int(pid)}")
@@ -992,11 +1102,11 @@ def create_gui_app(
     @api_app.get("/gui/validate")
     async def gui_validate_list(program_id: int | None = None, status: str | None = None):
         from .platform.vuln import ValidationEngine
-        pid = program_id or default_program_id
+        pid = program_id or _resolve_default_program_id()
         if pid is None:
             return {"status": "ok", "candidates": []}
         try:
-            engine = ValidationEngine.for_program(database, pid, cfg.model_dump())
+            engine = ValidationEngine.for_program(database, pid, current_cfg().model_dump())
             result = await asyncio.to_thread(engine.validate_run, None, status)
         except Exception as exc:
             return {"status": "error", "error": str(exc), "candidates": []}
@@ -1011,12 +1121,12 @@ def create_gui_app(
             body = {}
         if not isinstance(body, dict):
             body = {}
-        pid = body.get("program_id") or default_program_id
+        pid = body.get("program_id") or _resolve_default_program_id()
         cid = body.get("candidate_id")
         if pid is None or cid is None:
             return {"status": "error", "error": "program_id and candidate_id required"}
         try:
-            engine = ValidationEngine.for_program(database, int(pid), cfg.model_dump())
+            engine = ValidationEngine.for_program(database, int(pid), current_cfg().model_dump())
             result = await asyncio.to_thread(engine.validate_candidate, int(cid))
         except Exception as exc:
             return {"status": "error", "error": str(exc)}
@@ -1064,7 +1174,7 @@ def create_gui_app(
     async def gui_analytics(program_id: int | None = None, metric: str | None = None,
                             start: str | None = None, end: str | None = None):
         from .reporting.analytics import AnalyticsEngine
-        pid = program_id or default_program_id or 1
+        pid = program_id or _resolve_default_program_id() or 1
         try:
             engine = AnalyticsEngine.for_program(database, pid)
             if metric:
@@ -1080,7 +1190,7 @@ def create_gui_app(
     async def gui_quality(program_id: int | None = None):
         from .core.config import load_config
         from .platform.vuln import SecurityQualityAudit
-        pid = program_id or default_program_id or 1
+        pid = program_id or _resolve_default_program_id() or 1
         try:
             cfg = load_config(config_path)
             audit = SecurityQualityAudit.for_program(database, pid, cfg)
@@ -1147,7 +1257,7 @@ def create_gui_app(
             body = {}
         if not isinstance(body, dict):
             body = {}
-        program_id = body.get("program_id") or default_program_id
+        program_id = body.get("program_id") or _resolve_default_program_id()
         if program_id is None:
             return {"status": "error", "error": "no program selected"}
         kind = (body.get("kind") or "asset").lower()
@@ -1220,12 +1330,12 @@ def create_gui_app(
     @api_app.get("/modules/{module_id}/config")
     async def get_module_config(module_id: str,
                                 program_id: int | None = None):
-        pid = program_id if program_id is not None else default_program_id
+        pid = program_id if program_id is not None else _resolve_default_program_id()
         if module_id not in gui_workspace.MODULE_BY_ID:
             return {"module_id": module_id, "fields": [], "sections": []}
         try:
             data = await asyncio.to_thread(gui_workspace.load, database, pid,
-                                           cfg, module_id, None)
+                                           current_cfg(), module_id, None)
         except Exception as exc:
             return {"module_id": module_id, "error": str(exc),
                     "fields": [], "sections": []}
@@ -1306,27 +1416,47 @@ def create_gui_app(
         stats = await _gui_proxy("GET", "/queue/stats")
         jobs = await _gui_proxy("GET", "/queue/jobs")
         workers = await _gui_proxy("GET", "/queue/workers")
+        # The GUI worker drains two backlogs: the durable ``Task`` queue
+        # (module runs/scheduler) and the ``Job`` queue (recon/workflow).
+        # Expose both so every screen that shows "Queue" reads the same
+        # authoritative counts instead of mixing the two tables.
+        try:
+            task_stats = await asyncio.to_thread(database.task_stats)
+        except Exception:
+            task_stats = {}
+        try:
+            job_stats = await asyncio.to_thread(database.job_stats)
+        except Exception:
+            job_stats = stats.get("result", {}) or {}
+        queued_total = int(task_stats.get("queued", 0) or 0) + \
+            int(job_stats.get("queued", 0) or 0)
         return {
             "status": "ok",
-            "paused": _queue_state.get("paused", False),
-            "stats": stats.get("result", {}),
+            "paused": queue_state.get("paused", False),
+            "queued_total": queued_total,
+            "task_stats": task_stats,
+            "job_stats": job_stats,
+            "stats": job_stats,
             "jobs": jobs.get("result", {}).get("jobs", []),
             "workers": workers.get("result", {}).get("workers", []),
         }
 
     @api_app.post("/gui/queue/pause")
     async def gui_queue_pause():
-        _queue_state["paused"] = True
+        queue_state["paused"] = True
+        await _broadcast({"type": "queue", "data": {"paused": True}})
         return {"status": "ok", "paused": True}
 
     @api_app.post("/gui/queue/resume")
     async def gui_queue_resume():
-        _queue_state["paused"] = False
+        queue_state["paused"] = False
+        await _broadcast({"type": "queue", "data": {"paused": False}})
         return {"status": "ok", "paused": False}
 
     @api_app.post("/gui/queue/cancel")
     async def gui_queue_cancel():
-        _queue_state["cancelled"] = True
+        queue_state["cancelled"] = True
+        await _broadcast({"type": "queue", "data": {"cancelled": True}})
         return {"status": "ok", "cancelled": True}
 
     # --- Integrations (Slack/Jira/GitHub/webhook) ---------------------------
@@ -1400,7 +1530,7 @@ def create_gui_app(
     def _schedule_runner(task_name: str, payload: dict):
         """Synchronous runner used by the scheduler for due schedules."""
         import asyncio as _a
-        pid = payload.get("program_id") or default_program_id or 1
+        pid = payload.get("program_id") or _resolve_default_program_id() or 1
         root = payload.get("root") or _default_root(database, pid)
         if not isinstance(root, str):
             return {"status": "error", "error": "invalid root"}
@@ -1683,7 +1813,7 @@ def create_gui_app(
     async def gui_runs_list(program_id: int | None = None, limit: int = 50):
         from .cli.runstore import RunStore
         store = RunStore(database)
-        pid = program_id if program_id is not None else default_program_id
+        pid = program_id if program_id is not None else _resolve_default_program_id()
         rows = await asyncio.to_thread(store.list, pid, None,
                                        max(1, min(int(limit), 500)))
         return {"status": "ok", "runs": rows}
@@ -1787,12 +1917,12 @@ def create_gui_app(
             return _ops_error(f"parse error: {exc}")
         verb = parts[0].lower()
         args = parts[1:]
-        pid = body.get("program_id") or default_program_id
+        pid = body.get("program_id") or _resolve_default_program_id()
 
         def _submit(module_id: str, mode: str | None = None) -> dict:
             root = _default_root(database, pid) or ""
             task_id = gui_module_runner.submit(database, int(pid or 0), module_id,
-                                               root, cfg, mode=mode)
+                                               root, current_cfg(), mode=mode)
             return {"module": module_id, "task_id": task_id}
 
         try:
@@ -2113,7 +2243,7 @@ def create_gui_app(
     async def gui_scope_test(request: Request):
         body = await _ops_body(request)
         from .core.scope import ProgramScope, host_of
-        pid = body.get("program_id") or default_program_id
+        pid = body.get("program_id") or _resolve_default_program_id()
         if pid is None:
             return _ops_error("no program selected")
         rules = await asyncio.to_thread(database.list_scope_rules, int(pid))
@@ -2411,7 +2541,7 @@ def create_gui_app(
     @api_app.get("/gui/findings/duplicates")
     async def gui_findings_duplicates(program_id: int | None = None,
                                       limit: int = 500):
-        pid = program_id if program_id is not None else default_program_id
+        pid = program_id if program_id is not None else _resolve_default_program_id()
         cap = max(1, min(int(limit), 2000))
         rows = await asyncio.to_thread(database.list_findings, cap, 0, None,
                                        None, None, pid)
@@ -2522,9 +2652,11 @@ def create_gui_app(
         queue = await _gui_proxy("GET", "/queue/stats")
         tasks = await asyncio.to_thread(database.task_stats)
         workers = await asyncio.to_thread(database.list_workers)
+        db_name = Path(str(getattr(database, "path", "") or "scanner.db")).name
         return {"status": "ok", "schema_version": int(SCHEMA_VERSION),
+                "version": VERSION, "db_name": db_name,
                 "health": health.get("result"),
-                "version": version.get("result"),
+                "version_info": version.get("result"),
                 "queue_stats": queue.get("result"),
                 "tasks": tasks, "workers": workers}
 
@@ -2608,8 +2740,11 @@ def create_gui_app(
 
     # Expose state for the module-level lifespan worker.
     app.state.database = database
-    app.state.default_program_id = default_program_id
+    app.state.default_program_id = _resolve_default_program_id()
+    app.state.default_program_resolver = _resolve_default_program_id
     app.state.cfg = cfg
+    app.state.cfg_getter = current_cfg
+    app.state.queue_state = queue_state
 
     # Mount the API under /api
     app.mount("/api", api_app)

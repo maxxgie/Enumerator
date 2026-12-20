@@ -79,7 +79,7 @@ export function GlobalSearch() {
       setTimeout(() => inputRef.current?.focus(), 0)
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if (((e.metaKey || e.ctrlKey) && e.key === 'k') || e.key === 'F1') {
         e.preventDefault()
         open()
       }

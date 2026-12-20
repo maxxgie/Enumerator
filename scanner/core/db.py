@@ -5544,7 +5544,10 @@ class Database:
         with self.session() as s:
             j = s.get(Job, job_id)
             if j:
-                j.status = status
+                # A cancelled job stays cancelled: a worker that was mid-flight
+                # when Stop was pressed must not resurrect it to done/failed.
+                if j.status != "cancelled":
+                    j.status = status
                 j.result = json.dumps(result)
                 j.updated_at = _now()
                 s.commit()
@@ -5670,6 +5673,17 @@ class Database:
                      "result": j.result, "created_at": j.created_at,
                      "updated_at": j.updated_at} for j in rows]
 
+    def job_stats(self) -> dict:
+        """Count Job rows by status (mirrors the platform /queue/stats shape)."""
+        with self.session() as s:
+            rows = s.execute(select(Job.status, func.count()).group_by(
+                Job.status)).all()
+            counts = {status: count for status, count in rows}
+        out = {k: int(counts.get(k, 0)) for k in
+               ("queued", "running", "done", "failed")}
+        out["total"] = sum(int(v) for v in counts.values())
+        return out
+
     def cancel_queued_jobs(self) -> int:
         """Mark every queued job as failed/cancelled. Returns count affected."""
         with self.session() as s:
@@ -5677,6 +5691,18 @@ class Database:
                 Job.status == "queued")).scalars().all()
             for j in rows:
                 j.status = "failed"
+                j.result = json.dumps({"cancelled": True})
+                j.updated_at = _now()
+            s.commit()
+            return len(rows)
+
+    def cancel_running_jobs(self) -> int:
+        """Mark every running job as cancelled (used by the queue Stop)."""
+        with self.session() as s:
+            rows = s.execute(select(Job).where(
+                Job.status == "running")).scalars().all()
+            for j in rows:
+                j.status = "cancelled"
                 j.result = json.dumps({"cancelled": True})
                 j.updated_at = _now()
             s.commit()
@@ -6656,7 +6682,8 @@ class Database:
             t = s.get(Task, task_id)
             if not t:
                 return
-            t.status = "done"
+            if t.status != "cancelled":
+                t.status = "done"
             t.result = _json.dumps(result or {})
             t.updated_at = _now()
             run = s.execute(select(TaskRun).where(
@@ -6671,6 +6698,9 @@ class Database:
         with self.session() as s:
             t = s.get(Task, task_id)
             if not t:
+                return
+            if t.status == "cancelled":
+                s.commit()
                 return
             t.error = error[:4000]
             t.updated_at = _now()

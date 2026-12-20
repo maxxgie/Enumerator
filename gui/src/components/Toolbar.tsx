@@ -8,13 +8,16 @@ interface ToolbarProps {
   activeProgramName?: string | null
   onSelectProgram?: (id: number, name: string) => void
   onNewProject?: () => void
+  userName?: string
+  userRole?: string
+  rateLimit?: number | null
 }
 
 const COMMON_ACTIONS = [
   'Start', 'Stop', 'Pause', 'Resume', 'Refresh', 'Export', 'Clear', 'History'
 ]
 
-export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, activeProgramName, onSelectProgram, onNewProject }: ToolbarProps) {
+export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, activeProgramName, onSelectProgram, onNewProject, userName, userRole, rateLimit }: ToolbarProps) {
   const module = getModule(moduleId)
   const primaryAction = module?.primary_action
 
@@ -59,8 +62,8 @@ export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, ac
         </select>
         <button className="ghost" style={{ marginLeft: '6px' }} onClick={onNewProject}>New Project</button>
       </div>
-      <div className="chip"><b>Auth:</b> None</div>
-      <div className="chip"><b>Rate:</b> 10 req/s</div>
+      <div className="chip"><b>Auth:</b> {userName ? `${userName} (${userRole || 'viewer'})` : '—'}</div>
+      <div className="chip"><b>Rate:</b> {rateLimit != null ? `${rateLimit} req/s` : '—'}</div>
       <div className="spacer" />
       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
         <input

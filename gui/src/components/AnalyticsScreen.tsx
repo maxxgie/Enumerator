@@ -24,24 +24,26 @@ export function AnalyticsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const [rows, setRows] = useState<Array<{ key: string; label: string; value: unknown }>>([])
   const [metric, setMetric] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
   const [trend, setTrend] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const r = await getAnalytics(activeProgramId ?? undefined)
+      const r = await getAnalytics(activeProgramId ?? undefined, undefined, start.trim() || undefined, end.trim() || undefined)
       if (r?.status === 'ok') setRows(flatten(r.analytics))
       else setRows([])
     } catch { setRows([]) } finally { setLoading(false) }
-  }, [getAnalytics, activeProgramId])
+  }, [getAnalytics, activeProgramId, start, end])
 
   useEffect(() => { load() }, [load, refreshKey])
 
   const runTrend = async () => {
     if (!metric.trim()) return
     try {
-      const r = await getAnalytics(undefined, metric.trim())
+      const r = await getAnalytics(activeProgramId ?? undefined, metric.trim(), start.trim() || undefined, end.trim() || undefined)
       if (r?.status === 'ok') { setTrend(r.analytics); notify('info', 'Analytics', `Trend: ${metric}`) }
       else notify('error', 'Analytics', r?.error || 'Failed')
     } catch (e) { notify('error', 'Analytics', (e as Error)?.message || 'Failed') }
@@ -51,8 +53,18 @@ export function AnalyticsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
     <div>
       <PageHeader title="Analytics" description="Program metrics and trend analysis." meta={<div>Metrics: {rows.length}</div>} />
       <Panel title="Trend">
-        <div className="rowfoot" style={{ gap: 10 }}>
-          <input value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric name (e.g. findings)" style={{ flex: 1 }} />
+        <div className="formgrid">
+          <label>Metric
+            <input value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric name (e.g. findings)" />
+          </label>
+          <label>Start (optional, ISO date)
+            <input value={start} onChange={(e) => setStart(e.target.value)} placeholder="2026-01-01" />
+          </label>
+          <label>End (optional, ISO date)
+            <input value={end} onChange={(e) => setEnd(e.target.value)} placeholder="2026-12-31" />
+          </label>
+        </div>
+        <div className="rowfoot" style={{ gap: 10, marginTop: 10 }}>
           <button className="primary" onClick={runTrend}>Get Trend</button>
         </div>
         {trend != null && <pre className="jsont">{JSON.stringify(trend, null, 2)}</pre>}

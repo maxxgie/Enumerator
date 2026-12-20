@@ -2861,8 +2861,14 @@ def create_app(db: Database, auth, audit=None,
                            user=Depends(require_key)):
         if asset:
             return {"certs": db.list_certs(asset, limit=limit)}
-        # List certs for all assets in program
-        return {"certs": []}
+        # List certs for every target in the program (same helper the DNS
+        # workspace module uses) rather than returning an empty placeholder.
+        values = [str(t.get("value") or "") for t in
+                  db.list_targets(program_id, limit=5000)]
+        values = [v for v in values if v]
+        if not values:
+            return {"certs": []}
+        return {"certs": db.list_certs_for_targets(values, limit=limit)}
 
     # ---- Intelligence recon ----
     @app.get("/intelligence/recon")

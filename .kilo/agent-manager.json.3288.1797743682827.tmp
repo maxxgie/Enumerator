@@ -1,0 +1,35 @@
+{
+  "worktrees": {
+    "wt-1795959575523-1": {
+      "branch": "separated-llama",
+      "path": "c:\\users\\maxwe\\downloads\\projo\\enumerator\\.kilo\\worktrees\\separated-llama",
+      "parentBranch": "main",
+      "createdAt": "2026-11-29T13:39:35.523Z",
+      "remote": "origin",
+      "branchOwned": true,
+      "autoNameSessionId": "ses_dd8778bf9ffeYw5u68Zvts9bA3",
+      "autoNamePromptCount": 0
+    }
+  },
+  "sessions": {
+    "ses_dd8778bf9ffeYw5u68Zvts9bA3": {
+      "worktreeId": "wt-1795959575523-1",
+      "createdAt": "2026-11-29T13:39:43.857Z"
+    }
+  },
+  "tabOrder": {
+    "local": [
+      "pending:076a9b26-5b22-4773-98c0-e0f0665887e4",
+      "pending:6c174e45-0d72-4f33-9d32-37a31c46356a"
+    ]
+  },
+  "worktreeOrder": [
+    "wt-1795959575523-1"
+  ],
+  "sessionsCollapsed": true,
+  "activeTarget": {
+    "projectId": "prj-0a68efa9a817",
+    "kind": "session",
+    "sessionId": "ses_dd8778bf9ffeYw5u68Zvts9bA3"
+  }
+}

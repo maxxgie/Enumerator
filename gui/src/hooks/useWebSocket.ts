@@ -115,8 +115,9 @@ export function useLogWebSocket() {
     }
   }, [])
 
-  const wsUrl = typeof window !== 'undefined' 
-    ? `ws://${window.location.host}/ws`
+  const wsProto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss' : 'ws'
+  const wsUrl = typeof window !== 'undefined'
+    ? `${wsProto}://${window.location.host}/ws`
     : 'ws://127.0.0.1:8090/ws'
 
   const { connected, send, connect, disconnect } = useWebSocket(

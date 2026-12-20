@@ -294,7 +294,25 @@ def _subtab(tab_id: str, label: str, columns: list[list[str]], rows: list[dict],
 
 def _root(db, pid: int | None) -> str:
     rows = db.list_targets(int(pid), "domain", limit=1) if pid else []
-    return rows[0]["value"] if rows else ""
+    if rows:
+        return rows[0]["value"]
+    # Recon only persists subdomain-type targets, so a brand-new program may have
+    # no domain target yet. Fall back to its first in-scope allow domain so the
+    # UI's Target field agrees with what a run would actually scan.
+    if pid:
+        try:
+            rules = db.list_scope_rules(int(pid))
+        except Exception:
+            rules = []
+        for rule in rules or []:
+            if not isinstance(rule, dict):
+                continue
+            kind = str(rule.get("kind") or "allow").lower()
+            ttype = str(rule.get("target_type") or "domain").lower()
+            value = str(rule.get("value") or "").strip().lower().rstrip(".")
+            if kind == "allow" and ttype in ("domain", "") and value:
+                return value.removeprefix("*.")
+    return ""
 
 
 def _config(db, pid: int | None, cfg: Config | dict | None, scope: str | None) -> dict:
@@ -598,11 +616,16 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
     if module_id == "dashboard":
         dict(db.stats())
         findings = _filter(db.list_findings(limit=5000, program_id=pid), s)
+        task_stats = db.task_stats()
+        job_stats = db.job_stats()
         out["cards"] = [
             {"label": "Assets", "value": len(_filter(_program_rows(db, pid, "list_targets", limit=5000), s))},
             {"label": "Findings", "value": len(findings)},
             {"label": "Open", "value": sum(1 for f in findings if f.get("status") not in ("resolved", "closed", "false_positive"))},
-            {"label": "Queued", "value": db.task_stats().get("queued", 0)},
+            # Unified queue backlog: the worker drains both the Task queue and
+            # the Job queue, so the card and the Workers screen agree.
+            {"label": "Queued", "value": int(task_stats.get("queued", 0))
+             + int(job_stats.get("queued", 0))},
             {"label": "Workers", "value": len(db.list_workers())},
         ]
         out["subtabs"] = [
@@ -619,16 +642,36 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         findings = db.list_findings(limit=5000, program_id=pid) if pid else []
         targets = _program_rows(db, pid, "list_targets", limit=5000)
         reports = db.list_reports(limit=50, program_id=pid) if pid else []
+        # Every stage's record count comes from real stored data; stages with no
+        # dedicated store yet fall back to the closest available signal.
+        def _count(fn, *a, **kw) -> int:
+            try:
+                return len(fn(*a, **kw) or [])
+            except Exception:
+                return 0
+        map_count = len(_filter(
+            _program_rows(db, pid, "list_technology_stacks", limit=5000), s)) + \
+            len(_filter(_program_rows(db, pid, "list_api_endpoints", limit=5000), s)) + \
+            len(_filter(_program_rows(db, pid, "list_web_parameters", limit=5000), s))
+        evidence_count = len(_filter([
+            {"asset": e.get("asset", "")}
+            for e in (db.list_security_evidence(limit=5000, program_id=pid)
+                      if pid else [])
+        ], s))
+        candidates = (_count(db.list_vuln_candidates, pid, None, None, 5000)
+                      if pid else 0)
+        validations = (_count(db.list_validations, pid)
+                       if pid else 0)
         stages = [
             ("discover", "Discover Assets", "recon", "workflow", len(targets)),
-            ("map", "Map Tech / APIs / Params", "intelligence", "workflow", 0),
+            ("map", "Map Tech / APIs / Params", "intelligence", "workflow", map_count),
             ("detect", "Detect Weaknesses", "security", "workflow", len(findings)),
-            ("correlate", "Correlate Evidence", "intelligence", "workflow", 0),
-            ("confirm", "Active Exploit Confirmation", "active-confirm", "workflow", 0),
+            ("correlate", "Correlate Evidence", "intelligence", "workflow", evidence_count),
+            ("confirm", "Active Exploit Confirmation", "active-confirm", "workflow", candidates),
             ("score", "Confidence Scoring", "security", "workflow", len(findings)),
             ("report", "Professional Report", "reports", "report", len(reports)),
-            ("lifecycle", "Vulnerability Lifecycle", "claims", "manual", 0),
-            ("verify", "Verify Before Reporting", "validate", "manual", 0),
+            ("lifecycle", "Vulnerability Lifecycle", "claims", "manual", len(findings)),
+            ("verify", "Verify Before Reporting", "validate", "manual", validations),
         ]
         rows = [{"stage": s[0], "capability": s[1], "module": s[2], "mode": s[3],
                  "records": s[4]} for s in stages]

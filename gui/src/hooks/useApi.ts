@@ -294,10 +294,12 @@ export function useApi() {
   const addKb = useCallback(async (body: { program_id?: number | null; kind?: string; title?: string; body?: string; tags?: string[] }) => {
     const r = await fetch(`${API_BASE}/gui/kb`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return await r.json()
   }, [])
-  const getAnalytics = useCallback(async (programId?: number | null, metric?: string) => {
+  const getAnalytics = useCallback(async (programId?: number | null, metric?: string, start?: string, end?: string) => {
     const q = new URLSearchParams()
     if (programId) q.set('program_id', String(programId))
     if (metric) q.set('metric', metric)
+    if (start) q.set('start', start)
+    if (end) q.set('end', end)
     const s = q.toString()
     const r = await fetch(`${API_BASE}/gui/analytics${s ? '?' + s : ''}`); return await r.json()
   }, [])

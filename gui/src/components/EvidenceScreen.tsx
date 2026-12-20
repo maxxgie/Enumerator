@@ -30,7 +30,7 @@ export function EvidenceScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const openDetail = async (id: number) => {
     setDetailBusy(true)
     try {
-      const r = await getEvidenceItem(id)
+      const r = await getEvidenceItem(id, activeProgramId ?? undefined)
       setSelected(r?.evidence ?? r)
     } catch (e) {
       notify('error', 'Evidence', (e as Error)?.message || 'Failed to load evidence')

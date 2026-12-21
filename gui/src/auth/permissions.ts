@@ -32,6 +32,7 @@ const MODULE_PERMISSIONS: Record<string, string> = {
   updater: 'config:write',
   backup: 'config:write',
   tools: 'config:write',
+  engines: 'scan:run',
   apiexplorer: 'config:write',
   // Self-service / read-only inspector screens: any signed-in role may view;
   // mutating actions still enforce scan:run / config:write on the server.

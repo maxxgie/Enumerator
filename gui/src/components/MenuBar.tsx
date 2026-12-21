@@ -12,7 +12,9 @@ export function MenuBar({ activeTab, onTabChange }: MenuBarProps) {
   return (
     <div className="menubar" role="menubar">
       {navigation.map((nav) => {
-        const allowed = canAccess(role, nav.id, nav.modules[0]?.id)
+        // A tab is reachable if any of its modules is accessible; individual
+        // modules are still gated by their own permissions.
+        const allowed = nav.modules.some((m) => canAccess(role, nav.id, m.id))
         return (
         <button
           key={nav.id}

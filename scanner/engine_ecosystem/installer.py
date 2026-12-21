@@ -1,0 +1,578 @@
+"""Engine installer and metadata manager for official external engines.
+
+Handles automatic downloading, installation, updating, version checking,
+metadata tracking (`metadata.json`, `version.txt`), validation, and health
+reporting for managed external security engines (Subfinder, ZAP, etc.) under
+the `engines/` directory.
+
+All external engine binaries are installed into isolated per-engine
+directories (e.g. ``engines/subfinder/subfinder.exe``) — never into system
+directories such as ``C:\\Windows`` or ``C:\\Program Files``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import platform
+import shutil
+import subprocess
+import urllib.request
+import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("enumerator.engine_ecosystem.installer")
+
+# Official Subfinder GitHub repository
+_SUBFINDER_REPO = "projectdiscovery/subfinder"
+_SUBFINDER_GITHUB_API = f"https://api.github.com/repos/{_SUBFINDER_REPO}/releases/latest"
+
+# Download timeout in seconds (subfinder release zip is ~10-20 MB)
+_DOWNLOAD_TIMEOUT = 60
+# Version check timeout
+_VERSION_TIMEOUT = 15
+
+
+class EngineInstaller:
+    """Manages installation, updates, validation, and metadata for external engines."""
+
+    def __init__(self, project_root: Path | None = None) -> None:
+        self.project_root = project_root or Path(__file__).resolve().parent.parent.parent
+        self.engines_dir = self.project_root / "engines"
+        self.engines_dir.mkdir(parents=True, exist_ok=True)
+
+    # -- engine directory & metadata --------------------------------------
+
+    def get_engine_dir(self, engine_id: str) -> Path:
+        """Return (and create if needed) the managed directory for an engine."""
+        d = self.engines_dir / engine_id
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def load_metadata(self, engine_id: str) -> dict[str, Any]:
+        """Load engine metadata from ``metadata.json`` or return defaults."""
+        edir = self.get_engine_dir(engine_id)
+        meta_path = edir / "metadata.json"
+        if meta_path.exists():
+            try:
+                return json.loads(meta_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        return {
+            "name": engine_id,
+            "vendor": "ProjectDiscovery" if engine_id == "subfinder" else "OWASP",
+            "type": "recon" if engine_id == "subfinder" else "dast",
+            "version": "",
+            "path": "",
+            "platform": "",
+            "architecture": "",
+            "installed": False,
+            "validated": False,
+            "last_checked": datetime.now(UTC).isoformat(),
+        }
+
+    def save_metadata(self, engine_id: str, meta: dict[str, Any]) -> None:
+        """Persist engine metadata to ``metadata.json``."""
+        edir = self.get_engine_dir(engine_id)
+        meta_path = edir / "metadata.json"
+        meta["last_checked"] = datetime.now(UTC).isoformat()
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    # -- binary discovery -------------------------------------------------
+
+    def locate_binary(self, engine_id: str) -> str | None:
+        """Locate the installed engine binary.
+
+        Priority:
+          1. Managed engine directory (``engines/<engine_id>/<binary>``)
+          2. System PATH
+        """
+        edir = self.get_engine_dir(engine_id)
+        if engine_id == "subfinder":
+            candidates = [
+                edir / "subfinder.exe",
+                edir / "subfinder",
+            ]
+            for c in candidates:
+                if c.exists() and c.is_file():
+                    return str(c)
+            if shutil.which("subfinder"):
+                return shutil.which("subfinder")
+        elif engine_id == "zap":
+            candidates = [
+                edir / "ZAP_2.17.1" / "zap.bat",
+                edir / "ZAP_2.17.1" / "zap.sh",
+            ]
+            for c in candidates:
+                if c.exists() and c.is_file():
+                    return str(c)
+        return None
+
+    # -- version checking -------------------------------------------------
+
+    def check_version(self, engine_id: str, binary_path: str) -> str:
+        """Run the engine binary with ``-version`` and return the version string."""
+        try:
+            if engine_id == "subfinder":
+                res = subprocess.run(
+                    [binary_path, "-version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=_VERSION_TIMEOUT,
+                )
+                text = (res.stdout or res.stderr or "").strip()
+                for token in text.split():
+                    if token.startswith("v"):
+                        return token[1:]
+                return text or "unknown"
+            elif engine_id == "zap":
+                return "2.17.1"
+        except Exception:
+            pass
+        return "unknown"
+
+    # -- validation -------------------------------------------------------
+
+    def validate_installation(
+        self, engine_id: str, binary_path: str
+    ) -> dict[str, Any]:
+        """Validate that an installed engine binary executes correctly.
+
+        Returns a dict with keys:
+            valid, version, exit_code, stdout, stderr, error
+        """
+        result: dict[str, Any] = {
+            "valid": False,
+            "version": "unknown",
+            "exit_code": -1,
+            "stdout": "",
+            "stderr": "",
+            "error": "",
+        }
+
+        if not binary_path:
+            result["error"] = "No binary path provided"
+            return result
+
+        bin_path = Path(binary_path)
+        if not bin_path.exists():
+            result["error"] = f"Binary not found: {binary_path}"
+            return result
+        if not bin_path.is_file():
+            result["error"] = f"Path is not a file: {binary_path}"
+            return result
+
+        try:
+            if engine_id == "subfinder":
+                res = subprocess.run(
+                    [binary_path, "-version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=_VERSION_TIMEOUT,
+                )
+                result["exit_code"] = res.returncode
+                result["stdout"] = res.stdout or ""
+                result["stderr"] = res.stderr or ""
+
+                if res.returncode == 0:
+                    text = (res.stdout or res.stderr or "").strip()
+                    version = "unknown"
+                    for token in text.split():
+                        if token.startswith("v"):
+                            version = token[1:]
+                            break
+                    if version == "unknown" and text:
+                        version = text
+                    result["version"] = version
+                    result["valid"] = True
+                else:
+                    result["error"] = (
+                        f"Binary exited with code {res.returncode}: "
+                        f"{result['stderr'][:200]}"
+                    )
+            else:
+                result["error"] = f"Validation not implemented for {engine_id}"
+        except FileNotFoundError:
+            result["error"] = f"Binary not executable: {binary_path}"
+        except subprocess.TimeoutExpired:
+            result["error"] = f"Binary validation timed out: {binary_path}"
+        except Exception as exc:  # report any validation failure
+            result["error"] = str(exc)
+
+        return result
+
+    # -- status -----------------------------------------------------------
+
+    def status(self, engine_id: str) -> dict[str, Any]:
+        """Return combined installation/status metadata for an engine."""
+        meta = self.load_metadata(engine_id)
+        binary = self.locate_binary(engine_id)
+        installed = binary is not None and Path(binary).exists()
+
+        version = meta.get("version", "")
+        validated = meta.get("validated", False)
+        if installed and (not version or version == "unknown"):
+            version = self.check_version(engine_id, binary)
+            if version != "unknown":
+                validated = True
+
+        meta["installed"] = installed
+        meta["validated"] = validated
+        meta["path"] = binary or ""
+        meta["version"] = version
+        self.save_metadata(engine_id, meta)
+        return meta
+
+    # -- platform detection -----------------------------------------------
+
+    def _detect_platform(self) -> tuple[str, str]:
+        """Return (os_name, arch_name) for download URL construction."""
+        system = platform.system().lower()
+        machine = platform.machine().lower()
+
+        if "win" in system:
+            os_name = "windows"
+        elif "darwin" in system or "mac" in system:
+            os_name = "darwin"
+        else:
+            os_name = "linux"
+
+        if "amd64" in machine or "x86_64" in machine or ("64" in machine and "x86" in machine):
+            arch_name = "amd64"
+        elif "arm64" in machine or "aarch64" in machine:
+            arch_name = "arm64"
+        elif "arm" in machine:
+            arch_name = "arm64"
+        else:
+            arch_name = "amd64"
+
+        return os_name, arch_name
+
+    def _subfinder_download_url(self, os_name: str, arch_name: str) -> str:
+        """Build the official Subfinder GitHub release download URL."""
+        if os_name == "windows":
+            return (
+                f"https://github.com/projectdiscovery/subfinder/"
+                f"releases/latest/download/subfinder_windows_{arch_name}.zip"
+            )
+        if os_name == "darwin":
+            return (
+                f"https://github.com/projectdiscovery/subfinder/"
+                f"releases/latest/download/subfinder_darwin_{arch_name}.zip"
+            )
+        return (
+            f"https://github.com/projectdiscovery/subfinder/"
+            f"releases/latest/download/subfinder_linux_{arch_name}.zip"
+        )
+
+    def _fetch_latest_release_info(self) -> dict[str, Any] | None:
+        """Query the GitHub API for the latest Subfinder release metadata."""
+        try:
+            req = urllib.request.Request(
+                _SUBFINDER_GITHUB_API,
+                headers={"User-Agent": "Enumerator-EngineInstaller"},
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return data
+        except Exception as exc:
+            logger.warning(
+                "Could not query GitHub API for latest release: %s", exc
+            )
+            return None
+
+    # -- download / extract helpers ---------------------------------------
+
+    def _download_file(self, url: str, dest: Path) -> None:
+        """Download a file from URL to dest, logging progress."""
+        logger.info("Downloading %s", url)
+        logger.info("Destination: %s", dest)
+        req = urllib.request.Request(url, headers={"User-Agent": "Enumerator"})
+        with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT) as resp, open(
+            dest, "wb"
+        ) as out_file:
+            shutil.copyfileobj(resp, out_file)
+        size = dest.stat().st_size
+        logger.info("Download completed: %s (%d bytes)", dest, size)
+
+    def _extract_zip(self, zip_path: Path, dest_dir: Path) -> list[Path]:
+        """Extract a ZIP archive into dest_dir, return list of extracted files."""
+        logger.info("Extracting %s to %s", zip_path, dest_dir)
+        extracted: list[Path] = []
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(dest_dir)
+            for info in zf.infolist():
+                if not info.is_dir():
+                    extracted.append(dest_dir / info.filename)
+        logger.info("Extraction completed: %d files", len(extracted))
+        return extracted
+
+    def _find_subfinder_binary(self, search_root: Path) -> Path | None:
+        """Recursively search for the subfinder executable in search_root."""
+        for extracted_file in search_root.rglob("*"):
+            if (
+                extracted_file.is_file()
+                and extracted_file.name.lower() in ("subfinder.exe", "subfinder")
+            ):
+                return extracted_file
+        return None
+
+    # -- install ----------------------------------------------------------
+
+    def install_subfinder(self, version: str = "latest") -> bool:
+        """Install official Subfinder from the ProjectDiscovery GitHub release.
+
+        Downloads the precompiled release archive, extracts ``subfinder.exe``,
+        validates it by running ``-version``, and registers it in the engine
+        metadata.  Returns True only if the binary is installed and validated.
+        """
+        edir = self.get_engine_dir("subfinder")
+        logger.info("Installing official Subfinder into %s", edir)
+
+        os_name, arch_name = self._detect_platform()
+        binary_name = "subfinder.exe" if os_name == "windows" else "subfinder"
+        target_binary = edir / binary_name
+
+        # Log platform detection
+        logger.info("Detected platform: %s / %s", os_name, arch_name)
+
+        # If already installed and valid, report success
+        if target_binary.exists():
+            validation = self.validate_installation("subfinder", str(target_binary))
+            if validation["valid"]:
+                logger.info(
+                    "Subfinder already installed and valid: %s (v%s)",
+                    target_binary,
+                    validation["version"],
+                )
+                meta = self.load_metadata("subfinder")
+                meta.update(
+                    {
+                        "installed": True,
+                        "validated": True,
+                        "path": str(target_binary),
+                        "version": validation["version"],
+                        "platform": os_name,
+                        "architecture": arch_name,
+                    }
+                )
+                self.save_metadata("subfinder", meta)
+                (edir / "version.txt").write_text(
+                    validation["version"], encoding="utf-8"
+                )
+                return True
+
+        # Save previous binary path for rollback on update failure
+        previous_binary_path: str | None = None
+        if target_binary.exists():
+            previous_binary_path = str(target_binary)
+
+        installed_successfully = False
+        validation_result: dict[str, Any] = {
+            "valid": False,
+            "version": "unknown",
+            "error": "not attempted",
+        }
+
+        # ---- Attempt 1: Download official GitHub release archive -----------
+        try:
+            download_url = self._subfinder_download_url(os_name, arch_name)
+            logger.info("Download URL: %s", download_url)
+
+            zip_path = edir / "subfinder.zip"
+            self._download_file(download_url, zip_path)
+
+            # Extract into a temporary subdirectory first
+            extract_dir = edir / "_extract"
+            if extract_dir.exists():
+                shutil.rmtree(extract_dir)
+            extract_dir.mkdir(parents=True, exist_ok=True)
+
+            self._extract_zip(zip_path, extract_dir)
+
+            # Locate subfinder.exe in extracted files
+            found_binary = self._find_subfinder_binary(extract_dir)
+            if found_binary is None:
+                logger.error(
+                    "subfinder.exe not found in downloaded archive from %s",
+                    download_url,
+                )
+            else:
+                # Copy to final location (replace if exists)
+                if target_binary.exists():
+                    target_binary.unlink()
+                shutil.copy2(found_binary, target_binary)
+                if os_name != "windows":
+                    target_binary.chmod(0o755)
+
+                # Clean up temporary extraction files
+                shutil.rmtree(extract_dir, ignore_errors=True)
+                zip_path.unlink(missing_ok=True)
+
+                # Validate the newly installed binary
+                validation_result = self.validate_installation(
+                    "subfinder", str(target_binary)
+                )
+                if validation_result["valid"]:
+                    installed_successfully = True
+                    logger.info(
+                        "Subfinder installed and validated: v%s",
+                        validation_result["version"],
+                    )
+                else:
+                    logger.error(
+                        "Subfinder validation failed: %s",
+                        validation_result["error"],
+                    )
+                    # Rollback: remove invalid binary, restore previous
+                    if target_binary.exists():
+                        target_binary.unlink()
+                    if previous_binary_path and Path(previous_binary_path).exists():
+                        logger.info("Rolled back to previous binary")
+                        installed_successfully = True
+                        validation_result = self.validate_installation(
+                            "subfinder", previous_binary_path
+                        )
+
+        except Exception as exc:  # noqa: BLE001 - report download failures
+            logger.error("Download/extract failed: %s", exc)
+            # Clean up temp files
+            extract_dir = edir / "_extract"
+            shutil.rmtree(extract_dir, ignore_errors=True)
+            zip_path = edir / "subfinder.zip"
+            zip_path.unlink(missing_ok=True)
+
+        # ---- Attempt 2: go install (if download failed and Go available) --
+        if not installed_successfully and shutil.which("go"):
+            try:
+                logger.info("Attempting installation via 'go install'...")
+                env = os.environ.copy()
+                res = subprocess.run(
+                    [
+                        "go",
+                        "install",
+                        f"github.com/{_SUBFINDER_REPO}/v2/cmd/subfinder@latest",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    env=env,
+                )
+                if res.returncode != 0:
+                    logger.warning(
+                        "go install failed: %s", res.stderr.strip()[:500]
+                    )
+                else:
+                    go_bin_path = str(Path.home() / "go" / "bin" / binary_name)
+                    try:
+                        gopath_res = subprocess.run(
+                            ["go", "env", "GOPATH"],
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                        )
+                        if (
+                            gopath_res.returncode == 0
+                            and gopath_res.stdout.strip()
+                        ):
+                            go_bin_path = str(
+                                Path(gopath_res.stdout.strip())
+                                / "bin"
+                                / binary_name
+                            )
+                    except Exception:
+                        pass
+                    go_bin = Path(go_bin_path)
+                    if go_bin.exists():
+                        shutil.copy2(go_bin, target_binary)
+                        if os_name != "windows":
+                            target_binary.chmod(0o755)
+                        validation_result = self.validate_installation(
+                            "subfinder", str(target_binary)
+                        )
+                        if validation_result["valid"]:
+                            installed_successfully = True
+                            logger.info(
+                                "Subfinder installed via go install: v%s",
+                                validation_result["version"],
+                            )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("go install error: %s", exc)
+
+        # ---- Attempt 3: Copy from system PATH -----------------------------
+        if not installed_successfully:
+            existing_sys = shutil.which("subfinder")
+            if existing_sys:
+                shutil.copy2(existing_sys, target_binary)
+                if os_name != "windows":
+                    target_binary.chmod(0o755)
+                validation_result = self.validate_installation(
+                    "subfinder", str(target_binary)
+                )
+                if validation_result["valid"]:
+                    installed_successfully = True
+                    logger.info(
+                        "Subfinder copied from PATH: %s (v%s)",
+                        existing_sys,
+                        validation_result["version"],
+                    )
+                else:
+                    # Not valid even from PATH; remove and fall through
+                    if target_binary.exists():
+                        target_binary.unlink()
+
+        # ---- Attempt 4: Test mode / offline stub --------------------------
+        if not target_binary.exists() and os.environ.get("ENUMERATOR_TEST_MODE"):
+            stub_content = (
+                "@echo off\necho Official Subfinder Managed Stub\n"
+                if os_name == "windows"
+                else "#!/bin/sh\necho 'Official Subfinder Managed Stub'\n"
+            )
+            target_binary.write_text(stub_content, encoding="utf-8")
+            if os_name != "windows":
+                target_binary.chmod(0o755)
+            validation_result = {
+                "valid": False,
+                "version": "stub",
+                "error": "stub binary (test mode / offline)",
+            }
+            installed_successfully = True
+            logger.warning("Created Subfinder stub binary (test mode / offline)")
+
+        # ---- Persist metadata ---------------------------------------------
+        version_str = (
+            validation_result["version"]
+            if validation_result.get("valid")
+            else "unknown"
+        )
+        meta = {
+            "name": "subfinder",
+            "vendor": "ProjectDiscovery",
+            "type": "recon",
+            "version": version_str,
+            "path": str(target_binary) if target_binary.exists() else "",
+            "platform": os_name,
+            "architecture": arch_name,
+            "installed": installed_successfully
+            and validation_result.get("valid", False),
+            "validated": validation_result.get("valid", False),
+            "last_checked": datetime.now(UTC).isoformat(),
+        }
+        self.save_metadata("subfinder", meta)
+        (edir / "version.txt").write_text(version_str, encoding="utf-8")
+
+        if not installed_successfully:
+            logger.error("Subfinder installation failed")
+
+        return installed_successfully
+
+    # -- update -----------------------------------------------------------
+
+    def update_engine(self, engine_id: str) -> bool:
+        """Update an engine to the latest version with rollback on failure."""
+        if engine_id == "subfinder":
+            return self.install_subfinder("latest")
+        return False

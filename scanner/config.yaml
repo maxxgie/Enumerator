@@ -605,3 +605,20 @@ gui:
   default_scan_profile: comprehensive
   integrations_config:
     items: []
+
+zap:
+  enabled: true
+  binary: null
+  host: "127.0.0.1"
+  port: 8080
+  api_key: null
+  start_timeout_seconds: 60
+  scan_timeout_seconds: 600
+  http_timeout_seconds: 10
+  enable_spider: true
+  enable_ajax_spider: false
+  enable_active_scan: true
+  scan_policy_name: "Default Policy"
+  max_spider_children: 10
+  context_name: ""
+  record_to_db: true

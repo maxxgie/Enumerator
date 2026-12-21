@@ -2695,13 +2695,34 @@ def recon_ports(program_id: int, target: str, use_queue: bool,
 def recon_run(program_id: int, root: str, mode: str, config: str,
               db: str, queue: bool) -> None:
     """Run multi-source reconnaissance with provenance."""
-    from .platform.recon.recon_intel import ReconEngine
     database = Database(db)
     cfg = load_config(config).model_dump()
-    engine = ReconEngine.for_program(database, program_id, cfg)
-    out = asyncio.run(engine.run(root, mode, use_queue=queue))
-    console.print(f"[green]Recon complete: {out}[/green]")
-    database.close()
+    try:
+        from .engine_ecosystem.recon_pipeline import ReconPipeline
+
+        pipeline = ReconPipeline(database, program_id, cfg)
+        result = asyncio.run(pipeline.run([root], mode))
+        console.print(f"[green]Recon complete ({mode}): {result.total} assets[/green]")
+        for summary in result.engines:
+            console.print(
+                f"  - {summary.engine_id}: {summary.status} "
+                f"({summary.count} results)"
+            )
+            for err in summary.errors[:5]:
+                console.print(f"[red]    error: {err}[/red]")
+        if result.merged:
+            console.print(
+                f"  merged: {len(result.merged)} assets "
+                f"(+{result.diff.get('added_count', 0)} / "
+                f"-{result.diff.get('removed_count', 0)} / "
+                f"~{result.diff.get('changed_count', 0)})"
+            )
+        for err in result.errors:
+            console.print(f"[yellow]warning: {err}[/yellow]")
+        if not result.ok:
+            raise SystemExit(1)
+    finally:
+        database.close()
 
 
 @recon.command("sources")
@@ -2757,6 +2778,76 @@ def recon_import_nmap(program_id: int, path: str, db: str) -> None:
     out = asyncio.run(engine.import_nmap(path))
     console.print(f"[green]Nmap import complete: {out}[/green]")
     database.close()
+
+
+@recon.command("subdomains")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--target", required=True,
+              help="Domain to enumerate subdomains for.")
+@click.option("--db", default="scanner.db")
+@click.option("--config", default="scanner/config.yaml")
+@click.option("--mode", type=click.Choice(["passive", "active", "full"]),
+              default="passive")
+def recon_subdomains(program_id: int, target: str, db: str, config: str,
+                     mode: str) -> None:
+    """Run Subfinder passive subdomain enumeration for a target."""
+    from .engine_ecosystem.contracts import (
+        EngineCapability, EngineDescriptor, EngineExecutionContext,
+        EngineType,
+    )
+    from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
+
+    database = Database(db)
+    try:
+        descriptor = EngineDescriptor(
+            engine_id="subfinder",
+            name="Subfinder",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="ProjectDiscovery Subfinder — passive subdomain enumeration",
+            capabilities=frozenset({
+                EngineCapability.TARGET_SCOPING,
+                EngineCapability.PASSIVE_SCAN,
+                EngineCapability.RESULT_NORMALIZATION,
+                EngineCapability.BATCH_RESULTS,
+            }),
+        )
+        engine = SubfinderEngine(descriptor, db=database, program_id=program_id)
+
+        installed = asyncio.run(engine.install_check())
+        if not installed:
+            console.print("[yellow]Subfinder binary not found.[/yellow]")
+            console.print("Install it: enumerator engine install subfinder")
+            raise SystemExit(1)
+
+        health = asyncio.run(engine.health_check())
+        console.print(f"Subfinder health: {health.status.value} — {health.message}")
+
+        context = EngineExecutionContext(
+            execution_id=f"recon-subdomains-{program_id}",
+            program_id=program_id,
+            targets=[target],
+            mode=mode,
+        )
+        result = asyncio.run(engine.execute(context))
+
+        console.print(f"[green]Subfinder scan complete: {result.status}[/green]")
+        console.print(f"  targets_scanned: {result.targets_scanned}")
+        found = 0
+        if result.metrics:
+            found = result.metrics.get("subdomains_found", 0)
+        console.print(f"  subdomains_found: {found}")
+        if result.raw_results:
+            for item in result.raw_results:
+                console.print(
+                    f"  - {item.get('target')} "
+                    f"(source={item.get('subdomain_source')})"
+                )
+        if result.errors:
+            for err in result.errors:
+                console.print(f"[red]error: {err}[/red]")
+    finally:
+        database.close()
 
 
 @click.group()
@@ -4980,8 +5071,12 @@ for _ac_name, _ac_cmd in _automation_cli.commands.items():
 from .cli.research_cli import endpoint as _endpoint_cli
 from .cli.research_cli import research as _research_cli
 
+# Engine ecosystem commands (engine register/list/assess/health).
+from .engine_ecosystem.cli import engine_group as _engine_cli
+
 cli.add_command(_endpoint_cli)
 cli.add_command(_research_cli)
+cli.add_command(_engine_cli)
 cli.add_command(version_cmd)
 cli.add_command(check_update_cmd)
 cli.add_command(update_cmd)
@@ -5256,8 +5351,8 @@ def entrypoint() -> None:
     known = {"scan", "workflow", "platform", "config", "db", "report", "serve", "worker",
              "tasks", "intel", "validate", "claim", "fingerprints", "engagement",
              "program", "team", "tenant", "intelligence", "asset", "recon", "js", "api", "access", "http", "network", "email", "web-intel", "crawl", "health", "interactive", "gui", "assess",
-              "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters", "console",
-                "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "contracts", "knowledge", "mobile", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V"}
+             "findings", "evidence", "reports", "timeline", "attack-paths", "cloud", "storage", "graphql", "historical", "auth", "vuln", "browser", "parameters", "console",
+             "tech", "kb", "dashboard", "analytics", "quality", "schedule", "apikey", "queue", "repl", "shell", "reference", "auth-profile", "vuln-chain", "baseline", "oob", "evasion", "protocol", "api_test", "api-test", "clientside", "supplychain", "supply-chain", "business_logic", "business-logic", "monitor", "hunt", "contracts", "knowledge", "mobile", "endpoint", "research", "version", "check-update", "update", "rollback", "--version", "-V", "engine"}
     if len(sys.argv) > 1 and sys.argv[1] in known:
         cli()
     elif len(sys.argv) > 1:

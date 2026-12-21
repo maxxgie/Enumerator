@@ -42,7 +42,6 @@ from .gui.settings_api import (  # noqa: F401
 from .platform.api.api import create_app
 from .platform.auth.auth import ROLES, Auth, hash_password
 from .platform.infra import TaskQueue
-from .platform.recon.recon_intel import ReconEngine
 from .version import VERSION
 
 
@@ -275,10 +274,45 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                     recon_pid = default_program_resolver()
             recon_pid = recon_pid or default_program_id \
                 or _default_program_id(database) or 1
-            recon = ReconEngine.for_program(database, recon_pid)
-            result = await recon.run(root, mode="passive")
-            summary = {"total": len(result.get("subdomains", []) or []),
-                       "result": result}
+            from .engine_ecosystem.contracts import (
+                EngineCapability, EngineDescriptor, EngineExecutionContext,
+                EngineStatus, EngineType,
+            )
+            from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
+            descriptor = EngineDescriptor(
+                engine_id="subfinder",
+                name="Subfinder",
+                version="1.0.0",
+                engine_type=EngineType.RECON,
+                capabilities=frozenset({
+                    EngineCapability.TARGET_SCOPING,
+                    EngineCapability.PASSIVE_SCAN,
+                    EngineCapability.RESULT_NORMALIZATION,
+                    EngineCapability.BATCH_RESULTS,
+                }),
+            )
+            engine = SubfinderEngine(
+                descriptor, db=database, program_id=recon_pid,
+            )
+            if not await engine.install_check():
+                raise RuntimeError("Subfinder binary not available")
+            health = await engine.health_check()
+            if health.status != EngineStatus.HEALTHY:
+                raise RuntimeError(
+                    f"Subfinder unhealthy: {health.message}"
+                )
+            context = EngineExecutionContext(
+                execution_id=f"gui-recon-{job['id']}",
+                program_id=recon_pid,
+                targets=[root],
+                mode="passive",
+            )
+            result = await engine.execute(context)
+            summary = {
+                "total": len(result.raw_results or []),
+                "result": result.raw_results,
+                "metrics": result.metrics,
+            }
             await asyncio.to_thread(database.finish_job, job["id"], "done",
                                     summary)
             await _broadcast({"type": "job", "data": {"id": job["id"],
@@ -1534,8 +1568,44 @@ def create_gui_app(
         root = payload.get("root") or _default_root(database, pid)
         if not isinstance(root, str):
             return {"status": "error", "error": "invalid root"}
-        engine = ReconEngine.for_program(database, pid)
-        return _a.run(engine.run(root, mode=payload.get("mode", "passive")))
+        from .engine_ecosystem.contracts import (
+            EngineCapability, EngineDescriptor, EngineExecutionContext,
+            EngineStatus, EngineType,
+        )
+        from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
+        descriptor = EngineDescriptor(
+            engine_id="subfinder",
+            name="Subfinder",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            capabilities=frozenset({
+                EngineCapability.TARGET_SCOPING,
+                EngineCapability.PASSIVE_SCAN,
+                EngineCapability.RESULT_NORMALIZATION,
+                EngineCapability.BATCH_RESULTS,
+            }),
+        )
+        engine = SubfinderEngine(
+            descriptor, db=database, program_id=pid,
+        )
+        async def _run():
+            if not await engine.install_check():
+                raise RuntimeError("Subfinder binary not available")
+            health = await engine.health_check()
+            if health.status != EngineStatus.HEALTHY:
+                raise RuntimeError(f"Subfinder unhealthy: {health.message}")
+            context = EngineExecutionContext(
+                execution_id=f"sched-recon-{pid}",
+                program_id=pid,
+                targets=[root],
+                mode=payload.get("mode", "passive"),
+            )
+            return await engine.execute(context)
+        result = _a.run(_run())
+        return {"status": "ok",
+                "total": len(result.raw_results or []),
+                "result": result.raw_results,
+                "metrics": result.metrics}
 
     # --- Bucket B/C ops tools ------------------------------------------------
     # Updater, database backup/admin, config history, run store, module
@@ -2659,6 +2729,80 @@ def create_gui_app(
                 "version_info": version.get("result"),
                 "queue_stats": queue.get("result"),
                 "tasks": tasks, "workers": workers}
+
+    # --- Engine ecosystem management (Subfinder, ZAP, ...) ------------------
+    @api_app.get("/gui/engines")
+    async def gui_engines_list(request: Request):
+        _require(request, "scan:read")
+        from .engine_ecosystem.installer import EngineInstaller
+        installer = EngineInstaller()
+        engines = []
+        for eid in ("subfinder", "zap"):
+            st = await asyncio.to_thread(installer.status, eid)
+            engines.append({
+                "engine_id": eid,
+                "name": st.get("name", eid),
+                "vendor": st.get("vendor", "Unknown"),
+                "type": st.get("type", "unknown"),
+                "installed": bool(st.get("installed")),
+                "version": st.get("version", "unknown"),
+                "path": st.get("path", ""),
+            })
+        return {"status": "ok", "engines": engines}
+
+    @api_app.get("/gui/engines/{engine_id}/status")
+    async def gui_engine_status(request: Request, engine_id: str):
+        _require(request, "scan:read")
+        from .engine_ecosystem.installer import EngineInstaller
+        installer = EngineInstaller()
+        st = await asyncio.to_thread(installer.status, engine_id)
+        return {"status": "ok", "engine": {
+            "engine_id": engine_id,
+            "name": st.get("name", engine_id),
+            "vendor": st.get("vendor", "Unknown"),
+            "type": st.get("type", "unknown"),
+            "installed": bool(st.get("installed")),
+            "version": st.get("version", "unknown"),
+            "path": st.get("path", ""),
+            "last_checked": st.get("last_checked", ""),
+        }}
+
+    @api_app.post("/gui/engines/install")
+    async def gui_engine_install(request: Request):
+        _require(request, "scan:run")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        engine_id = str(body.get("engine_id", "")).strip()
+        if not engine_id:
+            return {"status": "error", "error": "engine_id required"}
+        from .engine_ecosystem.installer import EngineInstaller
+        installer = EngineInstaller()
+        ok = False
+        if engine_id == "subfinder":
+            ok = await asyncio.to_thread(installer.install_subfinder)
+        else:
+            return {"status": "error",
+                    "error": f"install not supported for {engine_id}"}
+        st = await asyncio.to_thread(installer.status, engine_id)
+        return {"status": "ok" if ok else "error", "engine": st}
+
+    @api_app.post("/gui/engines/update")
+    async def gui_engine_update(request: Request):
+        _require(request, "scan:run")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        engine_id = str(body.get("engine_id", "")).strip()
+        if not engine_id:
+            return {"status": "error", "error": "engine_id required"}
+        from .engine_ecosystem.installer import EngineInstaller
+        installer = EngineInstaller()
+        ok = await asyncio.to_thread(installer.update_engine, engine_id)
+        st = await asyncio.to_thread(installer.status, engine_id)
+        return {"status": "ok" if ok else "error", "engine": st}
 
     @api_app.get("/gui/providers")
     async def gui_providers_bridge(request: Request):

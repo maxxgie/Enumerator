@@ -36,6 +36,7 @@ import { AccountScreen } from './components/AccountScreen'
 import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
 import { ApiExplorerScreen, JobInspectorScreen, DedupeScreen } from './components/ExploreScreens'
 import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, BrowserRunsScreen, HttpObsScreen, AuthDeepScreen } from './components/TierAScreens'
+import { EngineScreen } from './components/EngineScreen'
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { Notifications, Toasts } from './components/Notifications'
@@ -234,7 +235,7 @@ function App() {
 
   // Global screens do not need an active program; self-service account and
   // operator tools must stay reachable before/without project selection.
-  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'apiexplorer', 'audit', 'health', 'providers'].includes(moduleId)
+  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'apiexplorer', 'audit', 'health', 'providers', 'engines'].includes(moduleId)
 
   if ((showProjectSelect || activeProgramId == null) && !programFree) {
     return (
@@ -364,6 +365,8 @@ function App() {
             <HealthScreen refreshKey={refreshKey} />
           ) : moduleId === 'providers' ? (
             <ProvidersScreen refreshKey={refreshKey} />
+          ) : moduleId === 'engines' ? (
+            <EngineScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}

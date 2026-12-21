@@ -197,7 +197,8 @@ export const navigation: NavItem[] = [
       { id: 'audit', label: 'Audit Log' },
       { id: 'health', label: 'System Health' },
       { id: 'contracts', label: 'Module Contracts' },
-      { id: 'providers', label: 'Providers' }
+      { id: 'providers', label: 'Providers' },
+      { id: 'engines', label: 'Engines' }
     ],
     groups: [
       { label: 'Administration', modules: ['integrations', 'apikeys', 'users', 'account'] },
@@ -3075,6 +3076,36 @@ export const modules: Module[] = [
       { id: 'proxy', label: 'Proxy Tester', columns: [] },
       { id: 'wordlists', label: 'Wordlists', columns: [] },
       { id: 'webhook', label: 'Webhook Tester', columns: [] }
+    ]
+  },
+  {
+    id: 'engines',
+    route: 'engines.html',
+    label: 'Engines',
+    nav: 'system',
+    nav_label: 'System',
+    description: 'Install, update, validate and manage external security engines (Subfinder, ZAP, ...).',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: [
+      {
+        id: 'engines',
+        label: 'Engine Management',
+        columns: [
+          { key: 'engine_id', label: 'Engine' },
+          { key: 'name', label: 'Name' },
+          { key: 'vendor', label: 'Vendor' },
+          { key: 'type', label: 'Type' },
+          { key: 'installed', label: 'Installed' },
+          { key: 'validated', label: 'Validated' },
+          { key: 'version', label: 'Version' },
+          { key: 'platform', label: 'Platform' },
+          { key: 'architecture', label: 'Architecture' },
+          { key: 'path', label: 'Binary Path' }
+        ]
+      }
     ]
   }
 ]

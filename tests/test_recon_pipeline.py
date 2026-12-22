@@ -144,3 +144,89 @@ def test_no_engines_selected_is_an_error(fresh_db, program_id):
     result = asyncio.run(pipe.run(["example.com"], mode="active"))
     assert result.engines == []
     assert not result.ok
+
+
+def _fake_dnsx(db, pid, results_by_target=None):
+    class FakeDnsx:
+        engine_id = "dnsx"
+
+        def __init__(self):
+            self.received_targets = []
+
+        async def execute(self, context):
+            self.received_targets = list(context.targets or [])
+            results = []
+            source_id = db.create_recon_source(pid, "dnsx", "dnsx_validation")
+            try:
+                for target in context.targets or []:
+                    for host in (results_by_target or {}).get(target, [target]):
+                        results.append({"target": host, "asset": host})
+                        db.record_recon_result(source_id, host, 0.85, {})
+                db.finish_recon_source(source_id, "completed", len(results))
+            except Exception:
+                db.finish_recon_source(source_id, "failed", len(results))
+                raise
+            return EngineExecutionResult(
+                execution_id=context.execution_id,
+                engine_id="dnsx",
+                status="completed",
+                raw_results=results,
+            )
+
+    return FakeDnsx()
+
+
+def test_dnsx_receives_subfinder_targets_and_persists(fresh_db, program_id):
+    pipe = ReconPipeline(
+        fresh_db,
+        program_id,
+        engines=[
+            _fake_subfinder({"example.com": ["a.example.com", "b.example.com"]}),
+            _fake_dnsx(fresh_db, program_id),
+        ],
+    )
+    result = asyncio.run(pipe.run(["example.com"], mode="passive"))
+    assert [s.engine_id for s in result.engines] == ["subfinder", "dnsx"]
+    assert result.ok
+    # dnsx got subfinder's output as its input targets.
+    dnsx = next(e for e in pipe._engines_override if e.engine_id == "dnsx")
+    assert dnsx.received_targets == ["a.example.com", "b.example.com"]
+    # dnsx persisted a recon source of kind "dnsx" with results.
+    kinds = {s.get("kind") for s in fresh_db.list_recon_sources(program_id)}
+    assert "dnsx" in kinds
+    dnsx_source = next(s for s in fresh_db.list_recon_sources(program_id)
+                       if s.get("kind") == "dnsx")
+    assert fresh_db.list_recon_results(dnsx_source["id"])
+
+
+def test_dnsx_falls_back_to_roots_when_subfinder_empty(fresh_db, program_id):
+    pipe = ReconPipeline(
+        fresh_db,
+        program_id,
+        engines=[
+            _fake_subfinder({"example.com": []}),
+            _fake_dnsx(fresh_db, program_id),
+        ],
+    )
+    result = asyncio.run(pipe.run(["example.com"], mode="passive"))
+    assert [s.engine_id for s in result.engines] == ["subfinder", "dnsx"]
+    assert result.ok
+    dnsx = next(e for e in pipe._engines_override if e.engine_id == "dnsx")
+    assert dnsx.received_targets == ["example.com"]
+    assert fresh_db.list_recon_sources(program_id)
+
+
+def test_dnsx_skipped_when_disabled(fresh_db, program_id):
+    pipe = ReconPipeline(
+        fresh_db,
+        program_id,
+        cfg={"recon_disabled_sources": ["dnsx"]},
+        engines=[
+            _fake_subfinder({"example.com": ["a.example.com"]}),
+            _fake_dnsx(fresh_db, program_id),
+        ],
+    )
+    result = asyncio.run(pipe.run(["example.com"], mode="passive"))
+    assert [s.engine_id for s in result.engines] == ["subfinder"]
+    assert result.ok
+    assert not fresh_db.list_recon_sources(program_id)

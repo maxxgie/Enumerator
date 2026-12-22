@@ -2730,23 +2730,26 @@ def create_gui_app(
                 "queue_stats": queue.get("result"),
                 "tasks": tasks, "workers": workers}
 
-    # --- Engine ecosystem management (Subfinder, ZAP, ...) ------------------
+    # --- Engine ecosystem management (Subfinder, ZAP, dnsx, ...) ------------
     @api_app.get("/gui/engines")
     async def gui_engines_list(request: Request):
         _require(request, "scan:read")
+        from .engine_ecosystem.builtin import BuiltinEngines
         from .engine_ecosystem.installer import EngineInstaller
         installer = EngineInstaller()
         engines = []
-        for eid in ("subfinder", "zap"):
+        for builtin in BuiltinEngines.ALL:
+            eid = builtin.descriptor.engine_id
             st = await asyncio.to_thread(installer.status, eid)
             engines.append({
                 "engine_id": eid,
-                "name": st.get("name", eid),
+                "name": builtin.descriptor.name,
                 "vendor": st.get("vendor", "Unknown"),
-                "type": st.get("type", "unknown"),
+                "type": builtin.descriptor.engine_type.value,
                 "installed": bool(st.get("installed")),
-                "version": st.get("version", "unknown"),
+                "version": st.get("version") or builtin.descriptor.version,
                 "path": st.get("path", ""),
+                "last_checked": st.get("last_checked", ""),
             })
         return {"status": "ok", "engines": engines}
 

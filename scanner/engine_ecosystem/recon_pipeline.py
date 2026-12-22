@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from ..core.db import Database
 from ..core.scope import ProgramScope
@@ -30,6 +30,7 @@ from .contracts import (
 )
 from .engines.asn_engine import AsnEngine
 from .engines.cloud_engine import CloudEngine
+from .engines.dnsx_engine import DnsxEngine
 from .engines.permutation_engine import PermutationEngine
 from .engines.ports_engine import PortsEngine
 from .engines.subfinder_engine import SubfinderEngine
@@ -62,6 +63,30 @@ class ReconPipelineResult:
             return False
         return all(s.status != "failed" for s in self.engines)
 
+    @property
+    def assets(self) -> int:
+        return self.total
+
+    @property
+    def results(self) -> int:
+        return sum(s.count for s in self.engines)
+
+    def to_dict(self, root: str = "") -> dict:
+        return {
+            "root": root,
+            "mode": self.mode,
+            "assets": self.total,
+            "results": self.results,
+            "engines": [
+                {"engine_id": s.engine_id, "status": s.status,
+                 "count": s.count, "errors": s.errors}
+                for s in self.engines
+            ],
+            "errors": self.errors,
+            "merged": self.merged,
+            "diff": self.diff,
+        }
+
 
 # Legacy platform source names mapped to the engine that supersedes them.
 _LEGACY_SOURCE_KINDS: dict[str, set[str]] = {
@@ -74,6 +99,7 @@ _LEGACY_SOURCE_KINDS: dict[str, set[str]] = {
     "tls": {"tls_sni"},
     "asn": {"asn"},
     "ports": {"ports"},
+    "dnsx": {"dnsx"},
 }
 
 
@@ -87,6 +113,22 @@ def _subfinder_descriptor() -> EngineDescriptor:
         capabilities=frozenset({
             EngineCapability.TARGET_SCOPING,
             EngineCapability.PASSIVE_SCAN,
+            EngineCapability.RESULT_NORMALIZATION,
+            EngineCapability.BATCH_RESULTS,
+        }),
+    )
+
+
+def _dnsx_descriptor() -> EngineDescriptor:
+    return EngineDescriptor(
+        engine_id="dnsx",
+        name="dnsx",
+        version="1.3.1",
+        engine_type=EngineType.RECON,
+        description="ProjectDiscovery dnsx — fast DNS resolver and validator",
+        capabilities=frozenset({
+            EngineCapability.TARGET_SCOPING,
+            EngineCapability.ACTIVE_SCAN,
             EngineCapability.RESULT_NORMALIZATION,
             EngineCapability.BATCH_RESULTS,
         }),
@@ -194,6 +236,12 @@ class ReconPipeline:
             SubfinderEngine(
                 _subfinder_descriptor(),
                 EngineConfig(engine_id="subfinder", values=dict(self.cfg)),
+                db=self.db,
+                program_id=self.program_id,
+            ),
+            DnsxEngine(
+                _dnsx_descriptor(),
+                EngineConfig(engine_id="dnsx", values=dict(self.cfg)),
                 db=self.db,
                 program_id=self.program_id,
             ),
@@ -349,41 +397,102 @@ class ReconPipeline:
         engines = self._engines_override if self._engines_override is not None \
             else self._build_engines()
 
-        # Select engines by mode.
-        selected: list[Any] = []
+        # Separate subfinder (discovery), dnsx (validation, depends on
+        # subfinder output), and other engines (can run in parallel).
+        subfinder_engine = None
+        dnsx_engine = None
+        other_engines: list[Any] = []
         for engine in engines:
-            if engine.engine_id == "permutation" and mode not in ("active", "full"):
+            if engine.engine_id == "subfinder":
+                subfinder_engine = engine
+            elif engine.engine_id == "dnsx":
+                dnsx_engine = engine
+            else:
+                other_engines.append(engine)
+
+        summaries: list[EngineRunSummary] = []
+        all_raw: list[dict] = []
+
+        # Step 1: Run subfinder first (always enabled in passive mode).
+        if subfinder_engine is not None and self._engine_enabled("subfinder"):
+            subfinder_summary, subfinder_raw = await self._run_engine(
+                subfinder_engine, in_scope, scope_rules, mode,
+                f"recon-subfinder-{self.program_id}",
+            )
+            summaries.append(subfinder_summary)
+            all_raw.extend(subfinder_raw)
+            errors.extend(subfinder_summary.errors)
+        else:
+            subfinder_raw = []
+
+        # Step 2: Run dnsx. Prefer subfinder's discovered targets; fall back to
+        # the scan roots when subfinder is disabled or returned nothing so dnsx
+        # is not silently skipped.
+        dnsx_targets: list[str] = []
+        if subfinder_raw:
+            dnsx_targets = [
+                str(entry.get("target") or "").strip().lower().rstrip(".")
+                for entry in subfinder_raw
+                if entry.get("target")
+            ]
+        if not dnsx_targets:
+            dnsx_targets = list(in_scope)
+        if dnsx_engine is not None and self._engine_enabled("dnsx") \
+                and dnsx_targets:
+            dnsx_summary, dnsx_raw = await self._run_engine(
+                dnsx_engine, dnsx_targets, scope_rules, mode,
+                f"recon-dnsx-{self.program_id}",
+            )
+            summaries.append(dnsx_summary)
+            all_raw.extend(dnsx_raw)
+            errors.extend(dnsx_summary.errors)
+        elif dnsx_engine is not None:
+            # dnsx disabled.
+            logger.info("Skipping dnsx: disabled by source list")
+
+        # Step 3: Run remaining engines in parallel against roots.
+        remaining_selected: list[Any] = []
+        for engine in other_engines:
+            if engine.engine_id == "permutation" \
+                    and mode not in ("active", "full"):
                 continue
             if engine.engine_id in ("cloud", "tls", "asn") and mode == "passive":
-                # Cloud/TLS/ASN need discovered subdomains first; only run if
-                # explicitly enabled in passive mode.
                 if not self._engine_enabled(engine.engine_id):
                     continue
             if engine.engine_id == "ports":
                 if mode != "full" or not self._ports_authorized():
                     continue
             if not self._engine_enabled(engine.engine_id):
-                logger.info("Skipping engine %s (source list)", engine.engine_id)
+                logger.info(
+                    "Skipping engine %s (source list)", engine.engine_id)
                 continue
-            selected.append(engine)
+            remaining_selected.append(engine)
 
-        if not selected:
+        if remaining_selected:
+            remaining_pairs = await asyncio.gather(*[
+                self._run_engine(
+                    engine, in_scope, scope_rules, mode,
+                    f"recon-{engine.engine_id}-{self.program_id}",
+                )
+                for engine in remaining_selected
+            ])
+            remaining_summaries = [pair[0] for pair in remaining_pairs]
+            for raw in [r for _, r in remaining_pairs]:
+                all_raw.extend(raw)
+            summaries.extend(remaining_summaries)
+            for s in remaining_summaries:
+                errors.extend(s.errors)
+
+        if not summaries:
             if not errors:
-                errors.append("no recon engines enabled for the given mode/source list")
+                errors.append(
+                    "no recon engines enabled for the given mode/source list"
+                )
             return ReconPipelineResult(
-                roots=in_scope, mode=mode, total=0, engines=[], errors=errors
+                roots=in_scope, mode=mode, total=0, engines=[],
+                errors=errors,
             )
 
-        pairs = await asyncio.gather(*[
-            self._run_engine(
-                engine, in_scope, scope_rules, mode,
-                f"recon-{engine.engine_id}-{self.program_id}",
-            )
-            for engine in selected
-        ])
-
-        summaries = [pair[0] for pair in pairs]
-        all_raw = [entry for _, raw in pairs for entry in raw]
         unique = {
             str(entry.get("target") or "").strip().lower().rstrip(".")
             for entry in all_raw if entry.get("target")
@@ -419,3 +528,178 @@ def run_recon_sync(
     return asyncio.run(
         ReconPipeline(db, program_id, cfg, engines).run(roots, mode)
     )
+
+
+# ---------------------------------------------------------------------------
+# Data-layer helpers (ported from platform ReconEngine) — no engine needed.
+# ---------------------------------------------------------------------------
+
+def export_recon(db: Database, program_id: int, root: str,
+                 out_dir: str) -> dict:
+    """Export a recon job manifest, raw source JSON, and diff to ``out_dir``."""
+    import json
+    from pathlib import Path
+
+    out = Path(out_dir)
+    raw_dir = out / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    rows = db.list_intel(
+        program_id, kind="recon_manifest", asset_value=root, limit=1)
+    manifest = rows[0]["data"] if rows else {
+        "root": root, "merged": {}, "sources": []}
+    manifest_path = out / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+
+    for source in db.list_recon_sources(program_id):
+        results = db.list_recon_results(
+            program_id, source["id"], limit=5000)
+        raw_path = raw_dir / f"{source['kind']}-{source['id']}.json"
+        raw_path.write_text(
+            json.dumps({"source": source, "results": results},
+                       indent=2, default=str), encoding="utf-8")
+
+    previous = (rows[1]["data"].get("merged", {})
+                if len(rows) > 1 else {})
+    diff = {
+        "added": sorted(set(manifest.get("merged", {})) - set(previous)),
+        "removed": sorted(set(previous) - set(manifest.get("merged", {}))),
+        "changed": sorted(
+            host for host in set(previous) & set(manifest.get("merged", {}))
+            if float(previous[host].get("confidence", 0)) !=
+            float(manifest.get("merged", {}).get(host, {}).get(
+                "confidence", 0))),
+    }
+    diff["added_count"] = len(diff["added"])
+    diff["removed_count"] = len(diff["removed"])
+    diff["changed_count"] = len(diff["changed"])
+    diff_path = out / "diff.json"
+    diff_path.write_text(json.dumps(diff, indent=2), encoding="utf-8")
+    return {
+        "root": root, "manifest": str(manifest_path),
+        "raw_dir": str(raw_dir), "diff": str(diff_path),
+    }
+
+
+def import_recon_results(db: Database, program_id: int,
+                         path: str) -> dict:
+    """Import reconnaissance assets from a JSON file."""
+    import json
+
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    rows = data.get("assets", data) if isinstance(data, dict) else data
+    source_id = db.create_recon_source(program_id, "import", path)
+    count = 0
+    from ..core.hostname import valid_hostname
+    from ..core.scope import ProgramScope
+    scope_rules = db.list_scope_rules(program_id)
+    scope = ProgramScope.from_rules(scope_rules)
+    for item in rows:
+        host = item if isinstance(item, str) else item.get("host", "")
+        host = host.strip().lower().rstrip(".")
+        if not host or not valid_hostname(host):
+            continue
+        if scope_rules and not scope.is_in_scope(host):
+            continue
+        asset_id = db.upsert_target(program_id, host, "subdomain")
+        db.record_recon_result(
+            source_id, host, 0.5,
+            item if isinstance(item, dict) else {},
+            asset_id)
+        count += 1
+    db.finish_recon_source(source_id, "completed", count)
+    return {"source_id": source_id, "assets": count}
+
+
+def import_nmap(db: Database, program_id: int, path: str) -> dict:
+    """Import nmap-compatible XML or grepable output."""
+    import re
+    import xml.etree.ElementTree as ET
+
+    source_id = db.create_recon_source(program_id, "nmap", path)
+    count = 0
+    from ..core.hostname import valid_hostname
+    from ..core.scope import ProgramScope
+    scope_rules = db.list_scope_rules(program_id)
+    scope = ProgramScope.from_rules(scope_rules)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    if text.lstrip().startswith("<"):
+        root_el = ET.fromstring(text)
+        for host in root_el.findall(".//host"):
+            addresses = {a.get("addrtype"): a.get("addr")
+                         for a in host.findall("address")}
+            ip = addresses.get("ipv4") or addresses.get("ipv6") or ""
+            hostnames = [h.get("name") or h.text for h in host.findall(
+                ".//hostnames/hostname") if (h.get("name") or h.text)]
+            ports: list[int] = []
+            services: list[str] = []
+            for port in host.findall(".//ports/port"):
+                state = port.find("state")
+                if state is None or state.get("state") != "open":
+                    continue
+                if port.get("portid", "").isdigit():
+                    ports.append(int(port.get("portid")))
+                service = port.find("service")
+                if service is not None:
+                    services.append(service.get("name", ""))
+            for name in hostnames or [ip]:
+                if not name or not scope.is_in_scope(name):
+                    continue
+                if not valid_hostname(name) and not _is_ip(name):
+                    continue
+                asset_id = db.upsert_target(
+                    program_id, name, "subdomain")
+                db.record_recon_result(
+                    source_id, name, 0.9,
+                    {"kind": "nmap", "ip": ip, "ports": ports,
+                     "services": services}, asset_id)
+                count += 1
+            if ip:
+                db.record_ip_asset(
+                    program_id, ip, "", "", ports, services, "nmap")
+    else:
+        for line in text.splitlines():
+            if not line.startswith("Host:"):
+                continue
+            left, _, right = line.partition("Ports:")
+            match = re.search(r"\(([^)]+)\)", left)
+            ip_match = re.search(r"Host:\s*([0-9a-fA-F:.]+)", left)
+            ip = ip_match.group(1) if ip_match else ""
+            host_str = cast(str, (match.group(1) if match else
+                    left.split("Host:")[1].strip())).lower()
+            if not host_str or not scope.is_in_scope(host_str):
+                continue
+            if not valid_hostname(host_str) and not _is_ip(host_str):
+                continue
+            ports = []
+            services = []
+            for item in right.split(","):
+                fields = item.strip().split("/")
+                if len(fields) >= 2 and fields[0].isdigit():
+                    ports.append(int(fields[0]))
+                    if len(fields) >= 4:
+                        services.append(fields[3])
+            asset_id = db.upsert_target(
+                program_id, host_str, "subdomain")
+            db.record_recon_result(
+                source_id, host_str, 0.9,
+                {"kind": "nmap", "ports": ports, "services": services},
+                asset_id)
+            if ip:
+                db.record_ip_asset(
+                    program_id, ip, "", "", ports, services, "nmap")
+            count += 1
+    db.finish_recon_source(source_id, "completed", count)
+    return {"source_id": source_id, "assets": count}
+
+
+def _is_ip(value: str) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False

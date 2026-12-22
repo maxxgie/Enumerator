@@ -16,6 +16,7 @@ from ..core.config import backup_config, load_config
 from ..core.db import Database
 from ..core.metrics import Metrics
 from ..core.scope import Scope
+from ..engine_ecosystem.recon_pipeline import run_recon_sync
 from ..reporting import web
 from ..reporting.report import Report
 from . import display
@@ -63,16 +64,16 @@ class InteractiveWorkflow:
             return result
 
     def recon(self, mode: str = "passive") -> dict:
-        from ..platform.recon import ReconEngine
         self._guard_scope()
-        engine = ReconEngine.for_program(self.db, self.engagement.program_id,
-                                         self.cfg_dict)
         roots = self._roots()
-        per_root = self._activity_call(
-            "recon",
-            lambda: [asyncio.run(engine.run(r, mode=mode)) for r in roots])
-        assets = sum(o.get("assets", 0) for o in per_root)
-        results = sum(o.get("results", 0) for o in per_root)
+        per_root = []
+        for root in roots:
+            result = run_recon_sync(
+                self.db, self.engagement.program_id, [root], mode,
+                self.cfg_dict)
+            per_root.append(result.to_dict(root))
+        assets = sum(r.get("assets", 0) for r in per_root)
+        results = sum(r.get("results", 0) for r in per_root)
         out = {"assets": assets, "results": results, "roots": roots,
                "per_root": per_root}
         display.success(
@@ -84,14 +85,13 @@ class InteractiveWorkflow:
         return self.db.list_recon_sources(self.engagement.program_id)
 
     def recon_source(self, kind: str) -> dict:
-        from ..platform.recon import ReconEngine
         self._guard_scope()
-        engine = ReconEngine.for_program(
-            self.db, self.engagement.program_id,
+        root = self._root()
+        result = run_recon_sync(
+            self.db, self.engagement.program_id, [root], "passive",
             {**self.cfg_dict, "recon_enabled_sources": [kind],
-              "recon_disabled_sources": []})
-        out = self._activity_call(
-            "recon", lambda: asyncio.run(engine.run(self._root(), mode="passive")))
+             "recon_disabled_sources": []})
+        out = result.to_dict(root)
         display.success(f"recon source {kind}: {out.get('assets', 0)} asset(s)")
         return out
 

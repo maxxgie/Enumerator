@@ -8,99 +8,31 @@ from typing import Any
 
 import click
 
+from .builtin import BuiltinEngines
 from .contracts import (
-    EngineCapability,
-    EngineDescriptor,
     EngineType,
 )
-from .engines import SubfinderEngine, ZapEngine
 from .manager import EngineManager
 from .orchestrator import AssessmentScope, DetectionOrchestrator
 
 
 def _register_builtin_engines(manager: EngineManager) -> None:
-    """Register built-in engines (e.g. OWASP ZAP) with the manager.
+    """Register built-in engines with the manager.
 
-    Engines that fail install_check are still registered (so they appear in
-    `engine list`) but will report unhealthy until their external binary is
+    The engine list is derived from :class:`BuiltinEngines` so adding a new
+    built-in engine requires touching only that registry — every built-in
+    appears in `engine list` and reports unhealthy until its external binary is
     available.
     """
-    zap_descriptor = EngineDescriptor(
-        engine_id="zap",
-        name="OWASP ZAP",
-        version="2.17.1",
-        engine_type=EngineType.DAST,
-        description="OWASP Zed Attack Proxy — web application security scanner",
-        capabilities=frozenset({
-            EngineCapability.TARGET_SCOPING,
-            EngineCapability.ACTIVE_SCAN,
-            EngineCapability.PASSIVE_SCAN,
-            EngineCapability.RESULT_NORMALIZATION,
-            EngineCapability.BATCH_RESULTS,
-        }),
-        required_config_keys=frozenset(),
-        optional_config_keys=frozenset({
-            "zap_binary", "zap_host", "zap_port", "zap_api_key",
-            "zap_start_timeout_seconds", "zap_scan_timeout_seconds",
-            "zap_http_timeout_seconds", "enable_spider", "enable_ajax_spider",
-            "enable_active_scan", "scan_policy_name", "max_spider_children",
-            "context_name", "record_to_db",
-        }),
-        default_config={
-            "zap_host": "127.0.0.1",
-            "zap_port": 8080,
-            "zap_start_timeout_seconds": 180,
-            "zap_scan_timeout_seconds": 600,
-            "zap_http_timeout_seconds": 10,
-            "enable_spider": True,
-            "enable_ajax_spider": False,
-            "enable_active_scan": True,
-            "scan_policy_name": "Default Policy",
-            "max_spider_children": 10,
-            "record_to_db": True,
-        },
-        external_dependencies=["zaproxy (bundled at engines/zap/ZAP_2.17.1/)"],
-    )
-    zap_engine = ZapEngine(zap_descriptor)
-    manager.register_engine(zap_engine, enabled=True, auto_start=False,
-                            tags={"dast", "web", "zap"}, priority=10)
-
-    subfinder_descriptor = EngineDescriptor(
-        engine_id="subfinder",
-        name="Subfinder",
-        version="1.0.0",
-        engine_type=EngineType.RECON,
-        description="ProjectDiscovery Subfinder — passive subdomain enumeration",
-        capabilities=frozenset({
-            EngineCapability.TARGET_SCOPING,
-            EngineCapability.PASSIVE_SCAN,
-            EngineCapability.RESULT_NORMALIZATION,
-            EngineCapability.BATCH_RESULTS,
-        }),
-        required_config_keys=frozenset(),
-        optional_config_keys=frozenset({
-            "subfinder_binary", "subfinder_timeout_seconds",
-            "subfinder_threads", "subfinder_silent", "subfinder_json",
-            "subfinder_sources", "subfinder_exclude_sources",
-            "subfinder_recursive", "record_to_db", "confidence",
-        }),
-        default_config={
-            "subfinder_timeout_seconds": 300,
-            "subfinder_threads": 10,
-            "subfinder_silent": True,
-            "subfinder_json": True,
-            "subfinder_recursive": False,
-            "record_to_db": True,
-            "confidence": 0.75,
-        },
-        external_dependencies=[
-            "subfinder (https://github.com/projectdiscovery/subfinder)"
-        ],
-    )
-    subfinder_engine = SubfinderEngine(subfinder_descriptor)
-    manager.register_engine(subfinder_engine, enabled=True, auto_start=False,
-                            tags={"recon", "subdomain", "subfinder"},
-                            priority=20)
+    for builtin in BuiltinEngines.ALL:
+        engine = builtin.engine_cls(builtin.descriptor)
+        manager.register_engine(
+            engine,
+            enabled=True,
+            auto_start=False,
+            tags=builtin.tags,
+            priority=builtin.priority,
+        )
 
 
 @click.group(name="engine")
@@ -360,7 +292,7 @@ def engine_status(engine_id: str | None) -> None:
     """Show installation status and version for engines."""
     from .installer import EngineInstaller
     installer = EngineInstaller()
-    engines = [engine_id] if engine_id else ["subfinder", "zap"]
+    engines = [engine_id] if engine_id else list(BuiltinEngines.ids())
     for eid in engines:
         st = installer.status(eid)
         click.echo(f"Engine: {st.get('name', eid)}")

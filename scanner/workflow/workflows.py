@@ -41,12 +41,11 @@ async def recon(ctx: WorkflowContext) -> dict:
     existing = _targets(db, pid)
     if existing and not ctx.force:
         return {"skipped": True, "targets": len(existing), "reason": "targets exist"}
-    from ..platform.recon import ReconEngine
+    from ..engine_ecosystem.recon_pipeline import ReconPipeline
     if ctx.scope is None:
         raise ValueError("scope is required for reconnaissance")
-    engine = ReconEngine(db=db, program_id=pid, scope=cast(ProgramScope, ctx.scope),
-                         cfg=ctx.cfg_dict)
-    result = await engine.run(root, ctx.cfg_dict.get("recon_mode", "passive"))
+    pipeline = ReconPipeline(db, pid, ctx.cfg_dict)
+    result = await pipeline.run([root], ctx.cfg_dict.get("recon_mode", "passive"))
     
     # Ingest recon results into intelligence engine
     from ..platform.intel.intelligence_engine import IntelligenceEngine
@@ -57,7 +56,7 @@ async def recon(ctx: WorkflowContext) -> dict:
             t["value"], [{"subdomain": t["value"], "confidence": 80}],
             source="recon")
     
-    return result
+    return result.to_dict(root)
 
 
 async def crawl(ctx: WorkflowContext) -> dict:

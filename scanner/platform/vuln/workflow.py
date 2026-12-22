@@ -75,13 +75,12 @@ class WorkflowEngine:
 
     async def _stage(self, stage: str, authorized: bool) -> dict:
         if stage == "recon":
-            from ..recon import ReconEngine
-            recon_engine = ReconEngine.for_program(self.db, self.program_id,
-                                                   self.cfg)
+            from ..engine_ecosystem.recon_pipeline import ReconPipeline
             program = self.db.get_program(self.program_id) or {}
             root = str(program.get("name") or self.program_id)
-            out = await recon_engine.run(root, mode="passive")
-            assets = out.get("assets", 0)
+            pipeline = ReconPipeline(self.db, self.program_id, self.cfg)
+            result = await pipeline.run([root], mode="passive")
+            assets = result.assets
             asset_count = assets if isinstance(assets, int) else len(assets or [])
             return {"status": "ok", "assets": asset_count}
         if stage == "detect":

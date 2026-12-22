@@ -1130,30 +1130,23 @@ class API:
             out_dir: Any = (_q("out_dir") or "")
             if not root or not out_dir:
                 return 400, {"error": "root and out_dir required"}
-            from ..recon.recon_intel import ReconEngine
-            engine = ReconEngine.for_program(self.db, pid)
-            return 200, engine.export(root, out_dir)
+            from ..engine_ecosystem.recon_pipeline import export_recon
+            return 200, export_recon(self.db, pid, root, out_dir)
         if method == "POST" and path == "/api/recon/run":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            import asyncio
-
-            from ..recon.recon_intel import ReconEngine
+            from ..engine_ecosystem.recon_pipeline import run_recon_sync
             b = body or {}
-            engine = ReconEngine.for_program(self.db, int(b["program_id"]))
-            result = asyncio.run(engine.run(
-                b["root"], b.get("mode", "passive"),
-                use_queue=bool(b.get("queue", False))))
-            return 200, {"result": result}
+            result = run_recon_sync(
+                self.db, int(b["program_id"]), [b["root"]],
+                b.get("mode", "passive"), self.cfg)
+            return 200, {"result": result.to_dict(b["root"])}
         if method == "POST" and path == "/api/recon/import-nmap":
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
-            import asyncio
-
-            from ..recon.recon_intel import ReconEngine
+            from ..engine_ecosystem.recon_pipeline import import_nmap
             b = body or {}
-            engine = ReconEngine.for_program(self.db, int(b["program_id"]))
-            result = asyncio.run(engine.import_nmap(b["path"]))
+            result = import_nmap(self.db, int(b["program_id"]), b["path"])
             return 200, {"result": result}
         if method == "GET" and path == "/api/assets":
             pid = int(_q("program_id") or "0")
@@ -2597,24 +2590,23 @@ def create_app(db: Database, auth, audit=None,
                      root: str = Query(...),
                      out_dir: str = Query(...),
                      user=Depends(require_key)):
-        from ..recon import ReconEngine
-        engine = ReconEngine.for_program(db, program_id)
-        return engine.export(root, out_dir)
+        from ..engine_ecosystem.recon_pipeline import export_recon
+        return export_recon(db, program_id, root, out_dir)
 
     @app.post("/recon/run")
     async def recon_run(body: dict, user=Depends(require_perm("scan:run"))):
-        from ..recon import ReconEngine
-        engine = ReconEngine.for_program(db, int(body["program_id"]))
-        return {"result": await engine.run(
-            body["root"], body.get("mode", "passive"),
-            use_queue=bool(body.get("queue", False)))}
+        from ..engine_ecosystem.recon_pipeline import run_recon_sync
+        result = run_recon_sync(
+            db, int(body["program_id"]), [body["root"]],
+            body.get("mode", "passive"), {})
+        return {"result": result.to_dict(body["root"])}
 
     @app.post("/recon/import-nmap")
     async def recon_import_nmap(body: dict,
                                 user=Depends(require_perm("scan:run"))):
-        from ..recon import ReconEngine
-        engine = ReconEngine.for_program(db, int(body["program_id"]))
-        return {"result": await engine.import_nmap(body["path"])}
+        from ..engine_ecosystem.recon_pipeline import import_nmap
+        result = import_nmap(db, int(body["program_id"]), body["path"])
+        return {"result": result}
 
     @app.get("/recon/ports")
     def recon_ports(program_id: int = Query(...),

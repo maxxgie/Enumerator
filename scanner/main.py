@@ -2743,10 +2743,9 @@ def recon_sources(program_id: int, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def recon_import(program_id: int, path: str, db: str) -> None:
     """Import reconnaissance assets from JSON."""
-    from .platform.recon.recon_intel import ReconEngine
+    from .engine_ecosystem.recon_pipeline import import_recon_results
     database = Database(db)
-    engine = ReconEngine.for_program(database, program_id)
-    out = asyncio.run(engine.import_results(path))
+    out = import_recon_results(database, program_id, path)
     console.print(f"[green]Recon import complete: {out}[/green]")
     database.close()
 
@@ -2758,10 +2757,9 @@ def recon_import(program_id: int, path: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def recon_export(program_id: int, root: str, out_dir: str, db: str) -> None:
     """Export a recon job manifest, raw source JSON, and diff."""
-    from .platform.recon.recon_intel import ReconEngine
+    from .engine_ecosystem.recon_pipeline import export_recon
     database = Database(db)
-    engine = ReconEngine.for_program(database, program_id)
-    out = engine.export(root, out_dir)
+    out = export_recon(database, program_id, root, out_dir)
     console.print(f"[green]Recon evidence exported: {out}[/green]")
     database.close()
 
@@ -2772,10 +2770,9 @@ def recon_export(program_id: int, root: str, out_dir: str, db: str) -> None:
 @click.option("--db", default="scanner.db")
 def recon_import_nmap(program_id: int, path: str, db: str) -> None:
     """Import nmap-compatible XML or grepable output."""
-    from .platform.recon.recon_intel import ReconEngine
+    from .engine_ecosystem.recon_pipeline import import_nmap
     database = Database(db)
-    engine = ReconEngine.for_program(database, program_id)
-    out = asyncio.run(engine.import_nmap(path))
+    out = import_nmap(database, program_id, path)
     console.print(f"[green]Nmap import complete: {out}[/green]")
     database.close()
 

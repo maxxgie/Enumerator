@@ -37,6 +37,7 @@ import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
 import { ApiExplorerScreen, JobInspectorScreen, DedupeScreen } from './components/ExploreScreens'
 import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, BrowserRunsScreen, HttpObsScreen, AuthDeepScreen } from './components/TierAScreens'
 import { EngineScreen } from './components/EngineScreen'
+import { ReconResultsScreen } from './components/ReconResultsScreen'
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { Notifications, Toasts } from './components/Notifications'
@@ -367,6 +368,8 @@ function App() {
             <ProvidersScreen refreshKey={refreshKey} />
           ) : moduleId === 'engines' ? (
             <EngineScreen refreshKey={refreshKey} />
+          ) : moduleId === 'recon-results' ? (
+            <ReconResultsScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}

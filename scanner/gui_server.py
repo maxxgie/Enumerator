@@ -2807,6 +2807,56 @@ def create_gui_app(
         st = await asyncio.to_thread(installer.status, engine_id)
         return {"status": "ok" if ok else "error", "engine": st}
 
+    # --- Recon results (engine ecosystem: subfinder, dnsx, httpx, cloud, tls,
+    # asn, ports, permutation) -----------------------------------------------
+    @api_app.get("/gui/recon/sources")
+    async def gui_recon_sources(request: Request):
+        _require(request, "scan:read")
+        pid = _resolve_default_program_id()
+        if pid is None:
+            return {"status": "ok", "sources": []}
+        sources = await asyncio.to_thread(database.list_recon_sources, pid)
+        return {"status": "ok", "sources": sources}
+
+    @api_app.get("/gui/recon/results")
+    async def gui_recon_results(request: Request):
+        _require(request, "scan:read")
+        pid = _resolve_default_program_id()
+        if pid is None:
+            return {"status": "ok", "results": []}
+        source_id = request.query_params.get("source_id")
+        kind = request.query_params.get("kind")
+        limit = int(request.query_params.get("limit", "500"))
+        offset = int(request.query_params.get("offset", "0"))
+        sid = int(source_id) if source_id else None
+        results = await asyncio.to_thread(
+            database.list_recon_results, pid, source_id=sid, limit=limit,
+            offset=offset,
+        )
+        # Filter by kind when requested (kind lives in ReconSource).
+        if kind is not None:
+            source_kinds = {
+                s["id"]: s.get("kind") for s in
+                (await asyncio.to_thread(database.list_recon_sources, pid))
+            }
+            results = [
+                r for r in results
+                if source_kinds.get(r.get("source_id")) == kind
+            ]
+        return {"status": "ok", "results": results}
+
+    @api_app.get("/gui/recon/intel")
+    async def gui_recon_intel(request: Request):
+        _require(request, "scan:read")
+        pid = _resolve_default_program_id()
+        if pid is None:
+            return {"status": "ok", "intel": []}
+        kind = request.query_params.get("kind")
+        limit = int(request.query_params.get("limit", "500"))
+        intel = await asyncio.to_thread(
+            database.list_intel, pid, kind=kind, limit=limit)
+        return {"status": "ok", "intel": intel}
+
     @api_app.get("/gui/providers")
     async def gui_providers_bridge(request: Request):
         _require(request, "scan:read")

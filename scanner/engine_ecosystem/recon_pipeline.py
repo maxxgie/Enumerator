@@ -397,16 +397,19 @@ class ReconPipeline:
         engines = self._engines_override if self._engines_override is not None \
             else self._build_engines()
 
-        # Separate subfinder (discovery), dnsx (validation, depends on
-        # subfinder output), and other engines (can run in parallel).
+        # Separate subfinder (discovery), dnsx (validation), httpx (HTTP
+        # probing, depends on dnsx output), and other engines (parallel).
         subfinder_engine = None
         dnsx_engine = None
+        httpx_engine = None
         other_engines: list[Any] = []
         for engine in engines:
             if engine.engine_id == "subfinder":
                 subfinder_engine = engine
             elif engine.engine_id == "dnsx":
                 dnsx_engine = engine
+            elif engine.engine_id == "httpx":
+                httpx_engine = engine
             else:
                 other_engines.append(engine)
 
@@ -437,6 +440,7 @@ class ReconPipeline:
             ]
         if not dnsx_targets:
             dnsx_targets = list(in_scope)
+        dnsx_raw: list[dict] = []
         if dnsx_engine is not None and self._engine_enabled("dnsx") \
                 and dnsx_targets:
             dnsx_summary, dnsx_raw = await self._run_engine(
@@ -450,7 +454,32 @@ class ReconPipeline:
             # dnsx disabled.
             logger.info("Skipping dnsx: disabled by source list")
 
-        # Step 3: Run remaining engines in parallel against roots.
+        # Step 3: Run httpx against dnsx-verified hosts (live web services).
+        httpx_targets: list[str] = []
+        if dnsx_raw:
+            httpx_targets = [
+                str(entry.get("target") or "").strip().lower().rstrip(".")
+                for entry in dnsx_raw
+                if entry.get("target")
+            ]
+        if not httpx_targets:
+            # dnsx disabled or returned nothing — fall back to dnsx's input
+            # targets so httpx still probes the roots.
+            httpx_targets = list(dnsx_targets)
+        if httpx_engine is not None and self._engine_enabled("httpx") \
+                and httpx_targets:
+            httpx_summary, httpx_raw = await self._run_engine(
+                httpx_engine, httpx_targets, scope_rules, mode,
+                f"recon-httpx-{self.program_id}",
+            )
+            summaries.append(httpx_summary)
+            all_raw.extend(httpx_raw)
+            errors.extend(httpx_summary.errors)
+        elif httpx_engine is not None:
+            # httpx disabled.
+            logger.info("Skipping httpx: disabled by source list")
+
+        # Step 4: Run remaining engines in parallel against roots.
         remaining_selected: list[Any] = []
         for engine in other_engines:
             if engine.engine_id == "permutation" \

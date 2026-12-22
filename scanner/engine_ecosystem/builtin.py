@@ -25,6 +25,7 @@ from .engines import (
     AsnEngine,
     CloudEngine,
     DnsxEngine,
+    HttpxEngine,
     PermutationEngine,
     PortsEngine,
     SubfinderEngine,
@@ -57,6 +58,12 @@ _SUBFINDER_CAPS = frozenset({
     EngineCapability.BATCH_RESULTS,
 })
 _DNSX_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.ACTIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
+})
+_HTTPX_CAPS = frozenset({
     EngineCapability.TARGET_SCOPING,
     EngineCapability.ACTIVE_SCAN,
     EngineCapability.RESULT_NORMALIZATION,
@@ -201,6 +208,49 @@ class BuiltinEngines:
         priority=30,
     )
 
+    HTTPX = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="httpx",
+            name="httpx",
+            version="1.13.1",
+            engine_type=EngineType.RECON,
+            description="ProjectDiscovery httpx — fast HTTP probe and service enumeration",
+            capabilities=_HTTPX_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "httpx_binary", "httpx_timeout_seconds", "httpx_retries",
+                "httpx_rate_limit", "httpx_threads", "httpx_resolvers",
+                "httpx_status_codes", "httpx_title", "httpx_technologies",
+                "httpx_tls_probe", "httpx_cdn", "httpx_include_all",
+                "httpx_follow_redirects", "httpx_max_redirects",
+                "httpx_json", "httpx_silent", "record_to_db", "confidence",
+            }),
+            default_config={
+                "httpx_timeout_seconds": 30,
+                "httpx_retries": 2,
+                "httpx_rate_limit": 200,
+                "httpx_threads": 50,
+                "httpx_title": True,
+                "httpx_technologies": True,
+                "httpx_tls_probe": True,
+                "httpx_cdn": True,
+                "httpx_include_all": True,
+                "httpx_follow_redirects": True,
+                "httpx_max_redirects": 10,
+                "httpx_json": True,
+                "httpx_silent": True,
+                "record_to_db": True,
+                "confidence": 0.8,
+            },
+            external_dependencies=[
+                "httpx (https://github.com/projectdiscovery/httpx)"
+            ],
+        ),
+        engine_cls=HttpxEngine,
+        tags=frozenset({"recon", "http", "httpx"}),
+        priority=35,
+    )
+
     PERMUTATION = BuiltinEngine(
         descriptor=EngineDescriptor(
             engine_id="permutation",
@@ -332,7 +382,7 @@ class BuiltinEngines:
 
     # Ordered by priority (ascending) for stable listings.
     ALL: tuple[BuiltinEngine, ...] = (
-        ZAP, SUBFINDER, DNSX, PERMUTATION, CLOUD, TLS, ASN, PORTS
+        ZAP, SUBFINDER, DNSX, HTTPX, PERMUTATION, CLOUD, TLS, ASN, PORTS
     )
 
     @classmethod

@@ -66,7 +66,6 @@ export const navigation: NavItem[] = [
       { id: 'email', label: 'Email Intelligence' },
       { id: 'metadata', label: 'Domain Metadata' },
       { id: 'historical', label: 'Historical Data' },
-      { id: 'recon-results', label: 'Engine Results' },
     ]
   },
   {
@@ -397,19 +396,6 @@ export const modules: Module[] = [
         ]
       }
     ]
-  },
-  {
-    id: 'recon-results',
-    route: 'recon-results.html',
-    label: 'Engine Results',
-    nav: 'recon',
-    nav_label: 'Recon',
-    description: 'Recon results from engine ecosystem adapters (subfinder, dnsx, httpx, cloud, tls, asn, ports, permutation).',
-    primary_action: null,
-    has_charts: false,
-    has_graph: false,
-    metrics: [],
-    subtabs: [],
   },
   {
     id: 'discovery',

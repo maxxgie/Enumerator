@@ -834,7 +834,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                                 or kind_by_source.get(r.get("source_id")))
         # tls_sni results are grouped under Certificate Transparency below,
         # not Active Discovery, so no result appears on two subtabs.
-        active_kinds = {"wordlist", "permutation", "vhost", "asn"}
+        active_kinds = {"wordlist", "permutation", "vhost", "asn", "httpx"}
         cert_kinds = {"crtsh", "cert", "tls_sni"}
 
         def _by_kinds(kinds: set[str]) -> list[dict]:

@@ -36,8 +36,6 @@ import { AccountScreen } from './components/AccountScreen'
 import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
 import { ApiExplorerScreen, JobInspectorScreen, DedupeScreen } from './components/ExploreScreens'
 import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, BrowserRunsScreen, HttpObsScreen, AuthDeepScreen } from './components/TierAScreens'
-import { ReconResultsScreen } from './components/ReconResultsScreen'
-import { AssetDetailsScreen } from './components/AssetDetailsScreen'
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { Notifications, Toasts } from './components/Notifications'
@@ -366,10 +364,6 @@ function App() {
             <HealthScreen refreshKey={refreshKey} />
           ) : moduleId === 'providers' ? (
             <ProvidersScreen refreshKey={refreshKey} />
-          ) : moduleId === 'recon-results' && subtabId === 'asset' ? (
-            <AssetDetailsScreen refreshKey={refreshKey} />
-          ) : moduleId === 'recon-results' ? (
-            <ReconResultsScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
               moduleId={moduleId}

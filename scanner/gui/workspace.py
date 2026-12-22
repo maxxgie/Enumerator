@@ -645,6 +645,14 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 out["cards"].append({"label": "DNS Records", "value": kind_counts["dnsx"]})
             if kind_counts.get("httpx"):
                 out["cards"].append({"label": "Live Hosts", "value": kind_counts["httpx"]})
+            if kind_counts.get("cloud"):
+                out["cards"].append({"label": "Cloud/CDN", "value": kind_counts["cloud"]})
+            if kind_counts.get("tls_sni"):
+                out["cards"].append({"label": "TLS Hosts", "value": kind_counts["tls_sni"]})
+            if kind_counts.get("asn"):
+                out["cards"].append({"label": "ASN Mapping", "value": kind_counts["asn"]})
+            if kind_counts.get("ports"):
+                out["cards"].append({"label": "Open Ports", "value": kind_counts["ports"]})
         except Exception:
             pass
         out["subtabs"] = [

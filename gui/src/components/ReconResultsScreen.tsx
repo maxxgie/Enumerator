@@ -40,32 +40,46 @@ const COLUMN_DEFS: Record<ViewKind, { key: string; label: string }[]> = {
   ],
   domains: [
     { key: 'asset_value', label: 'Domain' },
-    { key: 'source_engine', label: 'Source Engine' },
+    { key: 'source_engine', label: 'Discovery Source' },
     { key: 'confidence', label: 'Confidence' },
     { key: 'timestamp', label: 'Discovery Time' },
   ],
   subdomains: [
     { key: 'asset_value', label: 'Subdomain' },
-    { key: 'source_engine', label: 'Source Engine' },
+    { key: 'hostname', label: 'Parent Domain' },
+    { key: 'source_engine', label: 'Discovery Source' },
     { key: 'confidence', label: 'Confidence' },
-    { key: 'timestamp', label: 'First Seen' },
+    { key: 'timestamp', label: 'Discovery Time' },
   ],
   dns: [
-    { key: 'hostname', label: 'Hostname' },
+    { key: 'hostname', label: 'Host' },
     { key: 'record_type', label: 'Record Type' },
     { key: 'value', label: 'Value' },
     { key: 'ip', label: 'IP Address' },
+    { key: 'a_records', label: 'A Records' },
+    { key: 'aaaa_records', label: 'AAAA Records' },
+    { key: 'cname_records', label: 'CNAME Records' },
+    { key: 'mx_records', label: 'MX Records' },
+    { key: 'txt_records', label: 'TXT Records' },
+    { key: 'ns_records', label: 'NS Records' },
+    { key: 'resp_status', label: 'Validation Status' },
     { key: 'confidence', label: 'Confidence' },
   ],
   'live-hosts': [
     { key: 'url', label: 'URL' },
     { key: 'host', label: 'Host' },
-    { key: 'protocol', label: 'Protocol' },
+    { key: 'protocol', label: 'HTTP Version' },
     { key: 'status_code', label: 'Status' },
     { key: 'html_title', label: 'Title' },
+    { key: 'technologies', label: 'Technologies' },
+    { key: 'content_length', label: 'Content Length' },
     { key: 'response_time', label: 'Time (ms)' },
     { key: 'ip', label: 'IP Address' },
     { key: 'port', label: 'Port' },
+    { key: 'is_cdn', label: 'CDN' },
+    { key: 'cname', label: 'CNAME' },
+    { key: 'tls_version', label: 'TLS Status' },
+    { key: 'redirect_location', label: 'Redirects' },
   ],
   technologies: [
     { key: 'asset_value', label: 'Asset' },
@@ -133,6 +147,7 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
   const [sources, setSources] = useState<ReconResultRow[]>([])
   const [results, setResults] = useState<ReconResultRow[]>([])
   const [activeView, setActiveView] = useState<ViewKind>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -148,7 +163,7 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     try {
       const [srcs, res] = await Promise.all([
         listReconSources(activeProgramId),
-        listReconResults(activeProgramId, undefined, undefined, 1000, 0),
+        listReconResults(activeProgramId, undefined, undefined, 5000, 0),
       ])
       setSources(srcs)
       setResults(res)
@@ -204,11 +219,27 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     if (raw.tls_subject) flat.tls_subject = raw.tls_subject
     if (raw.tls_expiration) flat.tls_expiration = raw.tls_expiration
     if (raw.content_length !== undefined) flat.content_length = raw.content_length
+    if (raw.cname) flat.cname = raw.cname
+    if (raw.redirect_location) flat.redirect_location = raw.redirect_location
+    if (raw.is_cdn !== undefined) flat.is_cdn = raw.is_cdn
+    if (raw.server) flat.server = raw.server
+    if (raw.http_version) flat.http_version = raw.http_version
+    if (raw.waf) flat.waf = raw.waf
 
     // dnsx fields
     if (raw.target) flat.hostname = raw.target
     if (raw.record_type) flat.record_type = raw.record_type
     if (raw.value !== undefined) flat.value = raw.value
+    if (raw.ip) flat.ip = raw.ip
+    if (raw.a_records !== undefined) flat.a_records = raw.a_records
+    if (raw.aaaa_records !== undefined) flat.aaaa_records = raw.aaaa_records
+    if (raw.cname_records !== undefined) flat.cname_records = raw.cname_records
+    if (raw.mx_records !== undefined) flat.mx_records = raw.mx_records
+    if (raw.txt_records !== undefined) flat.txt_records = raw.txt_records
+    if (raw.ns_records !== undefined) flat.ns_records = raw.ns_records
+    if (raw.resp_status !== undefined) flat.resp_status = raw.resp_status
+    if (raw.resp_code !== undefined) flat.resp_code = raw.resp_code
+    if (raw.parent) flat.hostname = raw.parent
 
     // cloud engine fields
     if (raw.ip) flat.ip = raw.ip
@@ -224,11 +255,6 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     // ASN engine fields
     if (raw.asn) flat.asn = raw.asn
     if (raw.org) flat.org = raw.org
-
-    // HTTP headers: expand the headers object into multiple rows
-    if (raw.headers && typeof raw.headers === 'object') {
-      // handled in headers view below
-    }
 
     return flat
   }
@@ -268,6 +294,20 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     })
   }
 
+  // Apply search filter
+  const searchLower = searchQuery.toLowerCase()
+  if (searchLower) {
+    viewResults = viewResults.filter((r) => {
+      const searchable = [
+        r.asset_value, r.hostname, r.host, r.url, r.ip,
+        r.source_engine, r.kind, r.technology, r.technologies,
+        r.server, r.waf, r.cloud, r.asn, r.org, r.service,
+        r.record_type, r.value, r.resp_status,
+      ].filter(Boolean).join(' ').toLowerCase()
+      return searchable.includes(searchLower)
+    })
+  }
+
   // For headers view, expand headers object into multiple rows
   let headerRows: ReconResultRow[] = []
   if (activeView === 'headers') {
@@ -288,6 +328,14 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
       }
     }
     viewResults = headerRows
+    if (searchLower) {
+      viewResults = viewResults.filter((r) => {
+        const searchable = [
+          r.url, r.header, r.value, r.source_engine,
+        ].filter(Boolean).join(' ').toLowerCase()
+        return searchable.includes(searchLower)
+      })
+    }
   }
 
   const columns = COLUMN_DEFS[activeView]
@@ -339,6 +387,28 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
 
   const total = normalizedResults.length
 
+  const handleExport = () => {
+    const csvHeaders = columns.map((c) => c.label).join(',')
+    const csvRows = rows.map((row) =>
+      columns.map((c) => {
+        const v = row[c.key]
+        const s = v == null ? '' : String(v)
+        return s.includes(',') || s.includes('"') || s.includes('\n')
+          ? `"${s.replace(/"/g, '""')}"`
+          : s
+      }).join(',')
+    )
+    const csv = [csvHeaders, ...csvRows].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `recon-${activeView}-${Date.now()}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    notify('success', 'Export', `Exported ${rows.length} ${VIEW_LABELS[activeView]} to CSV`)
+  }
+
   return (
     <div style={{ padding: 20 }}>
       <PageHeader
@@ -348,6 +418,7 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
           <>
             <div>Program: {activeProgramId}</div>
             <div>Total findings: {total}</div>
+            <div>Sources: {sources.length}</div>
           </>
         }
       />
@@ -360,7 +431,7 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
       )}
       {!loading && !error && (
         <>
-          <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             {VIEW_KINDS.map((k) => (
               <button
                 key={k}
@@ -378,9 +449,26 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
                 {VIEW_LABELS[k]} ({viewCounts[k]})
               </button>
             ))}
-            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--muted)' }}>
-              Sources: {sources.length}
-            </span>
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="search"
+                placeholder="Search assets, hosts, URLs, technologies…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 4,
+                  border: '1px solid var(--border)',
+                  background: 'var(--panel)',
+                  color: 'var(--text)',
+                  minWidth: 200,
+                }}
+              />
+              <button onClick={handleExport} className="primary" disabled={rows.length === 0}
+                style={{ padding: '6px 14px', borderRadius: 4, border: '1px solid var(--border)', cursor: 'pointer' }}>
+                Export CSV
+              </button>
+            </div>
           </div>
           <Panel title={VIEW_LABELS[activeView]}>
             {rows.length === 0 && (

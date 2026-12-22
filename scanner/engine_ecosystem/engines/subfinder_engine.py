@@ -39,7 +39,6 @@ from ..contracts import (
     EngineExecutionContext,
     EngineExecutionResult,
     EngineHealth,
-    EngineStatus,
     StreamResult,
 )
 
@@ -413,7 +412,7 @@ class SubfinderEngine(Engine):
                 proc.communicate(),
                 timeout=self._config.subfinder_timeout_seconds,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             try:
                 proc.kill()
             except Exception:

@@ -13,6 +13,7 @@ findings, and reporting layers.
 from .asn_engine import AsnEngine, AsnEngineConfig
 from .cloud_engine import CloudEngine, CloudEngineConfig
 from .dnsx_engine import DnsxEngine, DnsxEngineConfig
+from .httpx_engine import HttpxEngine, HttpxEngineConfig
 from .permutation_engine import PermutationEngine, PermutationEngineConfig
 from .ports_engine import PortsEngine, PortsEngineConfig
 from .subfinder_engine import SubfinderEngine, SubfinderEngineConfig
@@ -26,6 +27,8 @@ __all__ = [
     "CloudEngineConfig",
     "DnsxEngine",
     "DnsxEngineConfig",
+    "HttpxEngine",
+    "HttpxEngineConfig",
     "PermutationEngine",
     "PermutationEngineConfig",
     "PortsEngine",

@@ -307,10 +307,10 @@ class KatanaEngine(Engine):
             discovered = self._filter_scope(discovered, scope_rules)
 
         # Record findings to the database + intelligence layer.
-        source_id = None
+        job_id = None
         if self._db is not None and program_id is not None:
             try:
-                source_id = await self._record_to_database(
+                job_id = await self._record_to_database(
                     targets, discovered, program_id
                 )
             except Exception as exc:
@@ -333,7 +333,7 @@ class KatanaEngine(Engine):
             errors=errors,
             metrics={
                 "resources_found": len(discovered),
-                "source_id": source_id,
+                "job_id": job_id,
             },
         )
 
@@ -685,27 +685,106 @@ class KatanaEngine(Engine):
         results: list[dict[str, Any]],
         program_id: int,
     ) -> int:
-        """Persist Katana results to the Enumerator database."""
+        """Persist Katana results to crawl tables (Attack Surface > Crawler).
+
+        Creates a crawl job, records each crawled URL, and stores parameters
+        and forms against their parent URLs. Also records to the intelligence
+        layer so results remain visible across the application.
+        """
         if self._db is None:
             return 0
         query = "katana " + " ".join(targets)
-        source_id = self._db.create_recon_source(
+
+        # Create a crawl job for this run (Attack Surface > Crawler > Jobs).
+        job_id = self._db.create_crawl_job(
             program_id=program_id,
-            kind="katana",
-            query=query,
+            seed=targets[0] if targets else "",
+            config={
+                "engine": "katana",
+                "targets": targets,
+                "depth": self._config.katana_depth,
+                "concurrency": self._config.katana_concurrency,
+            },
             status="running",
         )
+
         count = 0
         for item in results:
             if not item:
                 continue
             url = item.get("endpoint", "") or item.get("url", "")
-            host = item.get("target", "")
             if not url:
                 continue
+
+            # Record the crawled URL (Attack Surface > Crawler > URLs).
+            url_id = self._db.record_crawl_url(
+                job_id=job_id,
+                url=url,
+                method=item.get("method", "GET"),
+                status=item.get("status_code", 0),
+                content_type=item.get("content_type", ""),
+                depth=item.get("depth", 0),
+                discovered_from=item.get("source", "link"),
+                body_sha256=item.get("body_hash", ""),
+                body_size=item.get("content_length", 0),
+                request_headers=item.get("headers", {}),
+                response_headers=item.get("headers", {}),
+            )
+
+            # Also register as an Endpoint (Attack Surface > Crawler >
+            # Endpoints) so the crawler module's endpoint listing shows it.
+            from urllib.parse import urlparse
+            parsed = urlparse(url)
+            self._db.add_endpoint(
+                program_id=program_id,
+                method=item.get("method", "GET"),
+                path=parsed.path or "/",
+                auth="unknown",
+                response_types=[item.get("content_type", "")] if item.get("content_type") else [],
+                source="katana",
+                web_url_id=None,
+            )
+
+            # Record parameters for URLs that have query strings
+            # (Attack Surface > Crawler > Parameters).
+            raw_url = item.get("raw_url", "") or item.get("url", "")
+            if "?" in raw_url:
+                parsed_q = urlparse(raw_url)
+                for name, values in parse_qs(parsed_q.query).items():
+                    if values:
+                        self._db.record_crawl_param_for_url(
+                            job_id=job_id,
+                            url=url,
+                            name=name,
+                            location="query",
+                            value_sample=values[0],
+                        )
+                        # Also register as a Parameter for the crawler
+                        # module's parameter listing.
+                        self._db.add_parameter(
+                            program_id=program_id,
+                            name=name,
+                            location="query",
+                            value_sample=values[0],
+                            source="katana",
+                            crawl_url_id=url_id,
+                        )
+
+            # Record forms for POST/PUT/PATCH submissions
+            # (Attack Surface > Crawler > Forms).
+            if item.get("is_form"):
+                self._db.record_crawl_form_for_url(
+                    job_id=job_id,
+                    url=url,
+                    action=url,
+                    method=item.get("method", "POST"),
+                    fields=[],
+                )
+
+            # Also record to intelligence layer for cross-module visibility.
             raw = {
                 "url": item.get("url", ""),
-                "raw_url": item.get("raw_url", ""),
+                "raw_url": raw_url,
                 "scheme": item.get("scheme", ""),
                 "method": item.get("method", ""),
                 "path": item.get("path", ""),
@@ -724,7 +803,8 @@ class KatanaEngine(Engine):
                 "is_javascript": item.get("is_javascript", False),
                 "is_css": item.get("is_css", False),
                 "is_image": item.get("is_image", False),
-                "parent": item.get("parent", ""),
+                "job_id": job_id,
+                "url_id": url_id,
                 "timestamp": item.get("timestamp", ""),
                 "raw_katana_entry": item.get("raw_katana_entry", {}),
             }
@@ -732,7 +812,7 @@ class KatanaEngine(Engine):
                 program_id, url, "url"
             )
             self._db.record_recon_result(
-                source_id=source_id,
+                source_id=None,
                 asset_value=url,
                 confidence=self._config.confidence,
                 raw=raw,
@@ -747,19 +827,21 @@ class KatanaEngine(Engine):
                 data=raw,
             )
             count += 1
-        self._db.finish_recon_source(
-            source_id=source_id,
+
+        self._db.update_crawl_job(
+            job_id=job_id,
             status="completed",
-            result_count=count,
+            stats={"pages": count, "urls": count, "params": 0, "forms": 0},
         )
+
         self._audit().write(
-            "recon_source",
-            kind="katana",
+            "crawl_job",
+            engine="katana",
             query=query,
             found=count,
             confidence=self._config.confidence,
         )
-        return source_id
+        return job_id
 
     # -- controller: logs ----------------------------------------------
     def get_logs(self) -> list[str]:

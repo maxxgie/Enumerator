@@ -872,12 +872,17 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         rows = db.list_dns_for_targets(target_values, limit=5000)
         certs = db.list_certs_for_targets(target_values, limit=5000)
         # dnsx results from the recon pipeline (kind="dnsx") — flatten each
-        # result's record lists into individual DNS record rows.
+        # result's record lists into individual DNS record rows. Annotate
+        # each result with its source kind (mirroring the recon module).
+        sources = _program_rows(db, pid, "list_recon_sources", limit=500)
+        kind_by_source = {x.get("id"): x.get("kind") for x in sources}
         dnsx_rows: list[dict] = []
         try:
             dnsx_results = _program_rows(db, pid, "list_recon_results", limit=5000)
             for r in dnsx_results:
-                if (r.get("source_kind") or (r.get("raw") or {}).get("kind")) != "dnsx":
+                r["source_kind"] = ((r.get("raw") or {}).get("kind")
+                                    or kind_by_source.get(r.get("source_id")))
+                if r.get("source_kind") != "dnsx":
                     continue
                 raw = r.get("raw") or {}
                 host = r.get("asset_value") or ""

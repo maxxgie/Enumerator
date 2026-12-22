@@ -364,6 +364,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
                   Run DNS
                 </button>
               )}
+              {moduleId === 'recon' && activeSubtab === 'active' && (
+                <button className="primary" disabled={running} onClick={() => runAction('recon', `Run Active Discovery`, { mode: 'active' })}>
+                  Run Active Discovery
+                </button>
+              )}
               {moduleId === 'recon' && (activeSubtab === 'certs' || activeSubtab === 'subdomains' || activeSubtab === 'passive') && (
                 <button className="primary" disabled={running} onClick={() => runAction('recon', `Run Recon (${reconMode})`, { mode: reconMode })}>
                   Run Recon

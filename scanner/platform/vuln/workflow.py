@@ -75,7 +75,7 @@ class WorkflowEngine:
 
     async def _stage(self, stage: str, authorized: bool) -> dict:
         if stage == "recon":
-            from ..engine_ecosystem.recon_pipeline import ReconPipeline
+            from ...engine_ecosystem.recon_pipeline import ReconPipeline
             program = self.db.get_program(self.program_id) or {}
             root = str(program.get("name") or self.program_id)
             pipeline = ReconPipeline(self.db, self.program_id, self.cfg)

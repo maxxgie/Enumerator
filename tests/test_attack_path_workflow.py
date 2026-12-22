@@ -3,8 +3,8 @@ import os
 import tempfile
 
 from scanner.core.db import Database
+from scanner.engine_ecosystem.recon_pipeline import ReconPipeline, ReconPipelineResult
 from scanner.platform.intel.attack_path import AttackPathEngine
-from scanner.platform.recon.recon_intel import ReconEngine
 from scanner.platform.vuln.vuln_research import VulnResearchEngine
 from scanner.platform.vuln.workflow import WorkflowEngine
 
@@ -54,9 +54,10 @@ def test_workflow_unknown_stage_skipped():
 
 def test_workflow_recon_stage_accepts_asset_count(monkeypatch):
     async def fake_run(self, root, mode="passive"):
-        return {"assets": 3}
+        return ReconPipelineResult(
+            roots=[root], mode=mode, total=3, engines=[], errors=[])
 
-    monkeypatch.setattr(ReconEngine, "run", fake_run)
+    monkeypatch.setattr(ReconPipeline, "run", fake_run)
     db, pid = _db()
     engine = WorkflowEngine.for_program(db, pid)
     out = asyncio.run(engine.run(stages=("recon",)))

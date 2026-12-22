@@ -865,6 +865,87 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("subdomains", "Subdomains", [["asset_value", "Host"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(subdomain_rows, s)),
             _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"], ["source", "Source"], ["confidence", "Confidence"]], _filter([{"asset_value": r.get("asset_value"), "technology": r.get("name"), "version": r.get("version"), "source": r.get("source"), "confidence": r.get("confidence")} for r in _program_rows(db, pid, "list_technology_stacks", limit=1000)], s)),
         ]
+
+        # --- Katana crawl subtabs -------------------------------------------
+        # Load Katana recon results (kind="katana") and categorize by
+        # resource type / discovery method.
+        sources = _program_rows(db, pid, "list_recon_sources", limit=500)
+        kind_by_source = {x.get("id"): x.get("kind") for x in sources}
+        katana_results: list[dict] = []
+        try:
+            katana_all = _program_rows(db, pid, "list_recon_results", limit=5000)
+            for r in katana_all:
+                r["source_kind"] = ((r.get("raw") or {}).get("kind")
+                                    or kind_by_source.get(r.get("source_id")))
+                if r.get("source_kind") == "katana":
+                    katana_results.append(r)
+        except Exception:
+            katana_results = []
+
+        def _katana_row(r: dict) -> dict:
+            raw = r.get("raw") or {}
+            return {
+                "asset_value": r.get("asset_value") or raw.get("url", ""),
+                "method": raw.get("method", "GET"),
+                "status_code": raw.get("status_code", 0),
+                "content_type": raw.get("content_type", ""),
+                "content_length": raw.get("content_length", 0),
+                "depth": raw.get("depth", 0),
+                "resource_type": raw.get("resource_type", ""),
+                "source": raw.get("source", ""),
+                "parent": raw.get("parent", ""),
+                "is_form": raw.get("is_form", False),
+                "is_api_endpoint": raw.get("is_api_endpoint", False),
+                "is_javascript": raw.get("is_javascript", False),
+                "is_css": raw.get("is_css", False),
+                "is_image": raw.get("is_image", False),
+            }
+
+        katana_rows = [_katana_row(r) for r in katana_results]
+        katana_url_rows = [_filter(katana_rows, s)]
+        katana_endpoint_rows = [_filter([r for r in katana_rows
+                                       if r["is_api_endpoint"]], s)]
+        katana_param_rows = [_filter([r for r in katana_rows
+                                    if "?" in (r["asset_value"] or "")], s)]
+        katana_form_rows = [_filter([r for r in katana_rows
+                                   if r["is_form"]], s)]
+        katana_js_rows = [_filter([r for r in katana_rows
+                                 if r["is_javascript"]], s)]
+        katana_asset_rows = [_filter([r for r in katana_rows
+                                    if r["resource_type"] in
+                                    ("image", "css", "document")], s)]
+
+        out["subtabs"].extend([
+            _subtab("urls", "Crawled URLs",
+                    [["asset_value", "URL"], ["method", "Method"],
+                     ["status_code", "Status"], ["content_type",
+                     "Content Type"], ["depth", "Depth"], ["source",
+                     "Source"]], katana_url_rows,
+                    "No crawled URLs yet. Run Katana (after httpx) to "
+                    "discover web resources."),
+            _subtab("endpoints", "Endpoints",
+                    [["asset_value", "URL"], ["method", "Method"],
+                     ["resource_type", "Type"], ["status_code", "Status"],
+                     ["depth", "Depth"], ["parent", "Parent"]],
+                    katana_endpoint_rows),
+            _subtab("parameters", "Parameters",
+                    [["asset_value", "URL"], ["method", "Method"],
+                     ["source", "Source"], ["depth", "Depth"],
+                     ["status_code", "Status"]], katana_param_rows),
+            _subtab("forms", "Forms",
+                    [["asset_value", "URL"], ["method", "Method"],
+                     ["resource_type", "Type"], ["depth", "Depth"],
+                     ["source", "Source"]], katana_form_rows),
+            _subtab("javascript", "JavaScript",
+                    [["asset_value", "URL"], ["resource_type", "Type"],
+                     ["status_code", "Status"], ["depth", "Depth"],
+                     ["parent", "Parent"]], katana_js_rows),
+            _subtab("assets", "Assets",
+                    [["asset_value", "URL"], ["resource_type", "Type"],
+                     ["content_type", "Content Type"],
+                     ["content_length", "Size"], ["depth", "Depth"]],
+                    katana_asset_rows),
+        ])
         return out
 
     if module_id == "dns":

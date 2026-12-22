@@ -14,6 +14,7 @@ from .asn_engine import AsnEngine, AsnEngineConfig
 from .cloud_engine import CloudEngine, CloudEngineConfig
 from .dnsx_engine import DnsxEngine, DnsxEngineConfig
 from .httpx_engine import HttpxEngine, HttpxEngineConfig
+from .katana_engine import KatanaEngine, KatanaEngineConfig
 from .permutation_engine import PermutationEngine, PermutationEngineConfig
 from .ports_engine import PortsEngine, PortsEngineConfig
 from .subfinder_engine import SubfinderEngine, SubfinderEngineConfig
@@ -29,6 +30,8 @@ __all__ = [
     "DnsxEngineConfig",
     "HttpxEngine",
     "HttpxEngineConfig",
+    "KatanaEngine",
+    "KatanaEngineConfig",
     "PermutationEngine",
     "PermutationEngineConfig",
     "PortsEngine",

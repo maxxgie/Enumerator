@@ -26,6 +26,7 @@ from .engines import (
     CloudEngine,
     DnsxEngine,
     HttpxEngine,
+    KatanaEngine,
     PermutationEngine,
     PortsEngine,
     SubfinderEngine,
@@ -93,6 +94,12 @@ _PORTS_CAPS = frozenset({
     EngineCapability.TARGET_SCOPING,
     EngineCapability.ACTIVE_SCAN,
     EngineCapability.RESULT_NORMALIZATION,
+})
+_KATANA_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.ACTIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
 })
 
 
@@ -380,9 +387,55 @@ class BuiltinEngines:
         priority=80,
     )
 
+    KATANA = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="katana",
+            name="Katana",
+            version="1.9.0",
+            engine_type=EngineType.CRAWL,
+            description="ProjectDiscovery Katana — fast web crawler for endpoint discovery",
+            capabilities=_KATANA_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "katana_binary", "katana_timeout_seconds", "katana_retries",
+                "katana_depth", "katana_concurrency", "katana_rate_limit",
+                "katana_json", "katana_silent", "katana_no_hr",
+                "katana_forms", "katana_javascript", "katana_css",
+                "katana_images", "katana_include_sitemap",
+                "katana_include_robots", "katana_passive", "record_to_db",
+                "confidence",
+            }),
+            default_config={
+                "katana_timeout_seconds": 60,
+                "katana_retries": 2,
+                "katana_depth": 2,
+                "katana_concurrency": 10,
+                "katana_rate_limit": 150,
+                "katana_json": True,
+                "katana_silent": True,
+                "katana_no_hr": True,
+                "katana_forms": True,
+                "katana_javascript": True,
+                "katana_css": True,
+                "katana_images": True,
+                "katana_include_sitemap": True,
+                "katana_include_robots": True,
+                "katana_passive": True,
+                "record_to_db": True,
+                "confidence": 0.8,
+            },
+            external_dependencies=[
+                "katana (https://github.com/projectdiscovery/katana)"
+            ],
+        ),
+        engine_cls=KatanaEngine,
+        tags=frozenset({"crawl", "url", "endpoint", "katana"}),
+        priority=90,
+    )
+
     # Ordered by priority (ascending) for stable listings.
     ALL: tuple[BuiltinEngine, ...] = (
-        ZAP, SUBFINDER, DNSX, HTTPX, PERMUTATION, CLOUD, TLS, ASN, PORTS
+        ZAP, SUBFINDER, DNSX, HTTPX, PERMUTATION, CLOUD, TLS, ASN, PORTS, KATANA
     )
 
     @classmethod

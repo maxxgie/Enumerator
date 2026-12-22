@@ -398,10 +398,12 @@ class ReconPipeline:
             else self._build_engines()
 
         # Separate subfinder (discovery), dnsx (validation), httpx (HTTP
-        # probing, depends on dnsx output), and other engines (parallel).
+        # probing, depends on dnsx output), katana (crawl, depends on httpx
+        # output), and other engines (parallel).
         subfinder_engine = None
         dnsx_engine = None
         httpx_engine = None
+        katana_engine = None
         other_engines: list[Any] = []
         for engine in engines:
             if engine.engine_id == "subfinder":
@@ -410,6 +412,8 @@ class ReconPipeline:
                 dnsx_engine = engine
             elif engine.engine_id == "httpx":
                 httpx_engine = engine
+            elif engine.engine_id == "katana":
+                katana_engine = engine
             else:
                 other_engines.append(engine)
 
@@ -478,8 +482,34 @@ class ReconPipeline:
         elif httpx_engine is not None:
             # httpx disabled.
             logger.info("Skipping httpx: disabled by source list")
+        httpx_raw: list[dict] = []
 
-        # Step 4: Run remaining engines in parallel against roots.
+        # Step 4: Run Katana against httpx live URLs (web crawl).
+        katana_targets: list[str] = []
+        if httpx_raw:
+            katana_targets = [
+                str(entry.get("url") or entry.get("endpoint") or "")
+                for entry in httpx_raw
+                if entry.get("url") or entry.get("endpoint")
+            ]
+        if not katana_targets:
+            # Katana has no live URLs to crawl; skip silently.
+            katana_raw: list[dict] = []
+        elif katana_engine is not None and self._engine_enabled("katana"):
+            katana_summary, katana_raw = await self._run_engine(
+                katana_engine, katana_targets, scope_rules, mode,
+                f"recon-katana-{self.program_id}",
+                metadata={"katana_depth": 2, "katana_concurrency": 10},
+            )
+            summaries.append(katana_summary)
+            all_raw.extend(katana_raw)
+            errors.extend(katana_summary.errors)
+        else:
+            katana_raw: list[dict] = []
+            if katana_engine is not None:
+                logger.info("Skipping katana: disabled by source list")
+
+        # Step 5: Run remaining engines in parallel against roots.
         remaining_selected: list[Any] = []
         for engine in other_engines:
             if engine.engine_id == "permutation" \

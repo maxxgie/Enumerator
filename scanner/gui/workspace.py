@@ -863,7 +863,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                     "No active discovery results yet. Authorize the target root, then run Active or Full."),
             _subtab("certs", "Certificate Transparency", [["asset_value", "Asset"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(cert_rows, s)),
             _subtab("subdomains", "Subdomains", [["asset_value", "Host"], ["source_kind", "Source"], ["confidence", "Confidence"]], _filter(subdomain_rows, s)),
-            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"], ["source", "Source"], ["confidence", "Confidence"]], _filter(_program_rows(db, pid, "list_tech_hits", limit=1000), s)),
+            _subtab("tech", "Technology Detection", [["asset_value", "Asset"], ["technology", "Technology"], ["version", "Version"], ["source", "Source"], ["confidence", "Confidence"]], _filter([{"asset_value": r.get("asset_value"), "technology": r.get("name"), "version": r.get("version"), "source": r.get("source"), "confidence": r.get("confidence")} for r in _program_rows(db, pid, "list_technology_stacks", limit=1000)], s)),
         ]
         return out
 

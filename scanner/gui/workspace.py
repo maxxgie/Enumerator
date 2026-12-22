@@ -871,8 +871,33 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         target_values = [t["value"] for t in _program_rows(db, pid, "list_targets", limit=500)]
         rows = db.list_dns_for_targets(target_values, limit=5000)
         certs = db.list_certs_for_targets(target_values, limit=5000)
+        # dnsx results from the recon pipeline (kind="dnsx") — flatten each
+        # result's record lists into individual DNS record rows.
+        dnsx_rows: list[dict] = []
+        try:
+            dnsx_results = _program_rows(db, pid, "list_recon_results", limit=5000)
+            for r in dnsx_results:
+                if (r.get("source_kind") or (r.get("raw") or {}).get("kind")) != "dnsx":
+                    continue
+                raw = r.get("raw") or {}
+                host = r.get("asset_value") or ""
+                if not host:
+                    continue
+                for rectype in ("a_records", "aaaa_records", "cname_records",
+                                 "mx_records", "txt_records", "ns_records"):
+                    for val in raw.get(rectype, []) or []:
+                        dnsx_rows.append({
+                            "record_type": rectype.replace("_records", "").upper(),
+                            "name": host,
+                            "value": val,
+                            "ttl": "",
+                            "source": "dnsx",
+                        })
+        except Exception:
+            dnsx_rows = []
         out["subtabs"] = [
             _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),
+            _subtab("dnsx", "DNS Resolution (dnsx)", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(dnsx_rows, s)),
             _subtab("certs", "Certificates", [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"]], _filter(certs, s)),
         ]
         return out

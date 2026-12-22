@@ -453,6 +453,16 @@ export const modules: Module[] = [
         ]
       },
       {
+        id: 'dnsx',
+        label: 'DNS Resolution (dnsx)',
+        columns: [
+          { key: 'record_type', label: 'Type' },
+          { key: 'name', label: 'Name' },
+          { key: 'value', label: 'Value' },
+          { key: 'ttl', label: 'TTL' }
+        ]
+      },
+      {
         id: 'certs',
         label: 'Certificates',
         columns: [

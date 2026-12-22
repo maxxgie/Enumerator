@@ -359,6 +359,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
                   Run Technologies
                 </button>
               )}
+              {moduleId === 'dns' && activeSubtab === 'records' && (
+                <button className="primary" disabled={running} onClick={() => runAction('dns', 'Run DNS')}>
+                  Run DNS
+                </button>
+              )}
               {moduleId === 'recon' && activeSubtab === 'dns' && (
                 <button className="primary" disabled={running} onClick={() => runAction('dns', 'Run DNS')}>
                   Run DNS

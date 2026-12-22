@@ -9,10 +9,10 @@ import { DataTable } from './DataTable'
 
 type ReconResultRow = Record<string, unknown>
 
-type ViewKind = 'all' | 'domains' | 'subdomains' | 'dns' | 'live-hosts' | 'technologies' | 'headers' | 'tls'
+type ViewKind = 'all' | 'domains' | 'subdomains' | 'dns' | 'live-hosts' | 'technologies' | 'headers' | 'tls' | 'cloud' | 'tls-info' | 'asn' | 'ports'
 
 const VIEW_KINDS: ViewKind[] = [
-  'all', 'domains', 'subdomains', 'dns', 'live-hosts', 'technologies', 'headers', 'tls',
+  'all', 'domains', 'subdomains', 'dns', 'live-hosts', 'technologies', 'headers', 'tls', 'cloud', 'tls-info', 'asn', 'ports',
 ]
 
 const VIEW_LABELS: Record<ViewKind, string> = {
@@ -24,6 +24,10 @@ const VIEW_LABELS: Record<ViewKind, string> = {
   technologies: 'Technologies',
   headers: 'HTTP Headers',
   tls: 'TLS Information',
+  cloud: 'Cloud/CDN',
+  'tls-info': 'TLS Hosts',
+  asn: 'ASN Mapping',
+  ports: 'Open Ports',
 }
 
 const COLUMN_DEFS: Record<ViewKind, { key: string; label: string }[]> = {
@@ -84,6 +88,39 @@ const COLUMN_DEFS: Record<ViewKind, { key: string; label: string }[]> = {
     { key: 'tls_subject', label: 'Subject' },
     { key: 'tls_issuer', label: 'Issuer' },
     { key: 'tls_expiration', label: 'Expiration' },
+  ],
+  cloud: [
+    { key: 'asset_value', label: 'Asset' },
+    { key: 'ip', label: 'IP Address' },
+    { key: 'cloud', label: 'Cloud/CDN' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
+  ],
+  'tls-info': [
+    { key: 'asset_value', label: 'Host' },
+    { key: 'port', label: 'Port' },
+    { key: 'protocol', label: 'Protocol' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
+  ],
+  asn: [
+    { key: 'asset_value', label: 'Asset' },
+    { key: 'ip', label: 'IP Address' },
+    { key: 'asn', label: 'ASN' },
+    { key: 'org', label: 'Organization' },
+    { key: 'cloud', label: 'Cloud/CDN' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
+  ],
+  ports: [
+    { key: 'asset_value', label: 'Asset' },
+    { key: 'ip', label: 'IP Address' },
+    { key: 'port', label: 'Port' },
+    { key: 'protocol', label: 'Protocol' },
+    { key: 'state', label: 'State' },
+    { key: 'service', label: 'Service' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
   ],
 }
 
@@ -173,6 +210,21 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     if (raw.record_type) flat.record_type = raw.record_type
     if (raw.value !== undefined) flat.value = raw.value
 
+    // cloud engine fields
+    if (raw.ip) flat.ip = raw.ip
+    if (raw.cloud) flat.cloud = raw.cloud
+
+    // TLS engine (tls_sni) fields
+    if (raw.port !== undefined) flat.port = raw.port
+    if (raw.protocol) flat.protocol = raw.protocol
+    if (raw.state) flat.state = raw.state
+    if (raw.service) flat.service = raw.service
+    if (raw.banner) flat.banner = raw.banner
+
+    // ASN engine fields
+    if (raw.asn) flat.asn = raw.asn
+    if (raw.org) flat.org = raw.org
+
     // HTTP headers: expand the headers object into multiple rows
     if (raw.headers && typeof raw.headers === 'object') {
       // handled in headers view below
@@ -202,6 +254,14 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
           return kind === 'httpx'
         case 'tls':
           return kind === 'httpx' && Boolean(r.tls_version)
+        case 'cloud':
+          return kind === 'cloud'
+        case 'tls-info':
+          return kind === 'tls_sni'
+        case 'asn':
+          return kind === 'asn'
+        case 'ports':
+          return kind === 'ports'
         default:
           return true
       }
@@ -262,6 +322,14 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
             return kind === 'httpx' && Boolean(r.technologies)
           case 'tls':
             return kind === 'httpx' && Boolean(r.tls_version)
+          case 'cloud':
+            return kind === 'cloud'
+          case 'tls-info':
+            return kind === 'tls_sni'
+          case 'asn':
+            return kind === 'asn'
+          case 'ports':
+            return kind === 'ports'
           default:
             return true
         }

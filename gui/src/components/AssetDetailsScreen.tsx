@@ -53,6 +53,10 @@ export function AssetDetailsScreen({ refreshKey }: { refreshKey: number }) {
     const k = String(r.kind || '')
     return k === 'subfinder' || k === 'permutation'
   })
+  const cloudResults = results.filter((r) => String(r.kind || '') === 'cloud')
+  const tlsSniResults = results.filter((r) => String(r.kind || '') === 'tls_sni')
+  const asnResults = results.filter((r) => String(r.kind || '') === 'asn')
+  const portsResults = results.filter((r) => String(r.kind || '') === 'ports')
 
   // Extract headers from HTTP results
   const headerRows: ReconResultRow[] = []
@@ -125,6 +129,39 @@ export function AssetDetailsScreen({ refreshKey }: { refreshKey: number }) {
     { key: 'tls_subject', label: 'Subject' },
     { key: 'tls_issuer', label: 'Issuer' },
     { key: 'tls_expiration', label: 'Expiration' },
+  ]
+  const cloudColumns = [
+    { key: 'asset_value', label: 'Asset' },
+    { key: 'ip', label: 'IP Address' },
+    { key: 'cloud', label: 'Cloud/CDN' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
+  ]
+  const tlsSniColumns = [
+    { key: 'asset_value', label: 'Host' },
+    { key: 'port', label: 'Port' },
+    { key: 'protocol', label: 'Protocol' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
+  ]
+  const asnColumns = [
+    { key: 'asset_value', label: 'Asset' },
+    { key: 'ip', label: 'IP Address' },
+    { key: 'asn', label: 'ASN' },
+    { key: 'org', label: 'Organization' },
+    { key: 'cloud', label: 'Cloud/CDN' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
+  ]
+  const portsColumns = [
+    { key: 'asset_value', label: 'Asset' },
+    { key: 'ip', label: 'IP Address' },
+    { key: 'port', label: 'Port' },
+    { key: 'protocol', label: 'Protocol' },
+    { key: 'state', label: 'State' },
+    { key: 'service', label: 'Service' },
+    { key: 'source_engine', label: 'Source' },
+    { key: 'confidence', label: 'Confidence' },
   ]
 
   return (
@@ -204,9 +241,38 @@ export function AssetDetailsScreen({ refreshKey }: { refreshKey: number }) {
             </Panel>
           )}
 
+          {/* Cloud/CDN */}
+          {cloudResults.length > 0 && (
+            <Panel title="Cloud/CDN">
+              <DataTable columns={cloudColumns} data={cloudResults} loading={false} />
+            </Panel>
+          )}
+
+          {/* TLS SNI Hosts */}
+          {tlsSniResults.length > 0 && (
+            <Panel title="TLS Hosts">
+              <DataTable columns={tlsSniColumns} data={tlsSniResults} loading={false} />
+            </Panel>
+          )}
+
+          {/* ASN Mapping */}
+          {asnResults.length > 0 && (
+            <Panel title="ASN Mapping">
+              <DataTable columns={asnColumns} data={asnResults} loading={false} />
+            </Panel>
+          )}
+
+          {/* Open Ports */}
+          {portsResults.length > 0 && (
+            <Panel title="Open Ports">
+              <DataTable columns={portsColumns} data={portsResults} loading={false} />
+            </Panel>
+          )}
+
           {!generalInfo.length && !subdomainResults.length && !dnsResults.length &&
             !httpResults.length && !techResults.length && !headerRows.length &&
-            !tlsResults.length && (
+            !tlsResults.length && !cloudResults.length && !tlsSniResults.length &&
+            !asnResults.length && !portsResults.length && (
               <div style={{ color: 'var(--muted)', padding: 20 }}>
                 No reconnaissance data found for this asset.
               </div>

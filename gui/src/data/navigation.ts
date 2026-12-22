@@ -198,8 +198,7 @@ export const navigation: NavItem[] = [
       { id: 'audit', label: 'Audit Log' },
       { id: 'health', label: 'System Health' },
       { id: 'contracts', label: 'Module Contracts' },
-      { id: 'providers', label: 'Providers' },
-      { id: 'engines', label: 'Engines' }
+      { id: 'providers', label: 'Providers' }
     ],
     groups: [
       { label: 'Administration', modules: ['integrations', 'apikeys', 'users', 'account'] },
@@ -3121,6 +3120,58 @@ export const modules: Module[] = [
         ]
       }
     ]
+  },
+  {
+    id: 'naabu',
+    route: 'naabu.html',
+    label: 'Naabu',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Port scanning via Naabu engine (reserved).',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'katana',
+    route: 'katana.html',
+    label: 'Katana',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Web crawling via Katana engine (reserved).',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'nuclei',
+    route: 'nuclei.html',
+    label: 'Nuclei',
+    nav: 'security',
+    nav_label: 'Security',
+    description: 'Vulnerability scanning via Nuclei engine (reserved).',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'ffuf',
+    route: 'ffuf.html',
+    label: 'ffuf',
+    nav: 'surface',
+    nav_label: 'Attack Surface',
+    description: 'Content discovery via ffuf engine (reserved).',
+    primary_action: null,
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
   }
 ]
 

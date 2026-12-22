@@ -2730,82 +2730,12 @@ def create_gui_app(
                 "queue_stats": queue.get("result"),
                 "tasks": tasks, "workers": workers}
 
-    # --- Engine ecosystem management (Subfinder, ZAP, dnsx, ...) ------------
-    @api_app.get("/gui/engines")
-    async def gui_engines_list(request: Request):
+    @api_app.get("/gui/providers")
+
+    @api_app.get("/gui/providers")
+    async def gui_providers_bridge(request: Request):
         _require(request, "scan:read")
-        from .engine_ecosystem.builtin import BuiltinEngines
-        from .engine_ecosystem.installer import EngineInstaller
-        installer = EngineInstaller()
-        engines = []
-        for builtin in BuiltinEngines.ALL:
-            eid = builtin.descriptor.engine_id
-            st = await asyncio.to_thread(installer.status, eid)
-            engines.append({
-                "engine_id": eid,
-                "name": builtin.descriptor.name,
-                "vendor": st.get("vendor", "Unknown"),
-                "type": builtin.descriptor.engine_type.value,
-                "installed": bool(st.get("installed")),
-                "version": st.get("version") or builtin.descriptor.version,
-                "path": st.get("path", ""),
-                "last_checked": st.get("last_checked", ""),
-            })
-        return {"status": "ok", "engines": engines}
-
-    @api_app.get("/gui/engines/{engine_id}/status")
-    async def gui_engine_status(request: Request, engine_id: str):
-        _require(request, "scan:read")
-        from .engine_ecosystem.installer import EngineInstaller
-        installer = EngineInstaller()
-        st = await asyncio.to_thread(installer.status, engine_id)
-        return {"status": "ok", "engine": {
-            "engine_id": engine_id,
-            "name": st.get("name", engine_id),
-            "vendor": st.get("vendor", "Unknown"),
-            "type": st.get("type", "unknown"),
-            "installed": bool(st.get("installed")),
-            "version": st.get("version", "unknown"),
-            "path": st.get("path", ""),
-            "last_checked": st.get("last_checked", ""),
-        }}
-
-    @api_app.post("/gui/engines/install")
-    async def gui_engine_install(request: Request):
-        _require(request, "scan:run")
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-        engine_id = str(body.get("engine_id", "")).strip()
-        if not engine_id:
-            return {"status": "error", "error": "engine_id required"}
-        from .engine_ecosystem.installer import EngineInstaller
-        installer = EngineInstaller()
-        ok = False
-        if engine_id == "subfinder":
-            ok = await asyncio.to_thread(installer.install_subfinder)
-        else:
-            return {"status": "error",
-                    "error": f"install not supported for {engine_id}"}
-        st = await asyncio.to_thread(installer.status, engine_id)
-        return {"status": "ok" if ok else "error", "engine": st}
-
-    @api_app.post("/gui/engines/update")
-    async def gui_engine_update(request: Request):
-        _require(request, "scan:run")
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-        engine_id = str(body.get("engine_id", "")).strip()
-        if not engine_id:
-            return {"status": "error", "error": "engine_id required"}
-        from .engine_ecosystem.installer import EngineInstaller
-        installer = EngineInstaller()
-        ok = await asyncio.to_thread(installer.update_engine, engine_id)
-        st = await asyncio.to_thread(installer.status, engine_id)
-        return {"status": "ok" if ok else "error", "engine": st}
+        return await _gui_proxy("GET", "/providers")
 
     # --- Recon results (engine ecosystem: subfinder, dnsx, httpx, cloud, tls,
     # asn, ports, permutation) -----------------------------------------------
@@ -2826,14 +2756,13 @@ def create_gui_app(
             return {"status": "ok", "results": []}
         source_id = request.query_params.get("source_id")
         kind = request.query_params.get("kind")
-        limit = int(request.query_params.get("limit", "500"))
+        limit = int(request.query_params.get("limit", "1000"))
         offset = int(request.query_params.get("offset", "0"))
         sid = int(source_id) if source_id else None
         results = await asyncio.to_thread(
             database.list_recon_results, pid, source_id=sid, limit=limit,
             offset=offset,
         )
-        # Filter by kind when requested (kind lives in ReconSource).
         if kind is not None:
             source_kinds = {
                 s["id"]: s.get("kind") for s in
@@ -2852,15 +2781,30 @@ def create_gui_app(
         if pid is None:
             return {"status": "ok", "intel": []}
         kind = request.query_params.get("kind")
-        limit = int(request.query_params.get("limit", "500"))
+        limit = int(request.query_params.get("limit", "1000"))
         intel = await asyncio.to_thread(
             database.list_intel, pid, kind=kind, limit=limit)
         return {"status": "ok", "intel": intel}
 
-    @api_app.get("/gui/providers")
-    async def gui_providers_bridge(request: Request):
+    @api_app.get("/gui/recon/asset/{asset_value}")
+    async def gui_recon_asset(request: Request, asset_value: str):
         _require(request, "scan:read")
-        return await _gui_proxy("GET", "/providers")
+        pid = _resolve_default_program_id()
+        if pid is None:
+            return {"status": "ok", "asset": {"value": asset_value}, "results": []}
+        results = await asyncio.to_thread(
+            database.list_recon_results, pid, limit=1000, offset=0)
+        source_kinds = {
+            s["id"]: s.get("kind") for s in
+            (await asyncio.to_thread(database.list_recon_sources, pid))
+        }
+        asset_results = []
+        for r in results:
+            if r.get("asset_value") == asset_value:
+                entry = dict(r)
+                entry["kind"] = source_kinds.get(r.get("source_id"), "")
+                asset_results.append(entry)
+        return {"status": "ok", "asset": {"value": asset_value}, "results": asset_results}
 
     @api_app.get("/gui/severity")
     async def gui_severity_bridge(request: Request):

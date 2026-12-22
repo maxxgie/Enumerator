@@ -439,35 +439,6 @@ export function useApi() {
     return await r.json().catch(() => ({ status: 'error', error: `HTTP ${r.status}` }))
   }, [])
 
-  // --- Engine management ----------------------------------------------------
-  const listEngines = useCallback(async () => {
-    const r = await fetch(`${API_BASE}/gui/engines`)
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const p = await r.json()
-    return Array.isArray(p?.engines) ? p.engines : []
-  }, [])
-  const getEngineStatus = useCallback(async (engineId: string) => {
-    const r = await fetch(`${API_BASE}/gui/engines/${encodeURIComponent(engineId)}/status`)
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    return await r.json()
-  }, [])
-  const installEngine = useCallback(async (engineId: string) => {
-    const r = await fetch(`${API_BASE}/gui/engines/install`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ engine_id: engineId })
-    })
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    return await r.json()
-  }, [])
-  const updateEngine = useCallback(async (engineId: string) => {
-    const r = await fetch(`${API_BASE}/gui/engines/update`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ engine_id: engineId })
-    })
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    return await r.json()
-  }, [])
-
   // --- Recon results (engine ecosystem) -------------------------------------
   const listReconSources = useCallback(async (programId?: number | null) => {
     const qs = programId != null ? `?program_id=${programId}` : ''
@@ -506,6 +477,14 @@ export function useApi() {
     return Array.isArray(p?.intel) ? p.intel : []
   }, [])
 
+  const getReconAsset = useCallback(async (assetValue: string,
+    programId?: number | null) => {
+    const qs = programId != null ? `?program_id=${programId}` : ''
+    const r = await fetch(`${API_BASE}/gui/recon/asset/${encodeURIComponent(assetValue)}${qs}`)
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return await r.json()
+  }, [])
+
   // --- Tier A platform bridge (cookie-authenticated, server-side proxy) ---
   // Calls the platform API through /gui/platform/call; the server checks the
   // caller's RBAC permission and forwards with the provisioned system key.
@@ -515,5 +494,5 @@ export function useApi() {
     return guiPost('/gui/platform/call', { method, path, body: opts?.body, query: opts?.query })
   }, [guiPost])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall, listEngines, getEngineStatus, installEngine, updateEngine, listReconSources, listReconResults, listReconIntel }
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall, listReconSources, listReconResults, listReconIntel, getReconAsset }
 }

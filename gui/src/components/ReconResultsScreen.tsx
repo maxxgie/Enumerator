@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApi } from '../hooks/useApi'
 import { useNotifyStore } from '../store/notifyStore'
 import { useAppStore } from '../store/appStore'
@@ -8,90 +9,81 @@ import { DataTable } from './DataTable'
 
 type ReconResultRow = Record<string, unknown>
 
-type EngineKind = 'subfinder' | 'dnsx' | 'httpx' | 'cloud' | 'tls' | 'asn' | 'ports' | 'permutation'
+type ViewKind = 'all' | 'domains' | 'subdomains' | 'dns' | 'live-hosts' | 'technologies' | 'headers' | 'tls'
 
-const ENGINE_KINDS: EngineKind[] = [
-  'subfinder', 'dnsx', 'httpx', 'cloud', 'tls', 'asn', 'ports', 'permutation',
+const VIEW_KINDS: ViewKind[] = [
+  'all', 'domains', 'subdomains', 'dns', 'live-hosts', 'technologies', 'headers', 'tls',
 ]
 
-const KIND_LABELS: Record<EngineKind, string> = {
-  subfinder: 'Subfinder — Subdomains',
-  dnsx: 'dnsx — DNS Resolution',
-  httpx: 'httpx — Live HTTP Services',
-  cloud: 'Cloud — Provider/CDN',
-  tls: 'TLS — Certificates',
-  asn: 'ASN — Network Origin',
-  ports: 'Ports — Open Ports',
-  permutation: 'Permutation — Candidates',
+const VIEW_LABELS: Record<ViewKind, string> = {
+  all: 'All Results',
+  domains: 'Domains',
+  subdomains: 'Subdomains',
+  dns: 'DNS Records',
+  'live-hosts': 'Live Hosts',
+  technologies: 'Technologies',
+  headers: 'HTTP Headers',
+  tls: 'TLS Information',
 }
 
-const COLUMN_DEFS: Record<EngineKind, { key: string; label: string }[]> = {
-  subfinder: [
-    { key: 'asset_value', label: 'Subdomain' },
+const COLUMN_DEFS: Record<ViewKind, { key: string; label: string }[]> = {
+  all: [
+    { key: 'asset_value', label: 'Asset' },
     { key: 'source_engine', label: 'Source' },
+    { key: 'kind', label: 'Type' },
     { key: 'confidence', label: 'Confidence' },
-    { key: 'discovery_method', label: 'Method' },
     { key: 'timestamp', label: 'First Seen' },
   ],
-  dnsx: [
-    { key: 'target', label: 'Hostname' },
-    { key: 'asset', label: 'Asset' },
-    { key: 'record_type', label: 'Type' },
+  domains: [
+    { key: 'asset_value', label: 'Domain' },
+    { key: 'source_engine', label: 'Source Engine' },
+    { key: 'confidence', label: 'Confidence' },
+    { key: 'timestamp', label: 'Discovery Time' },
+  ],
+  subdomains: [
+    { key: 'asset_value', label: 'Subdomain' },
+    { key: 'source_engine', label: 'Source Engine' },
+    { key: 'confidence', label: 'Confidence' },
+    { key: 'timestamp', label: 'First Seen' },
+  ],
+  dns: [
+    { key: 'hostname', label: 'Hostname' },
+    { key: 'record_type', label: 'Record Type' },
     { key: 'value', label: 'Value' },
-    { key: 'status_code', label: 'Status' },
+    { key: 'ip', label: 'IP Address' },
     { key: 'confidence', label: 'Confidence' },
   ],
-  httpx: [
+  'live-hosts': [
     { key: 'url', label: 'URL' },
+    { key: 'host', label: 'Host' },
+    { key: 'protocol', label: 'Protocol' },
     { key: 'status_code', label: 'Status' },
     { key: 'html_title', label: 'Title' },
-    { key: 'technologies', label: 'Technologies' },
     { key: 'response_time', label: 'Time (ms)' },
-    { key: 'ip', label: 'IP' },
+    { key: 'ip', label: 'IP Address' },
     { key: 'port', label: 'Port' },
-    { key: 'tls_version', label: 'TLS' },
-    { key: 'content_length', label: 'Size' },
   ],
-  cloud: [
+  technologies: [
     { key: 'asset_value', label: 'Asset' },
-    { key: 'cloud', label: 'Cloud' },
-    { key: 'cdn', label: 'CDN' },
-    { key: 'asn', label: 'ASN' },
-    { key: 'org', label: 'Organization' },
-    { key: 'ip', label: 'IP' },
-  ],
-  tls: [
-    { key: 'target', label: 'Hostname' },
-    { key: 'port', label: 'Port' },
-    { key: 'tls_version', label: 'TLS Version' },
-    { key: 'cipher_suite', label: 'Cipher' },
-    { key: 'tls_issuer', label: 'Issuer' },
-    { key: 'tls_subject', label: 'Subject' },
-    { key: 'tls_expiration', label: 'Expires' },
-  ],
-  asn: [
-    { key: 'asset_value', label: 'Asset' },
-    { key: 'ip', label: 'IP' },
-    { key: 'asn', label: 'ASN' },
-    { key: 'org', label: 'Organization' },
-    { key: 'cloud', label: 'Cloud' },
-    { key: 'cdn', label: 'CDN' },
-  ],
-  ports: [
-    { key: 'asset_value', label: 'Asset' },
-    { key: 'ip', label: 'IP' },
-    { key: 'port', label: 'Port' },
-    { key: 'protocol', label: 'Protocol' },
-    { key: 'state', label: 'State' },
-    { key: 'service', label: 'Service' },
-    { key: 'banner', label: 'Banner' },
-  ],
-  permutation: [
-    { key: 'asset_value', label: 'Candidate' },
+    { key: 'technology', label: 'Technology' },
+    { key: 'version', label: 'Version' },
     { key: 'source_engine', label: 'Source' },
     { key: 'confidence', label: 'Confidence' },
-    { key: 'discovery_method', label: 'Method' },
-    { key: 'timestamp', label: 'Generated' },
+  ],
+  headers: [
+    { key: 'url', label: 'URL' },
+    { key: 'header', label: 'Header' },
+    { key: 'value', label: 'Value' },
+    { key: 'source_engine', label: 'Source' },
+  ],
+  tls: [
+    { key: 'url', label: 'URL' },
+    { key: 'host', label: 'Host' },
+    { key: 'tls_version', label: 'TLS Version' },
+    { key: 'cipher_suite', label: 'Cipher' },
+    { key: 'tls_subject', label: 'Subject' },
+    { key: 'tls_issuer', label: 'Issuer' },
+    { key: 'tls_expiration', label: 'Expiration' },
   ],
 }
 
@@ -99,12 +91,18 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
   const { notify } = useNotifyStore()
   const { listReconSources, listReconResults } = useApi()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
+  const navigate = useNavigate()
 
   const [sources, setSources] = useState<ReconResultRow[]>([])
   const [results, setResults] = useState<ReconResultRow[]>([])
-  const [activeKind, setActiveKind] = useState<EngineKind>('subfinder')
+  const [activeView, setActiveView] = useState<ViewKind>('all')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const goToAsset = useCallback((row: ReconResultRow) => {
+    const av = String(row.asset_value || '')
+    if (av) navigate(`/recon/recon-results/asset/${encodeURIComponent(av)}`)
+  }, [navigate])
 
   const load = useCallback(async () => {
     if (!activeProgramId) return
@@ -113,7 +111,7 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     try {
       const [srcs, res] = await Promise.all([
         listReconSources(activeProgramId),
-        listReconResults(activeProgramId, undefined, undefined, 500, 0),
+        listReconResults(activeProgramId, undefined, undefined, 1000, 0),
       ])
       setSources(srcs)
       setResults(res)
@@ -137,101 +135,155 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
     if (s.id != null) sourceKindMap.set(Number(s.id), String(s.kind || ''))
   })
 
-  // Filter results by active kind
-  const kindResults = results.filter((r) => {
-    const sid = r.source_id != null ? Number(r.source_id) : undefined
-    if (sid == null) return false
-    return sourceKindMap.get(sid) === activeKind
-  })
-
-  // Normalize httpx results to flatten raw_httpx_entry fields into top-level
-  const normalizedResults = kindResults.map((r) => {
+  // Normalize a single result row for display
+  const normalizeRow = (r: ReconResultRow): ReconResultRow => {
     const raw = (r.raw as Record<string, unknown> | undefined) ?? {}
-    const flat: Record<string, unknown> = {
+    const flat: ReconResultRow = {
       id: r.id,
       asset_value: r.asset_value,
       source_engine: r.source_engine || raw.source_engine || '',
+      kind: (sourceKindMap.get(Number(r.source_id)) || '') as string,
       confidence: r.confidence,
       timestamp: r.timestamp || raw.timestamp || '',
     }
-    // httpx-specific fields live in raw_httpx_entry or at top level
-    if (activeKind === 'httpx') {
-      flat.url = raw.url || r.asset_value
-      flat.status_code = raw.status_code ?? r.source_id
-      flat.html_title = raw.title || raw.html_title || ''
+
+    // httpx fields live in raw_httpx_entry or at top level
+    if (raw.url) flat.url = raw.url
+    if (raw.host) flat.host = raw.host
+    if (raw.scheme) flat.protocol = raw.scheme
+    if (raw.status_code !== undefined) flat.status_code = raw.status_code
+    if (raw.title !== undefined) flat.html_title = raw.title
+    if (raw.technologies !== undefined) {
       flat.technologies = Array.isArray(raw.technologies)
         ? raw.technologies.join(', ')
-        : raw.technologies || ''
-      flat.response_time = raw.response_time ?? ''
-      flat.ip = raw.ip || ''
-      flat.port = raw.port ?? ''
-      flat.tls_version = raw.tls_version || ''
-      flat.content_length = raw.content_length ?? ''
-    } else if (activeKind === 'dnsx') {
-      flat.target = raw.target || r.asset_value
-      flat.asset = raw.asset || r.asset_value
-      flat.record_type = raw.record_type || ''
-      flat.value = raw.value || ''
-      flat.status_code = raw.resp_code ?? raw.status_code ?? ''
-    } else if (activeKind === 'cloud') {
-      flat.cloud = raw.cloud || ''
-      flat.cdn = raw.cdn || ''
-      flat.asn = raw.asn || ''
-      flat.org = raw.org || ''
-      flat.ip = raw.ip || ''
-    } else if (activeKind === 'tls') {
-      flat.target = raw.target || r.asset_value
-      flat.port = raw.port ?? 443
-      flat.tls_version = raw.tls_version || ''
-      flat.cipher_suite = raw.cipher_suite || ''
-      flat.tls_issuer = raw.tls_issuer || ''
-      flat.tls_subject = raw.tls_subject || ''
-      flat.tls_expiration = raw.tls_expiration || ''
-    } else if (activeKind === 'asn') {
-      flat.ip = raw.ip || ''
-      flat.asn = raw.asn || ''
-      flat.org = raw.org || ''
-      flat.cloud = raw.cloud || ''
-      flat.cdn = raw.cdn || ''
-    } else if (activeKind === 'ports') {
-      flat.ip = raw.ip || ''
-      flat.port = raw.port ?? ''
-      flat.protocol = raw.protocol || ''
-      flat.state = raw.state || ''
-      flat.service = raw.service || ''
-      flat.banner = raw.banner || ''
-    } else if (activeKind === 'permutation') {
-      flat.discovery_method = raw.discovery_method || ''
+        : raw.technologies
     }
+    if (raw.response_time !== undefined) flat.response_time = raw.response_time
+    if (raw.ip) flat.ip = raw.ip
+    if (raw.port !== undefined) flat.port = raw.port
+    if (raw.tls_version) flat.tls_version = raw.tls_version
+    if (raw.cipher_suite) flat.cipher_suite = raw.cipher_suite
+    if (raw.tls_issuer) flat.tls_issuer = raw.tls_issuer
+    if (raw.tls_subject) flat.tls_subject = raw.tls_subject
+    if (raw.tls_expiration) flat.tls_expiration = raw.tls_expiration
+    if (raw.content_length !== undefined) flat.content_length = raw.content_length
+
+    // dnsx fields
+    if (raw.target) flat.hostname = raw.target
+    if (raw.record_type) flat.record_type = raw.record_type
+    if (raw.value !== undefined) flat.value = raw.value
+
+    // HTTP headers: expand the headers object into multiple rows
+    if (raw.headers && typeof raw.headers === 'object') {
+      // handled in headers view below
+    }
+
     return flat
+  }
+
+  // Filter and normalize results for the active view
+  const normalizedResults = results.map((r) => normalizeRow(r))
+
+  let viewResults: ReconResultRow[] = normalizedResults
+  if (activeView !== 'all') {
+    viewResults = normalizedResults.filter((r) => {
+      const kind = String(r.kind || '')
+      switch (activeView) {
+        case 'domains':
+        case 'subdomains':
+          return kind === 'subfinder' || kind === 'permutation'
+        case 'dns':
+          return kind === 'dnsx'
+        case 'live-hosts':
+          return kind === 'httpx' && Boolean(r.url)
+        case 'technologies':
+          return kind === 'httpx' && Boolean(r.technologies)
+        case 'headers':
+          return kind === 'httpx'
+        case 'tls':
+          return kind === 'httpx' && Boolean(r.tls_version)
+        default:
+          return true
+      }
+    })
+  }
+
+  // For headers view, expand headers object into multiple rows
+  let headerRows: ReconResultRow[] = []
+  if (activeView === 'headers') {
+    headerRows = []
+    for (const r of normalizedResults) {
+      if (r.kind !== 'httpx') continue
+      const raw = (results.find((x) => x.id === r.id)?.raw as Record<string, unknown> | undefined) ?? {}
+      const headers = raw.headers as Record<string, string> | undefined
+      if (headers) {
+        for (const [key, value] of Object.entries(headers)) {
+          headerRows.push({
+            ...r,
+            url: raw.url || r.asset_value,
+            header: key,
+            value,
+          })
+        }
+      }
+    }
+    viewResults = headerRows
+  }
+
+  const columns = COLUMN_DEFS[activeView]
+  const rows = activeView === 'headers' ? headerRows : viewResults
+
+  // Count results per view for badge display
+  const viewCounts: Record<ViewKind, number> = {} as Record<ViewKind, number>
+  VIEW_KINDS.forEach((k) => {
+    if (k === 'all') {
+      viewCounts[k] = normalizedResults.length
+    } else if (k === 'headers') {
+      let cnt = 0
+      for (const r of normalizedResults) {
+        if (r.kind !== 'httpx') continue
+        const raw = (results.find((x) => x.id === r.id)?.raw as Record<string, unknown> | undefined) ?? {}
+        const headers = raw.headers as Record<string, string> | undefined
+        if (headers) cnt += Object.keys(headers).length
+      }
+      viewCounts[k] = cnt
+    } else {
+      viewCounts[k] = normalizedResults.filter((r) => {
+        const kind = String(r.kind || '')
+        switch (k) {
+          case 'domains':
+          case 'subdomains':
+            return kind === 'subfinder' || kind === 'permutation'
+          case 'dns':
+            return kind === 'dnsx'
+          case 'live-hosts':
+            return kind === 'httpx' && Boolean(r.url)
+          case 'technologies':
+            return kind === 'httpx' && Boolean(r.technologies)
+          case 'tls':
+            return kind === 'httpx' && Boolean(r.tls_version)
+          default:
+            return true
+        }
+      }).length
+    }
   })
 
-  const columns = COLUMN_DEFS[activeKind]
-  const rows = normalizedResults
-
-  const kindCounts: Record<EngineKind, number> = {} as Record<EngineKind, number>
-  ENGINE_KINDS.forEach((k) => {
-    kindCounts[k] = results.filter((r) => {
-      const sid = r.source_id != null ? Number(r.source_id) : undefined
-      return sid != null && sourceKindMap.get(sid) === k
-    }).length
-  })
-
-  const total = results.length
+  const total = normalizedResults.length
 
   return (
     <div style={{ padding: 20 }}>
       <PageHeader
-        title="Recon Results"
-        description="Live reconnaissance results from Subfinder, dnsx, httpx and other engine ecosystem adapters."
+        title="Recon Intelligence"
+        description="Discovered assets and findings from reconnaissance engines. Data flows: Engine → Adapter → Database → UI."
         meta={
           <>
             <div>Program: {activeProgramId}</div>
-            <div>Total results: {total}</div>
+            <div>Total findings: {total}</div>
           </>
         }
       />
-      {loading && <div style={{ color: 'var(--muted)' }}>Loading recon results…</div>}
+      {loading && <div style={{ color: 'var(--muted)' }}>Loading recon intelligence…</div>}
       {error && (
         <div className="panel" role="alert">
           <div className="panel-h"><span>Backend</span><span className="tag">error</span></div>
@@ -240,36 +292,36 @@ export function ReconResultsScreen({ refreshKey }: { refreshKey: number }) {
       )}
       {!loading && !error && (
         <>
-          <div style={{ display: 'flex', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
-            {ENGINE_KINDS.map((k) => (
+          <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
+            {VIEW_KINDS.map((k) => (
               <button
                 key={k}
-                onClick={() => setActiveKind(k)}
-                className={activeKind === k ? 'primary' : 'ghost'}
+                onClick={() => setActiveView(k)}
+                className={activeView === k ? 'primary' : 'ghost'}
                 style={{
                   padding: '6px 14px',
                   borderRadius: 4,
                   border: '1px solid var(--border)',
                   cursor: 'pointer',
-                  opacity: kindCounts[k] === 0 ? 0.5 : 1,
+                  opacity: viewCounts[k] === 0 ? 0.5 : 1,
                 }}
-                disabled={kindCounts[k] === 0}
+                disabled={viewCounts[k] === 0}
               >
-                {KIND_LABELS[k]} ({kindCounts[k]})
+                {VIEW_LABELS[k]} ({viewCounts[k]})
               </button>
             ))}
             <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--muted)' }}>
               Sources: {sources.length}
             </span>
           </div>
-          <Panel title={KIND_LABELS[activeKind]}>
+          <Panel title={VIEW_LABELS[activeView]}>
             {rows.length === 0 && (
               <div style={{ color: 'var(--muted)', padding: 20 }}>
-                No {activeKind} results found for this program.
+                No {VIEW_LABELS[activeView].toLowerCase()} found for this program.
               </div>
             )}
             {rows.length > 0 && (
-              <DataTable columns={columns} data={rows} loading={false} />
+              <DataTable columns={columns} data={rows} loading={false} onRowClick={goToAsset} />
             )}
           </Panel>
         </>

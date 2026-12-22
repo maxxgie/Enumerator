@@ -628,6 +628,25 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
              + int(job_stats.get("queued", 0))},
             {"label": "Workers", "value": len(db.list_workers())},
         ]
+        # Recon intelligence cards: count results by engine ecosystem kind.
+        try:
+            recon_results = db.list_recon_results(pid, limit=5000, offset=0) or []
+            source_kinds = {
+                s["id"]: s.get("kind") for s in
+                (db.list_recon_sources(pid) or [])
+            }
+            kind_counts: dict[str, int] = {}
+            for r in recon_results:
+                k = source_kinds.get(r.get("source_id"), "unknown")
+                kind_counts[k] = kind_counts.get(k, 0) + 1
+            if kind_counts.get("subfinder"):
+                out["cards"].append({"label": "Subdomains", "value": kind_counts["subfinder"]})
+            if kind_counts.get("dnsx"):
+                out["cards"].append({"label": "DNS Records", "value": kind_counts["dnsx"]})
+            if kind_counts.get("httpx"):
+                out["cards"].append({"label": "Live Hosts", "value": kind_counts["httpx"]})
+        except Exception:
+            pass
         out["subtabs"] = [
             _subtab("findings", "Latest Findings",
                     [["subdomain", "Asset"], ["severity", "Severity"], ["status", "Status"]],

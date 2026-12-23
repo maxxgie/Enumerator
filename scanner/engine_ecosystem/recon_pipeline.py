@@ -296,12 +296,14 @@ class ReconPipeline:
         program_id: int,
         cfg: dict[str, Any] | None = None,
         engines: list[Any] | None = None,
+        on_event: Any = None,
     ):
         self.db = db
         self.program_id = program_id
         self.cfg = cfg or {}
         self._engines_override = engines
         self._manager = EngineManager()
+        self._on_event = on_event
 
     def _build_engines(self) -> list[Any]:
         engines = [
@@ -496,6 +498,22 @@ class ReconPipeline:
         }
 
     async def run(self, roots: list[str], mode: str = "passive") -> ReconPipelineResult:
+        """Run the recon pipeline through the centralized task scheduler.
+
+        Stages (subfinder -> dnsx -> httpx -> technology_intel/katana) are
+        submitted as scheduler tasks with dependency edges so downstream stages
+        start as soon as their inputs are available, while independent engines
+        run in parallel. Falls back to ``_run_legacy`` on scheduler error.
+        """
+        try:
+            return await self.run_scheduled(roots, mode)
+        except Exception as exc:  # pragma: no cover - defensive
+            import logging
+            logging.getLogger("enumerator.recon_pipeline").exception(
+                "scheduled run failed, falling back to legacy: %s", exc)
+            return await self._run_legacy(roots, mode)
+
+    async def _run_legacy(self, roots: list[str], mode: str = "passive") -> ReconPipelineResult:
         """Run enabled recon engines for ``roots`` in the given mode."""
         cleaned = [r.strip().lower().rstrip(".") for r in roots if r and r.strip()]
         scope_rules = self.db.list_scope_rules(self.program_id)
@@ -740,6 +758,242 @@ class ReconPipeline:
             errors=errors,
         )
 
+
+
+    def cancel(self) -> None:
+        """Cancel the in-progress scheduled run (Stop button)."""
+        sched = getattr(self, "_scheduler", None)
+        if sched is not None:
+            with contextlib.suppress(Exception):
+                sched.request_cancel()
+
+    async def run_scheduled(self, roots: list[str], mode: str = "passive") -> ReconPipelineResult:
+        """Run recon stages through the centralized TaskScheduler."""
+        cleaned = [r.strip().lower().rstrip(".") for r in roots if r and r.strip()]
+        scope_rules = self.db.list_scope_rules(self.program_id)
+        scope = ProgramScope.from_rules(scope_rules)
+        in_scope = [r for r in cleaned if scope.is_in_scope(r)]
+        errors: list[str] = [f"out-of-scope root: {r}" for r in cleaned if r not in in_scope]
+        if not in_scope:
+            return ReconPipelineResult(roots=[], mode=mode, total=0, engines=[], errors=errors)
+
+        previous = {}
+        try:
+            prev_rows = self.db.list_intel(
+                self.program_id, kind="recon_manifest",
+                asset_value=in_scope[0], limit=1)
+            if prev_rows:
+                previous = prev_rows[0]["data"].get("merged", {})
+        except Exception as exc:
+            logger.debug("cannot read previous manifest: %s", exc)
+
+        engines = self._engines_override if self._engines_override is not None else self._build_engines()
+
+        subfinder_engine = dnsx_engine = httpx_engine = None
+        katana_engine = technology_intel_engine = naabu_engine = None
+        other_engines: list[Any] = []
+        for engine in engines:
+            if engine.engine_id == "subfinder":
+                subfinder_engine = engine
+            elif engine.engine_id == "dnsx":
+                dnsx_engine = engine
+            elif engine.engine_id == "httpx":
+                httpx_engine = engine
+            elif engine.engine_id == "katana":
+                katana_engine = engine
+            elif engine.engine_id == "technology_intel":
+                technology_intel_engine = engine
+            elif engine.engine_id == "naabu":
+                naabu_engine = engine
+            else:
+                other_engines.append(engine)
+
+        ctx: dict[str, Any] = {
+            "subfinder_raw": [], "dnsx_raw": [], "dnsx_targets": [],
+            "httpx_raw": [], "httpx_targets": [], "tech_raw": [],
+            "katana_raw": [],
+        }
+        summaries_by_id: dict[str, EngineRunSummary] = {}
+        all_raw: list[dict] = []
+
+        from scanner.platform.infra.central_scheduler import TaskScheduler
+        _maxw = int((self.cfg or {}).get('execution_max_parallel_network', 8) or 8)
+        _per_engine = {
+            'katana': int((self.cfg or {}).get('execution_max_parallel_browser', 2) or 2),
+        }
+        sched = TaskScheduler(max_workers=_maxw, per_engine_limits=_per_engine,
+                              on_event=self._on_event)
+        self._scheduler = sched
+
+        subfinder_task_id = None
+        if subfinder_engine is not None and self._engine_enabled("subfinder"):
+            async def h_subfinder(payload):
+                s, raw = await self._run_engine(
+                    subfinder_engine, in_scope, scope_rules, mode,
+                    f"recon-subfinder-{self.program_id}")
+                ctx["subfinder_raw"] = raw
+                summaries_by_id["subfinder"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("subfinder", h_subfinder)
+            subfinder_task_id = sched.submit("subfinder", {})
+
+        dnsx_task_id = None
+        if dnsx_engine is not None and self._engine_enabled("dnsx"):
+            async def h_dnsx(payload):
+                targets = [str(e.get("target") or "").strip().lower().rstrip(".")
+                           for e in ctx["subfinder_raw"] if e.get("target")]
+                if not targets:
+                    targets = list(in_scope)
+                ctx["dnsx_targets"] = targets
+                if not targets:
+                    return None
+                s, raw = await self._run_engine(
+                    dnsx_engine, targets, scope_rules, mode,
+                    f"recon-dnsx-{self.program_id}")
+                ctx["dnsx_raw"] = raw
+                summaries_by_id["dnsx"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("dnsx", h_dnsx)
+            deps = [subfinder_task_id] if subfinder_task_id else []
+            dnsx_task_id = sched.submit("dnsx", {}, deps=deps)
+
+        httpx_task_id = None
+        if httpx_engine is not None and self._engine_enabled("httpx"):
+            async def h_httpx(payload):
+                targets = [str(e.get("target") or "").strip().lower().rstrip(".")
+                           for e in ctx["dnsx_raw"] if e.get("target")]
+                if not targets:
+                    targets = list(ctx["dnsx_targets"]) if ctx["dnsx_targets"] else list(in_scope)
+                ctx["httpx_targets"] = targets
+                if not targets:
+                    return None
+                s, raw = await self._run_engine(
+                    httpx_engine, targets, scope_rules, mode,
+                    f"recon-httpx-{self.program_id}")
+                ctx["httpx_raw"] = raw
+                summaries_by_id["httpx"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("httpx", h_httpx)
+            if dnsx_task_id:
+                deps = [dnsx_task_id]
+            elif subfinder_task_id:
+                deps = [subfinder_task_id]
+            else:
+                deps = []
+            httpx_task_id = sched.submit("httpx", {}, deps=deps)
+
+        tech_task_id = None
+        if technology_intel_engine is not None and self._engine_enabled("technology_intel"):
+            async def h_tech(payload):
+                if not ctx["httpx_raw"]:
+                    return None
+                s, raw = await self._run_engine(
+                    technology_intel_engine, ctx["httpx_raw"], scope_rules, mode,
+                    f"recon-technology-intel-{self.program_id}")
+                summaries_by_id["technology_intel"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                ctx["tech_raw"] = raw
+                return s
+            sched.register("technology_intel", h_tech)
+            deps = [httpx_task_id] if httpx_task_id else []
+            tech_task_id = sched.submit("technology_intel", {}, deps=deps)
+
+        naabu_task_id = None
+        if naabu_engine is not None and self._engine_enabled("naabu") and mode == "full" and self._ports_authorized():
+            async def h_naabu(payload):
+                s, raw = await self._run_engine(
+                    naabu_engine, in_scope, scope_rules, mode,
+                    f"recon-naabu-{self.program_id}")
+                summaries_by_id["naabu"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("naabu", h_naabu)
+            naabu_task_id = sched.submit("naabu", {})
+
+        katana_task_id = None
+        if katana_engine is not None and self._engine_enabled("katana"):
+            async def h_katana(payload):
+                targets = [str(e.get("url") or e.get("endpoint") or "")
+                           for e in ctx["httpx_raw"]
+                           if e.get("url") or e.get("endpoint")]
+                if not targets:
+                    ctx["katana_raw"] = []
+                    return None
+                s, raw = await self._run_engine(
+                    katana_engine, targets, scope_rules, mode,
+                    f"recon-katana-{self.program_id}",
+                    metadata={"katana_depth": 2, "katana_concurrency": 10})
+                summaries_by_id["katana"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                ctx["katana_raw"] = raw
+                return s
+            sched.register("katana", h_katana)
+            deps = [httpx_task_id] if httpx_task_id else []
+            katana_task_id = sched.submit("katana", {}, deps=deps)
+
+        remaining_selected: list[Any] = []
+        for engine in other_engines:
+            if engine.engine_id == "permutation" and mode not in ("active", "full"):
+                continue
+            if engine.engine_id in ("cloud", "tls", "asn") and mode == "passive":
+                if not self._engine_enabled(engine.engine_id):
+                    continue
+            if engine.engine_id == "ports":
+                if mode != "full" or not self._ports_authorized():
+                    continue
+            if not self._engine_enabled(engine.engine_id):
+                continue
+            remaining_selected.append(engine)
+
+        for engine in remaining_selected:
+            async def h_other(payload, eng=engine):
+                s, raw = await self._run_engine(
+                    eng, in_scope, scope_rules, mode,
+                    f"recon-{eng.engine_id}-{self.program_id}")
+                summaries_by_id[eng.engine_id] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register(engine.engine_id, h_other)
+            sched.submit(engine.engine_id, {})
+
+        await asyncio.to_thread(sched.run)
+        sched.shutdown(wait=False)
+
+        ordered_ids = ["subfinder", "dnsx", "httpx", "technology_intel",
+                       "naabu", "katana"] + [e.engine_id for e in remaining_selected]
+        summaries = [summaries_by_id[i] for i in ordered_ids
+                     if i in summaries_by_id]
+
+        if not summaries:
+            if not errors:
+                errors.append("no recon engines enabled for the given mode/source list")
+            return ReconPipelineResult(
+                roots=in_scope, mode=mode, total=0, engines=[], errors=errors)
+
+        unique = {
+            str(entry.get("target") or "").strip().lower().rstrip(".")
+            for entry in all_raw if entry.get("target")
+        }
+
+        if mode in ("active", "full"):
+            await self._enrich(list(unique))
+
+        merged = self._merged_assets()
+        diff = self._diff(previous, merged)
+
+        return ReconPipelineResult(
+            roots=in_scope, mode=mode, total=len(unique), merged=merged,
+            diff=diff, engines=summaries, errors=errors)
 
 def run_recon_sync(
     db: Database,

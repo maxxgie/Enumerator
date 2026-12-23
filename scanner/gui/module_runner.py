@@ -100,7 +100,8 @@ def _scope_roots(db, pid: int) -> list[str]:
 
 
 def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
-            mode: str | None = None, all_roots: bool = False) -> dict:
+            mode: str | None = None, all_roots: bool = False,
+            state: Any = None, loop: Any = None) -> dict:
     """Run one module synchronously and return its result envelope.
 
     ``mode`` optionally overrides the reconnaissance mode (passive/active/full)
@@ -181,9 +182,43 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
             from ..platform.intel.intelligence_engine import IntelligenceEngine
 
             try:
-                pipeline = ReconPipeline(db, pid, data)
-                pipeline_result = asyncio.run(
-                    pipeline.run([root], data.get("recon_mode", "passive")))
+                try:
+                    from ..gui_server import _broadcast as _gui_broadcast
+                except Exception:
+                    _gui_broadcast = None
+
+                def _on_recon_event(ev):
+                    if _gui_broadcast is None:
+                        return
+                    payload = {"type": "recon_progress", "data": {
+                        "stage": getattr(ev, "type", None) or getattr(ev, "stage", ""),
+                        "task": getattr(ev, "task_id", None),
+                        "engine": getattr(ev, "engine", None),
+                    }}
+                    try:
+                        if loop is not None:
+                            import asyncio as _asyncio
+                            _asyncio.run_coroutine_threadsafe(
+                                _gui_broadcast(payload), loop)
+                        else:
+                            try:
+                                import asyncio as _asyncio
+                                _asyncio.get_event_loop().create_task(
+                                    _gui_broadcast(payload))
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
+
+                pipeline = ReconPipeline(db, pid, data, on_event=_on_recon_event)
+                if state is not None:
+                    state["current_pipeline"] = pipeline
+                try:
+                    pipeline_result = asyncio.run(
+                        pipeline.run([root], data.get("recon_mode", "passive")))
+                finally:
+                    if state is not None:
+                        state.pop("current_pipeline", None)
                 intel = IntelligenceEngine(db, pid)
                 targets = [
                     t for t in db.list_targets(pid)
@@ -339,7 +374,8 @@ def submit(db, program_id: int, module_id: str, root: str, cfg: Any,
                                  program_id=pid)
 
 
-def build_handlers(db, cfg: Any) -> dict:
+def build_handlers(db, cfg: Any, state: Any = None,
+                      loop: Any = None) -> dict:
     """Handler map for the GUI worker: one entry per runnable module.
 
     ``cfg`` may be a Config/dict or a zero-argument callable returning the
@@ -352,12 +388,14 @@ def build_handlers(db, cfg: Any) -> dict:
             continue
         name = f"gui.module.{module_id}"
 
-        def handler(payload: dict, _mid=module_id, _cfg=cfg) -> dict:
+        def handler(payload: dict, _mid=module_id, _cfg=cfg, _state=state,
+                    _loop=loop) -> dict:
             live = _cfg() if callable(_cfg) else _cfg
             return execute(db, int(payload["program_id"]), _mid,
                            str(payload.get("root", "")), live,
                            mode=payload.get("mode"),
-                           all_roots=bool(payload.get("all_roots")))
+                           all_roots=bool(payload.get("all_roots")),
+                           state=_state, loop=_loop)
 
         handlers[name] = handler
     return handlers

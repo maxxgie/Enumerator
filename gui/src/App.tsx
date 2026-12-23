@@ -6,6 +6,7 @@ import { MenuBar } from './components/MenuBar'
 import { Toolbar } from './components/Toolbar'
 import { Rail } from './components/Rail'
 import { LogDock } from './components/LogDock'
+import { ReconProgress } from './components/ReconProgress'
 import { StatusBar } from './components/StatusBar'
 import { ModuleScreen } from './components/ModuleScreen'
 import { ModuleTabs } from './components/ModuleTabs'
@@ -377,6 +378,7 @@ function App() {
         </main>
       </div>
       <LogDock />
+      <ReconProgress />
       <StatusBar
         state={status.state as 'running' | 'idle' | 'paused' | 'done'}
         queue={status.queue}

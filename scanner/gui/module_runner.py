@@ -116,6 +116,8 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
     if not start:
         raise ValueError(f"module {module_id!r} has no runnable action")
     data = cfg_dict(cfg)
+    if module_id == "recon":
+        data["gui_root"] = root
     if mode:
         data["recon_mode"] = mode
     _apply_program_authorization(db, int(program_id), data)
@@ -248,8 +250,25 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
         scope = Scope.from_config(data)
         fpdb = FingerprintDB.from_config(data)
         audit_log = AuditLog(settings.get("audit_log", "reports/audit.jsonl"))
+        # Dependency-aware force: only force re-execution when dependencies
+        # are not already completed. Without this, every "Run Web" click
+        # re-runs the full recon dependency chain before any data renders.
+        force = True
+        try:
+            from ..workflow.workflows import MODULES  # noqa: F401
+            specs = {m.name: m for m in MODULES}
+            requested = [m for m in start["modules"] if m in specs]
+            deps = {d for m in requested for d in specs[m].dependencies}
+            if deps and all(
+                (db.workflow_get(pid, root, d) or {}).get("status") == "completed"
+                for d in deps
+            ):
+                force = False
+        except Exception:
+            force = True
         results = run_modules(db, pid, root, list(start["modules"]), data, scope,
-                              audit_log, Metrics(), fpdb, force=True)
+                              audit_log, Metrics(), fpdb, force=force,
+                              checks=list(start.get("checks") or []))
         return {"program_id": pid, "root": root, "modules": _jsonable(results)}
     raise ValueError(f"module {module_id!r} has no runnable action")
 

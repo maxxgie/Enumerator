@@ -45,6 +45,7 @@ import { useNotifyStore } from './store/notifyStore'
 import { useApi } from './hooks/useApi'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
+const TERMINAL_JOB_STATUSES = new Set(['done', 'completed', 'failed', 'cancelled', 'dead'])
 
 interface ProgramRow {
   id: number
@@ -60,7 +61,7 @@ function errorText(error: unknown, fallback: string): string {
 
 function App() {
   const { user, theme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
-  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, me, logout, guiGet } = useApi()
+  const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, getJob, me, logout, guiGet } = useApi()
   const { notify } = useNotifyStore()
   const location = useLocation()
   const navigate = useNavigate()
@@ -506,10 +507,44 @@ function App() {
       const act = module?.primary_action
       if (!act) { notify('warning', 'Start', 'No runnable action for this module'); return }
       try {
-        const res = await runModuleAction(moduleId, act, activeProgramId)
-        if (res?.status === 'ok') notify('success', act, `${module?.label || moduleId}: ${act} completed`)
-        else if (res?.status === 'unsupported') notify('warning', act, 'No backend action configured')
-        else notify('error', act, `Failed (HTTP ${res?.http_status ?? 'error'})`)
+        const meta = await fetchModuleMeta(moduleId, activeProgramId)
+        const target = meta?.config?.target
+        const extra = typeof target === 'string' && target.trim()
+          ? { root: target.trim() }
+          : undefined
+        const res = await runModuleAction(moduleId, act, activeProgramId, extra)
+        if (res?.status === 'ok' && res.background && res.job_id != null) {
+          notify('info', act, `${module?.label || moduleId}: queued (task #${res.job_id})`)
+          let finalStatus = 'running'
+          for (let i = 0; i < 150; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 2000))
+            try {
+              const response = await getJob(res.job_id)
+              const status = response?.job?.status
+              if (status && TERMINAL_JOB_STATUSES.has(status)) {
+                finalStatus = status
+                break
+              }
+            } catch {
+              // Keep polling across transient status endpoint failures.
+            }
+          }
+          if (finalStatus === 'completed' || finalStatus === 'done') {
+            notify('success', act, `${module?.label || moduleId}: ${act} completed`)
+          } else if (finalStatus === 'failed' || finalStatus === 'dead') {
+            notify('error', act, `${module?.label || moduleId}: ${act} failed`)
+          } else if (finalStatus === 'cancelled') {
+            notify('warning', act, `${module?.label || moduleId}: ${act} cancelled`)
+          } else {
+            notify('info', act, `${module?.label || moduleId}: ${act} still running`)
+          }
+        } else if (res?.status === 'ok') {
+          notify('success', act, `${module?.label || moduleId}: ${act} completed`)
+        } else if (res?.status === 'unsupported') {
+          notify('warning', act, 'No backend action configured')
+        } else {
+          notify('error', act, `Failed (HTTP ${res?.http_status ?? 'error'})`)
+        }
         setRefreshKey((k) => k + 1)
       } catch (e) {
         notify('error', act, errorText(e, 'Action failed'))

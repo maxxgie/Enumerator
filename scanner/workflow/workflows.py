@@ -37,7 +37,12 @@ def _targets_in_scope(db: Database, program_id: int, scope) -> list[dict]:
 
 
 async def recon(ctx: WorkflowContext) -> dict:
-    db, pid, root = ctx.db, ctx.program_id, ctx.root
+    db, pid = ctx.db, ctx.program_id
+    print(
+        f"DEBUG recon root={ctx.root!r} gui_root={ctx.cfg_dict.get('gui_root')!r}",
+        flush=True,
+    )
+    root = str(ctx.cfg_dict.get("gui_root") or ctx.root).strip().lower().rstrip(".")
     existing = _targets(db, pid)
     if existing and not ctx.force:
         return {"skipped": True, "targets": len(existing), "reason": "targets exist"}
@@ -1005,6 +1010,8 @@ async def passive(ctx: WorkflowContext) -> dict:
     from ..platform.intel.passive_sources import PassiveSourceEngine
 
     roots = list(ctx.cfg_dict.get("passive_roots") or [])
+    if not roots and getattr(ctx, "root", None):
+        roots = [ctx.root]
     if not roots:
         return {"skipped": True, "reason": "no passive_roots configured"}
     engine = PassiveSourceEngine.for_program(ctx.db, ctx.program_id,

@@ -152,7 +152,20 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
           try {
             const msg = JSON.parse(e.data)
             if (msg && msg.type && !['connected', 'pong'].includes(msg.type)) {
-              loadData(activeSubtabRef.current)
+              // Only refresh when the broadcast is relevant to this module/subtab.
+              // Unrelated task/job broadcasts (e.g. another module finishing) must
+              // not trigger a full re-fetch of the active subtab's data.
+              const isTaskForThisModule =
+                msg.type === 'task' &&
+                typeof msg.data?.name === 'string' &&
+                msg.data.name.includes(moduleId)
+              const isJobForThisRoot =
+                msg.type === 'job' &&
+                typeof msg.data?.root === 'string' &&
+                msg.data.root === (config.target || '')
+              if (isTaskForThisModule || isJobForThisRoot) {
+                loadData(activeSubtabRef.current)
+              }
             }
           } catch { /* ignore non-JSON */ }
         }

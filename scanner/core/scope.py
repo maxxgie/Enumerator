@@ -192,8 +192,8 @@ def resolve_scope(rules: list[dict] | None = None, cfg: dict | None = None,
     Precedence: an explicitly supplied scope (e.g. the workflow context's
     ``Scope`` built from config) wins, then stored per-program DB rules,
     then a ``scope:`` block in the supplied config dict. With none of
-    these the result is an empty ``ProgramScope`` (deny-all), preserving
-    the previous fail-closed behaviour for callers that pass neither
+    these the result is an empty ``Scope`` (deny-all), preserving the
+    previous fail-closed behaviour for callers that pass neither
     rules nor config.
     """
     if explicit is not None:
@@ -204,4 +204,5 @@ def resolve_scope(rules: list[dict] | None = None, cfg: dict | None = None,
         block = cfg.get("scope")
         if isinstance(block, dict) and (block.get("allow") or block.get("exclude")):
             return Scope.from_config(cfg)
-    return ProgramScope()
+    # Fail closed: no rules and no config scope block means deny everything.
+    return Scope(allow=[], exclude=[])

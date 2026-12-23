@@ -4,8 +4,8 @@
 
 import asyncio as _asyncio
 
-from scanner.engine_ecosystem.manager import EngineManager
 from scanner.engine_ecosystem import recon_pipeline as _rpm
+from scanner.engine_ecosystem.manager import EngineManager
 from scanner.engine_ecosystem.recon_pipeline import ReconPipelineResult
 
 
@@ -75,21 +75,19 @@ def test_gui_recon_root_override_wins_over_execution_context(
 
 def test_gui_module_runner_propagates_selected_root(
         monkeypatch, fresh_db, program_id):
-    captured = {}
+    seen = []
 
-    def fake_run_modules(db, pid, root, modules, cfg_dict, *args, **kwargs):
-        captured["root"] = root
-        captured["cfg_dict"] = cfg_dict
-        return []
+    async def fake_run(self, roots, mode="passive"):
+        seen.append((roots, mode))
+        return ReconPipelineResult(roots=roots, mode=mode, total=0)
 
-    monkeypatch.setattr(
-        "scanner.workflow.engine.run_modules", fake_run_modules)
+    monkeypatch.setattr(_rpm.ReconPipeline, "run", fake_run)
 
     from scanner.gui import module_runner
 
-    module_runner.execute(
+    result = module_runner.execute(
         fresh_db, program_id, "recon", "demo.owasp-juice.shop",
         {"settings": {}}, mode="passive")
 
-    assert captured["root"] == "demo.owasp-juice.shop"
-    assert captured["cfg_dict"]["gui_root"] == "demo.owasp-juice.shop"
+    assert seen == [(["demo.owasp-juice.shop"], "passive")]
+    assert result["modules"][0]["result"]["root"] == "demo.owasp-juice.shop"

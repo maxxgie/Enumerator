@@ -176,6 +176,47 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
                             "error": str(exc)})
         return {"program_id": pid, "root": root, "stages": _jsonable(results)}
     if kind == "workflow":
+        if module_id == "recon":
+            from ..engine_ecosystem.recon_pipeline import ReconPipeline
+            from ..platform.intel.intelligence_engine import IntelligenceEngine
+
+            try:
+                pipeline = ReconPipeline(db, pid, data)
+                pipeline_result = asyncio.run(
+                    pipeline.run([root], data.get("recon_mode", "passive")))
+                intel = IntelligenceEngine(db, pid)
+                targets = [
+                    t for t in db.list_targets(pid)
+                    if t.get("type") == "subdomain"
+                ]
+                for target in targets:
+                    value = str(target.get("value") or "")
+                    intel.normalizer.normalize_dns_discovery(
+                        value,
+                        [{"subdomain": value, "confidence": 80}],
+                        source="recon",
+                    )
+                result = pipeline_result.to_dict(root)
+                return {
+                    "program_id": pid,
+                    "root": root,
+                    "modules": [{
+                        "module": "recon",
+                        "status": "completed",
+                        "result": result,
+                    }],
+                }
+            except Exception as exc:
+                return {
+                    "program_id": pid,
+                    "root": root,
+                    "modules": [{
+                        "module": "recon",
+                        "status": "failed",
+                        "result": {},
+                        "error": str(exc),
+                    }],
+                }
         from ..workflow.engine import run_modules
         scope = Scope.from_config(data)
         fpdb = FingerprintDB.from_config(data)
@@ -192,7 +233,7 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
         # selected module runs.
         force = True
         try:
-            from ..workflow.workflows import MODULES  # noqa: F401
+            from ..workflow.workflows import MODULES
             specs = {m.name: m for m in MODULES}
             requested = [m for m in modules if m in specs]
             deps = {d for m in requested for d in specs[m].dependencies}
@@ -255,7 +296,7 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
         # re-runs the full recon dependency chain before any data renders.
         force = True
         try:
-            from ..workflow.workflows import MODULES  # noqa: F401
+            from ..workflow.workflows import MODULES
             specs = {m.name: m for m in MODULES}
             requested = [m for m in start["modules"] if m in specs]
             deps = {d for m in requested for d in specs[m].dependencies}

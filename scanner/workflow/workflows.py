@@ -38,10 +38,6 @@ def _targets_in_scope(db: Database, program_id: int, scope) -> list[dict]:
 
 async def recon(ctx: WorkflowContext) -> dict:
     db, pid = ctx.db, ctx.program_id
-    print(
-        f"DEBUG recon root={ctx.root!r} gui_root={ctx.cfg_dict.get('gui_root')!r}",
-        flush=True,
-    )
     root = str(ctx.cfg_dict.get("gui_root") or ctx.root).strip().lower().rstrip(".")
     existing = _targets(db, pid)
     if existing and not ctx.force:

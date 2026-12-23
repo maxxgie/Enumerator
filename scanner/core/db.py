@@ -305,6 +305,8 @@ class Database:
             ("mobile_apps", "native_libraries_detail", "TEXT DEFAULT '[]'"),
             ("mobile_apps", "network_security", "TEXT DEFAULT '{}'"),
             ("mobile_apps", "source_files", "TEXT DEFAULT '[]'"),
+            ("jobs", "program_id", "INTEGER"),
+            ("tasks", "program_id", "INTEGER"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -3709,10 +3711,10 @@ class Database:
                              .limit(limit).offset(offset)).scalars().all()
             return [{"id": r.id, "asset_id": r.asset_id,
                       "asset_value": r.asset_value,
-                     "technology": r.name, "version": r.version,
-                     "source": r.method,
-                     "confidence": r.confidence / 100.0}
-                    for r in rows]
+                      "technology": r.name, "category": r.category,
+                      "version": r.version, "source": r.method,
+                      "confidence": r.confidence / 100.0}
+                     for r in rows]
 
     def add_js_file(self, program_id: int, url: str, sha256: str, size: int,
                     source_map: str = "", endpoints: list | None = None,
@@ -5513,9 +5515,16 @@ class Database:
             return {"ok": False, "detail": str(exc)}
 
     # ---- distributed job queue ----
-    def enqueue_job(self, root: str) -> int:
+    def enqueue_job(self, root: str, program_id: int | None = None) -> int:
+        """Enqueue a scan job bound to an explicit program.
+
+        ``program_id`` is stored on the job so the worker attributes scan
+        results to the correct program instead of falling back to a default
+        (which previously misattributed a different program's target).
+        """
         with self.session() as s:
-            j = Job(root=root, status="queued", created_at=_now(), updated_at=_now())
+            j = Job(root=root, program_id=program_id,
+                    status="queued", created_at=_now(), updated_at=_now())
             s.add(j)
             s.commit()
             return j.id
@@ -5525,6 +5534,9 @@ class Database:
 
         The previous SELECT-then-mutate implementation could double-claim
         the same job under concurrent workers.
+
+        The returned dict now includes ``program_id`` so the worker runs the
+        scan against the job's own program rather than a stale default.
         """
         with self.session() as s:
             pick = (select(Job.id)
@@ -5538,7 +5550,8 @@ class Database:
             if not j:
                 return None
             s.commit()
-            return {"id": j.id, "root": j.root}
+            return {"id": j.id, "root": j.root,
+                    "program_id": j.program_id}
 
     def finish_job(self, job_id: int, status: str, result: dict) -> None:
         with self.session() as s:
@@ -6570,10 +6583,12 @@ class Database:
     # ---- Phase 8: distributed tasks / scheduler ----
     def enqueue_task(self, name: str, payload: dict | None = None, queue: str = "default",
                      priority: int = 0, max_attempts: int = 3,
-                     run_at: str | None = None) -> int:
+                     run_at: str | None = None,
+                     program_id: int | None = None) -> int:
         import json as _json
         with self.session() as s:
             t = Task(name=name, queue=queue, payload=_json.dumps(payload or {}),
+                     program_id=program_id,
                      status="queued", priority=priority, max_attempts=max_attempts,
                      run_at=run_at or _now())
             s.add(t)
@@ -6601,6 +6616,7 @@ class Database:
             s.add(TaskRun(task_id=t.id, worker=worker, status="started"))
             s.commit()
             return {"id": t.id, "name": t.name, "queue": t.queue,
+                    "program_id": t.program_id,
                     "payload": _json.loads(t.payload or "{}"),
                     "attempt": t.attempts, "max_attempts": t.max_attempts}
 

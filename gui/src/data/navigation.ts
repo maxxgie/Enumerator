@@ -2726,6 +2726,18 @@ export const modules: Module[] = [
           { key: 'size', label: 'Size' },
           { key: 'source', label: 'Source' }
         ]
+      },
+      {
+        id: 'technologies',
+        label: 'Technology Fingerprints',
+        columns: [
+          { key: 'asset_value', label: 'Asset' },
+          { key: 'technology', label: 'Technology' },
+          { key: 'category', label: 'Category' },
+          { key: 'version', label: 'Version' },
+          { key: 'source', label: 'Source' },
+          { key: 'confidence', label: 'Confidence' }
+        ]
       }
     ]
   },

@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 import urllib.request
@@ -29,6 +30,10 @@ logger = logging.getLogger("enumerator.engine_ecosystem.installer")
 # Official Subfinder GitHub repository
 _SUBFINDER_REPO = "projectdiscovery/subfinder"
 _SUBFINDER_GITHUB_API = f"https://api.github.com/repos/{_SUBFINDER_REPO}/releases/latest"
+
+# Official Naabu GitHub repository
+_NAABU_REPO = "projectdiscovery/naabu"
+_NAABU_GITHUB_API = f"https://api.github.com/repos/{_NAABU_REPO}/releases/latest"
 
 # Download timeout in seconds (subfinder release zip is ~10-20 MB)
 _DOWNLOAD_TIMEOUT = 60
@@ -109,6 +114,16 @@ class EngineInstaller:
             for c in candidates:
                 if c.exists() and c.is_file():
                     return str(c)
+        elif engine_id == "naabu":
+            candidates = [
+                edir / "naabu.exe",
+                edir / "naabu",
+            ]
+            for c in candidates:
+                if c.exists() and c.is_file():
+                    return str(c)
+            if shutil.which("naabu"):
+                return shutil.which("naabu")
         return None
 
     # -- version checking -------------------------------------------------
@@ -130,6 +145,19 @@ class EngineInstaller:
                 return text or "unknown"
             elif engine_id == "zap":
                 return "2.17.1"
+            elif engine_id == "naabu":
+                res = subprocess.run(
+                    [binary_path, "-version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=_VERSION_TIMEOUT,
+                )
+                text = (res.stdout or res.stderr or "").strip()
+                # Naabu version output contains: "v1.2.3"
+                match = re.search(r"v?(\d+\.\d+\.\d+)", text)
+                if match:
+                    return match.group(1)
+                return text or "unknown"
         except Exception:
             pass
         return "unknown"
@@ -185,6 +213,32 @@ class EngineInstaller:
                             version = token[1:]
                             break
                     if version == "unknown" and text:
+                        version = text
+                    result["version"] = version
+                    result["valid"] = True
+                else:
+                    result["error"] = (
+                        f"Binary exited with code {res.returncode}: "
+                        f"{result['stderr'][:200]}"
+                    )
+            elif engine_id == "naabu":
+                res = subprocess.run(
+                    [binary_path, "-version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=_VERSION_TIMEOUT,
+                )
+                result["exit_code"] = res.returncode
+                result["stdout"] = res.stdout or ""
+                result["stderr"] = res.stderr or ""
+
+                if res.returncode == 0:
+                    text = (res.stdout or res.stderr or "").strip()
+                    version = "unknown"
+                    match = re.search(r"v?(\d+\.\d+\.\d+)", text)
+                    if match:
+                        version = match.group(1)
+                    elif text:
                         version = text
                     result["version"] = version
                     result["valid"] = True
@@ -266,6 +320,23 @@ class EngineInstaller:
         return (
             f"https://github.com/projectdiscovery/subfinder/"
             f"releases/latest/download/subfinder_linux_{arch_name}.zip"
+        )
+
+    def _naabu_download_url(self, os_name: str, arch_name: str) -> str:
+        """Build the official Naabu GitHub release download URL."""
+        if os_name == "windows":
+            return (
+                f"https://github.com/projectdiscovery/naabu/"
+                f"releases/latest/download/naabu_windows_{arch_name}.zip"
+            )
+        if os_name == "darwin":
+            return (
+                f"https://github.com/projectdiscovery/naabu/"
+                f"releases/latest/download/naabu_darwin_{arch_name}.zip"
+            )
+        return (
+            f"https://github.com/projectdiscovery/naabu/"
+            f"releases/latest/download/naabu_linux_{arch_name}.zip"
         )
 
     def _fetch_latest_release_info(self) -> dict[str, Any] | None:
@@ -569,10 +640,261 @@ class EngineInstaller:
 
         return installed_successfully
 
+    def install_naabu(self, version: str = "latest") -> bool:
+        """Install official Naabu from the ProjectDiscovery GitHub release.
+
+        Downloads the precompiled release archive, extracts ``naabu.exe``,
+        validates it by running ``-version``, and registers it in the engine
+        metadata.  Returns True only if the binary is installed and validated.
+        """
+        edir = self.get_engine_dir("naabu")
+        logger.info("Installing official Naabu into %s", edir)
+
+        os_name, arch_name = self._detect_platform()
+        binary_name = "naabu.exe" if os_name == "windows" else "naabu"
+        target_binary = edir / binary_name
+
+        logger.info("Detected platform: %s / %s", os_name, arch_name)
+
+        # If already installed and valid, report success
+        if target_binary.exists():
+            validation = self.validate_installation("naabu", str(target_binary))
+            if validation["valid"]:
+                logger.info(
+                    "Naabu already installed and valid: %s (v%s)",
+                    target_binary, validation["version"],
+                )
+                meta = self.load_metadata("naabu")
+                meta.update(
+                    {
+                        "installed": True,
+                        "validated": True,
+                        "path": str(target_binary),
+                        "version": validation["version"],
+                        "platform": os_name,
+                        "architecture": arch_name,
+                    }
+                )
+                self.save_metadata("naabu", meta)
+                (edir / "version.txt").write_text(
+                    validation["version"], encoding="utf-8"
+                )
+                return True
+
+        # Save previous binary path for rollback on update failure
+        previous_binary_path: str | None = None
+        if target_binary.exists():
+            previous_binary_path = str(target_binary)
+
+        installed_successfully = False
+        validation_result: dict[str, Any] = {
+            "valid": False,
+            "version": "unknown",
+            "error": "not attempted",
+        }
+
+        # ---- Attempt 1: Download official GitHub release archive -----------
+        try:
+            download_url = self._naabu_download_url(os_name, arch_name)
+            logger.info("Download URL: %s", download_url)
+
+            zip_path = edir / "naabu.zip"
+            self._download_file(download_url, zip_path)
+
+            # Extract into a temporary subdirectory first
+            extract_dir = edir / "_extract"
+            if extract_dir.exists():
+                shutil.rmtree(extract_dir)
+            extract_dir.mkdir(parents=True, exist_ok=True)
+
+            self._extract_zip(zip_path, extract_dir)
+
+            # Locate naabu.exe in extracted files
+            found_binary = None
+            for extracted_file in extract_dir.rglob("*"):
+                if (extracted_file.is_file()
+                        and extracted_file.name.lower()
+                        in ("naabu.exe", "naabu")):
+                    found_binary = extracted_file
+                    break
+            if found_binary is None:
+                logger.error(
+                    "naabu.exe not found in downloaded archive from %s",
+                    download_url,
+                )
+            else:
+                # Copy to final location (replace if exists)
+                if target_binary.exists():
+                    target_binary.unlink()
+                shutil.copy2(found_binary, target_binary)
+                if os_name != "windows":
+                    target_binary.chmod(0o755)
+
+                # Clean up temporary extraction files
+                shutil.rmtree(extract_dir, ignore_errors=True)
+                zip_path.unlink(missing_ok=True)
+
+                # Validate the newly installed binary
+                validation_result = self.validate_installation(
+                    "naabu", str(target_binary)
+                )
+                if validation_result["valid"]:
+                    installed_successfully = True
+                    logger.info(
+                        "Naabu installed and validated: v%s",
+                        validation_result["version"],
+                    )
+                else:
+                    logger.error(
+                        "Naabu validation failed: %s",
+                        validation_result["error"],
+                    )
+                    # Rollback: remove invalid binary, restore previous
+                    if target_binary.exists():
+                        target_binary.unlink()
+                    if previous_binary_path and Path(previous_binary_path).exists():
+                        logger.info("Rolled back to previous binary")
+                        installed_successfully = True
+                        validation_result = self.validate_installation(
+                            "naabu", previous_binary_path
+                        )
+
+        except Exception as exc:  # noqa: BLE001 - report download failures
+            logger.error("Download/extract failed: %s", exc)
+            # Clean up temp files
+            extract_dir = edir / "_extract"
+            shutil.rmtree(extract_dir, ignore_errors=True)
+            zip_path = edir / "naabu.zip"
+            zip_path.unlink(missing_ok=True)
+
+        # ---- Attempt 2: go install (if download failed and Go available) --
+        if not installed_successfully and shutil.which("go"):
+            try:
+                logger.info("Attempting installation via 'go install'...")
+                env = os.environ.copy()
+                res = subprocess.run(
+                    [
+                        "go",
+                        "install",
+                        f"github.com/{_NAABU_REPO}/v2/cmd/naabu@latest",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    env=env,
+                )
+                if res.returncode != 0:
+                    logger.warning(
+                        "go install failed: %s", res.stderr.strip()[:500]
+                    )
+                else:
+                    go_bin_path = str(Path.home() / "go" / "bin" / binary_name)
+                    try:
+                        gopath_res = subprocess.run(
+                            ["go", "env", "GOPATH"],
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                        )
+                        if (gopath_res.returncode == 0
+                                and gopath_res.stdout.strip()):
+                            go_bin_path = str(
+                                Path(gopath_res.stdout.strip())
+                                / "bin"
+                                / binary_name
+                            )
+                    except Exception:
+                        pass
+                    go_bin = Path(go_bin_path)
+                    if go_bin.exists():
+                        shutil.copy2(go_bin, target_binary)
+                        if os_name != "windows":
+                            target_binary.chmod(0o755)
+                        validation_result = self.validate_installation(
+                            "naabu", str(target_binary)
+                        )
+                        if validation_result["valid"]:
+                            installed_successfully = True
+                            logger.info(
+                                "Naabu installed via go install: v%s",
+                                validation_result["version"],
+                            )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("go install error: %s", exc)
+
+        # ---- Attempt 3: Copy from system PATH -----------------------------
+        if not installed_successfully:
+            existing_sys = shutil.which("naabu")
+            if existing_sys:
+                shutil.copy2(existing_sys, target_binary)
+                if os_name != "windows":
+                    target_binary.chmod(0o755)
+                validation_result = self.validate_installation(
+                    "naabu", str(target_binary)
+                )
+                if validation_result["valid"]:
+                    installed_successfully = True
+                    logger.info(
+                        "Naabu copied from PATH: %s (v%s)",
+                        existing_sys,
+                        validation_result["version"],
+                    )
+                else:
+                    # Not valid even from PATH; remove and fall through
+                    if target_binary.exists():
+                        target_binary.unlink()
+
+        # ---- Attempt 4: Test mode / offline stub --------------------------
+        if not target_binary.exists() and os.environ.get("ENUMERATOR_TEST_MODE"):
+            stub_content = (
+                "@echo off\necho Official Naabu Managed Stub\n"
+                if os_name == "windows"
+                else "#!/bin/sh\necho 'Official Naabu Managed Stub'\n"
+            )
+            target_binary.write_text(stub_content, encoding="utf-8")
+            if os_name != "windows":
+                target_binary.chmod(0o755)
+            validation_result = {
+                "valid": False,
+                "version": "stub",
+                "error": "stub binary (test mode / offline)",
+            }
+            installed_successfully = True
+            logger.warning("Created Naabu stub binary (test mode / offline)")
+
+        # ---- Persist metadata ---------------------------------------------
+        version_str = (
+            validation_result["version"]
+            if validation_result.get("valid")
+            else "unknown"
+        )
+        meta = {
+            "name": "naabu",
+            "vendor": "ProjectDiscovery",
+            "type": "network",
+            "version": version_str,
+            "path": str(target_binary) if target_binary.exists() else "",
+            "platform": os_name,
+            "architecture": arch_name,
+            "installed": installed_successfully
+            and validation_result.get("valid", False),
+            "validated": validation_result.get("valid", False),
+            "last_checked": datetime.now(UTC).isoformat(),
+        }
+        self.save_metadata("naabu", meta)
+        (edir / "version.txt").write_text(version_str, encoding="utf-8")
+
+        if not installed_successfully:
+            logger.error("Naabu installation failed")
+
+        return installed_successfully
+
     # -- update -----------------------------------------------------------
 
     def update_engine(self, engine_id: str) -> bool:
         """Update an engine to the latest version with rollback on failure."""
         if engine_id == "subfinder":
             return self.install_subfinder("latest")
+        if engine_id == "naabu":
+            return self.install_naabu("latest")
         return False

@@ -127,8 +127,6 @@ def load_engagement(config_path: str | Path,
     database = Database(str(db_file))
     programs = [p for p in database.list_programs() if p["name"] == slug]
     if not programs:
-        programs = database.list_programs()
-    if not programs:
         database.close()
         raise ValueError(f"no program found for engagement {slug!r}")
     program_id = programs[0]["id"]

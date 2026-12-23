@@ -170,6 +170,8 @@ class ProgramScope:
     def is_in_scope(self, host: str) -> bool:
         if not host:
             return False
+        if not self.rules:
+            return True  # no scope rules configured: allow all targets
         for r in self.rules:
             if (r.get("kind") or "allow").lower() == "deny" and self._match(host, r):
                 return False

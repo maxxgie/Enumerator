@@ -182,8 +182,27 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
         if not modules:
             from ..workflow.engine import module_names
             modules = module_names()
+        # Decide whether to force a re-run. ``force=True`` makes the whole
+        # module chain re-execute, including expensive dependencies (e.g. a
+        # "Run Web" click re-running the full recon scan). When the requested
+        # module's dependencies already have completed data, run without force
+        # so those completed dependencies are reused (skipped) and only the
+        # selected module runs.
+        force = True
+        try:
+            from ..workflow.workflows import MODULES  # noqa: F401
+            specs = {m.name: m for m in MODULES}
+            requested = [m for m in modules if m in specs]
+            deps = {d for m in requested for d in specs[m].dependencies}
+            if deps and all(
+                (db.workflow_get(pid, root, d) or {}).get("status") == "completed"
+                for d in deps
+            ):
+                force = False
+        except Exception:
+            force = True
         results = run_modules(db, pid, root, modules, data, scope, audit_log,
-                              Metrics(), fpdb, force=True,
+                              Metrics(), fpdb, force=force,
                               checks=list(start.get("checks") or []))
         return {"program_id": pid, "root": root, "modules": _jsonable(results)}
     if kind == "crawler":
@@ -207,7 +226,9 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
         } for f in findings]
         report_dir = settings.get("report_dir", "reports")
         saved = Report(report_dir).save([root], results, 0.0)
-        scans = db.list_scans(limit=1)
+        # Scope the scan lookup to this program so a generated report is never
+        # attached to another program's scan.
+        scans = db.list_scans(limit=1, program_id=pid)
         if scans and saved.get("html"):
             try:
                 db.record_report(int(scans[0]["id"]), saved["html"], "html")
@@ -254,7 +275,8 @@ def submit(db, program_id: int, module_id: str, root: str, cfg: Any,
     if all_roots:
         payload["all_roots"] = True
     name = f"gui.module.{module_id}"
-    return TaskQueue(db).enqueue(name, payload, "gui")
+    return TaskQueue(db).enqueue(name, payload, "gui",
+                                 program_id=pid)
 
 
 def build_handlers(db, cfg: Any) -> dict:

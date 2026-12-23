@@ -590,9 +590,11 @@ class CanonicalGraphStore:
                 extra_subs = [r for r in cand if r["id"] not in known]
                 dom_by_id = {d["id"]: d for d in domains}
                 missing_dom = sorted({r["domain_id"] for r in extra_subs}
-                                     - set(dom_by_id))if missing_dom else []:
-                    dom_by_id[d["id"]] = d
-                    domains.append(d)
+                                     - set(dom_by_id))
+                if missing_dom:
+                    for d in self._snap(s, Domain, Domain.id.in_(missing_dom)):
+                        dom_by_id[d["id"]] = d
+                        domains.append(d)
             else:
                 dom_by_id = {d["id"]: d for d in domains}
             if extra_subs:

@@ -14,12 +14,14 @@ are rejected up front.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 from ..core.db import Database
 from ..core.scope import ProgramScope
+from .manager import EngineManager
 from .contracts import (
     EngineCapability,
     EngineConfig,
@@ -31,9 +33,13 @@ from .contracts import (
 from .engines.asn_engine import AsnEngine
 from .engines.cloud_engine import CloudEngine
 from .engines.dnsx_engine import DnsxEngine
+from .engines.httpx_engine import HttpxEngine
+from .engines.katana_engine import KatanaEngine
+from .engines.nabu_engine import NaabuEngine
 from .engines.permutation_engine import PermutationEngine
 from .engines.ports_engine import PortsEngine
 from .engines.subfinder_engine import SubfinderEngine
+from .engines.technology_intel_engine import TechnologyIntelEngine
 from .engines.tls_engine import TlsEngine
 
 logger = logging.getLogger("enumerator.recon_pipeline")
@@ -100,6 +106,7 @@ _LEGACY_SOURCE_KINDS: dict[str, set[str]] = {
     "asn": {"asn"},
     "ports": {"ports"},
     "dnsx": {"dnsx"},
+    "naabu": {"ports"},
 }
 
 
@@ -126,6 +133,70 @@ def _dnsx_descriptor() -> EngineDescriptor:
         version="1.3.1",
         engine_type=EngineType.RECON,
         description="ProjectDiscovery dnsx — fast DNS resolver and validator",
+        capabilities=frozenset({
+            EngineCapability.TARGET_SCOPING,
+            EngineCapability.ACTIVE_SCAN,
+            EngineCapability.RESULT_NORMALIZATION,
+            EngineCapability.BATCH_RESULTS,
+        }),
+    )
+
+
+def _httpx_descriptor() -> EngineDescriptor:
+    return EngineDescriptor(
+        engine_id="httpx",
+        name="httpx",
+        version="1.0.0",
+        engine_type=EngineType.RECON,
+        description="ProjectDiscovery httpx — fast HTTP probe and service enumeration",
+        capabilities=frozenset({
+            EngineCapability.TARGET_SCOPING,
+            EngineCapability.ACTIVE_SCAN,
+            EngineCapability.RESULT_NORMALIZATION,
+            EngineCapability.BATCH_RESULTS,
+        }),
+    )
+
+
+def _katana_descriptor() -> EngineDescriptor:
+    return EngineDescriptor(
+        engine_id="katana",
+        name="Katana",
+        version="1.9.0",
+        engine_type=EngineType.CRAWL,
+        description="ProjectDiscovery Katana — fast web crawler",
+        capabilities=frozenset({
+            EngineCapability.TARGET_SCOPING,
+            EngineCapability.ACTIVE_SCAN,
+            EngineCapability.RESULT_NORMALIZATION,
+            EngineCapability.BATCH_RESULTS,
+        }),
+    )
+
+
+def _technology_intel_descriptor() -> EngineDescriptor:
+    return EngineDescriptor(
+        engine_id="technology_intel",
+        name="Technology Intel",
+        version="1.0.0",
+        engine_type=EngineType.INTELLIGENCE,
+        description="Wappalyzer-style technology fingerprint detection",
+        capabilities=frozenset({
+            EngineCapability.TARGET_SCOPING,
+            EngineCapability.PASSIVE_SCAN,
+            EngineCapability.RESULT_NORMALIZATION,
+            EngineCapability.BATCH_RESULTS,
+        }),
+    )
+
+
+def _naabu_descriptor() -> EngineDescriptor:
+    return EngineDescriptor(
+        engine_id="naabu",
+        name="Naabu",
+        version="1.2.3",
+        engine_type=EngineType.RECON,
+        description="ProjectDiscovery Naabu — fast TCP port/service discovery",
         capabilities=frozenset({
             EngineCapability.TARGET_SCOPING,
             EngineCapability.ACTIVE_SCAN,
@@ -230,9 +301,10 @@ class ReconPipeline:
         self.program_id = program_id
         self.cfg = cfg or {}
         self._engines_override = engines
+        self._manager = EngineManager()
 
     def _build_engines(self) -> list[Any]:
-        return [
+        engines = [
             SubfinderEngine(
                 _subfinder_descriptor(),
                 EngineConfig(engine_id="subfinder", values=dict(self.cfg)),
@@ -275,7 +347,37 @@ class ReconPipeline:
                 db=self.db,
                 program_id=self.program_id,
             ),
+            HttpxEngine(
+                _httpx_descriptor(),
+                EngineConfig(engine_id="httpx", values=dict(self.cfg)),
+                db=self.db,
+                program_id=self.program_id,
+            ),
+            KatanaEngine(
+                _katana_descriptor(),
+                EngineConfig(engine_id="katana", values=dict(self.cfg)),
+                db=self.db,
+                program_id=self.program_id,
+            ),
+            TechnologyIntelEngine(
+                _technology_intel_descriptor(),
+                EngineConfig(engine_id="technology_intel", values=dict(self.cfg)),
+                db=self.db,
+                program_id=self.program_id,
+            ),
+            NaabuEngine(
+                _naabu_descriptor(),
+                EngineConfig(engine_id="naabu", values=dict(self.cfg)),
+                db=self.db,
+                program_id=self.program_id,
+            ),
         ]
+        for engine in engines:
+            try:
+                self._manager.register_engine(engine)
+            except Exception:
+                pass  # already registered or incompatible (e.g. test fakes)
+        return engines
 
     def _engine_enabled(self, engine_id: str) -> bool:
         enabled = self.cfg.get("recon_enabled_sources") or []
@@ -294,16 +396,38 @@ class ReconPipeline:
 
     async def _run_engine(self, engine: Any, roots: list[str],
                           scope_rules: list[dict], mode: str,
-                          execution_id: str) -> tuple[EngineRunSummary, list[dict]]:
+                          execution_id: str,
+                          metadata: dict | None = None
+                          ) -> tuple[EngineRunSummary, list[dict]]:
         context = EngineExecutionContext(
             execution_id=execution_id,
             program_id=self.program_id,
             targets=list(roots),
             scope=scope_rules or None,
             mode=mode,
+            metadata=dict(metadata or {}),
         )
         try:
-            result: EngineExecutionResult = await engine.execute(context)
+            if self._manager.get_engine(engine.engine_id) is None:
+                try:
+                    self._manager.register_engine(engine)
+                except Exception:
+                    pass
+            if self._manager.get_engine(engine.engine_id) is not None:
+                result: EngineExecutionResult = await self._manager.execute_engine(
+                    engine.engine_id, context)
+            else:
+                # Direct-execute fallback (e.g. test fakes, or an engine that
+                # could not be registered). The manager normally calls
+                # install_check() via start_engine(); on this path we must do
+                # it ourselves, otherwise binary-backed engines report
+                # "<Engine> not installed" because their binary path was never
+                # discovered.
+                with contextlib.suppress(Exception):
+                    if not getattr(engine, "_installed_checked", False):
+                        await engine.install_check()
+                        engine._installed_checked = True
+                result = await engine.execute(context)
         except Exception as exc:  # surface per-engine failure
             logger.exception("Engine %s failed", engine.engine_id)
             summary = EngineRunSummary(
@@ -404,6 +528,8 @@ class ReconPipeline:
         dnsx_engine = None
         httpx_engine = None
         katana_engine = None
+        technology_intel_engine = None
+        naabu_engine = None
         other_engines: list[Any] = []
         for engine in engines:
             if engine.engine_id == "subfinder":
@@ -414,6 +540,10 @@ class ReconPipeline:
                 httpx_engine = engine
             elif engine.engine_id == "katana":
                 katana_engine = engine
+            elif engine.engine_id == "technology_intel":
+                technology_intel_engine = engine
+            elif engine.engine_id == "naabu":
+                naabu_engine = engine
             else:
                 other_engines.append(engine)
 
@@ -459,6 +589,7 @@ class ReconPipeline:
             logger.info("Skipping dnsx: disabled by source list")
 
         # Step 3: Run httpx against dnsx-verified hosts (live web services).
+        httpx_raw: list[dict] = []
         httpx_targets: list[str] = []
         if dnsx_raw:
             httpx_targets = [
@@ -482,9 +613,44 @@ class ReconPipeline:
         elif httpx_engine is not None:
             # httpx disabled.
             logger.info("Skipping httpx: disabled by source list")
-        httpx_raw: list[dict] = []
+
+        # Step 3.5: Run Technology Intel against httpx results to detect
+        # technologies (Wappalyzer-style fingerprinting).
+        technology_intel_detections: list[dict] = []
+        if technology_intel_engine is not None \
+                and self._engine_enabled("technology_intel") \
+                and httpx_raw:
+            tech_intel_summary, tech_intel_raw = await self._run_engine(
+                technology_intel_engine, httpx_raw, scope_rules, mode,
+                f"recon-technology-intel-{self.program_id}",
+            )
+            summaries.append(tech_intel_summary)
+            all_raw.extend(tech_intel_raw)
+            errors.extend(tech_intel_summary.errors)
+            technology_intel_detections = list(tech_intel_raw or [])
+        elif technology_intel_engine is not None:
+            logger.info("Skipping technology_intel: disabled by source list")
+
+        # Step 3.6: Run Naabu (managed external port/service discovery) in
+        # full mode when port scanning is authorized.
+        naabu_raw: list[dict] = []
+        if naabu_engine is not None and self._engine_enabled("naabu") \
+                and mode == "full" and self._ports_authorized():
+            naabu_summary, naabu_raw = await self._run_engine(
+                naabu_engine, in_scope, scope_rules, mode,
+                f"recon-naabu-{self.program_id}",
+            )
+            summaries.append(naabu_summary)
+            all_raw.extend(naabu_raw)
+            errors.extend(naabu_summary.errors)
+        elif naabu_engine is not None:
+            logger.info(
+                "Skipping naabu: requires full mode + port authorization"
+            )
 
         # Step 4: Run Katana against httpx live URLs (web crawl).
+        # NOTE: do not reset ``httpx_raw`` here — it carries the live URLs
+        # produced by Step 3 and is consumed below.
         katana_targets: list[str] = []
         if httpx_raw:
             katana_targets = [

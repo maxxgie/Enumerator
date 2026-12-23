@@ -1,4 +1,4 @@
-"""GUI server â€” serves the Takeover Scanner frontend and extends the REST API with WebSocket."""
+﻿"""GUI server Ã¢â‚¬â€ serves the Takeover Scanner frontend and extends the REST API with WebSocket."""
 
 from __future__ import annotations
 
@@ -74,18 +74,50 @@ async def _broadcast(message: dict[str, Any]) -> None:
 
 
 
-def _ensure_system_key(auth: Auth) -> str:
+def _system_key_path(db_path: str) -> Path:
+    """Sidecar file holding the GUI system API key (plaintext).
+
+    The auth store only keeps a SHA-256 hash of an API key, so a new key
+    cannot be recovered after a restart. Persisting the plaintext next to the
+    database lets the GUI reuse the *same* system key across restarts and
+    across processes, so an already-running GUI tab never starts getting 401s
+    from ``_gui_proxy`` after the server is restarted or another GUI process
+    touches the same database.
+    """
+    return Path(db_path).with_suffix(Path(db_path).suffix + ".guisys")
+
+
+def _ensure_system_key(auth: Auth, db_path: str | None = None) -> str:
     """Ensure a dedicated admin user + API key exist for in-process GUI calls.
 
     The platform API guards every endpoint with ``require_key`` (an ``X-API-Key``
     header). The GUI uses this local admin identity for in-process calls; human
     users authenticate separately via the gui_token cookie flow.
+
+    The key is persisted (see :func:`_system_key_path`) and reused when it still
+    authenticates, so restarts do not silently invalidate a live GUI's proxy
+    calls. Only a missing / revoked key is minted fresh.
     """
     username = "gui-system"
     if auth.get_user(username) is None:
         password = "GuiSystem9!" + secrets.token_urlsafe(16)
         auth.create_user(username, "gui-system@localhost", password, "admin")
-    return auth.create_api_key(username, scopes=["*"])
+    key_file = _system_key_path(db_path) if db_path else None
+    if key_file is not None and key_file.is_file():
+        with contextlib.suppress(Exception):
+            existing = key_file.read_text(encoding="utf-8").strip()
+            if existing:
+                user = auth.authenticate_key(existing)
+                if user is not None and getattr(user, "username", None) == username:
+                    return existing
+    key = auth.create_api_key(username, scopes=["*"])
+    if key_file is not None:
+        with contextlib.suppress(Exception):
+            key_file.parent.mkdir(parents=True, exist_ok=True)
+            key_file.write_text(key, encoding="utf-8")
+            with contextlib.suppress(Exception):
+                key_file.chmod(0o600)
+    return key
 
 
 def _default_program_id(database: Database) -> int | None:
@@ -249,6 +281,7 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             await asyncio.sleep(poll_interval)
             continue
         root = (job or {}).get("root")
+        job_pid = (job or {}).get("program_id")
         await _broadcast({"type": "job", "data": {"id": job["id"],
                                                   "status": "running",
                                                   "root": root}})
@@ -268,16 +301,30 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 continue
             if not isinstance(root, str):
                 continue
-            recon_pid = None
-            if callable(default_program_resolver):
-                with contextlib.suppress(Exception):
-                    recon_pid = default_program_resolver()
-            recon_pid = recon_pid or default_program_id \
-                or _default_program_id(database) or 1
+            # Use the job's own program_id first so a scan is always
+            # attributed to the program that enqueued it â€” never a stale
+            # default or the first program in the database. Fail closed
+            # when no program can be resolved rather than guessing.
+            recon_pid = int(job_pid or 0)
+            if not recon_pid:
+                if callable(default_program_resolver):
+                    with contextlib.suppress(Exception):
+                        recon_pid = int(default_program_resolver() or 0)
+            if not recon_pid and default_program_id:
+                recon_pid = int(default_program_id)
+            if not recon_pid:
+                resolved = _default_program_id(database)
+                if resolved:
+                    recon_pid = int(resolved)
+            if not recon_pid:
+                raise RuntimeError(
+                    "no program resolved for recon job; refusing to scan "
+                    "into an ambiguous program")
             from .engine_ecosystem.contracts import (
                 EngineCapability, EngineDescriptor, EngineExecutionContext,
                 EngineStatus, EngineType,
             )
+            from .engine_ecosystem.manager import EngineManager
             from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
             descriptor = EngineDescriptor(
                 engine_id="subfinder",
@@ -301,13 +348,17 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 raise RuntimeError(
                     f"Subfinder unhealthy: {health.message}"
                 )
+            # Execute through EngineManager (single execution layer) rather
+            # than calling the adapter directly.
+            manager = EngineManager()
+            manager.register_engine(engine)
             context = EngineExecutionContext(
                 execution_id=f"gui-recon-{job['id']}",
                 program_id=recon_pid,
                 targets=[root],
                 mode="passive",
             )
-            result = await engine.execute(context)
+            result = await manager.execute_engine("subfinder", context)
             summary = {
                 "total": len(result.raw_results or []),
                 "result": result.raw_results,
@@ -360,7 +411,7 @@ def create_gui_app(
     # Provision a system API key so the GUI can call the authenticated platform
     # API in-process. The React frontend authenticates via the gui_token cookie
     # (see /gui/login, /gui/setup, /gui/me below).
-    system_key = _ensure_system_key(auth)
+    system_key = _ensure_system_key(auth, db_path)
     persisted_settings = _load_gui_settings(config_path)
 
     def _resolve_default_program_id() -> int | None:
@@ -896,6 +947,115 @@ def create_gui_app(
             favicons = []
         return {"status": "ok", "services": services, "favicons": favicons}
 
+    # --- Detection / scanning engines (existing vuln engines) -------------
+    @api_app.get("/gui/detect/findings")
+    async def gui_detect_findings(program_id: int | None = None,
+                                  severity: str | None = None,
+                                  status: str | None = None):
+        pid = program_id or _resolve_default_program_id()
+        try:
+            rows = await asyncio.to_thread(
+                database.list_findings, 200, 0, severity, status, None, pid)
+        except Exception:
+            rows = []
+        return {"status": "ok", "findings": rows}
+
+    @api_app.get("/gui/detect/candidates")
+    async def gui_detect_candidates(program_id: int | None = None,
+                                    vuln_class: str | None = None):
+        pid = program_id or _resolve_default_program_id()
+        if pid is None:
+            return {"status": "ok", "candidates": []}
+        try:
+            rows = await asyncio.to_thread(
+                database.list_vuln_candidates, pid, vuln_class, None, 200)
+        except Exception:
+            rows = []
+        return {"status": "ok", "candidates": rows}
+
+    @api_app.post("/gui/detect/run")
+    async def gui_detect_run(request: Request):
+        import inspect as _inspect
+
+        from .platform.vuln import (
+            AccessTestingEngine,
+            ApiTestingEngine,
+            AuthSecurityEngine,
+            BusinessLogicEngine,
+            CloudStorageEngine,
+            SSRFEngine,
+            VulnResearchEngine,
+        )
+
+        async def _call(fn, *a, **kw):
+            if _inspect.iscoroutinefunction(fn):
+                return await fn(*a, **kw)
+            return await asyncio.to_thread(fn, *a, **kw)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        engine_name = (body.get("engine") or "").lower()
+        pid = body.get("program_id") or _resolve_default_program_id()
+        if not engine_name or pid is None:
+            return {"status": "error", "error": "engine and program_id required"}
+        limit = int(body.get("limit") or 100)
+        authorized = bool(body.get("authorized"))
+        try:
+            if engine_name == "vuln":
+                engine: Any = VulnResearchEngine.for_program(database, int(pid), current_cfg().model_dump())
+                classes = tuple(body.get("classes") or ("sqli", "nosql", "command", "ssti", "ldap", "xxe", "xss", "traversal"))
+                if body.get("location"):
+                    result = await _call(engine.audit, str(body["location"]), param=body.get("param"), classes=classes)
+                else:
+                    result = await _call(engine.audit_discovered, classes=classes, limit=limit)
+            elif engine_name == "access":
+                engine = AccessTestingEngine.for_program(database, int(pid))
+                result = await _call(engine.run_tests,
+                    str(body.get("kind") or "idor"), body.get("endpoint_ids"),
+                    limit, authorized, body.get("profile_names"))
+            elif engine_name == "api":
+                engine = ApiTestingEngine.for_program(database, int(pid))
+                if body.get("discover"):
+                    result = await _call(engine.discover, None, limit)
+                else:
+                    result = await _call(engine.run_tests,
+                        str(body.get("kind") or "authz"), body.get("endpoint_ids"),
+                        limit, authorized, body.get("identities"))
+            elif engine_name == "auth":
+                engine = AuthSecurityEngine.for_program(database, int(pid))
+                token = body.get("token")
+                if not token:
+                    return {"status": "error", "error": "token required for auth"}
+                result = await _call(engine.analyze_jwt, str(token), body.get("secret"))
+            elif engine_name == "cloud":
+                engine = CloudStorageEngine.for_program(database, int(pid))
+                result = await _call(engine.run, limit, True)
+            elif engine_name == "logic":
+                engine = BusinessLogicEngine.for_program(database, int(pid))
+                scenario = body.get("scenario")
+                if not scenario:
+                    templates = await _call(engine.discover_templates, limit)
+                    result = {"templates": templates}
+                else:
+                    result = await _call(engine.run, scenario, authorized)
+            elif engine_name == "ssrf":
+                engine = SSRFEngine.for_program(database, int(pid))
+                location = body.get("location")
+                if location:
+                    result = await _call(engine.validate,
+                        {"name": body.get("param") or "url",
+                         "location": str(location), "method": "GET"})
+                else:
+                    result = {"targets": await _call(engine.discover, limit)}
+            else:
+                return {"status": "error", "error": f"unknown engine: {engine_name}"}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "engine": engine_name, "result": result}
+
     # --- Evidence quality (existing EvidenceStore) ------------------------
     @api_app.get("/gui/evidence")
     async def gui_evidence(program_id: int | None = None,
@@ -1099,7 +1259,9 @@ def create_gui_app(
     async def gui_analytics(program_id: int | None = None, metric: str | None = None,
                             start: str | None = None, end: str | None = None):
         from .reporting.analytics import AnalyticsEngine
-        pid = program_id or _resolve_default_program_id() or 1
+        pid = program_id or _resolve_default_program_id()
+        if pid is None:
+            return {"status": "error", "error": "no program resolved"}
         try:
             engine = AnalyticsEngine.for_program(database, pid)
             if metric:
@@ -1115,7 +1277,9 @@ def create_gui_app(
     async def gui_quality(program_id: int | None = None):
         from .core.config import load_config
         from .platform.vuln import SecurityQualityAudit
-        pid = program_id or _resolve_default_program_id() or 1
+        pid = program_id or _resolve_default_program_id()
+        if pid is None:
+            return {"status": "error", "error": "no program resolved"}
         try:
             cfg = load_config(config_path)
             audit = SecurityQualityAudit.for_program(database, pid, cfg)
@@ -1381,8 +1545,32 @@ def create_gui_app(
     @api_app.post("/gui/queue/cancel")
     async def gui_queue_cancel():
         queue_state["cancelled"] = True
+        # Apply the cancellation to the database immediately rather than
+        # waiting for the worker loop to reach its next iteration: the worker
+        # can be blocked inside a long synchronous engine call (e.g. a network
+        # recon scan) and would otherwise leave queued/running tasks intact
+        # for minutes after the operator pressed Stop.
+        def _cancel_now() -> dict:
+            cancelled_tasks = 0
+            cancelled_jobs = 0
+            with contextlib.suppress(Exception):
+                for status in ("queued", "paused", "running"):
+                    pending = database.list_tasks(500, status)
+                    for task in pending:
+                        if database.cancel_task(int(task["id"]),
+                                                "cancelled from GUI toolbar"):
+                            cancelled_tasks += 1
+            with contextlib.suppress(Exception):
+                database.cancel_queued_jobs()
+                database.cancel_running_jobs()
+                cancelled_jobs = 1
+            return {"tasks": cancelled_tasks, "jobs": cancelled_jobs}
+        try:
+            counts = await asyncio.to_thread(_cancel_now)
+        except Exception:
+            counts = {"tasks": 0, "jobs": 0}
         await _broadcast({"type": "queue", "data": {"cancelled": True}})
-        return {"status": "ok", "cancelled": True}
+        return {"status": "ok", "cancelled": True, **counts}
 
     # --- Integrations (Slack/Jira/GitHub/webhook) ---------------------------
     # Persisted in the GUI settings mapping (config.yaml gui.integrations_config)
@@ -1455,7 +1643,9 @@ def create_gui_app(
     def _schedule_runner(task_name: str, payload: dict):
         """Synchronous runner used by the scheduler for due schedules."""
         import asyncio as _a
-        pid = payload.get("program_id") or _resolve_default_program_id() or 1
+        pid = payload.get("program_id") or _resolve_default_program_id()
+        if pid is None:
+            return {"status": "error", "error": "no program resolved for scheduled task"}
         root = payload.get("root") or _default_root(database, pid)
         if not isinstance(root, str):
             return {"status": "error", "error": "invalid root"}
@@ -1463,6 +1653,7 @@ def create_gui_app(
             EngineCapability, EngineDescriptor, EngineExecutionContext,
             EngineStatus, EngineType,
         )
+        from .engine_ecosystem.manager import EngineManager
         from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
         descriptor = EngineDescriptor(
             engine_id="subfinder",
@@ -1485,13 +1676,15 @@ def create_gui_app(
             health = await engine.health_check()
             if health.status != EngineStatus.HEALTHY:
                 raise RuntimeError(f"Subfinder unhealthy: {health.message}")
+            manager = EngineManager()
+            manager.register_engine(engine)
             context = EngineExecutionContext(
                 execution_id=f"sched-recon-{pid}",
                 program_id=pid,
                 targets=[root],
                 mode=payload.get("mode", "passive"),
             )
-            return await engine.execute(context)
+            return await manager.execute_engine("subfinder", context)
         result = _a.run(_run())
         return {"status": "ok",
                 "total": len(result.raw_results or []),
@@ -2560,7 +2753,7 @@ def create_gui_app(
     # The React screens authenticate with the gui_token cookie; these bridges
     # check the caller's RBAC permission, then reuse the authenticated
     # platform endpoints in-process through _gui_proxy (same engines and
-    # database the CLI uses — no duplicated logic).
+    # database the CLI uses â€” no duplicated logic).
     _PLATFORM_PREFIXES = ("/assets", "/findings", "/parameters", "/js",
                           "/email", "/access", "/auth", "/programs",
                           "/scans", "/schedule", "/quality",
@@ -2621,7 +2814,6 @@ def create_gui_app(
                 "queue_stats": queue.get("result"),
                 "tasks": tasks, "workers": workers}
 
-    @api_app.get("/gui/providers")
 
     @api_app.get("/gui/providers")
     async def gui_providers_bridge(request: Request):

@@ -230,3 +230,82 @@ def test_dnsx_skipped_when_disabled(fresh_db, program_id):
     assert [s.engine_id for s in result.engines] == ["subfinder"]
     assert result.ok
     assert not fresh_db.list_recon_sources(program_id)
+
+# --- Regression: httpx output must flow to Technology Intel and Katana ----
+
+def _fake_engine(engine_id, results):
+    class FakeEngine:
+        def __init__(self):
+            self.engine_id = engine_id
+            self.received_targets = None
+            self.received_metadata = None
+
+        async def execute(self, context):
+            self.received_targets = list(context.targets or [])
+            self.received_metadata = dict(context.metadata or {})
+            return EngineExecutionResult(
+                execution_id=context.execution_id,
+                engine_id=engine_id,
+                status="completed",
+                raw_results=list(results),
+            )
+    return FakeEngine()
+
+
+def test_httpx_output_flows_to_technology_intel_and_katana(fresh_db, program_id):
+    """httpx live URLs must reach Technology Intel and Katana in one pass.
+
+    Regression for ReconPipeline.run resetting ``httpx_raw`` to [] after
+    Step 3, which starved both downstream engines of targets.
+    """
+    httpx = _fake_engine(
+        "httpx",
+        [{"target": "a.example.com", "url": "https://a.example.com/"}],
+    )
+    tech = _fake_engine(
+        "technology_intel",
+        [{"target": "a.example.com", "technology": "nginx"}],
+    )
+    katana = _fake_engine(
+        "katana",
+        [{"endpoint": "https://a.example.com/admin"}],
+    )
+    pipe = ReconPipeline(
+        fresh_db,
+        program_id,
+        engines=[
+            _fake_subfinder({"example.com": ["a.example.com"]}),
+            httpx,
+            tech,
+            katana,
+        ],
+    )
+    result = asyncio.run(pipe.run(["example.com"], mode="passive"))
+    engine_ids = [s.engine_id for s in result.engines]
+    assert "httpx" in engine_ids
+    assert "technology_intel" in engine_ids
+    assert "katana" in engine_ids
+    # Technology Intel consumed httpx output.
+    assert tech.received_targets
+    # Katana received the live URL produced by httpx (the regression).
+    assert katana.received_targets == ["https://a.example.com/"]
+
+
+def test_katana_receives_metadata_overrides(fresh_db, program_id):
+    """Katana's depth/concurrency metadata is passed through the context."""
+    katana = _fake_engine("katana", [{"endpoint": "https://a.example.com/"}])
+    pipe = ReconPipeline(
+        fresh_db,
+        program_id,
+        engines=[
+            _fake_subfinder({"example.com": ["a.example.com"]}),
+            _fake_engine("httpx",
+                         [{"target": "a.example.com",
+                           "url": "https://a.example.com/"}]),
+            katana,
+        ],
+    )
+    asyncio.run(pipe.run(["example.com"], mode="passive"))
+    assert katana.received_metadata.get("katana_depth") == 2
+    assert katana.received_metadata.get("katana_concurrency") == 10
+

@@ -15,9 +15,11 @@ from .cloud_engine import CloudEngine, CloudEngineConfig
 from .dnsx_engine import DnsxEngine, DnsxEngineConfig
 from .httpx_engine import HttpxEngine, HttpxEngineConfig
 from .katana_engine import KatanaEngine, KatanaEngineConfig
+from .nabu_engine import NaabuEngine, NaabuEngineConfig
 from .permutation_engine import PermutationEngine, PermutationEngineConfig
 from .ports_engine import PortsEngine, PortsEngineConfig
 from .subfinder_engine import SubfinderEngine, SubfinderEngineConfig
+from .technology_intel_engine import TechnologyIntelEngine, TechnologyIntelConfig
 from .tls_engine import TlsEngine, TlsEngineConfig
 from .zap_engine import ZapEngine, ZapEngineConfig
 
@@ -32,12 +34,16 @@ __all__ = [
     "HttpxEngineConfig",
     "KatanaEngine",
     "KatanaEngineConfig",
+    "NaabuEngine",
+    "NaabuEngineConfig",
     "PermutationEngine",
     "PermutationEngineConfig",
     "PortsEngine",
     "PortsEngineConfig",
     "SubfinderEngine",
     "SubfinderEngineConfig",
+    "TechnologyIntelEngine",
+    "TechnologyIntelConfig",
     "TlsEngine",
     "TlsEngineConfig",
     "ZapEngine",

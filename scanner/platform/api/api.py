@@ -242,10 +242,17 @@ class API:
             if not self.auth.has_permission(role, "scan:run"):
                 return 403, {"error": "forbidden"}
             b = body or {}
-            pid: Any = self.db.create_program(
-                b["name"], b.get("platform", "private"), b.get("url", ""),
-                b.get("notes", ""), actor=getattr(user, "username", "api"),
-                creator_user_id=user.id)
+            try:
+                pid: Any = self.db.create_program(
+                    b["name"], b.get("platform", "private"), b.get("url", ""),
+                    b.get("notes", ""), actor=getattr(user, "username", "api"),
+                    creator_user_id=user.id)
+            except Exception as exc:
+                if ("UNIQUE constraint failed" in str(exc)
+                        or exc.__class__.__name__ == "IntegrityError"):
+                    return 409, {"error":
+                                 f"a program named '{b.get('name')}' already exists"}
+                raise
             return 201, self.db.get_program(pid)
         match = re.match(r"^/api/programs/(\d+)$", path)
         if match and method == "GET":
@@ -1389,9 +1396,20 @@ def create_app(db: Database, auth, audit=None,
     @app.post("/programs", status_code=201)
     @app.post("/api/programs", status_code=201)
     def program_create(body: ProgramIn, user=Depends(require_perm("scan:run"))):
-        pid = db.create_program(body.name, body.platform, body.url, body.notes,
-                                actor=getattr(user, "username", "api"),
-                                creator_user_id=user.id)
+        try:
+            pid = db.create_program(body.name, body.platform, body.url, body.notes,
+                                    actor=getattr(user, "username", "api"),
+                                    creator_user_id=user.id)
+        except Exception as exc:
+            # A duplicate program name violates the UNIQUE constraint on
+            # programs.name. Return a clear 409 instead of an opaque 500
+            # "internal error" so the GUI can show a meaningful message.
+            if "UNIQUE constraint failed" in str(exc) or exc.__class__.__name__ == "IntegrityError":
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"a program named '{body.name}' already exists",
+                ) from exc
+            raise
         return db.get_program(pid)
 
     @app.get("/programs/{program_id}")
@@ -3101,7 +3119,7 @@ def create_app(db: Database, auth, audit=None,
     def create_scan(body: ScanRequest, user=Depends(require_perm("scan:run"))):
         if body.program_id is not None:
             db.ensure_program_active(body.program_id)
-        job_id = db.enqueue_job(body.root)
+        job_id = db.enqueue_job(body.root, body.program_id)
         if body.program_id is not None:
             db.add_history(body.program_id, "scan_enqueued",
                            getattr(user, "username", "api"),

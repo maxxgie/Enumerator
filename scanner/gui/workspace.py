@@ -834,7 +834,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                                 or kind_by_source.get(r.get("source_id")))
         # tls_sni results are grouped under Certificate Transparency below,
         # not Active Discovery, so no result appears on two subtabs.
-        active_kinds = {"wordlist", "permutation", "vhost", "asn", "httpx"}
+        active_kinds = {"wordlist", "permutation", "vhost", "asn", "httpx", "subfinder", "dnsx", "cloud", "ports"}
         cert_kinds = {"crtsh", "cert", "tls_sni"}
 
         def _by_kinds(kinds: set[str]) -> list[dict]:
@@ -1174,6 +1174,11 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                      ["sha256", "SHA256"], ["size", "Size"],
                      ["source", "Source"]],
                     _filter(_program_rows(db, pid, "list_favicon_fingerprints", limit=2000), s)),
+            _subtab("technologies", "Technology Fingerprints",
+                    [["asset_value", "Asset"], ["technology", "Technology"],
+                     ["category", "Category"], ["version", "Version"],
+                     ["source", "Source"], ["confidence", "Confidence"]],
+                    _filter(_program_rows(db, pid, "list_tech_hits", limit=2000), s)),
         ]
         return out
 

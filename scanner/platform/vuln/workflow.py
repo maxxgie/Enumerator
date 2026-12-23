@@ -73,11 +73,61 @@ class WorkflowEngine:
                                 program_id=self.program_id, status=status)
         return summary
 
+    def _recon_root(self) -> str:
+        """First in-scope domain root for this program.
+
+        Prefers the program's allow-scope domain rules (wildcard ``*.x`` yields
+        ``x``), then falls back to any stored domain target. Never uses the
+        program *name* (which is not a scannable host).
+        """
+        try:
+            rules = self.db.list_scope_rules(self.program_id) or []
+        except Exception:
+            rules = []
+        for rule in rules:
+            if not isinstance(rule, dict):
+                continue
+            kind = str(rule.get("kind") or "allow").lower()
+            ttype = str(rule.get("target_type") or "domain").lower()
+            value = str(rule.get("value") or "").strip().lower().rstrip(".")
+            value = value.removeprefix("*.")
+            if kind == "allow" and ttype in ("domain", "") and value:
+                return value
+        try:
+            for target in self.db.list_targets(self.program_id, "domain"):
+                value = str(target.get("value") or "").strip().lower().rstrip(".")
+                if value:
+                    return value
+        except Exception:
+            pass
+        # Last resort: the program's recorded URL (legacy programs created
+        # via the old flow) — never preferred over explicit scope/targets.
+        try:
+            program = self.db.get_program(self.program_id) or {}
+            url = str(program.get("url") or "").strip().lower()
+            if url:
+                from urllib.parse import urlparse
+                host = urlparse(url).hostname or url
+                host = host.strip().lower().rstrip(".")
+                if host:
+                    return host
+        except Exception:
+            pass
+        # Final legacy fallback (program name / id) so a program with no
+        # scope, targets or URL still has a deterministic recon root.
+        try:
+            program = self.db.get_program(self.program_id) or {}
+            return str(program.get("name") or self.program_id)
+        except Exception:
+            return ""
+
     async def _stage(self, stage: str, authorized: bool) -> dict:
         if stage == "recon":
             from ...engine_ecosystem.recon_pipeline import ReconPipeline
-            program = self.db.get_program(self.program_id) or {}
-            root = str(program.get("name") or self.program_id)
+            root = self._recon_root()
+            if not root:
+                return {"status": "skipped",
+                        "reason": "no in-scope domain target for program"}
             pipeline = ReconPipeline(self.db, self.program_id, self.cfg)
             result = await pipeline.run([root], mode="passive")
             assets = result.assets

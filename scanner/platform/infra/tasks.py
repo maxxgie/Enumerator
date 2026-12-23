@@ -101,7 +101,8 @@ class TaskQueue:
 
     def enqueue(self, name: str, payload: dict | None = None,
                 queue: str = "default", priority: int = 0,
-                max_attempts: int = 3, run_at: str | None = None) -> int:
+                max_attempts: int = 3, run_at: str | None = None,
+                program_id: int | None = None) -> int:
         if self._redis is not None:
             tid = int(self._redis.incr("tasks:seq"))
             data = json.dumps({"name": name, "payload": payload or {},
@@ -113,7 +114,7 @@ class TaskQueue:
             self._redis.rpush(f"tasks:queue:{queue}", tid)
             return tid
         return self.db.enqueue_task(name, payload, queue, priority,
-                                    max_attempts, run_at)
+                                    max_attempts, run_at, program_id=program_id)
 
     def claim(self, worker: str, queue: str = "default") -> TaskHandle | None:
         if self._redis is not None:

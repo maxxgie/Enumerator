@@ -689,8 +689,12 @@ class Membership(Base):
 
 class Job(Base):
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_job_status", "status"),)
+    __table_args__ = (
+        Index("ix_job_status", "status"),
+        Index("ix_job_program", "program_id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     root: Mapped[str] = mapped_column(String)
     status: Mapped[str] = mapped_column(String, default="queued")  # queued|running|done|failed
     worker: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -947,8 +951,12 @@ class AlertRule(Base):
 class Task(Base):
     """Durable distributed task definition (queue + scheduler)."""
     __tablename__ = "tasks"
-    __table_args__ = (Index("ix_task_status", "status"),)
+    __table_args__ = (
+        Index("ix_task_status", "status"),
+        Index("ix_task_program", "program_id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    program_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     queue: Mapped[str] = mapped_column(String, default="default")
     payload: Mapped[str] = mapped_column(Text, default="{}")

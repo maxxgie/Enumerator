@@ -125,6 +125,7 @@ class WorkflowEngine:
             missing = [d for d in spec.dependencies
                        if (self.db.workflow_get(self.program_id, self.root, d) or {})
                        .get("status") != "completed"]
+            # Dependencies are ordered before this module by _order().
             if missing and not self.force:
                 if self.strict:
                     results.append(ModuleResult(name, "blocked", {},

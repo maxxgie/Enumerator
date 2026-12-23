@@ -408,9 +408,10 @@ def test_build_command_defaults(httpx_engine) -> None:
     assert "-td" in cmd
     assert "-tls-probe" in cmd
     assert "-cdn" in cmd
-    assert "-a" in cmd
+    assert "-a" not in cmd          # httpx has no -a flag
     assert "-fr" in cmd
-    assert "-mr" in cmd
+    assert "-maxr" in cmd           # max redirects (-mr is match-regex)
+    assert "-mc" not in cmd         # no status-code filter by default
     assert "-t" in cmd
 
 
@@ -471,3 +472,28 @@ async def test_lifecycle(httpx_engine) -> None:
     assert health.status.value == "healthy"
     await httpx_engine.stop()
     await httpx_engine.shutdown()
+
+
+def test_normalize_v113_json_shape(httpx_engine) -> None:
+    """httpx v1.13 JSON keys (tech, header, time, host_ip) are normalized."""
+    entry = {
+        "url": "http://example.com/",
+        "host": "example.com",
+        "port": "80",
+        "scheme": "http",
+        "method": "GET",
+        "status_code": 200,
+        "title": "Home",
+        "tech": ["Nginx"],
+        "header": {"Content-Type": "text/html"},
+        "time": "12.5ms",
+        "host_ip": "93.184.216.34",
+    }
+    result = httpx_engine._normalize_entry(entry, "example.com")
+    assert result["url"] == "http://example.com/"
+    assert result["technologies"] == ["Nginx"]
+    assert result["headers"]["Content-Type"] == "text/html"
+    assert result["content_type"] == "text/html"
+    assert result["port"] == 80
+    assert result["ip"] == "93.184.216.34"
+    assert abs(result["response_time"] - 0.0125) < 1e-6

@@ -367,6 +367,7 @@ function App() {
             <ProvidersScreen refreshKey={refreshKey} />
           ) : (
             <ModuleScreen
+              key={moduleId}
               moduleId={moduleId}
               subtabId={subtabId}
               mainTabId={mainTabId}

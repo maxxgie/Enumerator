@@ -1133,14 +1133,23 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         urls = _filter(_program_rows(db, pid, "list_crawl_urls", limit=3000), s)
         endpoints = _filter(_program_rows(db, pid, "list_endpoints", limit=2000), s)
         params = _filter(_program_rows(db, pid, "list_parameters", limit=2000), s)
-        forms = _filter(_program_rows(db, pid, "list_crawl_forms", limit=1000), s)
+        raw_forms = _program_rows(db, pid, "list_crawl_forms", limit=1000)
+        # list_crawl_forms returns url_id, not the URL; join it back from the
+        # crawl URLs and flatten field names so the Forms tab is readable.
+        url_by_id = {u.get("id"): u.get("url") for u in
+                     _program_rows(db, pid, "list_crawl_urls", limit=5000)}
+        forms = _filter([
+            {**f, "url": url_by_id.get(f.get("url_id"), ""),
+             "fields": ", ".join(str(x) for x in (f.get("fields") or []))}
+            for f in raw_forms
+        ], s)
         js = _filter(_program_rows(db, pid, "list_js_files", limit=1000), s)
         out["subtabs"] = [
             _subtab("urls", "URLs", [["url", "URL"], ["method", "Method"], ["status", "Status"]], urls),
             _subtab("endpoints", "Endpoints", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], endpoints),
             _subtab("params", "Parameters", [["name", "Name"], ["location", "Location"], ["value", "Value"]], params),
             _subtab("js", "JavaScript", [["url", "URL"], ["size", "Size"], ["sha256", "SHA256"]], js),
-            _subtab("forms", "Forms", [["url", "URL"], ["method", "Method"], ["action", "Action"]], forms),
+            _subtab("forms", "Forms", [["url", "URL"], ["method", "Method"], ["action", "Action"], ["fields", "Fields"]], forms),
             _subtab("jobs", "Jobs", [["id", "ID"], ["seed", "Seed"], ["status", "Status"], ["pages", "Pages"]], jobs),
         ]
         return out

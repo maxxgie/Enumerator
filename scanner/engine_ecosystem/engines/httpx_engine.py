@@ -374,11 +374,16 @@ class HttpxEngine(Engine):
             str(self._config.httpx_threads),
         ]
         if self._config.httpx_status_codes:
-            cmd.extend(["-sc", self._config.httpx_status_codes])
+            # -mc (match-code) filters responses by status code. -sc only
+            # toggles printing the status code and rejects a value.
+            cmd.extend(["-mc", self._config.httpx_status_codes])
         if self._config.httpx_resolvers:
             cmd.extend(["-r", self._config.httpx_resolvers])
         if self._config.httpx_json:
             cmd.append("-j")
+            # Include response headers ("header" in JSON) so technology
+            # detection and the GUI see real headers, not empty values.
+            cmd.append("-irh")
         if self._config.httpx_silent:
             cmd.append("-silent")
         if self._config.httpx_title:
@@ -389,12 +394,13 @@ class HttpxEngine(Engine):
             cmd.append("-tls-probe")
         if self._config.httpx_cdn:
             cmd.append("-cdn")
-        if self._config.httpx_include_all:
-            cmd.append("-a")
         if self._config.httpx_follow_redirects:
             cmd.append("-fr")
         if self._config.httpx_max_redirects:
-            cmd.extend(["-mr", str(self._config.httpx_max_redirects)])
+            # -maxr is max redirects; -mr is match-regex in httpx.
+            cmd.extend(["-maxr", str(self._config.httpx_max_redirects)])
+        # httpx probes and prints every live response by default, so
+        # httpx_include_all needs no flag (there is no -a option in httpx).
         return cmd
 
     async def _run_version(self) -> str | None:
@@ -520,8 +526,27 @@ class HttpxEngine(Engine):
             port = 0
 
         tls_info = entry.get("tls") or {}
-        technologies = entry.get("technologies") or []
-        headers = entry.get("headers") or {}
+        # httpx v1.13 emits "tech"; older builds/JSON use "technologies".
+        technologies = entry.get("technologies") or entry.get("tech") or []
+        headers = entry.get("headers") or entry.get("header") or {}
+        if not isinstance(headers, dict):
+            headers = {}
+        ct_header = ""
+        for key, value in headers.items():
+            if str(key).lower() == "content-type":
+                ct_header = str(value or "")
+        # httpx v1.13 emits durations as strings such as "18.1071ms".
+        response_time = entry.get("response_time")
+        if response_time is None:
+            raw_time = str(entry.get("time", "") or "").strip().lower()
+            response_time = 0.0
+            try:
+                if raw_time.endswith("ms"):
+                    response_time = float(raw_time[:-2]) / 1000.0
+                elif raw_time.endswith("s"):
+                    response_time = float(raw_time[:-1])
+            except ValueError:
+                response_time = 0.0
         redirect_chain = entry.get("redirect_chain") or []
 
         return {
@@ -554,15 +579,15 @@ class HttpxEngine(Engine):
             "protocol": scheme.upper() if scheme else "",
             "method": str(entry.get("method", "GET")),
             # IP / port
-            "ip": entry.get("ip", ""),
+            "ip": entry.get("ip") or entry.get("host_ip") or "",
             "port": port,
             "cname": entry.get("cname", ""),
             # Response info
             "status_code": entry.get("status_code", 0),
             "status_line": str(entry.get("status_line", "")),
             "content_length": entry.get("content_length", 0),
-            "content_type": str(headers.get("content-type", "")),
-            "response_time": entry.get("response_time", 0),
+            "content_type": str(entry.get("content_type") or ct_header or ""),
+            "response_time": response_time,
             "body_hash": entry.get("body_hash", ""),
             "response_hash": entry.get("response_hash", ""),
             # Redirects
@@ -714,13 +739,18 @@ class HttpxEngine(Engine):
         if bundled is not None:
             return bundled
 
+        # The Python ``httpx`` package installs its own ``httpx`` console
+        # script. Every PATH/common-location candidate is verified against
+        # its version banner so the wrong binary is never selected.
         for name in _HTTPX_BINARY_NAMES:
             found = shutil.which(name)
-            if found:
+            if found and installer.is_genuine_binary("httpx", found):
                 return found
 
         for location in _HTTPX_COMMON_LOCATIONS:
-            if Path(location).exists():
+            if Path(location).exists() and installer.is_genuine_binary(
+                "httpx", location
+            ):
                 return location
         return None
 

@@ -109,12 +109,17 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subtabId, moduleId])
+  const loadSeq = useRef(0)
   const loadData = async (id: string) => {
     if (!id) return
+    const seq = ++loadSeq.current
     setLoading(true)
     setLoadError(null)
     try {
       const result = await fetchModuleData(moduleId, id, activeProgramId)
+      // A later load (for example another sub-tab clicked while this request
+      // was in flight) owns the panel; drop the stale response.
+      if (seq !== loadSeq.current) return
       setRows(result.rows)
       setColumns(
         (result.columns as unknown[]).map((c: unknown) =>
@@ -125,10 +130,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
       if (!result.live) setLoadError(result.error || 'Backend unreachable')
       else if (result.error) setLoadError(result.error)
     } catch (e) {
+      if (seq !== loadSeq.current) return
       setRows([])
       setLoadError(errorText(e, 'Failed to load rows'))
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }
   useEffect(() => {

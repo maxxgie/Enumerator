@@ -40,6 +40,24 @@ _DOWNLOAD_TIMEOUT = 60
 # Version check timeout
 _VERSION_TIMEOUT = 15
 
+# Engines downloaded from ProjectDiscovery GitHub releases.
+_PD_REPOS: dict[str, str] = {
+    "subfinder": "projectdiscovery/subfinder",
+    "dnsx": "projectdiscovery/dnsx",
+    "httpx": "projectdiscovery/httpx",
+    "katana": "projectdiscovery/katana",
+    "naabu": "projectdiscovery/naabu",
+}
+_MANAGED_BINARIES = tuple(_PD_REPOS)
+_ENGINE_TYPES: dict[str, str] = {
+    "subfinder": "recon",
+    "dnsx": "recon",
+    "httpx": "recon",
+    "katana": "crawl",
+    "naabu": "network",
+    "zap": "dast",
+}
+
 
 class EngineInstaller:
     """Manages installation, updates, validation, and metadata for external engines."""
@@ -96,17 +114,7 @@ class EngineInstaller:
           2. System PATH
         """
         edir = self.get_engine_dir(engine_id)
-        if engine_id == "subfinder":
-            candidates = [
-                edir / "subfinder.exe",
-                edir / "subfinder",
-            ]
-            for c in candidates:
-                if c.exists() and c.is_file():
-                    return str(c)
-            if shutil.which("subfinder"):
-                return shutil.which("subfinder")
-        elif engine_id == "zap":
+        if engine_id == "zap":
             candidates = [
                 edir / "ZAP_2.17.1" / "zap.bat",
                 edir / "ZAP_2.17.1" / "zap.sh",
@@ -114,17 +122,40 @@ class EngineInstaller:
             for c in candidates:
                 if c.exists() and c.is_file():
                     return str(c)
-        elif engine_id == "naabu":
-            candidates = [
-                edir / "naabu.exe",
-                edir / "naabu",
-            ]
+            return None
+        if engine_id in _MANAGED_BINARIES:
+            candidates = [edir / f"{engine_id}.exe", edir / engine_id]
             for c in candidates:
                 if c.exists() and c.is_file():
                     return str(c)
-            if shutil.which("naabu"):
-                return shutil.which("naabu")
+            found = shutil.which(engine_id)
+            if found and self.is_genuine_binary(engine_id, found):
+                return found
         return None
+
+    def is_genuine_binary(self, engine_id: str, path: str) -> bool:
+        """Return True when *path* is the ProjectDiscovery binary for *engine_id*.
+
+        Other packages can put same-named programs on PATH (for example the
+        Python ``httpx`` library ships an ``httpx`` console script). Those
+        are not scanner binaries, so PATH candidates are verified by running
+        ``-version`` and looking for a version banner.
+        """
+        if engine_id not in _MANAGED_BINARIES:
+            return Path(path).exists()
+        try:
+            res = subprocess.run(
+                [path, "-version"],
+                capture_output=True,
+                text=True,
+                timeout=_VERSION_TIMEOUT,
+            )
+        except Exception:
+            return False
+        text = f"{res.stdout or ''}\n{res.stderr or ''}".lower()
+        if "projectdiscovery" in text:
+            return True
+        return re.search(r"version[:\s]+v?\d+\.\d+", text) is not None
 
     # -- version checking -------------------------------------------------
 
@@ -145,7 +176,7 @@ class EngineInstaller:
                 return text or "unknown"
             elif engine_id == "zap":
                 return "2.17.1"
-            elif engine_id == "naabu":
+            elif engine_id in ("naabu", "dnsx", "httpx", "katana"):
                 res = subprocess.run(
                     [binary_path, "-version"],
                     capture_output=True,
@@ -153,7 +184,7 @@ class EngineInstaller:
                     timeout=_VERSION_TIMEOUT,
                 )
                 text = (res.stdout or res.stderr or "").strip()
-                # Naabu version output contains: "v1.2.3"
+                # ProjectDiscovery tools print e.g. "Current Version: v1.2.3"
                 match = re.search(r"v?(\d+\.\d+\.\d+)", text)
                 if match:
                     return match.group(1)
@@ -221,7 +252,7 @@ class EngineInstaller:
                         f"Binary exited with code {res.returncode}: "
                         f"{result['stderr'][:200]}"
                     )
-            elif engine_id == "naabu":
+            elif engine_id in ("naabu", "dnsx", "httpx", "katana"):
                 res = subprocess.run(
                     [binary_path, "-version"],
                     capture_output=True,
@@ -889,6 +920,169 @@ class EngineInstaller:
 
         return installed_successfully
 
+    # -- generic ProjectDiscovery engine install -------------------------
+
+    def _latest_release_asset_url(self, repo: str, suffix: str) -> str | None:
+        """Return the download URL of the latest release asset ending in *suffix*.
+
+        ProjectDiscovery release assets are named ``<tool>_<version>_<os>_<arch>.zip``,
+        so the version cannot be hard-coded in a ``latest/download`` URL. The
+        GitHub API is queried to find the matching asset of the latest release.
+        """
+        api = f"https://api.github.com/repos/{repo}/releases/latest"
+        try:
+            req = urllib.request.Request(
+                api, headers={"User-Agent": "Enumerator-EngineInstaller"}
+            )
+            with urllib.request.urlopen(req, timeout=_VERSION_TIMEOUT) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            logger.warning("Could not query GitHub API for %s: %s", repo, exc)
+            return None
+        for asset in data.get("assets") or []:
+            name = str(asset.get("name") or "").lower()
+            if name.endswith(suffix.lower()) and not name.endswith(".sha256"):
+                url = str(asset.get("browser_download_url") or "")
+                if url:
+                    return url
+        return None
+
+    def _write_engine_metadata(
+        self,
+        engine_id: str,
+        target_binary: Path,
+        validation: dict[str, Any],
+        os_name: str,
+        arch_name: str,
+        installed: bool | None = None,
+    ) -> None:
+        """Persist metadata.json + version.txt for a managed engine."""
+        edir = self.get_engine_dir(engine_id)
+        valid = bool(validation.get("valid"))
+        version_str = validation.get("version", "unknown") if valid else "unknown"
+        meta = self.load_metadata(engine_id)
+        meta.update(
+            {
+                "name": engine_id,
+                "vendor": "ProjectDiscovery",
+                "type": _ENGINE_TYPES.get(engine_id, "recon"),
+                "version": version_str,
+                "path": str(target_binary) if target_binary.exists() else "",
+                "platform": os_name,
+                "architecture": arch_name,
+                "installed": bool(valid if installed is None else installed),
+                "validated": valid,
+                "last_checked": datetime.now(UTC).isoformat(),
+            }
+        )
+        self.save_metadata(engine_id, meta)
+        (edir / "version.txt").write_text(version_str, encoding="utf-8")
+
+    def install_pd_engine(self, engine_id: str) -> bool:
+        """Download, validate and register a ProjectDiscovery engine.
+
+        Works for subfinder, dnsx, httpx, katana and naabu. Downloads the
+        official release archive for the current platform, extracts the
+        binary into ``engines/<engine_id>/``, validates it with ``-version``
+        and writes its metadata. Returns True only when the binary is valid.
+        """
+        repo = _PD_REPOS.get(engine_id)
+        if repo is None:
+            return False
+        edir = self.get_engine_dir(engine_id)
+        os_name, arch_name = self._detect_platform()
+        binary_name = f"{engine_id}.exe" if os_name == "windows" else engine_id
+        target_binary = edir / binary_name
+
+        if target_binary.exists():
+            validation = self.validate_installation(engine_id, str(target_binary))
+            if validation["valid"]:
+                self._write_engine_metadata(
+                    engine_id, target_binary, validation, os_name, arch_name
+                )
+                return True
+
+        installed = False
+        validation_result: dict[str, Any] = {
+            "valid": False,
+            "version": "unknown",
+            "error": "not attempted",
+        }
+        zip_path = edir / f"{engine_id}.zip"
+        extract_dir = edir / "_extract"
+        try:
+            url = self._latest_release_asset_url(
+                repo, f"_{os_name}_{arch_name}.zip"
+            )
+            if url:
+                self._download_file(url, zip_path)
+                shutil.rmtree(extract_dir, ignore_errors=True)
+                extract_dir.mkdir(parents=True, exist_ok=True)
+                self._extract_zip(zip_path, extract_dir)
+                found = next(
+                    (
+                        p for p in extract_dir.rglob("*")
+                        if p.is_file()
+                        and p.name.lower() in (f"{engine_id}.exe", engine_id)
+                    ),
+                    None,
+                )
+                if found is not None:
+                    shutil.copy2(found, target_binary)
+                    if os_name != "windows":
+                        target_binary.chmod(0o755)
+                    validation_result = self.validate_installation(
+                        engine_id, str(target_binary)
+                    )
+                    installed = bool(validation_result["valid"])
+                else:
+                    logger.error(
+                        "%s binary not found in archive from %s", engine_id, url
+                    )
+            # Fall back to an already installed system binary of the same tool.
+            if not installed:
+                existing = shutil.which(engine_id)
+                if existing and self.is_genuine_binary(engine_id, existing):
+                    shutil.copy2(existing, target_binary)
+                    if os_name != "windows":
+                        target_binary.chmod(0o755)
+                    validation_result = self.validate_installation(
+                        engine_id, str(target_binary)
+                    )
+                    installed = bool(validation_result["valid"])
+        except Exception as exc:  # noqa: BLE001 - report download failures
+            logger.error("Installation of %s failed: %s", engine_id, exc)
+        finally:
+            shutil.rmtree(extract_dir, ignore_errors=True)
+            zip_path.unlink(missing_ok=True)
+
+        if not installed and target_binary.exists():
+            # Never leave an invalid binary behind.
+            validation = self.validate_installation(engine_id, str(target_binary))
+            if not validation["valid"]:
+                target_binary.unlink(missing_ok=True)
+        self._write_engine_metadata(
+            engine_id,
+            target_binary,
+            validation_result,
+            os_name,
+            arch_name,
+            installed=installed,
+        )
+        return installed
+
+    def install_dnsx(self, version: str = "latest") -> bool:
+        """Install official dnsx from the ProjectDiscovery GitHub release."""
+        return self.install_pd_engine("dnsx")
+
+    def install_httpx(self, version: str = "latest") -> bool:
+        """Install official httpx from the ProjectDiscovery GitHub release."""
+        return self.install_pd_engine("httpx")
+
+    def install_katana(self, version: str = "latest") -> bool:
+        """Install official Katana from the ProjectDiscovery GitHub release."""
+        return self.install_pd_engine("katana")
+
     # -- update -----------------------------------------------------------
 
     def update_engine(self, engine_id: str) -> bool:
@@ -897,4 +1091,6 @@ class EngineInstaller:
             return self.install_subfinder("latest")
         if engine_id == "naabu":
             return self.install_naabu("latest")
+        if engine_id in ("dnsx", "httpx", "katana"):
+            return self.install_pd_engine(engine_id)
         return False

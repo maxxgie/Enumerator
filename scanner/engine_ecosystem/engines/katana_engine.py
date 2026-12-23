@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from ...core.db import Database
 from ..contracts import (
@@ -389,29 +390,35 @@ class KatanaEngine(Engine):
             str(self._config.katana_rate_limit),
             "-timeout",
             str(int(self._config.katana_timeout_seconds)),
-            "-retries",
+            # Katana's flag is -retry (singular).
+            "-retry",
             str(self._config.katana_retries),
+            # Do not emit request/response bodies: crawler pages can be
+            # megabytes and the normalizer keeps only headers and metadata.
+            "-or",
+            "-ob",
         ]
         if self._config.katana_json:
             cmd.append("-j")
         if self._config.katana_silent:
             cmd.append("-silent")
-        if self._config.katana_no_hr:
-            cmd.append("-no-hr")
         if self._config.katana_forms:
-            cmd.append("-forms")
+            # -fx extracts form/input/textarea/select elements as JSONL.
+            cmd.append("-fx")
         if self._config.katana_javascript:
-            cmd.append("-js")
-        if self._config.katana_css:
-            cmd.append("-css")
-        if self._config.katana_images:
-            cmd.append("-img")
-        if self._config.katana_include_sitemap:
-            cmd.append("-sitemap")
-        if self._config.katana_include_robots:
-            cmd.append("-robots")
-        if self._config.katana_passive:
-            cmd.append("-passive")
+            # -jc parses endpoints inside JavaScript files.
+            cmd.append("-jc")
+        if self._config.katana_css or self._config.katana_images:
+            # Static assets are filtered out by default; -ndef disables that
+            # default extension filter so CSS/image URLs reach the GUI.
+            cmd.append("-ndef")
+        if (self._config.katana_include_sitemap
+                and self._config.katana_include_robots):
+            cmd.extend(["-kf", "all"])
+        elif self._config.katana_include_robots:
+            cmd.extend(["-kf", "robotstxt"])
+        elif self._config.katana_include_sitemap:
+            cmd.extend(["-kf", "sitemapxml"])
         return cmd
 
     async def _run_version(self) -> str | None:
@@ -527,44 +534,69 @@ class KatanaEngine(Engine):
         port, path, raw_url, status_code, content_type, content_length,
         response_time, body_hash, headers, ext, depth, source, etc.
         """
-        url = str(entry.get("url", "") or entry.get("raw_url", "") or "")
+        # Katana v1.x JSONL output nests fields under request/response:
+        #   {"request": {"method", "endpoint", "source", ...},
+        #    "response": {"status_code", "headers", "content_length", ...}}
+        # Older output (and tests) use a flat entry; support both shapes.
+        request = entry.get("request") or {}
+        response = entry.get("response") or {}
+        if not isinstance(request, dict):
+            request = {}
+        if not isinstance(response, dict):
+            response = {}
+        url = str(
+            entry.get("url") or entry.get("raw_url")
+            or request.get("endpoint") or request.get("url") or ""
+        )
         if not url:
             return {}
 
+        parsed = urlparse(url)
         host = str(entry.get("host", "") or "").strip().lower().rstrip(".")
         if not host:
-            # Extract host from URL if Katana didn't provide it
-            from urllib.parse import urlparse
-            parsed = urlparse(url)
-            host = parsed.hostname or ""
+            host = (parsed.hostname or "").strip().lower().rstrip(".")
 
-        method = str(entry.get("method", "GET") or "GET")
-        scheme = str(entry.get("scheme", "") or "")
-        port = entry.get("port", 0)
+        headers = entry.get("headers") or response.get("headers") or {}
+        if not isinstance(headers, dict):
+            headers = {}
+        ct_header = ""
+        for key, value in headers.items():
+            if str(key).lower() == "content-type":
+                ct_header = str(value or "")
+                break
+
+        method = str(entry.get("method") or request.get("method") or "GET")
+        scheme = str(entry.get("scheme") or parsed.scheme or "")
         try:
-            port = int(port)
+            port = int(entry.get("port") or parsed.port or 0)
         except (TypeError, ValueError):
             port = 0
-
-        path = str(entry.get("path", "") or "")
-        ext = str(entry.get("ext", "") or "")
-        depth = entry.get("depth", 0)
+        path = str(entry.get("path") or parsed.path or "")
+        ext = str(entry.get("ext") or "")
+        if not ext and path and "." in path.rsplit("/", 1)[-1]:
+            ext = path.rsplit(".", 1)[-1]
+        depth_raw = entry.get("depth", 0)
         try:
-            depth = int(depth)
+            depth = int(depth_raw)
         except (TypeError, ValueError):
             depth = 0
 
-        source = str(entry.get("source", "") or "")
-        status_code = entry.get("status_code", 0)
+        source = str(
+            entry.get("source") or request.get("source")
+            or request.get("tag") or ""
+        )
+        status_raw = (entry.get("status_code")
+                      or response.get("status_code") or 0)
         try:
-            status_code = int(status_code)
+            status_code = int(status_raw)
         except (TypeError, ValueError):
             status_code = 0
 
-        content_type = str(entry.get("content_type", "") or "")
-        content_length = entry.get("content_length", 0)
+        content_type = str(entry.get("content_type") or ct_header or "")
+        length_raw = (entry.get("content_length")
+                      or response.get("content_length") or 0)
         try:
-            content_length = int(content_length)
+            content_length = int(length_raw)
         except (TypeError, ValueError):
             content_length = 0
 
@@ -574,8 +606,8 @@ class KatanaEngine(Engine):
         except (TypeError, ValueError):
             response_time = 0.0
 
-        body_hash = str(entry.get("body_hash", "") or "")
-        headers = entry.get("headers") or {}
+        body_hash = str(entry.get("body_hash")
+                        or response.get("body_hash") or "")
         timestamp = str(entry.get("timestamp", datetime.now(UTC).isoformat()))
 
         # Determine resource type from extension / content type
@@ -583,6 +615,24 @@ class KatanaEngine(Engine):
 
         # Determine if this is an API endpoint, form, JS file, etc.
         discovery_method = self._classify_discovery(source, method, resource_type)
+
+        # Katana -fx emits extracted forms under response.forms:
+        #   [{"method", "action", "enctype", "parameters": [names]}]
+        raw_forms = response.get("forms") or entry.get("forms") or []
+        forms: list[dict[str, Any]] = []
+        if isinstance(raw_forms, list):
+            for form in raw_forms:
+                if not isinstance(form, dict):
+                    continue
+                raw_fields = form.get("parameters") or form.get("fields") or []
+                if not isinstance(raw_fields, list):
+                    raw_fields = []
+                forms.append({
+                    "method": str(form.get("method") or "GET").upper(),
+                    "action": str(form.get("action") or url),
+                    "enctype": str(form.get("enctype") or ""),
+                    "fields": [str(f) for f in raw_fields if f],
+                })
 
         return {
             "result_id": str(uuid.uuid4()),
@@ -630,6 +680,7 @@ class KatanaEngine(Engine):
             # Discovery classification
             "is_form": method.upper() in ("POST", "PUT", "PATCH")
             or "form" in source.lower(),
+            "forms": forms,
             "is_api_endpoint": resource_type == "api"
             or "/api/" in url.lower()
             or url.lower().endswith((".json", ".graphql")),
@@ -708,7 +759,15 @@ class KatanaEngine(Engine):
             status="running",
         )
 
+        source_id = self._db.create_recon_source(
+            program_id=program_id,
+            kind="katana",
+            query=query,
+            status="running",
+        )
         count = 0
+        params_count = 0
+        forms_count = 0
         for item in results:
             if not item:
                 continue
@@ -733,7 +792,6 @@ class KatanaEngine(Engine):
 
             # Also register as an Endpoint (Attack Surface > Crawler >
             # Endpoints) so the crawler module's endpoint listing shows it.
-            from urllib.parse import urlparse
             parsed = urlparse(url)
             self._db.add_endpoint(
                 program_id=program_id,
@@ -769,6 +827,7 @@ class KatanaEngine(Engine):
                             source="katana",
                             crawl_url_id=url_id,
                         )
+                        params_count += 1
 
             # Record forms for POST/PUT/PATCH submissions
             # (Attack Surface > Crawler > Forms).
@@ -780,6 +839,33 @@ class KatanaEngine(Engine):
                     method=item.get("method", "POST"),
                     fields=[],
                 )
+                forms_count += 1
+
+            # Forms extracted by Katana (-fx) from the page itself: record
+            # each one with its field names so the Crawler > Forms tab and
+            # the Parameters tab show real form data.
+            for form in item.get("forms") or []:
+                if not isinstance(form, dict):
+                    continue
+                fields = [str(f) for f in (form.get("fields") or []) if f]
+                self._db.record_crawl_form_for_url(
+                    job_id=job_id,
+                    url=url,
+                    action=str(form.get("action") or url),
+                    method=str(form.get("method") or "POST"),
+                    fields=fields,
+                )
+                forms_count += 1
+                for fname in fields:
+                    self._db.add_parameter(
+                        program_id=program_id,
+                        name=fname,
+                        location="form",
+                        value_sample="",
+                        source="katana",
+                        crawl_url_id=url_id,
+                    )
+                    params_count += 1
 
             # Also record to intelligence layer for cross-module visibility.
             raw = {
@@ -812,7 +898,7 @@ class KatanaEngine(Engine):
                 program_id, url, "url"
             )
             self._db.record_recon_result(
-                source_id=None,
+                source_id=source_id,
                 asset_value=url,
                 confidence=self._config.confidence,
                 raw=raw,
@@ -831,7 +917,13 @@ class KatanaEngine(Engine):
         self._db.update_crawl_job(
             job_id=job_id,
             status="completed",
-            stats={"pages": count, "urls": count, "params": 0, "forms": 0},
+            stats={"pages": count, "urls": count,
+                   "params": params_count, "forms": forms_count},
+        )
+        self._db.finish_recon_source(
+            source_id=source_id,
+            status="completed",
+            result_count=count,
         )
 
         self._audit().write(

@@ -495,3 +495,93 @@ def test_discover_katana_binary_bundled(katana_engine, tmp_path, monkeypatch):
     )
     found = katana_engine._discover_katana_binary()
     assert found is not None
+
+
+# ---------------------------------------------------------------------------
+# Real Katana v1.x JSONL output shape (request/response nesting)
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_entry_nested_v1_output(katana_engine):
+    """Katana v1.x nests fields under request/response; normalization reads them."""
+    entry = {
+        "timestamp": "2026-12-23T00:00:00Z",
+        "request": {
+            "method": "GET",
+            "endpoint": "http://example.com/search?q=hello",
+            "source": "http://example.com/",
+        },
+        "response": {
+            "status_code": 200,
+            "headers": {"Content-Type": "text/html"},
+            "content_length": 120,
+        },
+    }
+    result = katana_engine._normalize_entry(entry, "http://example.com/")
+    assert result["endpoint"] == "http://example.com/search?q=hello"
+    assert result["target"] == "example.com"
+    assert result["method"] == "GET"
+    assert result["status_code"] == 200
+    assert result["content_type"] == "text/html"
+    assert result["is_api_endpoint"] is False
+
+
+def test_normalize_entry_extracts_forms(katana_engine):
+    """Forms emitted by Katana -fx (response.forms) are carried into the result."""
+    entry = {
+        "request": {"method": "GET", "endpoint": "http://example.com/"},
+        "response": {
+            "status_code": 200,
+            "forms": [{
+                "method": "POST",
+                "action": "http://example.com/login",
+                "enctype": "application/x-www-form-urlencoded",
+                "parameters": ["user", "pass"],
+            }],
+        },
+    }
+    result = katana_engine._normalize_entry(entry, "http://example.com/")
+    assert result["forms"] == [{
+        "method": "POST",
+        "action": "http://example.com/login",
+        "enctype": "application/x-www-form-urlencoded",
+        "fields": ["user", "pass"],
+    }]
+
+
+@pytest.mark.asyncio
+async def test_record_to_database_query_params_and_forms(
+    katana_engine, fresh_db, program_id, tmp_path
+):
+    """Crawl persistence records URLs, query params and forms without error."""
+    katana_engine._db = fresh_db
+    katana_engine._program_id = program_id
+    katana_engine.config.values["audit_log"] = str(tmp_path / "audit.jsonl")
+    entry = {
+        "timestamp": "2026-12-23T00:00:00Z",
+        "request": {"method": "GET", "endpoint": "http://example.com/search?q=hello"},
+        "response": {
+            "status_code": 200,
+            "headers": {"Content-Type": "text/html"},
+            "forms": [{
+                "method": "POST",
+                "action": "http://example.com/login",
+                "parameters": ["user", "pass"],
+            }],
+        },
+    }
+    results = [katana_engine._normalize_entry(entry, "http://example.com/")]
+    job_id = await katana_engine._record_to_database(
+        ["http://example.com/"], results, program_id
+    )
+    assert job_id
+    jobs = fresh_db.list_crawl_jobs(program_id)
+    assert jobs[0]["status"] == "completed"
+    assert jobs[0]["params"] >= 1
+    assert jobs[0]["forms"] >= 1
+    urls = fresh_db.list_crawl_urls(program_id)
+    assert any("search?q=hello" in u["url"] for u in urls)
+    params = fresh_db.list_parameters(program_id)
+    assert {"q", "user", "pass"} <= {p["name"] for p in params}
+    forms = fresh_db.list_crawl_forms(program_id)
+    assert any(f["action"] == "http://example.com/login" for f in forms)

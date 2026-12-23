@@ -341,6 +341,23 @@ def engine_install(engine_id: str) -> None:
                 " Check logs for details."
             )
             raise SystemExit(1)
+    elif engine_id.lower() in ("dnsx", "httpx", "katana", "naabu"):
+        eid = engine_id.lower()
+        click.echo(f"[+] Installing official {eid}...")
+        success = installer.install_pd_engine(eid)
+        st = installer.status(eid)
+        if success and st.get("validated"):
+            click.echo(
+                f"[+] {eid} v{st.get('version', 'unknown')} installed and validated"
+            )
+            click.echo(f"  Path: {st.get('path', 'unknown')}")
+            click.echo(f"  Platform: {st.get('platform', 'unknown')}")
+            click.echo(f"  Architecture: {st.get('architecture', 'unknown')}")
+        else:
+            click.echo(
+                f"[red]{eid} installation failed.[/red] Check logs for details."
+            )
+            raise SystemExit(1)
     else:
         click.echo(f"Installation for engine '{engine_id}' not implemented yet.", err=True)
         raise SystemExit(1)

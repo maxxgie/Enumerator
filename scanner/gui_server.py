@@ -320,49 +320,28 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 raise RuntimeError(
                     "no program resolved for recon job; refusing to scan "
                     "into an ambiguous program")
-            from .engine_ecosystem.contracts import (
-                EngineCapability, EngineDescriptor, EngineExecutionContext,
-                EngineStatus, EngineType,
-            )
-            from .engine_ecosystem.manager import EngineManager
-            from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
-            descriptor = EngineDescriptor(
-                engine_id="subfinder",
-                name="Subfinder",
-                version="1.0.0",
-                engine_type=EngineType.RECON,
-                capabilities=frozenset({
-                    EngineCapability.TARGET_SCOPING,
-                    EngineCapability.PASSIVE_SCAN,
-                    EngineCapability.RESULT_NORMALIZATION,
-                    EngineCapability.BATCH_RESULTS,
-                }),
-            )
-            engine = SubfinderEngine(
-                descriptor, db=database, program_id=recon_pid,
-            )
-            if not await engine.install_check():
-                raise RuntimeError("Subfinder binary not available")
-            health = await engine.health_check()
-            if health.status != EngineStatus.HEALTHY:
-                raise RuntimeError(
-                    f"Subfinder unhealthy: {health.message}"
-                )
-            # Execute through EngineManager (single execution layer) rather
-            # than calling the adapter directly.
-            manager = EngineManager()
-            manager.register_engine(engine)
-            context = EngineExecutionContext(
-                execution_id=f"gui-recon-{job['id']}",
-                program_id=recon_pid,
-                targets=[root],
-                mode="passive",
-            )
-            result = await manager.execute_engine("subfinder", context)
+            # Unified recon workflow: the legacy Subfinder-only path is
+            # retired. Run the same ReconPipeline the module buttons use
+            # (subfinder -> dnsx -> httpx -> technology_intel -> katana ->
+            # normalization -> database -> GUI -> reports).
+            from .engine_ecosystem.recon_pipeline import ReconPipeline
+            pipeline_cfg = gui_module_runner.cfg_dict(cfg_get())
+            if not isinstance(pipeline_cfg, dict):
+                pipeline_cfg = {}
+            pipeline = ReconPipeline(database, recon_pid, pipeline_cfg)
+            pipeline_result = await pipeline.run([root], "passive")
             summary = {
-                "total": len(result.raw_results or []),
-                "result": result.raw_results,
-                "metrics": result.metrics,
+                "total": pipeline_result.total,
+                "engines": [
+                    {"engine_id": s.engine_id, "status": s.status,
+                     "count": s.count, "errors": list(s.errors or [])}
+                    for s in pipeline_result.engines
+                ],
+                "errors": list(pipeline_result.errors or []),
+                "metrics": {
+                    "engines": len(pipeline_result.engines),
+                    "results": sum(s.count for s in pipeline_result.engines),
+                },
             }
             await asyncio.to_thread(database.finish_job, job["id"], "done",
                                     summary)
@@ -1642,54 +1621,34 @@ def create_gui_app(
 
     def _schedule_runner(task_name: str, payload: dict):
         """Synchronous runner used by the scheduler for due schedules."""
-        import asyncio as _a
         pid = payload.get("program_id") or _resolve_default_program_id()
         if pid is None:
             return {"status": "error", "error": "no program resolved for scheduled task"}
         root = payload.get("root") or _default_root(database, pid)
         if not isinstance(root, str):
             return {"status": "error", "error": "invalid root"}
-        from .engine_ecosystem.contracts import (
-            EngineCapability, EngineDescriptor, EngineExecutionContext,
-            EngineStatus, EngineType,
-        )
-        from .engine_ecosystem.manager import EngineManager
-        from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
-        descriptor = EngineDescriptor(
-            engine_id="subfinder",
-            name="Subfinder",
-            version="1.0.0",
-            engine_type=EngineType.RECON,
-            capabilities=frozenset({
-                EngineCapability.TARGET_SCOPING,
-                EngineCapability.PASSIVE_SCAN,
-                EngineCapability.RESULT_NORMALIZATION,
-                EngineCapability.BATCH_RESULTS,
-            }),
-        )
-        engine = SubfinderEngine(
-            descriptor, db=database, program_id=pid,
-        )
-        async def _run():
-            if not await engine.install_check():
-                raise RuntimeError("Subfinder binary not available")
-            health = await engine.health_check()
-            if health.status != EngineStatus.HEALTHY:
-                raise RuntimeError(f"Subfinder unhealthy: {health.message}")
-            manager = EngineManager()
-            manager.register_engine(engine)
-            context = EngineExecutionContext(
-                execution_id=f"sched-recon-{pid}",
-                program_id=pid,
-                targets=[root],
-                mode=payload.get("mode", "passive"),
-            )
-            return await manager.execute_engine("subfinder", context)
-        result = _a.run(_run())
+        from .engine_ecosystem.recon_pipeline import ReconPipeline
+        sched_cfg = gui_module_runner.cfg_dict(current_cfg())
+        if not isinstance(sched_cfg, dict):
+            sched_cfg = {}
+        try:
+            result = asyncio.run(
+                ReconPipeline(database, int(pid), sched_cfg).run(
+                    [root], str(payload.get("mode") or "passive")))
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
         return {"status": "ok",
-                "total": len(result.raw_results or []),
-                "result": result.raw_results,
-                "metrics": result.metrics}
+                "total": result.total,
+                "engines": [
+                    {"engine_id": s.engine_id, "status": s.status,
+                     "count": s.count, "errors": list(s.errors or [])}
+                    for s in result.engines
+                ],
+                "errors": list(result.errors or []),
+                "metrics": {
+                    "engines": len(result.engines),
+                    "results": sum(s.count for s in result.engines),
+                }}
 
     # --- Bucket B/C ops tools ------------------------------------------------
     # Updater, database backup/admin, config history, run store, module

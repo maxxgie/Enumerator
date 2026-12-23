@@ -754,7 +754,8 @@ export const modules: Module[] = [
         columns: [
           { key: 'url', label: 'URL' },
           { key: 'method', label: 'Method' },
-          { key: 'action', label: 'Action' }
+          { key: 'action', label: 'Action' },
+          { key: 'fields', label: 'Fields' }
         ]
       },
       {

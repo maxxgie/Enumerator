@@ -53,3 +53,7 @@ release/
 # OS
 .DS_Store
 Thumbs.db
+# Engine binaries (installed via scanner/engine_ecosystem/installer.py)
+engines/**/*.exe
+engines/**/*.zip
+engines/**/*.tar.gz

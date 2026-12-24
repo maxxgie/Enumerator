@@ -214,9 +214,10 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     worker_id = "gui-worker"
     task_queue = TaskQueue(database)
     cfg_get = cfg if callable(cfg) else (lambda _c=cfg: _c)
-    handlers = (gui_module_runner.build_handlers(database, cfg_get)
-                if cfg is not None else {})
     state = queue_state if queue_state is not None else _DEFAULT_QUEUE_STATE
+    _loop = asyncio.get_event_loop()
+    handlers = (gui_module_runner.build_handlers(database, cfg_get, state, _loop)
+                if cfg is not None else {})
     while True:
         # Cancel is honoured in every state (including paused): "Stop" from the
         # toolbar must always be able to clear the queue and lift a pause.
@@ -328,8 +329,27 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             pipeline_cfg = gui_module_runner.cfg_dict(cfg_get())
             if not isinstance(pipeline_cfg, dict):
                 pipeline_cfg = {}
-            pipeline = ReconPipeline(database, recon_pid, pipeline_cfg)
-            pipeline_result = await pipeline.run([root], "passive")
+            _loop = asyncio.get_event_loop()
+
+            def _on_recon_event(ev):
+                try:
+                    asyncio.run_coroutine_threadsafe(
+                        _broadcast({"type": "recon_progress", "data": {
+                            "stage": getattr(ev, "type", str(ev)),
+                            "task": getattr(ev, "task_id", None),
+                            "engine": getattr(ev, "engine", None),
+                            "job_id": job["id"],
+                        }}), _loop)
+                except Exception:
+                    pass
+
+            pipeline = ReconPipeline(database, recon_pid, pipeline_cfg,
+                                    on_event=_on_recon_event)
+            state["current_pipeline"] = pipeline
+            try:
+                pipeline_result = await pipeline.run([root], "passive")
+            finally:
+                state.pop("current_pipeline", None)
             summary = {
                 "total": pipeline_result.total,
                 "engines": [
@@ -1548,6 +1568,11 @@ def create_gui_app(
             counts = await asyncio.to_thread(_cancel_now)
         except Exception:
             counts = {"tasks": 0, "jobs": 0}
+        # Cancel any in-progress scheduled recon run (Stop button).
+        with contextlib.suppress(Exception):
+            cp = queue_state.get("current_pipeline")
+            if cp is not None:
+                cp.cancel()
         await _broadcast({"type": "queue", "data": {"cancelled": True}})
         return {"status": "ok", "cancelled": True, **counts}
 

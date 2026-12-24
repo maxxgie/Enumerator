@@ -433,6 +433,7 @@ def list_all_providers() -> list[dict[str, str]]:
 
 from ...core.db import Database
 from ...core.scope import ProgramScope, ScopeError
+from .domain_intel import DomainIntelEngine
 
 
 class EmailIntelligenceEngine:
@@ -450,6 +451,10 @@ class EmailIntelligenceEngine:
     @classmethod
     def for_program(cls, db: Database, program_id: int, cfg: dict | None = None,
                     dns=None, domain=None) -> EmailIntelligenceEngine:
+        if domain is None:
+            # Build the RDAP domain engine so registrar/country can be
+            # persisted to domain_metadata; collect() reads it per domain.
+            domain = DomainIntelEngine.for_program(db, program_id)
         return cls(db, program_id, cfg, dns, domain)
     
     def _guard(self, asset: str) -> str:

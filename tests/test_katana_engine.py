@@ -377,10 +377,14 @@ async def test_execute_success(katana_engine):
     lines = "\n".join(json.dumps(e) for e in _katana_json_lines())
 
     mock_proc = AsyncMock()
+    mock_proc.returncode = 0
     mock_proc.communicate = AsyncMock(
         return_value=(lines.encode("utf-8"), b"")
     )
-    mock_proc.returncode = 0
+    async def _aiter():
+        for line in lines.splitlines(keepends=True):
+            yield line.encode("utf-8")
+    mock_proc.stdout = _aiter()
 
     with patch(
         "asyncio.create_subprocess_exec",
@@ -428,10 +432,13 @@ async def test_execute_nonzero_exit(katana_engine):
     katana_engine._katana_binary_path = "katana.exe"
 
     mock_proc = AsyncMock()
+    mock_proc.returncode = 1
     mock_proc.communicate = AsyncMock(
         return_value=(b"", b"Katana error")
     )
-    mock_proc.returncode = 1
+    async def _aiter():
+        yield b""
+    mock_proc.stdout = _aiter()
 
     with patch(
         "asyncio.create_subprocess_exec",

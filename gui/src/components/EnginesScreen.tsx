@@ -67,6 +67,20 @@ function EngineConfigField({ field, value, onChange }: {
   )
 }
 
+function StatusBadge({ ok, labelOk, labelNo }: { ok: boolean; labelOk: string; labelNo: string }) {
+  return (
+    <span
+      className="tag"
+      style={{
+        background: ok ? 'rgba(46, 160, 67, 0.18)' : 'rgba(248, 81, 73, 0.18)',
+        color: ok ? 'var(--ok, #3fb950)' : 'var(--err, #f85149)'
+      }}
+    >
+      {ok ? labelOk : labelNo}
+    </span>
+  )
+}
+
 function engineMatches(row: EngineRow, filter: string, typeFilter: string): boolean {
   if (typeFilter !== 'all' && String(row.type) !== typeFilter) return false
   const needle = filter.trim().toLowerCase()
@@ -90,7 +104,9 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const [fields, setFields] = useState<ConfigField[]>([])
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<string>('')
   const [result, setResult] = useState<unknown>(null)
+  const [checking, setChecking] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -105,6 +121,57 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       setLoading(false)
     }
   }, [guiGet, notify])
+
+  const checkLatest = async () => {
+    if (!selected) return
+    setBusy(true)
+    setBusyAction('latest')
+    try {
+      const r = await guiPost(`/gui/engines/${selected}/latest`, {})
+      setResult(r)
+      if (r?.status === 'ok') {
+        notify('info', 'Engines', `${selected}: latest upstream version ${r.latest || '(n/a)'}`)
+      } else {
+        notify('error', 'Engines', r?.error || 'Version lookup failed')
+      }
+      await load()
+    } catch (e) {
+      notify('error', 'Engines', (e as Error)?.message || 'Request failed')
+    } finally {
+      setBusy(false)
+      setBusyAction('')
+    }
+  }
+
+  // Validate every installed engine in one pass (sequential so the backend
+  // is not hit with a burst of subprocesses).
+  const validateAll = async () => {
+    const targets = rows.filter((r) => r.installed && r.install_method !== 'builtin')
+    if (!targets.length) { notify('info', 'Engines', 'No installed external engines to validate'); return }
+    setChecking(true)
+    let okCount = 0
+    const failures: string[] = []
+    for (const row of targets) {
+      const id = String(row.engine_id)
+      setBusyAction(`validate:${id}`)
+      try {
+        const r = await guiPost(`/gui/engines/${id}/validate`, { confirm: true })
+        if (r?.status === 'ok') okCount += 1
+        else failures.push(`${id}: ${r?.error || 'invalid'}`)
+      } catch (e) {
+        failures.push(`${id}: ${(e as Error)?.message || 'request failed'}`)
+      }
+    }
+    setChecking(false)
+    setBusyAction('')
+    if (failures.length) {
+      notify('warning', 'Engines', `${okCount}/${targets.length} valid — ${failures[0]}`)
+    } else {
+      notify('success', 'Engines', `${okCount}/${targets.length} engines validated`)
+    }
+    await load()
+    if (selected) await loadConfig(selected)
+  }
 
   const loadConfig = useCallback(async (engineId: string) => {
     if (!engineId) return
@@ -140,24 +207,43 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   const act = async (action: 'install' | 'update' | 'validate' | 'health') => {
     if (!selected) return
-    if ((action === 'install' || action === 'update') &&
-        !window.confirm(`${action === 'install' ? 'Install' : 'Update'} ${selected}? This downloads and replaces the engine binary.`)) {
+    const installed = Boolean(selectedRow.installed)
+    const method = String(selectedRow.install_method || '')
+    const needsDownload = action === 'install' || action === 'update'
+    if (needsDownload && method === 'builtin') {
+      notify('info', 'Engines', `${selected} is built in — no download needed`)
       return
     }
+    if (needsDownload && method === 'bundled') {
+      notify('info', 'Engines', `${selected} is bundled with Enumerator — validate or health-check it instead`)
+      return
+    }
+    if (needsDownload) {
+      const verb = action === 'install' ? (installed ? 'Reinstall' : 'Install') : 'Update'
+      const msg = action === 'install' && installed
+        ? `${verb} ${selected}? This downloads and replaces the existing binary.`
+        : action === 'update'
+          ? `${verb} ${selected} to the latest release? This downloads and replaces the existing binary.`
+          : `${verb} ${selected}? This downloads the engine from its official source.`
+      if (!window.confirm(msg)) return
+    }
     setBusy(true)
+    setBusyAction(action)
     try {
       const r = await guiPost(`/gui/engines/${selected}/${action}`, { confirm: true })
       setResult(r)
       if (r?.status === 'ok') {
         notify('success', 'Engines', `${selected}: ${action} completed`)
       } else {
-        notify('error', 'Engines', r?.error || `${selected}: ${action} failed`)
+        notify('error', 'Engines', `${selected}: ${r?.error || `${action} failed`}`)
       }
       await load()
+      if (selected && action === 'validate') await loadConfig(selected)
     } catch (e) {
       notify('error', 'Engines', (e as Error)?.message || 'Request failed')
     } finally {
       setBusy(false)
+      setBusyAction('')
     }
   }
 
@@ -185,7 +271,12 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       <PageHeader
         title="Engines"
         description="Install, validate, configure and health-check external security engines managed by Enumerator."
-        meta={<div>Engines: {visibleRows.length}/{rows.length}</div>}
+        meta={
+          <>
+            <div>Engines: {visibleRows.length}/{rows.length}</div>
+            <div>Installed: {rows.filter((r) => r.installed).length} · Validated: {rows.filter((r) => r.validated && r.installed).length}</div>
+          </>
+        }
       />
       <Panel title="Engine Catalog" subtitle="Installation and adapter status">
         <div className="rowfoot" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
@@ -200,6 +291,10 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
             <option value="all">All types</option>
             {engineTypes.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
+          <button className="ghost" onClick={() => load()} disabled={loading || busy}>Refresh</button>
+          <button className="ghost" onClick={validateAll} disabled={checking || busy}>
+            {checking ? `Validating ${busyAction.replace('validate:', '')}…` : 'Validate All Installed'}
+          </button>
         </div>
         <DataTable
           columns={[
@@ -207,14 +302,19 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
             { key: 'name', label: 'Name' },
             { key: 'vendor', label: 'Vendor' },
             { key: 'type', label: 'Type' },
-            { key: 'installed', label: 'Installed' },
-            { key: 'validated', label: 'Validated' },
+            { key: 'installed_display', label: 'Installed' },
+            { key: 'validated_display', label: 'Validated' },
             { key: 'version', label: 'Version' },
+            { key: 'latest_version', label: 'Latest' },
             { key: 'adapter', label: 'Adapter' },
             { key: 'capabilities', label: 'Capabilities' },
             { key: 'path', label: 'Binary Path' },
           ]}
-          data={visibleRows}
+          data={visibleRows.map((row) => ({
+            ...row,
+            installed_display: <StatusBadge ok={Boolean(row.installed)} labelOk="yes" labelNo="no" />,
+            validated_display: <StatusBadge ok={Boolean(row.validated) && Boolean(row.installed)} labelOk="yes" labelNo="no" />,
+          }))}
           loading={loading}
           emptyText={filter.trim() || typeFilter !== 'all' ? 'No engines match the filter' : undefined}
           onRowClick={(row) => setSelected(String(row.engine_id))}
@@ -242,11 +342,27 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
               <strong>Capabilities:</strong> {capabilities.join(', ')}
             </div>
           )}
+          <div className="kv" style={{ marginBottom: 8, fontSize: '11px', gridTemplateColumns: '160px 1fr' }}>
+            <div>Install method</div><div>{String(selectedRow.install_method || '—')}</div>
+            <div>Installed binary</div><div>{selectedRow.installed ? String(selectedRow.path || 'yes') : 'not installed'}</div>
+            <div>Version</div><div>{String(selectedRow.version || '—')} {selectedRow.latest_version ? `(latest: ${String(selectedRow.latest_version)})` : ''}</div>
+            {selectedRow.update_available ? <><div>Update</div><div>{`v${String(selectedRow.latest_version)} available`}</div></> : null}
+            {selectedRow.last_error ? <><div>Last error</div><div style={{ color: 'var(--err, #f85149)' }}>{String(selectedRow.last_error)}</div></> : null}
+          </div>
           <div className="rowfoot" style={{ marginTop: 10, flexWrap: 'wrap', gap: 8 }}>
-            <button className="primary" onClick={() => act('install')} disabled={busy}>Install</button>
-            <button className="ghost" onClick={() => act('update')} disabled={busy}>Update</button>
-            <button className="ghost" onClick={() => act('validate')} disabled={busy}>Validate</button>
-            <button className="ghost" onClick={() => act('health')} disabled={busy}>Health Check</button>
+            <button className="primary" onClick={() => act('install')} disabled={busy}>
+              {busy && busyAction === 'install' ? 'Installing…' : String(selectedRow.installed) ? 'Reinstall' : 'Install'}
+            </button>
+            <button className="ghost" onClick={() => act('update')} disabled={busy}>
+              {busy && busyAction === 'update' ? 'Updating…' : 'Update'}
+            </button>
+            <button className="ghost" onClick={checkLatest} disabled={busy}>Check Latest</button>
+            <button className="ghost" onClick={() => act('validate')} disabled={busy}>
+              {busy && busyAction === 'validate' ? 'Validating…' : 'Validate'}
+            </button>
+            <button className="ghost" onClick={() => act('health')} disabled={busy}>
+              {busy && busyAction === 'health' ? 'Checking…' : 'Health Check'}
+            </button>
           </div>
         </Panel>
       )}

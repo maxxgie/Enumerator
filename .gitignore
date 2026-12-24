@@ -57,3 +57,27 @@ Thumbs.db
 engines/**/*.exe
 engines/**/*.zip
 engines/**/*.tar.gz
+engines/**/*.tgz
+engines/**/*.dll
+engines/**/*.jar
+engines/**/*.class
+# Downloaded engine payloads (third-party distributions, fetched at install
+# time). Only the small metadata.json / version.txt bookkeeping is tracked.
+engines/nmap/**
+engines/massdns/**
+engines/zap/ZAP_*/
+engines/amass/amass*
+engines/amass/LICENSE*
+engines/amass/README*
+engines/assetfinder/LICENSE*
+engines/assetfinder/README*
+engines/ffuf/LICENSE*
+engines/ffuf/README*
+engines/gau/LICENSE*
+engines/gau/README*
+engines/katana/LICENSE*
+engines/katana/README*
+engines/nuclei/LICENSE*
+engines/nuclei/README*
+engines/waybackurls/LICENSE*
+engines/waybackurls/README*

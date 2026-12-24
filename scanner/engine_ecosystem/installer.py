@@ -45,7 +45,7 @@ _NAABU_GITHUB_API = f"https://api.github.com/repos/{_NAABU_REPO}/releases/latest
 # tens of megabytes and a slow link must not abort the install.
 _DOWNLOAD_TIMEOUT = int(os.environ.get("ENUMERATOR_DOWNLOAD_TIMEOUT", "300"))
 # Version check timeout
-_VERSION_TIMEOUT = 15
+_VERSION_TIMEOUT = 30
 # GitHub API timeout (the API is slow through some proxies)
 _API_TIMEOUT = 30
 # Seconds a GitHub release lookup is trusted before it is refreshed again

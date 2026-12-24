@@ -18,6 +18,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.ffuf")
 class FfufEngine(ExternalCliEngine):
     key = "ffuf"
     binary_names = ("ffuf", "ffuf.exe")
+    output_format = "json"
     version_args = ("-V",)
     default_timeout_seconds = 300.0
 
@@ -66,10 +67,11 @@ class FfufEngine(ExternalCliEngine):
         self, text: str, target: str
     ) -> list[dict[str, Any]]:
         confidence = self._float("confidence", 0.75)
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError:
+        from ..parsers import JsonParser
+        parsed = JsonParser().parse(text)
+        if not parsed:
             return []
+        data = parsed[0] if isinstance(parsed[0], dict) else {}
         items = data.get("results") if isinstance(data, dict) else data
         if not isinstance(items, list):
             return []

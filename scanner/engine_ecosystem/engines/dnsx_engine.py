@@ -451,14 +451,9 @@ class DnsxEngine(Engine):
 
         results: list[dict[str, Any]] = []
         if stdout:
-            for line in stdout.decode("utf-8", errors="replace").splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+            from ..parsers import JsonlParser
+            for entry in JsonlParser().parse_stream(
+                    stdout.decode("utf-8", errors="replace")):
                 results.append(self._normalize_entry(entry, target))
 
         if stderr:

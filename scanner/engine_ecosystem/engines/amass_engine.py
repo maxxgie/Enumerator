@@ -15,6 +15,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.amass")
 class AmassEngine(ExternalCliEngine):
     key = "amass"
     binary_names = ("amass", "amass.exe")
+    output_format = "text"
     version_args = ("-version",)
     default_timeout_seconds = 600.0
 
@@ -71,10 +72,11 @@ class AmassEngine(ExternalCliEngine):
                 continue
             raw: Any
             if line.startswith("{"):
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
+                from ..parsers import JsonlParser
+                objs = list(JsonlParser().parse_stream(line))
+                if not objs:
                     continue
+                obj = objs[0]
                 candidate = str(
                     obj.get("name") or obj.get("domain") or obj.get("host")
                     or ""

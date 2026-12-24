@@ -16,6 +16,12 @@ Submodules:
     cli              - CLI commands for engine management
 """
 
+from .parsers import (
+    OutputFormat,
+    get_parser,
+    parse_output,
+    parse_output_stream,
+)
 from .contracts import (
     Engine,
     EngineCapability,
@@ -64,6 +70,10 @@ __all__ = [
     "Endpoint",
     "Engine",
     "EngineCapability",
+    "OutputFormat",
+    "get_parser",
+    "parse_output",
+    "parse_output_stream",
     "EngineConfig",
     "EngineDescriptor",
     "EngineExecutionContext",

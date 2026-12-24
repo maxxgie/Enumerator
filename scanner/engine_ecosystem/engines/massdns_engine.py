@@ -26,6 +26,7 @@ DEFAULT_RESOLVERS = (
 class MassdnsEngine(ExternalCliEngine):
     key = "massdns"
     binary_names = ("massdns", "massdns.exe")
+    output_format = "jsonl"
     version_args = ("--version",)
     default_timeout_seconds = 300.0
 
@@ -47,15 +48,9 @@ class MassdnsEngine(ExternalCliEngine):
         self, output: str, targets: list[str]
     ) -> list[dict[str, Any]]:
         confidence = self._float("confidence", 0.8)
+        from ..parsers import JsonlParser
         by_host: dict[str, dict[str, Any]] = {}
-        for line in (output or "").splitlines():
-            line = line.strip()
-            if not line or not line.startswith("{"):
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        for entry in JsonlParser().parse_stream(output or ""):
             name = str(entry.get("name") or "").strip().lower().rstrip(".")
             if not name or not valid_hostname(name):
                 continue

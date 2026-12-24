@@ -35,6 +35,7 @@ from ..contracts import (
     EngineHealth,
     StreamResult,
 )
+from ..parsers import OutputFormat, parse_output
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.cli")
 
@@ -62,6 +63,8 @@ class ExternalCliEngine(Engine):
     binary_names: tuple[str, ...] = ()
     version_args: tuple[str, ...] = ("-version",)
     default_timeout_seconds: float = 300.0
+    # Output format priority: JSONL > JSON > XML > TEXT
+    output_format: str = "text"
 
     def __init__(
         self,
@@ -361,6 +364,24 @@ class ExternalCliEngine(Engine):
             (out_b or b"").decode("utf-8", errors="replace"),
             (err_b or b"").decode("utf-8", errors="replace"),
         )
+
+    def _run_parser(self, raw: str, output_format: str | None = None) -> list[dict[str, Any]]:
+        """Parse raw engine output using the Generic Parsing Layer.
+
+        Output format is selected by priority: JSONL > JSON > XML > TEXT.
+        If ``output_format`` is given it overrides the priority, otherwise
+        the engine's declared ``output_format`` is used.
+        Malformed records are skipped; the scan never aborts on a single
+        bad record.
+        """
+        fmt = output_format or self._value("output_format") or "text"
+        try:
+            parsed = parse_output(OutputFormat(fmt), raw)
+            return parsed if parsed else []
+        except Exception as exc:
+            logger.debug("%s: parsing failed: %s", self.key, exc)
+            # Fallback to text (last resort).
+            return parse_output(OutputFormat.TEXT, raw)
 
     # -- discovery -------------------------------------------------------
     def _discover_binary(self) -> str | None:

@@ -20,6 +20,7 @@ _PLAIN_RE = re.compile(
 class NucleiEngine(ExternalCliEngine):
     key = "nuclei"
     binary_names = ("nuclei", "nuclei.exe")
+    output_format = "jsonl"
     version_args = ("-version",)
     default_timeout_seconds = 900.0
 
@@ -143,18 +144,18 @@ class NucleiEngine(ExternalCliEngine):
         return item
 
     def _parse_output(self, output: str) -> list[dict[str, Any]]:
+        from ..parsers import JsonlParser
         results: list[dict[str, Any]] = []
+        # Structured JSONL first (priority format).
+        json_lines = [l for l in (output or "").splitlines()
+                      if l.strip().startswith("{")]
+        for obj in JsonlParser().parse_stream("\n".join(json_lines)):
+            if isinstance(obj, dict):
+                results.append(self._item_from_obj(obj))
+        # Plain-text fallback for non-JSON findings.
         for line in (output or "").splitlines():
             line = line.strip()
-            if not line:
-                continue
-            if line.startswith("{"):
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(obj, dict):
-                    results.append(self._item_from_obj(obj))
+            if not line or line.startswith("{"):
                 continue
             match = _PLAIN_RE.search(line)
             if match:

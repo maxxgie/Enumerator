@@ -148,6 +148,7 @@ class NaabuEngineConfig:
 
 
 class NaabuEngine(Engine):
+    output_format = "json"
     """Naabu managed external port/service discovery engine.
 
     Lifecycle:
@@ -528,15 +529,8 @@ class NaabuEngine(Engine):
         """Parse Naabu JSON line output into normalized port dicts."""
         results: list[dict[str, Any]] = []
         seen: set[tuple[str, int, str]] = set()
-        for line in raw_text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                # Skip non-JSON lines (warnings, progress, etc.)
-                continue
+        from ..parsers import JsonlParser
+        for entry in JsonlParser().parse_stream(raw_text):
             if not isinstance(entry, dict):
                 continue
 

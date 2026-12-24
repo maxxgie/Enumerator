@@ -11,6 +11,7 @@ from .cli_base import ExternalCliEngine, host_from
 class GauEngine(ExternalCliEngine):
     key = "gau"
     binary_names = ("gau", "gau.exe")
+    output_format = "text"
     version_args = ("--version",)
     default_timeout_seconds = 300.0
 
@@ -67,10 +68,11 @@ class GauEngine(ExternalCliEngine):
                 continue
             raw: dict[str, Any]
             if line.startswith("{"):
-                try:
-                    obj = json.loads(line)
-                except json.JSONDecodeError:
+                from ..parsers import JsonlParser
+                objs = list(JsonlParser().parse_stream(line))
+                if not objs:
                     continue
+                obj = objs[0]
                 url = str(obj.get("url") or "")
                 status = int(obj.get("status") or obj.get("status_code") or 0)
                 content_type = str(

@@ -161,6 +161,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         install_method="manual",
         repo="blechschmidt/massdns",
         binary_names=("massdns", "massdns.exe"),
+        version_args=("-h",),
         default_config={
             "massdns_timeout_seconds": 300,
             "massdns_resolvers": None,

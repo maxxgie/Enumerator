@@ -148,7 +148,7 @@ class ExternalCliEngine(Engine):
             return self._health
         try:
             rc, out, err = await self._run_command(
-                [self._binary_path, *self.version_args], timeout=15.0
+                [self._binary_path, *self.version_args], timeout=30.0
             )
             text = (out or err or "").strip()
             if text:
@@ -334,9 +334,25 @@ class ExternalCliEngine(Engine):
             with contextlib.suppress(Exception):
                 proc.kill()
             with contextlib.suppress(Exception):
-                await proc.wait()
-            raise TimeoutError(
-                f"{self.key} timed out after {int(timeout)}s"
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            out_b = b""
+            err_b = b""
+            with contextlib.suppress(Exception):
+                out_b = await asyncio.wait_for(
+                    proc.stdout.read(), timeout=5.0
+                )
+            with contextlib.suppress(Exception):
+                err_b = await asyncio.wait_for(
+                    proc.stderr.read(), timeout=5.0
+                )
+            self._log(
+                f"{self.key} timed out after {int(timeout)}s; "
+                "returning partial output"
+            )
+            return (
+                -1,
+                (out_b or b"").decode("utf-8", errors="replace"),
+                (err_b or b"").decode("utf-8", errors="replace"),
             )
         finally:
             self._process = None
@@ -641,7 +657,7 @@ class ExternalCliEngine(Engine):
             return None
         try:
             _rc, out, err = await self._run_command(
-                [self._binary_path, *self.version_args], timeout=15.0
+                [self._binary_path, *self.version_args], timeout=30.0
             )
             text = (out or err or "").strip()
             return text or None

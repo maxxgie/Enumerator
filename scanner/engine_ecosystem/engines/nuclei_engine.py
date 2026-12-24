@@ -51,6 +51,8 @@ class NucleiEngine(ExternalCliEngine):
             "-jsonl",
             "-silent",
             "-no-color",
+            "-duc",
+            "-ni",
             "-rate-limit",
             str(max(1, self._int("nuclei_rate_limit", 150))),
             "-concurrency",

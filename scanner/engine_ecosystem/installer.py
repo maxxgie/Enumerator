@@ -40,7 +40,7 @@ _NAABU_GITHUB_API = f"https://api.github.com/repos/{_NAABU_REPO}/releases/latest
 # Download timeout in seconds (subfinder release zip is ~10-20 MB)
 _DOWNLOAD_TIMEOUT = 60
 # Version check timeout
-_VERSION_TIMEOUT = 15
+_VERSION_TIMEOUT = 30
 
 # Engines downloaded from ProjectDiscovery GitHub releases.
 _PD_REPOS: dict[str, str] = {

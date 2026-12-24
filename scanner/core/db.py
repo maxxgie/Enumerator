@@ -6271,6 +6271,18 @@ class Database:
             return {"id": j.id, "root": j.root, "status": j.status, "worker": j.worker,
                     "result": j.result, "created_at": j.created_at, "updated_at": j.updated_at}
 
+    def requeue_job(self, job_id: int) -> bool:
+        """Return a \"running\" job to the queue (stale-lease recovery at boot)."""
+        with self.session() as s:
+            j = s.get(Job, job_id)
+            if not j or j.status != "running":
+                return False
+            j.status = "queued"
+            j.worker = None
+            j.updated_at = _now()
+            s.commit()
+            return True
+
     def close(self) -> None:
         self.engine.dispose()
 

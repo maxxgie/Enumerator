@@ -29,6 +29,7 @@ from .engine_ecosystem.catalog import (
     capability_index,
     catalog_entry,
     catalog_row,
+    engine_values,
 )
 from .engine_ecosystem.contracts import EngineConfig
 from .engine_ecosystem.installer import EngineInstaller
@@ -206,6 +207,26 @@ async def lifespan(app: FastAPI):
         await worker_task
 
 
+def _reclaim_orphaned_runs(database: Database, worker_id: str,
+                           task_queue: TaskQueue) -> None:
+    """Requeue tasks/jobs left "running" by a previous server process."""
+    try:
+        rows = database.list_tasks(500, "running")
+    except Exception:
+        rows = []
+    for task in rows:
+        if str(task.get("worker") or "") in (worker_id, ""):
+            with contextlib.suppress(Exception):
+                task_queue.set_status(int(task["id"]), "queued")
+    with contextlib.suppress(Exception):
+        running_jobs = [j for j in database.list_jobs(limit=200)
+                        if str(j.get("status")) == "running"
+                        and str(j.get("worker") or "") in (worker_id, "")]
+        for job in running_jobs:
+            with contextlib.suppress(Exception):
+                database.requeue_job(int(job["id"]))
+
+
 async def _gui_job_worker(database: Database, default_program_id: int | None,
                           cfg: Any = None, poll_interval: float = 1.0,
                           default_program_resolver: Any = None,
@@ -227,6 +248,13 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     _loop = asyncio.get_event_loop()
     handlers = (gui_module_runner.build_handlers(database, cfg_get, state, _loop)
                 if cfg is not None else {})
+    # A previous server process can crash or be stopped while it holds a
+    # "running" task or job. Its lease would otherwise block the queue until
+    # expiry (and is never re-claimed by the new process), so reclaim every
+    # task/job that is already running under this worker identity at startup.
+    with contextlib.suppress(Exception):
+        await asyncio.to_thread(_reclaim_orphaned_runs, database, worker_id,
+                                task_queue)
     while True:
         # Cancel is honoured in every state (including paused): "Stop" from the
         # toolbar must always be able to clear the queue and lift a pause.
@@ -919,6 +947,8 @@ def create_gui_app(
                 status = {}
             merged = {**row, **status}
             merged["capabilities"] = ", ".join(row.get("capabilities") or [])
+            # Expose the last error so the catalog can flag broken installs.
+            merged["last_error"] = str(status.get("last_error") or "")
             rows.append(merged)
         return rows
 
@@ -974,14 +1004,26 @@ def create_gui_app(
             body = {}
         if not isinstance(body, dict) or not body.get("confirm"):
             return {"status": "error", "error": "confirmation required"}
-        ok = await asyncio.to_thread(_engine_installer().install_engine, engine_id)
+        inst = _engine_installer()
+
+        def _do_install() -> tuple[bool, list[str], str]:
+            try:
+                ok = inst.install_engine(engine_id)
+            finally:
+                steps = list(inst.last_steps)
+                err = inst.last_error
+                inst.cleanup()
+            return ok, steps, err
+
+        ok, steps, err = await asyncio.to_thread(_do_install)
         status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
         if audit:
             audit.write("gui_engine_install", engine=engine_id, ok=bool(ok),
                         actor="gui")
         return {"status": "ok" if ok else "error", "engine_id": engine_id,
                 "installed": bool(status.get("installed")), "engine": status,
-                "error": "" if ok else (entry.install_hint or "install failed")}
+                "steps": steps,
+                "error": "" if ok else (err or entry.install_hint or "install failed")}
 
     @api_app.post("/gui/engines/{engine_id}/update")
     async def gui_engine_update(engine_id: str, request: Request):
@@ -995,14 +1037,25 @@ def create_gui_app(
             body = {}
         if not isinstance(body, dict) or not body.get("confirm"):
             return {"status": "error", "error": "confirmation required"}
-        ok = await asyncio.to_thread(_engine_installer().update_engine, engine_id)
+        inst = _engine_installer()
+
+        def _do_update() -> tuple[bool, list[str], str]:
+            try:
+                ok = inst.update_engine(engine_id)
+            finally:
+                steps = list(inst.last_steps)
+                err = inst.last_error
+                inst.cleanup()
+            return ok, steps, err
+
+        ok, steps, err = await asyncio.to_thread(_do_update)
         status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
         if audit:
             audit.write("gui_engine_update", engine=engine_id, ok=bool(ok),
                         actor="gui")
         return {"status": "ok" if ok else "error", "engine_id": engine_id,
-                "engine": status,
-                "error": "" if ok else (entry.install_hint or "update not available")}
+                "engine": status, "steps": steps,
+                "error": "" if ok else (err or entry.install_hint or "update not available")}
 
     @api_app.post("/gui/engines/{engine_id}/validate")
     async def gui_engine_validate(engine_id: str, request: Request):
@@ -1011,18 +1064,29 @@ def create_gui_app(
         if entry is None:
             return {"status": "error", "error": "unknown engine"}
 
-        def _validate() -> dict[str, Any]:
-            inst = _engine_installer()
-            binary = inst.locate_binary(engine_id)
-            if not binary:
-                return {"valid": False, "error": "binary not found"}
-            return inst.validate_installation(engine_id, binary)
-
-        result = await asyncio.to_thread(_validate)
+        inst = _engine_installer()
+        result = await asyncio.to_thread(inst.validate_engine, engine_id)
         ok = bool(result.get("valid"))
+        status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+        if audit:
+            audit.write("gui_engine_validate", engine=engine_id, ok=bool(ok),
+                        actor="gui")
         return {"status": "ok" if ok else "error", "engine_id": engine_id,
-                "validation": result,
+                "validation": result, "engine": status,
                 "error": "" if ok else str(result.get("error") or "validation failed")}
+
+    @api_app.get("/gui/engines/{engine_id}/latest")
+    async def gui_engine_latest(engine_id: str):
+        """Return the latest upstream version for one engine."""
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "engine_id": engine_id,
+                    "error": "unknown engine"}
+        result = await asyncio.to_thread(_engine_installer().latest_version, engine_id)
+        if not result.get("ok"):
+            return {"status": "error", "engine_id": engine_id,
+                    "error": result.get("error") or "version lookup failed"}
+        return {"status": "ok", "engine_id": engine_id, **result}
 
     @api_app.post("/gui/engines/{engine_id}/health")
     async def gui_engine_health(engine_id: str, request: Request):
@@ -1032,13 +1096,29 @@ def create_gui_app(
             return {"status": "error", "error": "unknown engine"}
         from .engine_ecosystem.builtin import BuiltinEngines
 
+        # Per-engine settings saved in the GUI must drive the health check
+        # (e.g. a custom binary path), not the catalog defaults.
+        merged = engine_values(
+            current_cfg().model_dump() if hasattr(current_cfg(), "model_dump") else {},
+            engine_id)
+        values = {**entry.default_config, **{
+            k: v for k, v in merged.items()
+            if k in set(entry.default_config) | set(entry.optional_config_keys)
+        }}
         builtin = BuiltinEngines.by_id(engine_id)
         if builtin is None:
-            return {"status": "error", "engine_id": engine_id,
-                    "error": "no runtime adapter for this engine"}
+            # External engine without a builtin adapter: fall back to the
+            # binary inspection so the health button is meaningful everywhere.
+            status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+            installed = bool(status.get("installed"))
+            return {"status": "ok", "engine_id": engine_id,
+                    "installed": installed,
+                    "health": {"status": "healthy" if installed and status.get("validated") else ("degraded" if installed else "unavailable"),
+                               "message": (f"binary at {status.get('path')}" if installed else (status.get("install_hint") or "not installed")),
+                               "metrics": {"version": status.get("version"), "validated": status.get("validated")}}}
         engine = builtin.engine_cls(builtin.descriptor)
         await engine.configure(
-            EngineConfig(engine_id=engine_id, values=entry.default_config))
+            EngineConfig(engine_id=engine_id, values=values))
         installed = await engine.install_check()
         health = await engine.health_check() if installed else engine.health
         return {"status": "ok", "engine_id": engine_id,

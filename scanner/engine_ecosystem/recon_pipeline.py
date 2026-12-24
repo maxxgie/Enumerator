@@ -535,6 +535,15 @@ class ReconPipeline:
             metadata=dict(metadata or {}),
         )
         try:
+            # Binary-backed engines discover their binary in install_check().
+            # The manager only runs that via start_engine(), and a fresh engine
+            # instance is built for every pipeline run, so it must run here -
+            # otherwise engines report "<Engine> not installed" even when the
+            # installer placed the binary under engines/<id>/.
+            with contextlib.suppress(Exception):
+                if not getattr(engine, "_installed_checked", False):
+                    await engine.install_check()
+                    engine._installed_checked = True
             if self._manager.get_engine(engine.engine_id) is None:
                 try:
                     self._manager.register_engine(engine)
@@ -544,16 +553,6 @@ class ReconPipeline:
                 result: EngineExecutionResult = await self._manager.execute_engine(
                     engine.engine_id, context)
             else:
-                # Direct-execute fallback (e.g. test fakes, or an engine that
-                # could not be registered). The manager normally calls
-                # install_check() via start_engine(); on this path we must do
-                # it ourselves, otherwise binary-backed engines report
-                # "<Engine> not installed" because their binary path was never
-                # discovered.
-                with contextlib.suppress(Exception):
-                    if not getattr(engine, "_installed_checked", False):
-                        await engine.install_check()
-                        engine._installed_checked = True
                 result = await engine.execute(context)
         except Exception as exc:  # surface per-engine failure
             logger.exception("Engine %s failed", engine.engine_id)

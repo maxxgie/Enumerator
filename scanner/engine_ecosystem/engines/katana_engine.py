@@ -23,6 +23,7 @@ never crashes Enumerator.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -31,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncGenerator
 from urllib.parse import parse_qs, urlparse
 
 from ...core.db import Database
@@ -343,38 +344,110 @@ class KatanaEngine(Engine):
         self, context: EngineExecutionContext
     ):
         """Async generator emitting StreamResult objects during execution."""
-        result = await self.execute(context)
+        started_at = datetime.now(UTC)
+        targets = context.targets or []
+        if not targets:
+            yield StreamResult(
+                execution_id=context.execution_id,
+                engine_id=self.engine_id,
+                sequence=0,
+                kind="status",
+                data={"status": "failed", "targets_scanned": 0},
+            )
+            return
+
+        if not self._katana_binary_path:
+            self._katana_binary_path = self._discover_katana_binary()
+        if not self._katana_binary_path:
+            yield StreamResult(
+                execution_id=context.execution_id,
+                engine_id=self.engine_id,
+                sequence=0,
+                kind="status",
+                data={"status": "failed", "targets_scanned": 0},
+            )
+            return
+
+        program_id = context.program_id or self._program_id
+        depth = context.metadata.get("katana_depth", self._config.katana_depth)
+        concurrency = context.metadata.get(
+            "katana_concurrency", self._config.katana_concurrency
+        )
+
+        discovered: list[dict[str, Any]] = []
+        errors: list[str] = []
+        targets_scanned = 0
+        sequence = 0
+
         yield StreamResult(
-            execution_id=result.execution_id,
+            execution_id=context.execution_id,
             engine_id=self.engine_id,
-            sequence=0,
+            sequence=sequence,
+            kind="status",
+            data={"status": "running", "targets_scanned": 0},
+        )
+
+        for target in targets:
+            try:
+                targets_scanned += 1
+                async for entry in self._run_katana_stream(
+                    target, depth=depth, concurrency=concurrency
+                ):
+                    sequence += 1
+                    discovered.append(entry)
+                    yield StreamResult(
+                        execution_id=context.execution_id,
+                        engine_id=self.engine_id,
+                        sequence=sequence,
+                        kind="finding",
+                        data=entry,
+                    )
+                self._log(
+                    f"Katana crawled resources from {target}"
+                )
+            except Exception as exc:
+                logger.exception("Katana crawl failed for %s: %s", target, exc)
+                errors.append(f"{target}: {exc}")
+                sequence += 1
+                yield StreamResult(
+                    execution_id=context.execution_id,
+                    engine_id=self.engine_id,
+                    sequence=sequence,
+                    kind="log",
+                    data={"error": f"{target}: {exc}"},
+                )
+
+        scope_rules = context.scope if isinstance(context.scope, list) else None
+        if scope_rules:
+            discovered = self._filter_scope(discovered, scope_rules)
+
+        # Record findings to the database + intelligence layer.
+        job_id = None
+        if self._db is not None and program_id is not None:
+            try:
+                job_id = await self._record_to_database(
+                    targets, discovered, program_id
+                )
+            except Exception as exc:
+                logger.warning("failed to record Katana results to DB: %s", exc)
+                errors.append(f"database: {exc}")
+
+        completed_at = datetime.now(UTC)
+        status = "completed" if not errors else "partial"
+        yield StreamResult(
+            execution_id=context.execution_id,
+            engine_id=self.engine_id,
+            sequence=sequence + 1,
             kind="status",
             data={
-                "status": result.status,
-                "targets_scanned": result.targets_scanned,
-                "metrics": result.metrics,
+                "status": status,
+                "targets_scanned": targets_scanned,
+                "metrics": {
+                    "resources_found": len(discovered),
+                    "job_id": job_id,
+                },
             },
         )
-        if result.raw_results:
-            for idx, item in enumerate(result.raw_results, start=1):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="finding",
-                    data=item,
-                )
-        if result.errors:
-            for idx, err in enumerate(
-                result.errors, start=len(result.raw_results or []) + 1
-            ):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="log",
-                    data={"error": err},
-                )
 
     # -- Katana subprocess helpers ----------------------------------------
     def _build_command(
@@ -447,9 +520,7 @@ class KatanaEngine(Engine):
         except Exception:
             return None
 
-    async def _run_katana(
-        self, target: str, depth: int = 2, concurrency: int = 10
-    ) -> list[dict[str, Any]]:
+    async def _run_katana(self, target: str, depth: int = 2, concurrency: int = 10) -> list[dict[str, Any]]:
         """Run Katana against one target URL and return normalized results."""
         cmd = self._build_command(depth=depth, concurrency=concurrency)
         self._log(
@@ -487,8 +558,7 @@ class KatanaEngine(Engine):
             stderr_text = ""
             if stderr:
                 try:
-                    stderr_text = stderr.decode("utf-8",
-                                                errors="replace")[:2000]
+                    stderr_text = stderr.decode("utf-8", errors="replace")[:2000]
                 except Exception:
                     stderr_text = "<unreadable>"
             raise RuntimeError(
@@ -511,6 +581,55 @@ class KatanaEngine(Engine):
             )
 
         return results
+
+    async def _run_katana_stream(self, target: str, depth: int = 2, concurrency: int = 10) -> AsyncGenerator[dict[str, Any], None]:
+        """Run Katana against one target URL and yield normalized results incrementally."""
+        cmd = self._build_command(depth=depth, concurrency=concurrency)
+        self._log(
+            f"Running Katana: {' '.join(cmd)} stdin=<{target}>"
+        )
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                f"Katana binary not executable: {exc}"
+            ) from exc
+
+        # Feed target to katana via stdin
+        try:
+            if proc.stdin is not None:
+                proc.stdin.write(target.encode("utf-8") + b"\n")
+                await proc.stdin.drain()
+                proc.stdin.close()
+        except Exception:
+            pass
+
+        try:
+            async for line in proc.stdout:
+                raw = (line or b"").decode("utf-8", errors="replace").strip()
+                if not raw:
+                    continue
+                # Katana -j emits one JSON object per line
+                if raw.startswith("{"):
+                    try:
+                        obj = json.loads(raw)
+                        normalized = self._normalize_entry(obj, target)
+                        if normalized:
+                            yield normalized
+                    except (json.JSONDecodeError, Exception):
+                        # skip malformed lines; never abort the scan
+                        pass
+        except Exception as exc:
+            logger.exception("Katana stream failed for %s: %s", target, exc)
+        finally:
+            with contextlib.suppress(Exception):
+                await proc.wait()
 
     def _filter_scope(self, entries: list[dict[str, Any]],
                       scope_rules: list[dict]) -> list[dict[str, Any]]:

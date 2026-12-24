@@ -263,41 +263,126 @@ class ExternalCliEngine(Engine):
         )
 
     async def execute_stream(self, context: EngineExecutionContext):
-        result = await self.execute(context)
+        started_at = datetime.now(UTC)
+        targets = [
+            str(t).strip() for t in (context.targets or [])
+            if str(t or "").strip()
+        ]
+        if not targets:
+            yield StreamResult(
+                execution_id=context.execution_id,
+                engine_id=self.engine_id,
+                sequence=0,
+                kind="status",
+                data={"status": "failed", "targets_scanned": 0},
+            )
+            return
+        if not self._binary_path:
+            self._binary_path = self._discover_binary()
+        if not self._binary_path:
+            yield StreamResult(
+                execution_id=context.execution_id,
+                engine_id=self.engine_id,
+                sequence=0,
+                kind="status",
+                data={"status": "failed", "targets_scanned": 0},
+            )
+            return
+
+        program_id = context.program_id or self._program_id
+        results: list[dict[str, Any]] = []
+        errors: list[str] = []
+        scanned = 0
+        sequence = 0
+
         yield StreamResult(
-            execution_id=result.execution_id,
+            execution_id=context.execution_id,
             engine_id=self.engine_id,
-            sequence=0,
+            sequence=sequence,
+            kind="status",
+            data={"status": "running", "targets_scanned": 0},
+        )
+
+        try:
+            async for item in self._collect_stream(targets, context):
+                results.append(item)
+                sequence += 1
+                yield StreamResult(
+                    execution_id=context.execution_id,
+                    engine_id=self.engine_id,
+                    sequence=sequence,
+                    kind="finding",
+                    data=item,
+                )
+            scanned = len(targets)
+        except Exception as exc:
+            logger.exception("%s execution failed: %s", self.key, exc)
+            errors.append(str(exc))
+            sequence += 1
+            yield StreamResult(
+                execution_id=context.execution_id,
+                engine_id=self.engine_id,
+                sequence=sequence,
+                kind="log",
+                data={"error": str(exc)},
+            )
+
+        scope_rules = context.scope if isinstance(context.scope, list) else None
+        results = self._filter_scope(results, scope_rules)
+
+        metrics: dict[str, Any] = {"results": len(results)}
+        if (
+            self._db is not None
+            and program_id is not None
+            and self._bool("record_to_db", True)
+        ):
+            try:
+                metrics.update(
+                    self._persist(targets, results, program_id) or {}
+                )
+            except Exception as exc:
+                logger.warning(
+                    "failed to record %s results to DB: %s", self.key, exc
+                )
+                errors.append(f"database: {exc}")
+
+        completed_at = datetime.now(UTC)
+        if not errors:
+            status = "completed"
+        elif results:
+            status = "partial"
+        else:
+            status = "failed"
+        yield StreamResult(
+            execution_id=context.execution_id,
+            engine_id=self.engine_id,
+            sequence=sequence + 1,
             kind="status",
             data={
-                "status": result.status,
-                "targets_scanned": result.targets_scanned,
-                "metrics": result.metrics,
+                "status": status,
+                "targets_scanned": scanned,
+                "metrics": metrics,
             },
         )
-        for idx, item in enumerate(result.raw_results or [], start=1):
-            yield StreamResult(
-                execution_id=result.execution_id,
-                engine_id=self.engine_id,
-                sequence=idx,
-                kind="finding",
-                data=item,
-            )
-        for idx, err in enumerate(
-            result.errors or [], start=len(result.raw_results or []) + 1
-        ):
-            yield StreamResult(
-                execution_id=result.execution_id,
-                engine_id=self.engine_id,
-                sequence=idx,
-                kind="log",
-                data={"error": err},
-            )
 
     async def _collect(
         self, targets: list[str], context: EngineExecutionContext
     ) -> tuple[list[dict[str, Any]], list[str], int]:
         raise NotImplementedError
+
+    async def _collect_stream(
+        self, targets: list[str], context: EngineExecutionContext
+    ):
+        """Async generator yielding normalized results incrementally.
+
+        Default implementation calls :meth:`_collect` and yields its
+        results one at a time (backward compatible). Engines that support
+        true streaming (e.g. nuclei) override this to yield results as
+        they arrive from the subprocess.
+        """
+        results, _errors, _scanned = await self._collect(targets, context)
+        for item in results:
+            yield item
 
     def _persist(
         self,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -199,6 +201,57 @@ class NucleiEngine(ExternalCliEngine):
         elif (err or "").strip():
             self._log(f"nuclei stderr: {err[:300]}")
         return results, errors, len(targets)
+
+    async def _collect_stream(self, targets, context):
+        """Yield normalized nuclei findings incrementally from JSONL output."""
+        timeout = self._float("nuclei_timeout_seconds", 900)
+        cmd = self._build_command()
+        stdin_data = "\n".join(targets) + "\n"
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                f"nuclei binary not executable: {exc}"
+            ) from exc
+
+        # Feed targets to nuclei via stdin
+        try:
+            if proc.stdin is not None:
+                proc.stdin.write(stdin_data.encode("utf-8"))
+                await proc.stdin.drain()
+                proc.stdin.close()
+        except Exception:
+            pass
+
+        try:
+            async for line in proc.stdout:
+                raw = (line or b"").decode("utf-8", errors="replace").strip()
+                if not raw:
+                    continue
+                # nuclei -jsonl emits one JSON object per line
+                if raw.startswith("{"):
+                    try:
+                        obj = json.loads(raw)
+                        entry = self._item_from_obj(obj)
+                        if entry:
+                            yield entry
+                    except (json.JSONDecodeError, Exception):
+                        # skip malformed lines; never abort the scan
+                        pass
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("nuclei stream failed: %s", exc)
+        finally:
+            with contextlib.suppress(Exception):
+                rc = await proc.wait()
+
 
     def _persist(self, targets, results, program_id):
         if self._db is None:

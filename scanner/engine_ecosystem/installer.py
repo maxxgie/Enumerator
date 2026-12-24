@@ -19,6 +19,10 @@ import platform
 import re
 import shutil
 import subprocess
+import tarfile
+import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from datetime import UTC, datetime
@@ -37,10 +41,17 @@ _SUBFINDER_GITHUB_API = f"https://api.github.com/repos/{_SUBFINDER_REPO}/release
 _NAABU_REPO = "projectdiscovery/naabu"
 _NAABU_GITHUB_API = f"https://api.github.com/repos/{_NAABU_REPO}/releases/latest"
 
-# Download timeout in seconds (subfinder release zip is ~10-20 MB)
-_DOWNLOAD_TIMEOUT = 60
+# Download timeout in seconds: overridable because release archives can be
+# tens of megabytes and a slow link must not abort the install.
+_DOWNLOAD_TIMEOUT = int(os.environ.get("ENUMERATOR_DOWNLOAD_TIMEOUT", "300"))
 # Version check timeout
 _VERSION_TIMEOUT = 15
+# GitHub API timeout (the API is slow through some proxies)
+_API_TIMEOUT = 30
+# Seconds a GitHub release lookup is trusted before it is refreshed again
+_RELEASE_CACHE_TTL = 600
+# Seconds between attempts inside one install/update run
+_RETRY_DELAY = 3.0
 
 # Engines downloaded from ProjectDiscovery GitHub releases.
 _PD_REPOS: dict[str, str] = {
@@ -51,6 +62,63 @@ _PD_REPOS: dict[str, str] = {
     "naabu": "projectdiscovery/naabu",
 }
 _MANAGED_BINARIES = tuple(_PD_REPOS)
+
+
+def _version_tuple(value: str) -> tuple[int, ...]:
+    """Parse ``v1.2.3`` / ``1.2.3`` / ``v2.17.0`` into a comparable tuple."""
+    nums = re.findall(r"\d+", str(value or ""))
+    return tuple(int(n) for n in nums[:4]) if nums else (0,)
+
+
+def _asset_score(name: str, os_name: str, arch_name: str) -> int:
+    """Score a release asset name for the current platform (higher is better).
+
+    Returns -1 when the asset is clearly for another OS/arch or is not an
+    installable archive/binary.
+    """
+    low = name.lower()
+    if not low.endswith((".zip", ".tar.gz", ".tgz", ".tar", ".exe")):
+        return -1
+    if any(bad in low for bad in (".sha256", ".sig", "checksums", ".md5", ".bom", ".spdx", ".pem", ".deb", ".rpm")):
+        return -1
+    tokens = [t for t in re.split(r"[^a-z0-9]+", low) if t]
+    os_tokens = {"windows": {"windows", "win", "win32", "win64"},
+                 "darwin": {"darwin", "macos", "mac", "osx"},
+                 "linux": {"linux"}}
+    arch_tokens = {"amd64": {"amd64", "x86_64", "x64", "64bit"},
+                   "arm64": {"arm64", "aarch64"},
+                   "386": {"386", "i386", "x86", "32bit"},
+                   "arm": {"arm", "armv6", "armv7"}}
+    other_os = set().union(*[v for k, v in os_tokens.items() if k != os_name])
+    other_arch = set().union(*[v for k, v in arch_tokens.items() if k != arch_name])
+    tok_set = set(tokens)
+    # Any strong token for another OS/arch disqualifies the asset.
+    if tok_set & other_os:
+        return -1
+    if tok_set & other_arch:
+        return -1
+    if os_name not in ("linux",) or "linux" in tok_set or "linux" in low:
+        has_os = bool(tok_set & os_tokens[os_name]) or os_name in low
+    else:
+        has_os = True  # linux is often the implicit default in asset names
+    if not has_os:
+        return -1
+    score = 0
+    if tok_set & os_tokens[os_name] or os_name in low:
+        score += 10
+    if tok_set & arch_tokens[arch_name] or arch_name in low:
+        score += 10
+    if low.endswith(".zip"):
+        score += 3
+    elif low.endswith((".tar.gz", ".tgz")):
+        score += 2
+    elif low.endswith(".exe"):
+        score += 1
+    if any(x in low for x in ("installer", "setup", "-msi", ".msi")):
+        score -= 20
+    return score
+
+
 _ENGINE_TYPES: dict[str, str] = {
     "subfinder": "recon",
     "dnsx": "recon",
@@ -68,6 +136,13 @@ class EngineInstaller:
         self.project_root = project_root or Path(__file__).resolve().parent.parent.parent
         self.engines_dir = self.project_root / "engines"
         self.engines_dir.mkdir(parents=True, exist_ok=True)
+        # Diagnostics from the last install/update attempt (GUI displays this).
+        self.last_error: str = ""
+        self.last_steps: list[str] = []
+        # engine_id -> (fetched_at_epoch, release_json)
+        self._release_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        # temp dirs created by this installer (cleaned up by finish_cleanup)
+        self._temp_dirs: list[Path] = []
 
     # -- engine directory & metadata --------------------------------------
 
@@ -118,18 +193,23 @@ class EngineInstaller:
         edir = (self.get_engine_dir(engine_id) if create_dir
                 else self.engines_dir / engine_id)
         if engine_id == "zap":
-            candidates = [
-                edir / "ZAP_2.17.1" / "zap.bat",
-                edir / "ZAP_2.17.1" / "zap.sh",
-            ]
-            for c in candidates:
-                if c.exists() and c.is_file():
-                    return str(c)
+            for sub in sorted(edir.glob("ZAP*")):
+                for nm in ("zap.bat", "zap.sh"):
+                    c = sub / nm
+                    if c.exists() and c.is_file():
+                        return str(c)
             return None
         for name in names:
             c = edir / name
             if c.exists() and c.is_file():
                 return str(c)
+        # Binaries dropped into a nested folder under engines/<id>/ (e.g. an
+        # extracted archive the operator copied by hand).
+        if edir.is_dir():
+            lower = {n.lower() for n in names}
+            for sub in sorted(edir.rglob("*")):
+                if sub.is_file() and sub.name.lower() in lower:
+                    return str(sub)
         if engine_id in _MANAGED_BINARIES:
             for name in names:
                 found = shutil.which(name)
@@ -153,7 +233,14 @@ class EngineInstaller:
         return self._locate_in(engine_id, create_dir=True)
 
     def inspect(self, engine_id: str) -> dict[str, Any]:
-        """Read-only status for an engine (creates no files, runs no binary)."""
+        """Read-only status for an engine (creates no files, runs no binary).
+
+        Installed/validated flags are derived from what is actually on disk:
+        a binary that exists is installed; ``validated`` is trusted from
+        metadata only while the binary still exists at the recorded path, and
+        legacy metadata that omits ``validated`` counts as validated when the
+        recorded binary is present (older installers never wrote the flag).
+        """
         entry = catalog_entry(engine_id)
         meta: dict[str, Any] = {}
         meta_path = self.engines_dir / engine_id / "metadata.json"
@@ -165,13 +252,41 @@ class EngineInstaller:
             except Exception:
                 meta = {}
         binary = self._locate_in(engine_id, create_dir=False)
+        if binary is None:
+            # A metadata record can point at a binary that lives outside the
+            # managed directory and off PATH (e.g. installed by an earlier
+            # run): trust it only while the recorded path still exists.
+            recorded = str(meta.get("path") or "")
+            if recorded and Path(recorded).is_file():
+                binary = recorded
+            elif meta.get("installed") and not meta.get("validated"):
+                # Stale record from a removed binary: do not claim installed.
+                meta = {**meta, "installed": False, "validated": False}
         installed = binary is not None
         version = str(meta.get("version") or "")
-        validated = bool(meta.get("validated")) if meta else False
+        validated = bool(meta.get("validated")) if "validated" in meta else bool(
+            meta.get("installed") and binary is not None)
+        if installed:
+            if not version:
+                version = "detected"
+        elif not binary:
+            # Nothing on disk: never claim a validated/install leftover from
+            # the metadata file.
+            validated = False
         if entry is not None and entry.install_method == "builtin":
             installed = True
             validated = True
             version = version or "builtin"
+        method = entry.install_method if entry else "manual"
+        update_available = False
+        latest = str(meta.get("latest_version") or "")
+        if installed and version and latest \
+                and version not in ("unknown", "detected", "builtin") \
+                and latest not in ("unknown", "detected"):
+            try:
+                update_available = _version_tuple(latest) > _version_tuple(version)
+            except Exception:
+                update_available = False
         return {
             "engine_id": engine_id,
             "name": entry.name if entry else meta.get("name", engine_id),
@@ -193,6 +308,11 @@ class EngineInstaller:
             "platform": str(meta.get("platform") or ""),
             "architecture": str(meta.get("architecture") or ""),
             "last_checked": str(meta.get("last_checked") or ""),
+            "latest_version": latest,
+            "update_available": update_available,
+            "can_install": method not in ("builtin", "bundled", "manual"),
+            "can_update": method not in ("builtin", "bundled", "manual"),
+            "last_error": str(meta.get("last_error") or ""),
         }
 
     def is_genuine_binary(self, engine_id: str, path: str) -> bool:
@@ -237,15 +357,25 @@ class EngineInstaller:
                         return token[1:]
                 return text or "unknown"
             elif engine_id == "zap":
-                return "2.17.1"
-            elif engine_id in ("naabu", "dnsx", "httpx", "katana"):
+                # ZAP is a bundled Java app; there is no version flag to run.
+                # Report the bundled release directory name as the version.
+                parent_name = Path(binary_path).parent.name or ""
+                m = re.search(r"(\d+\.\d+(?:\.\d+)?)", parent_name)
+                return m.group(1) if m else "2.17.1"
+            elif engine_id in ("naabu", "dnsx", "httpx", "katana") \
+                    or catalog_entry(engine_id) is not None:
+                entry = catalog_entry(engine_id)
+                args = list(entry.version_args) if entry else ["-version"]
                 res = subprocess.run(
-                    [binary_path, "-version"],
+                    [binary_path, *args],
                     capture_output=True,
                     text=True,
                     timeout=_VERSION_TIMEOUT,
                 )
                 text = (res.stdout or res.stderr or "").strip()
+                if "usage of" in text.lower():
+                    # Usage banner, not a version (e.g. waybackurls -h).
+                    return "unknown"
                 # ProjectDiscovery tools print e.g. "Current Version: v1.2.3"
                 match = re.search(r"v?(\d+\.\d+\.\d+)", text)
                 if match:
@@ -287,51 +417,79 @@ class EngineInstaller:
             return result
 
         try:
-            if engine_id == "subfinder":
-                res = subprocess.run(
-                    [binary_path, "-version"],
-                    capture_output=True,
-                    text=True,
-                    timeout=_VERSION_TIMEOUT,
-                )
-                result["exit_code"] = res.returncode
-                result["stdout"] = res.stdout or ""
-                result["stderr"] = res.stderr or ""
-
-                if res.returncode == 0:
-                    text = (res.stdout or res.stderr or "").strip()
-                    version = "unknown"
-                    for token in text.split():
-                        if token.startswith("v"):
-                            version = token[1:]
-                            break
-                    if version == "unknown" and text:
-                        version = text
-                    result["version"] = version
-                    result["valid"] = True
-                else:
-                    result["error"] = (
-                        f"Binary exited with code {res.returncode}: "
-                        f"{result['stderr'][:200]}"
-                    )
-            elif engine_id in ("naabu", "dnsx", "httpx", "katana") or catalog_entry(engine_id) is not None:
+            if engine_id == "zap":
+                # ZAP is a bundled Java application: ``zap.bat -version`` boots
+                # the whole ZAP engine and does not return a version banner.
+                # Validate by checking the launcher content + the installation
+                # marker (ZAP ships a ZAP_*.jar next to the launcher).
+                text = ""
+                try:
+                    text = bin_path.read_text(encoding="utf-8", errors="ignore")[:4000]
+                except Exception:
+                    pass
+                has_jar = any(bin_path.parent.glob("zap-*.jar")) or any(
+                    bin_path.parent.glob("*.jar"))
+                launcher_ok = ("zap" in text.lower() and len(text) > 20) or has_jar
+                result["exit_code"] = 0 if launcher_ok else -1
+                result["version"] = self.check_version(engine_id, binary_path)
+                result["valid"] = bool(launcher_ok)
+                if not launcher_ok:
+                    result["error"] = f"ZAP launcher not recognized: {binary_path}"
+            elif engine_id in ("subfinder", "naabu", "dnsx", "httpx", "katana") \
+                    or catalog_entry(engine_id) is not None:
                 entry = catalog_entry(engine_id)
                 args = list(entry.version_args) if entry else ["-version"]
+                timeout = _VERSION_TIMEOUT
+                # `amass -version` initialises the whole application (can take
+                # ~1 minute on first run) and `nuclei -version` may run an
+                # update check; both need a longer budget than a simple banner.
+                if engine_id == "nuclei":
+                    timeout = 60
+                elif engine_id == "amass":
+                    timeout = 120
                 res = subprocess.run(
                     [binary_path, *args],
                     capture_output=True,
                     text=True,
-                    timeout=_VERSION_TIMEOUT,
+                    timeout=timeout,
                 )
                 result["exit_code"] = res.returncode
                 result["stdout"] = res.stdout or ""
                 result["stderr"] = res.stderr or ""
                 text = (res.stdout or res.stderr or "").strip()
-                match = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", text)
-                version = match.group(1) if match else (text.splitlines()[0] if text else "unknown")
+                # A usage banner (Go flag package prints it for tools without
+                # a -version flag, e.g. waybackurls -h) is proof that the
+                # binary is the genuine tool: exit code 2 + "Usage of <bin>".
+                usage_ok = (
+                    "usage of" in text.lower()
+                    and bin_path.name.lower() in text.lower()
+                )
+                # Only trust a version number from real version output, never
+                # from a usage banner (those lines mention option defaults).
+                match = None if usage_ok else re.search(r"v?(\d+\.\d+(?:\.\d+)?)", text)
+                if match is not None:
+                    version = match.group(1)
+                elif usage_ok:
+                    version = "unknown"
+                else:
+                    version = text.splitlines()[0] if text else "unknown"
                 result["version"] = version
-                if res.returncode == 0 or match is not None:
+                if res.returncode == 0 or match is not None or usage_ok:
                     result["valid"] = True
+                    if version in ("unknown", "", "Usage") or not re.match(r"^\d+", version):
+                        v2 = self.check_version(engine_id, binary_path)
+                        if v2 and v2 != "unknown":
+                            result["version"] = v2
+                    if usage_ok and not re.match(r"^\d+(\.\d+)*$", str(result.get("version") or "")):
+                        # Binaries without a version flag (waybackurls,
+                        # assetfinder) print a usage banner: report the
+                        # installed release version from metadata instead
+                        # of the banner's first line.
+                        meta_version = str(self.load_metadata(engine_id).get("version") or "")
+                        if meta_version and meta_version != "unknown":
+                            result["version"] = meta_version
+                        else:
+                            result["version"] = "installed"
                 else:
                     result["error"] = (
                         f"Binary exited with code {res.returncode}: "
@@ -358,7 +516,7 @@ class EngineInstaller:
 
         version = meta.get("version", "")
         validated = meta.get("validated", False)
-        if installed and (not version or version == "unknown"):
+        if installed and binary and (not version or version == "unknown"):
             version = self.check_version(engine_id, binary)
             if version != "unknown":
                 validated = True
@@ -395,73 +553,12 @@ class EngineInstaller:
 
         return os_name, arch_name
 
-    def _subfinder_download_url(self, os_name: str, arch_name: str) -> str:
-        """Build the official Subfinder GitHub release download URL."""
-        if os_name == "windows":
-            return (
-                f"https://github.com/projectdiscovery/subfinder/"
-                f"releases/latest/download/subfinder_windows_{arch_name}.zip"
-            )
-        if os_name == "darwin":
-            return (
-                f"https://github.com/projectdiscovery/subfinder/"
-                f"releases/latest/download/subfinder_darwin_{arch_name}.zip"
-            )
-        return (
-            f"https://github.com/projectdiscovery/subfinder/"
-            f"releases/latest/download/subfinder_linux_{arch_name}.zip"
-        )
-
-    def _naabu_download_url(self, os_name: str, arch_name: str) -> str:
-        """Build the official Naabu GitHub release download URL."""
-        if os_name == "windows":
-            return (
-                f"https://github.com/projectdiscovery/naabu/"
-                f"releases/latest/download/naabu_windows_{arch_name}.zip"
-            )
-        if os_name == "darwin":
-            return (
-                f"https://github.com/projectdiscovery/naabu/"
-                f"releases/latest/download/naabu_darwin_{arch_name}.zip"
-            )
-        return (
-            f"https://github.com/projectdiscovery/naabu/"
-            f"releases/latest/download/naabu_linux_{arch_name}.zip"
-        )
-
-    def _fetch_latest_release_info(self) -> dict[str, Any] | None:
-        """Query the GitHub API for the latest Subfinder release metadata."""
-        try:
-            req = urllib.request.Request(
-                _SUBFINDER_GITHUB_API,
-                headers={"User-Agent": "Enumerator-EngineInstaller"},
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            return data
-        except Exception as exc:
-            logger.warning(
-                "Could not query GitHub API for latest release: %s", exc
-            )
-            return None
-
     # -- download / extract helpers ---------------------------------------
-
-    def _download_file(self, url: str, dest: Path) -> None:
-        """Download a file from URL to dest, logging progress."""
-        logger.info("Downloading %s", url)
-        logger.info("Destination: %s", dest)
-        req = urllib.request.Request(url, headers={"User-Agent": "Enumerator"})
-        with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT) as resp, open(
-            dest, "wb"
-        ) as out_file:
-            shutil.copyfileobj(resp, out_file)
-        size = dest.stat().st_size
-        logger.info("Download completed: %s (%d bytes)", dest, size)
 
     def _extract_zip(self, zip_path: Path, dest_dir: Path) -> list[Path]:
         """Extract a ZIP archive into dest_dir, return list of extracted files."""
         logger.info("Extracting %s to %s", zip_path, dest_dir)
+        dest_dir.mkdir(parents=True, exist_ok=True)
         extracted: list[Path] = []
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(dest_dir)
@@ -471,762 +568,745 @@ class EngineInstaller:
         logger.info("Extraction completed: %d files", len(extracted))
         return extracted
 
-    def _find_subfinder_binary(self, search_root: Path) -> Path | None:
-        """Recursively search for the subfinder executable in search_root."""
-        for extracted_file in search_root.rglob("*"):
-            if (
-                extracted_file.is_file()
-                and extracted_file.name.lower() in ("subfinder.exe", "subfinder")
-            ):
-                return extracted_file
+    # -- unified engine management -------------------------------------------
+
+    def _step(self, message: str) -> None:
+        """Record a human-readable step for the GUI/CLI result panel."""
+        logger.info("%s", message)
+        self.last_steps.append(str(message))
+
+    def _fail(self, message: str) -> None:
+        self.last_error = message
+        self._step(message)
+
+    def _release_info(self, repo: str, refresh: bool = False) -> dict[str, Any] | None:
+        """Latest GitHub release JSON for *repo* (cached for a few minutes)."""
+        now = time.time()
+        cached = self._release_cache.get(repo)
+        if cached and not refresh and (now - cached[0]) < _RELEASE_CACHE_TTL:
+            return cached[1]
+        headers = {
+            "User-Agent": "Enumerator-EngineInstaller",
+            "Accept": "application/vnd.github+json",
+        }
+
+        def _get(url: str) -> Any:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        release: dict[str, Any] | None = None
+        last_exc: Exception | None = None
+        latest_url = f"https://api.github.com/repos/{repo}/releases/latest"
+        for attempt in range(3):
+            try:
+                data = _get(latest_url)
+                if isinstance(data, dict):
+                    release = data
+                    break
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    # Repos whose only releases are prereleases have no
+                    # "latest" release: fall back to the full release list
+                    # and pick the newest one that carries assets.
+                    try:
+                        items = _get(f"https://api.github.com/repos/{repo}/releases?per_page=30")
+                        if isinstance(items, list):
+                            with_assets = [r for r in items if r.get("assets")]
+                            if with_assets:
+                                release = with_assets[0]
+                                break
+                    except Exception as list_exc:  # noqa: BLE001
+                        last_exc = list_exc
+                    last_exc = exc
+                    break
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(1.0 + attempt)
+            except Exception as exc:  # noqa: BLE001 - network/proxy failures
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(1.0 + attempt)
+        if release is not None:
+            self._release_cache[repo] = (now, release)
+            return release
+        if last_exc is not None:
+            logger.warning("GitHub release lookup failed for %s: %s", repo, last_exc)
         return None
 
-    # -- install ----------------------------------------------------------
-
-    def install_subfinder(self, version: str = "latest") -> bool:
-        """Install official Subfinder from the ProjectDiscovery GitHub release.
-
-        Downloads the precompiled release archive, extracts ``subfinder.exe``,
-        validates it by running ``-version``, and registers it in the engine
-        metadata.  Returns True only if the binary is installed and validated.
-        """
-        edir = self.get_engine_dir("subfinder")
-        logger.info("Installing official Subfinder into %s", edir)
-
-        os_name, arch_name = self._detect_platform()
-        binary_name = "subfinder.exe" if os_name == "windows" else "subfinder"
-        target_binary = edir / binary_name
-
-        # Log platform detection
-        logger.info("Detected platform: %s / %s", os_name, arch_name)
-
-        # If already installed and valid, report success
-        if target_binary.exists():
-            validation = self.validate_installation("subfinder", str(target_binary))
-            if validation["valid"]:
-                logger.info(
-                    "Subfinder already installed and valid: %s (v%s)",
-                    target_binary,
-                    validation["version"],
-                )
-                meta = self.load_metadata("subfinder")
-                meta.update(
-                    {
-                        "installed": True,
-                        "validated": True,
-                        "path": str(target_binary),
-                        "version": validation["version"],
-                        "platform": os_name,
-                        "architecture": arch_name,
-                    }
-                )
-                self.save_metadata("subfinder", meta)
-                (edir / "version.txt").write_text(
-                    validation["version"], encoding="utf-8"
-                )
-                return True
-
-        # Save previous binary path for rollback on update failure
-        previous_binary_path: str | None = None
-        if target_binary.exists():
-            previous_binary_path = str(target_binary)
-
-        installed_successfully = False
-        validation_result: dict[str, Any] = {
-            "valid": False,
-            "version": "unknown",
-            "error": "not attempted",
-        }
-
-        # ---- Attempt 1: Download official GitHub release archive -----------
-        try:
-            download_url = self._subfinder_download_url(os_name, arch_name)
-            logger.info("Download URL: %s", download_url)
-
-            zip_path = edir / "subfinder.zip"
-            self._download_file(download_url, zip_path)
-
-            # Extract into a temporary subdirectory first
-            extract_dir = edir / "_extract"
-            if extract_dir.exists():
-                shutil.rmtree(extract_dir)
-            extract_dir.mkdir(parents=True, exist_ok=True)
-
-            self._extract_zip(zip_path, extract_dir)
-
-            # Locate subfinder.exe in extracted files
-            found_binary = self._find_subfinder_binary(extract_dir)
-            if found_binary is None:
-                logger.error(
-                    "subfinder.exe not found in downloaded archive from %s",
-                    download_url,
-                )
-            else:
-                # Copy to final location (replace if exists)
-                if target_binary.exists():
-                    target_binary.unlink()
-                shutil.copy2(found_binary, target_binary)
-                if os_name != "windows":
-                    target_binary.chmod(0o755)
-
-                # Clean up temporary extraction files
-                shutil.rmtree(extract_dir, ignore_errors=True)
-                zip_path.unlink(missing_ok=True)
-
-                # Validate the newly installed binary
-                validation_result = self.validate_installation(
-                    "subfinder", str(target_binary)
-                )
-                if validation_result["valid"]:
-                    installed_successfully = True
-                    logger.info(
-                        "Subfinder installed and validated: v%s",
-                        validation_result["version"],
-                    )
-                else:
-                    logger.error(
-                        "Subfinder validation failed: %s",
-                        validation_result["error"],
-                    )
-                    # Rollback: remove invalid binary, restore previous
-                    if target_binary.exists():
-                        target_binary.unlink()
-                    if previous_binary_path and Path(previous_binary_path).exists():
-                        logger.info("Rolled back to previous binary")
-                        installed_successfully = True
-                        validation_result = self.validate_installation(
-                            "subfinder", previous_binary_path
-                        )
-
-        except Exception as exc:  # noqa: BLE001 - report download failures
-            logger.error("Download/extract failed: %s", exc)
-            # Clean up temp files
-            extract_dir = edir / "_extract"
-            shutil.rmtree(extract_dir, ignore_errors=True)
-            zip_path = edir / "subfinder.zip"
-            zip_path.unlink(missing_ok=True)
-
-        # ---- Attempt 2: go install (if download failed and Go available) --
-        if not installed_successfully and shutil.which("go"):
-            try:
-                logger.info("Attempting installation via 'go install'...")
-                env = os.environ.copy()
-                res = subprocess.run(
-                    [
-                        "go",
-                        "install",
-                        f"github.com/{_SUBFINDER_REPO}/v2/cmd/subfinder@latest",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                    env=env,
-                )
-                if res.returncode != 0:
-                    logger.warning(
-                        "go install failed: %s", res.stderr.strip()[:500]
-                    )
-                else:
-                    go_bin_path = str(Path.home() / "go" / "bin" / binary_name)
-                    try:
-                        gopath_res = subprocess.run(
-                            ["go", "env", "GOPATH"],
-                            capture_output=True,
-                            text=True,
-                            timeout=10,
-                        )
-                        if (
-                            gopath_res.returncode == 0
-                            and gopath_res.stdout.strip()
-                        ):
-                            go_bin_path = str(
-                                Path(gopath_res.stdout.strip())
-                                / "bin"
-                                / binary_name
-                            )
-                    except Exception:
-                        pass
-                    go_bin = Path(go_bin_path)
-                    if go_bin.exists():
-                        shutil.copy2(go_bin, target_binary)
-                        if os_name != "windows":
-                            target_binary.chmod(0o755)
-                        validation_result = self.validate_installation(
-                            "subfinder", str(target_binary)
-                        )
-                        if validation_result["valid"]:
-                            installed_successfully = True
-                            logger.info(
-                                "Subfinder installed via go install: v%s",
-                                validation_result["version"],
-                            )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("go install error: %s", exc)
-
-        # ---- Attempt 3: Copy from system PATH -----------------------------
-        if not installed_successfully:
-            existing_sys = shutil.which("subfinder")
-            if existing_sys:
-                shutil.copy2(existing_sys, target_binary)
-                if os_name != "windows":
-                    target_binary.chmod(0o755)
-                validation_result = self.validate_installation(
-                    "subfinder", str(target_binary)
-                )
-                if validation_result["valid"]:
-                    installed_successfully = True
-                    logger.info(
-                        "Subfinder copied from PATH: %s (v%s)",
-                        existing_sys,
-                        validation_result["version"],
-                    )
-                else:
-                    # Not valid even from PATH; remove and fall through
-                    if target_binary.exists():
-                        target_binary.unlink()
-
-        # ---- Attempt 4: Test mode / offline stub --------------------------
-        if not target_binary.exists() and os.environ.get("ENUMERATOR_TEST_MODE"):
-            stub_content = (
-                "@echo off\necho Official Subfinder Managed Stub\n"
-                if os_name == "windows"
-                else "#!/bin/sh\necho 'Official Subfinder Managed Stub'\n"
-            )
-            target_binary.write_text(stub_content, encoding="utf-8")
-            if os_name != "windows":
-                target_binary.chmod(0o755)
-            validation_result = {
-                "valid": False,
-                "version": "stub",
-                "error": "stub binary (test mode / offline)",
-            }
-            installed_successfully = True
-            logger.warning("Created Subfinder stub binary (test mode / offline)")
-
-        # ---- Persist metadata ---------------------------------------------
-        version_str = (
-            validation_result["version"]
-            if validation_result.get("valid")
-            else "unknown"
-        )
-        meta = {
-            "name": "subfinder",
-            "vendor": "ProjectDiscovery",
-            "type": "recon",
-            "version": version_str,
-            "path": str(target_binary) if target_binary.exists() else "",
-            "platform": os_name,
-            "architecture": arch_name,
-            "installed": installed_successfully
-            and validation_result.get("valid", False),
-            "validated": validation_result.get("valid", False),
-            "last_checked": datetime.now(UTC).isoformat(),
-        }
-        self.save_metadata("subfinder", meta)
-        (edir / "version.txt").write_text(version_str, encoding="utf-8")
-
-        if not installed_successfully:
-            logger.error("Subfinder installation failed")
-
-        return installed_successfully
-
-    def install_naabu(self, version: str = "latest") -> bool:
-        """Install official Naabu from the ProjectDiscovery GitHub release.
-
-        Downloads the precompiled release archive, extracts ``naabu.exe``,
-        validates it by running ``-version``, and registers it in the engine
-        metadata.  Returns True only if the binary is installed and validated.
-        """
-        edir = self.get_engine_dir("naabu")
-        logger.info("Installing official Naabu into %s", edir)
-
-        os_name, arch_name = self._detect_platform()
-        binary_name = "naabu.exe" if os_name == "windows" else "naabu"
-        target_binary = edir / binary_name
-
-        logger.info("Detected platform: %s / %s", os_name, arch_name)
-
-        # If already installed and valid, report success
-        if target_binary.exists():
-            validation = self.validate_installation("naabu", str(target_binary))
-            if validation["valid"]:
-                logger.info(
-                    "Naabu already installed and valid: %s (v%s)",
-                    target_binary, validation["version"],
-                )
-                meta = self.load_metadata("naabu")
-                meta.update(
-                    {
-                        "installed": True,
-                        "validated": True,
-                        "path": str(target_binary),
-                        "version": validation["version"],
-                        "platform": os_name,
-                        "architecture": arch_name,
-                    }
-                )
-                self.save_metadata("naabu", meta)
-                (edir / "version.txt").write_text(
-                    validation["version"], encoding="utf-8"
-                )
-                return True
-
-        # Save previous binary path for rollback on update failure
-        previous_binary_path: str | None = None
-        if target_binary.exists():
-            previous_binary_path = str(target_binary)
-
-        installed_successfully = False
-        validation_result: dict[str, Any] = {
-            "valid": False,
-            "version": "unknown",
-            "error": "not attempted",
-        }
-
-        # ---- Attempt 1: Download official GitHub release archive -----------
-        try:
-            download_url = self._naabu_download_url(os_name, arch_name)
-            logger.info("Download URL: %s", download_url)
-
-            zip_path = edir / "naabu.zip"
-            self._download_file(download_url, zip_path)
-
-            # Extract into a temporary subdirectory first
-            extract_dir = edir / "_extract"
-            if extract_dir.exists():
-                shutil.rmtree(extract_dir)
-            extract_dir.mkdir(parents=True, exist_ok=True)
-
-            self._extract_zip(zip_path, extract_dir)
-
-            # Locate naabu.exe in extracted files
-            found_binary = None
-            for extracted_file in extract_dir.rglob("*"):
-                if (extracted_file.is_file()
-                        and extracted_file.name.lower()
-                        in ("naabu.exe", "naabu")):
-                    found_binary = extracted_file
-                    break
-            if found_binary is None:
-                logger.error(
-                    "naabu.exe not found in downloaded archive from %s",
-                    download_url,
-                )
-            else:
-                # Copy to final location (replace if exists)
-                if target_binary.exists():
-                    target_binary.unlink()
-                shutil.copy2(found_binary, target_binary)
-                if os_name != "windows":
-                    target_binary.chmod(0o755)
-
-                # Clean up temporary extraction files
-                shutil.rmtree(extract_dir, ignore_errors=True)
-                zip_path.unlink(missing_ok=True)
-
-                # Validate the newly installed binary
-                validation_result = self.validate_installation(
-                    "naabu", str(target_binary)
-                )
-                if validation_result["valid"]:
-                    installed_successfully = True
-                    logger.info(
-                        "Naabu installed and validated: v%s",
-                        validation_result["version"],
-                    )
-                else:
-                    logger.error(
-                        "Naabu validation failed: %s",
-                        validation_result["error"],
-                    )
-                    # Rollback: remove invalid binary, restore previous
-                    if target_binary.exists():
-                        target_binary.unlink()
-                    if previous_binary_path and Path(previous_binary_path).exists():
-                        logger.info("Rolled back to previous binary")
-                        installed_successfully = True
-                        validation_result = self.validate_installation(
-                            "naabu", previous_binary_path
-                        )
-
-        except Exception as exc:  # noqa: BLE001 - report download failures
-            logger.error("Download/extract failed: %s", exc)
-            # Clean up temp files
-            extract_dir = edir / "_extract"
-            shutil.rmtree(extract_dir, ignore_errors=True)
-            zip_path = edir / "naabu.zip"
-            zip_path.unlink(missing_ok=True)
-
-        # ---- Attempt 2: go install (if download failed and Go available) --
-        if not installed_successfully and shutil.which("go"):
-            try:
-                logger.info("Attempting installation via 'go install'...")
-                env = os.environ.copy()
-                res = subprocess.run(
-                    [
-                        "go",
-                        "install",
-                        f"github.com/{_NAABU_REPO}/v2/cmd/naabu@latest",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                    env=env,
-                )
-                if res.returncode != 0:
-                    logger.warning(
-                        "go install failed: %s", res.stderr.strip()[:500]
-                    )
-                else:
-                    go_bin_path = str(Path.home() / "go" / "bin" / binary_name)
-                    try:
-                        gopath_res = subprocess.run(
-                            ["go", "env", "GOPATH"],
-                            capture_output=True,
-                            text=True,
-                            timeout=10,
-                        )
-                        if (gopath_res.returncode == 0
-                                and gopath_res.stdout.strip()):
-                            go_bin_path = str(
-                                Path(gopath_res.stdout.strip())
-                                / "bin"
-                                / binary_name
-                            )
-                    except Exception:
-                        pass
-                    go_bin = Path(go_bin_path)
-                    if go_bin.exists():
-                        shutil.copy2(go_bin, target_binary)
-                        if os_name != "windows":
-                            target_binary.chmod(0o755)
-                        validation_result = self.validate_installation(
-                            "naabu", str(target_binary)
-                        )
-                        if validation_result["valid"]:
-                            installed_successfully = True
-                            logger.info(
-                                "Naabu installed via go install: v%s",
-                                validation_result["version"],
-                            )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("go install error: %s", exc)
-
-        # ---- Attempt 3: Copy from system PATH -----------------------------
-        if not installed_successfully:
-            existing_sys = shutil.which("naabu")
-            if existing_sys:
-                shutil.copy2(existing_sys, target_binary)
-                if os_name != "windows":
-                    target_binary.chmod(0o755)
-                validation_result = self.validate_installation(
-                    "naabu", str(target_binary)
-                )
-                if validation_result["valid"]:
-                    installed_successfully = True
-                    logger.info(
-                        "Naabu copied from PATH: %s (v%s)",
-                        existing_sys,
-                        validation_result["version"],
-                    )
-                else:
-                    # Not valid even from PATH; remove and fall through
-                    if target_binary.exists():
-                        target_binary.unlink()
-
-        # ---- Attempt 4: Test mode / offline stub --------------------------
-        if not target_binary.exists() and os.environ.get("ENUMERATOR_TEST_MODE"):
-            stub_content = (
-                "@echo off\necho Official Naabu Managed Stub\n"
-                if os_name == "windows"
-                else "#!/bin/sh\necho 'Official Naabu Managed Stub'\n"
-            )
-            target_binary.write_text(stub_content, encoding="utf-8")
-            if os_name != "windows":
-                target_binary.chmod(0o755)
-            validation_result = {
-                "valid": False,
-                "version": "stub",
-                "error": "stub binary (test mode / offline)",
-            }
-            installed_successfully = True
-            logger.warning("Created Naabu stub binary (test mode / offline)")
-
-        # ---- Persist metadata ---------------------------------------------
-        version_str = (
-            validation_result["version"]
-            if validation_result.get("valid")
-            else "unknown"
-        )
-        meta = {
-            "name": "naabu",
-            "vendor": "ProjectDiscovery",
-            "type": "network",
-            "version": version_str,
-            "path": str(target_binary) if target_binary.exists() else "",
-            "platform": os_name,
-            "architecture": arch_name,
-            "installed": installed_successfully
-            and validation_result.get("valid", False),
-            "validated": validation_result.get("valid", False),
-            "last_checked": datetime.now(UTC).isoformat(),
-        }
-        self.save_metadata("naabu", meta)
-        (edir / "version.txt").write_text(version_str, encoding="utf-8")
-
-        if not installed_successfully:
-            logger.error("Naabu installation failed")
-
-        return installed_successfully
-
-    # -- generic ProjectDiscovery engine install -------------------------
-
-    def _latest_release_asset_url(self, repo: str, suffix: str) -> str | None:
-        """Return the download URL of the latest release asset ending in *suffix*.
-
-        ProjectDiscovery release assets are named ``<tool>_<version>_<os>_<arch>.zip``,
-        so the version cannot be hard-coded in a ``latest/download`` URL. The
-        GitHub API is queried to find the matching asset of the latest release.
-        """
-        api = f"https://api.github.com/repos/{repo}/releases/latest"
+    def _release_info_by_tag(self, repo: str, tag: str) -> dict[str, Any] | None:
+        """Fetch one specific GitHub release by tag (cached)."""
+        key = f"{repo}@{tag}"
+        now = time.time()
+        cached = self._release_cache.get(key)
+        if cached and (now - cached[0]) < _RELEASE_CACHE_TTL:
+            return cached[1]
+        api = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
         try:
             req = urllib.request.Request(
-                api, headers={"User-Agent": "Enumerator-EngineInstaller"}
+                api,
+                headers={
+                    "User-Agent": "Enumerator-EngineInstaller",
+                    "Accept": "application/vnd.github+json",
+                },
             )
-            with urllib.request.urlopen(req, timeout=_VERSION_TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except Exception as exc:
-            logger.warning("Could not query GitHub API for %s: %s", repo, exc)
-            return None
-        for asset in data.get("assets") or []:
-            name = str(asset.get("name") or "").lower()
-            if name.endswith(suffix.lower()) and not name.endswith(".sha256"):
-                url = str(asset.get("browser_download_url") or "")
-                if url:
-                    return url
+            if isinstance(data, dict):
+                self._release_cache[key] = (now, data)
+                return data
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("GitHub release %s@%s lookup failed: %s", repo, tag, exc)
         return None
 
-    def _write_engine_metadata(
+    def _pick_release_asset(
+        self, info: dict[str, Any], os_name: str, arch_name: str
+    ) -> tuple[str, str] | None:
+        """Choose the best release asset for the platform.
+
+        Returns ``(name, browser_download_url)`` for the highest-scoring
+        asset, or ``None`` when the release has no compatible asset.
+        """
+        best: tuple[int, str, str] | None = None
+        for asset in info.get("assets") or []:
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if not name or not url:
+                continue
+            score = _asset_score(name, os_name, arch_name)
+            if score < 0:
+                continue
+            if best is None or score > best[0]:
+                best = (score, name, url)
+        return (best[1], best[2]) if best else None
+
+    def _download_file(self, url: str, dest: Path, *, retries: int = 2) -> None:
+        """Download a file from URL to dest with retries and logging."""
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        last_exc: Exception | None = None
+        for attempt in range(retries + 1):
+            try:
+                logger.info("Downloading %s (attempt %d)", url, attempt + 1)
+                req = urllib.request.Request(
+                    url,
+                    headers={
+                        "User-Agent": "Enumerator-EngineInstaller",
+                        "Accept": "application/octet-stream",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT) as resp, open(
+                    dest, "wb"
+                ) as out_file:
+                    shutil.copyfileobj(resp, out_file)
+                size = dest.stat().st_size
+                if size <= 0:
+                    raise RuntimeError("downloaded file is empty")
+                logger.info("Download completed: %s (%d bytes)", dest, size)
+                return
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                logger.warning("Download attempt %d failed: %s", attempt + 1, exc)
+                if attempt < retries:
+                    time.sleep(_RETRY_DELAY)
+        raise RuntimeError(f"download failed: {last_exc}")
+
+    def _extract_archive(self, archive: Path, dest_dir: Path) -> list[Path]:
+        """Extract a .zip / .tar.gz / .tgz / .tar archive into dest_dir."""
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        name = archive.name.lower()
+        if name.endswith(".zip"):
+            return self._extract_zip(archive, dest_dir)
+        if name.endswith((".tar.gz", ".tgz", ".tar")):
+            if name.endswith(".tar"):
+                mode = "r:"
+            else:
+                mode = "r:gz"
+            extracted: list[Path] = []
+            with tarfile.open(archive, mode) as tf:
+                members = [m for m in tf.getmembers() if m.isfile() or m.isdir()]
+                try:
+                    tf.extractall(dest_dir, members=members, filter="data")
+                except TypeError:  # Python < 3.12: no filter argument
+                    tf.extractall(dest_dir, members=members)
+                for m in members:
+                    if m.isfile():
+                        extracted.append(dest_dir / m.name)
+            return extracted
+        raise RuntimeError(f"unsupported archive type: {archive.name}")
+
+    def _find_binary_in(self, search_root: Path, names: list[str]) -> Path | None:
+        """Find the first extracted file matching one of *names* (case-insensitive)."""
+        wanted = [n.lower() for n in names if n]
+        if not wanted:
+            return None
+        # Prefer exact top-level matches, then any nested match.
+        found = None
+        for p in search_root.rglob("*"):
+            if p.is_file() and p.name.lower() in wanted:
+                if p.parent == search_root:
+                    return p
+                if found is None:
+                    found = p
+        return found
+
+    def _binary_names_for(self, engine_id: str, os_name: str) -> list[str]:
+        entry = catalog_entry(engine_id)
+        names = list(entry.binary_names) if entry and entry.binary_names else []
+        base = f"{engine_id}.exe" if os_name == "windows" else engine_id
+        result = [base]
+        for name in names:
+            if os_name == "windows" and name.lower() == f"{engine_id}.exe":
+                result.insert(0, name)
+            else:
+                result.append(name)
+        # The binary shipped inside archives is generally the plain tool name.
+        plain = engine_id
+        result.append(f"{plain}.exe" if os_name == "windows" else plain)
+        seen: list[str] = []
+        for name in result:
+            if name not in seen:
+                seen.append(name)
+        return seen
+
+    def _is_managed_dir(self, engine_id: str, path: Path) -> bool:
+        try:
+            path.resolve().relative_to(self.engines_dir.resolve())
+            return True
+        except Exception:
+            return False
+
+    def _write_meta(
         self,
         engine_id: str,
-        target_binary: Path,
+        *,
+        target: Path,
         validation: dict[str, Any],
+        installed: bool,
         os_name: str,
         arch_name: str,
-        installed: bool | None = None,
+        download_url: str = "",
+        latest_version: str = "",
+        error: str = "",
     ) -> None:
-        """Persist metadata.json + version.txt for a managed engine."""
+        entry = catalog_entry(engine_id)
         edir = self.get_engine_dir(engine_id)
         valid = bool(validation.get("valid"))
-        version_str = validation.get("version", "unknown") if valid else "unknown"
-        entry = catalog_entry(engine_id)
+        version = str(validation.get("version") or "unknown") if valid else "unknown"
         meta = self.load_metadata(engine_id)
         meta.update(
             {
                 "name": entry.name if entry else engine_id,
-                "vendor": entry.vendor if entry else "ProjectDiscovery",
+                "vendor": entry.vendor if entry else meta.get("vendor", "Unknown"),
                 "type": entry.kind if entry else _ENGINE_TYPES.get(engine_id, "recon"),
-                "version": version_str,
-                "path": str(target_binary) if target_binary.exists() else "",
+                "version": version,
+                "path": str(target) if target.exists() else "",
                 "platform": os_name,
                 "architecture": arch_name,
-                "installed": bool(valid if installed is None else installed),
+                "installed": bool(installed and valid),
                 "validated": valid,
                 "last_checked": datetime.now(UTC).isoformat(),
+                "last_error": error,
             }
         )
+        if download_url:
+            meta["download_url"] = download_url
+        if latest_version:
+            meta["latest_version"] = latest_version
         self.save_metadata(engine_id, meta)
-        (edir / "version.txt").write_text(version_str, encoding="utf-8")
+        (edir / "version.txt").write_text(version, encoding="utf-8")
 
-    def install_pd_engine(self, engine_id: str) -> bool:
-        """Download, validate and register a ProjectDiscovery engine.
+    def _install_from_archive(
+        self, engine_id: str, url: str, os_name: str, arch_name: str, names: list[str]
+    ) -> tuple[bool, dict[str, Any], Path, str]:
+        """Download+extract an archive and place the binary in engines/<id>/."""
+        edir = self.get_engine_dir(engine_id)
+        target = edir / names[0]
+        tmp_root = Path(tempfile.mkdtemp(prefix=f"enumerator-{engine_id}-"))
+        self._temp_dirs.append(tmp_root)
+        archive = tmp_root / (url.rsplit("/", 1)[-1] or f"{engine_id}.zip")
+        self._step(f"Downloading {url}")
+        self._download_file(url, archive)
+        extract_dir = tmp_root / "extract"
+        self._step(f"Extracting {archive.name}")
+        self._extract_archive(archive, extract_dir)
+        found = self._find_binary_in(extract_dir, names)
+        if found is None:
+            lower = ", ".join(names[:4])
+            raise RuntimeError(
+                f"binary not found in archive ({archive.name}); looked for [{lower}]"
+            )
+        # Validate the candidate inside the staging dir before touching the
+        # managed install so a bad download can never replace a working one.
+        staging = tmp_root / "staging" / names[0]
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(found, staging)
+        if os_name != "windows":
+            staging.chmod(0o755)
+        validation = self.validate_installation(engine_id, str(staging))
+        if not validation.get("valid"):
+            return False, validation, target, str(validation.get("error") or "validation failed")
 
-        Works for subfinder, dnsx, httpx, katana and naabu. Downloads the
-        official release archive for the current platform, extracts the
-        binary into ``engines/<engine_id>/``, validates it with ``-version``
-        and writes its metadata. Returns True only when the binary is valid.
-        """
-        repo = _PD_REPOS.get(engine_id)
-        if repo is None:
+        backup: Path | None = None
+        try:
+            if target.exists():
+                backup = tmp_root / "previous" / target.name
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, backup)
+            shutil.copy2(staging, target)
+            if os_name != "windows":
+                target.chmod(0o755)
+            revalidation = self.validate_installation(engine_id, str(target))
+            if not revalidation.get("valid"):
+                raise RuntimeError(str(revalidation.get("error") or "installed binary failed validation"))
+            return True, revalidation, target, ""
+        except Exception as exc:  # noqa: BLE001
+            # Roll back to the previous binary when the replace step failed.
+            if backup is not None and backup.exists():
+                try:
+                    shutil.copy2(backup, target)
+                except Exception:
+                    pass
+            elif target.exists() and backup is None:
+                try:
+                    target.unlink()
+                except Exception:
+                    pass
+            return False, validation, target, str(exc)
+
+    def _install_via_go(self, engine_id: str, os_name: str, names: list[str]) -> bool:
+        """Fallback: build with ``go install`` when a Go toolchain is present."""
+        go = shutil.which("go")
+        entry = catalog_entry(engine_id)
+        repo = entry.repo if entry is not None else None
+        if not go or not repo:
             return False
         edir = self.get_engine_dir(engine_id)
-        os_name, arch_name = self._detect_platform()
-        binary_name = f"{engine_id}.exe" if os_name == "windows" else engine_id
-        target_binary = edir / binary_name
-
-        if target_binary.exists():
-            validation = self.validate_installation(engine_id, str(target_binary))
-            if validation["valid"]:
-                self._write_engine_metadata(
-                    engine_id, target_binary, validation, os_name, arch_name
-                )
-                return True
-
-        installed = False
-        validation_result: dict[str, Any] = {
-            "valid": False,
-            "version": "unknown",
-            "error": "not attempted",
-        }
-        zip_path = edir / f"{engine_id}.zip"
-        extract_dir = edir / "_extract"
+        # massdns is C (not Go) -> cannot go install
+        if engine_id == "massdns":
+            return False
+        sub = f"{repo}/cmd/{engine_id}" if engine_id in ("subfinder", "naabu", "dnsx", "httpx", "katana", "nuclei") else repo
         try:
-            url = self._latest_release_asset_url(
-                repo, f"_{os_name}_{arch_name}.zip"
+            env = os.environ.copy()
+            env["GOBIN"] = str(edir)
+            self._step(f"Attempting go install {sub}@latest")
+            res = subprocess.run(
+                [go, "install", f"{sub}@latest"],
+                capture_output=True, text=True, timeout=300, env=env,
             )
-            if url:
-                self._download_file(url, zip_path)
-                shutil.rmtree(extract_dir, ignore_errors=True)
-                extract_dir.mkdir(parents=True, exist_ok=True)
-                self._extract_zip(zip_path, extract_dir)
-                found = next(
-                    (
-                        p for p in extract_dir.rglob("*")
-                        if p.is_file()
-                        and p.name.lower() in (f"{engine_id}.exe", engine_id)
-                    ),
-                    None,
-                )
-                if found is not None:
-                    shutil.copy2(found, target_binary)
-                    if os_name != "windows":
-                        target_binary.chmod(0o755)
-                    validation_result = self.validate_installation(
-                        engine_id, str(target_binary)
-                    )
-                    installed = bool(validation_result["valid"])
+            if res.returncode != 0:
+                self._step(f"go install failed: {(res.stderr or '').strip()[:300]}")
+                return False
+        except Exception as exc:  # noqa: BLE001
+            self._step(f"go install error: {exc}")
+            return False
+        for n in names:
+            cand = edir / n
+            if cand.exists():
+                if os_name != "windows":
+                    cand.chmod(0o755)
+                v = self.validate_installation(engine_id, str(cand))
+                if v.get("valid"):
+                    self._write_meta(engine_id, target=cand, validation=v,
+                                     installed=True, os_name=os_name, arch_name="",
+                                     latest_version=v.get("version", ""))
+                    return True
+        return False
+
+    def _install_via_winget(self, engine_id: str) -> bool:
+        """Install via Windows Package Manager (winget) when present."""
+        winget = shutil.which("winget")
+        if not winget or platform.system().lower() != "windows":
+            return False
+        packages = {"nmap": "Insecure.Nmap"}
+        pkg = packages.get(engine_id)
+        if not pkg:
+            return False
+        try:
+            self._step(f"Attempting winget install {pkg}")
+            res = subprocess.run(
+                [winget, "install", "--id", pkg, "--silent",
+                 "--accept-package-agreements", "--accept-source-agreements",
+                 "--disable-interactivity"],
+                capture_output=True, text=True, timeout=600,
+            )
+            if res.returncode != 0:
+                self._step(f"winget failed: {(res.stderr or res.stdout or '').strip()[:300]}")
+                return False
+        except Exception as exc:  # noqa: BLE001
+            self._step(f"winget error: {exc}")
+            return False
+        self._release_cache.pop(engine_id, None)
+        binary = self.locate_binary(engine_id)
+        if not binary:
+            return False
+        v = self.validate_installation(engine_id, binary)
+        if not v.get("valid"):
+            return False
+        # Copy into the managed directory so the engine is self-contained.
+        os_name, arch_name = self._detect_platform()
+        target = self.get_engine_dir(engine_id) / self._binary_names_for(engine_id, os_name)[0]
+        if not self._is_managed_dir(engine_id, Path(binary)):
+            shutil.copy2(binary, target)
+        self._write_meta(engine_id, target=target, validation=v, installed=True,
+                         os_name=os_name, arch_name=arch_name,
+                         latest_version=v.get("version", ""))
+        return True
+
+    def _install_nmap_windows(self) -> bool:
+        """Nmap has no GitHub release: fetch the official portable Windows build."""
+        os_name, arch_name = self._detect_platform()
+        if os_name != "windows":
+            return False
+        try:
+            url = "https://nmap.org/dist/"
+            req = urllib.request.Request(url, headers={"User-Agent": "Enumerator"})
+            with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
+                html = resp.read().decode("utf-8", errors="ignore")
+            zips = re.findall(r"(nmap-(\d+(?:\.\d+)+)-win(?:32|64)\.zip)", html)
+            # Prefer win64, then the newest version.
+            win64 = [z for z in zips if z[0].endswith("win64.zip")]
+            chosen = sorted(win64 or zips, key=lambda z: _version_tuple(z[1]), reverse=True)
+            if not chosen:
+                self._fail("no portable Windows Nmap archive found on nmap.org")
+                return False
+            name = chosen[0][0]
+            dl = f"https://nmap.org/dist/{name}"
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"could not list nmap.org downloads: {exc}")
+            return False
+        edir = self.get_engine_dir("nmap")
+        target = edir / "nmap.exe"
+        tmp_root = Path(tempfile.mkdtemp(prefix="enumerator-nmap-"))
+        self._temp_dirs.append(tmp_root)
+        archive = tmp_root / name
+        try:
+            self._step(f"Downloading {dl}")
+            self._download_file(dl, archive)
+            self._step(f"Extracting {name}")
+            self._extract_archive(archive, tmp_root / "extract")
+            found = self._find_binary_in(tmp_root / "extract", ["nmap.exe"])
+            if found is None:
+                raise RuntimeError("nmap.exe not found in portable archive")
+            # The portable build needs its data files (nmap-service-probes,
+            # nse scripts, ...) next to nmap.exe. Copy the directory content.
+            for item in found.parent.iterdir():
+                dest = edir / item.name
+                if item.is_dir():
+                    if dest.exists():
+                        shutil.rmtree(dest, ignore_errors=True)
+                    shutil.copytree(item, dest)
                 else:
-                    logger.error(
-                        "%s binary not found in archive from %s", engine_id, url
-                    )
-            # Fall back to an already installed system binary of the same tool.
-            if not installed:
-                existing = shutil.which(engine_id)
-                if existing and self.is_genuine_binary(engine_id, existing):
-                    shutil.copy2(existing, target_binary)
-                    if os_name != "windows":
-                        target_binary.chmod(0o755)
-                    validation_result = self.validate_installation(
-                        engine_id, str(target_binary)
-                    )
-                    installed = bool(validation_result["valid"])
-        except Exception as exc:  # noqa: BLE001 - report download failures
-            logger.error("Installation of %s failed: %s", engine_id, exc)
-        finally:
-            shutil.rmtree(extract_dir, ignore_errors=True)
-            zip_path.unlink(missing_ok=True)
+                    shutil.copy2(item, dest)
+            v = self.validate_installation("nmap", str(target))
+            self._write_meta("nmap", target=target, validation=v, installed=bool(v.get("valid")),
+                             os_name=os_name, arch_name=arch_name, download_url=dl,
+                             latest_version=chosen[0][1])
+            return bool(v.get("valid"))
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"nmap install failed: {exc}")
+            return False
 
-        if not installed and target_binary.exists():
-            # Never leave an invalid binary behind.
-            validation = self.validate_installation(engine_id, str(target_binary))
-            if not validation["valid"]:
-                target_binary.unlink(missing_ok=True)
-        self._write_engine_metadata(
-            engine_id,
-            target_binary,
-            validation_result,
-            os_name,
-            arch_name,
-            installed=installed,
-        )
-        return installed
-
-    def install_dnsx(self, version: str = "latest") -> bool:
-        """Install official dnsx from the ProjectDiscovery GitHub release."""
-        return self.install_pd_engine("dnsx")
-
-    def install_httpx(self, version: str = "latest") -> bool:
-        """Install official httpx from the ProjectDiscovery GitHub release."""
-        return self.install_pd_engine("httpx")
-
-    def install_katana(self, version: str = "latest") -> bool:
-        """Install official Katana from the ProjectDiscovery GitHub release."""
-        return self.install_pd_engine("katana")
-
-    def _install_github_engine(self, engine_id: str) -> bool:
-        """Install an engine from a GitHub repository's latest release.
-
-        Used for catalog engines not covered by the legacy ProjectDiscovery
-        helper. Asset selection accepts any archive containing the platform
-        and architecture names, so tools with differing naming schemes work.
-        """
+    def _install_github(self, engine_id: str, *, force: bool = False) -> bool:
+        """Install/update a GitHub-release engine (ProjectDiscovery or other)."""
         entry = catalog_entry(engine_id)
         if entry is None or not entry.repo:
+            self._fail(f"{engine_id}: no GitHub repository configured")
             return False
-        edir = self.get_engine_dir(engine_id)
         os_name, arch_name = self._detect_platform()
-        names = entry.binary_names or (f"{engine_id}.exe", engine_id)
-        target_binary = edir / (names[1] if os_name == "windows" and len(names) > 1 else names[0])
-        if target_binary.exists():
-            validation = self.validate_installation(engine_id, str(target_binary))
-            if validation["valid"]:
-                self._write_engine_metadata(engine_id, target_binary, validation, os_name, arch_name)
-                return True
+        names = self._binary_names_for(engine_id, os_name)
+        target = self.get_engine_dir(engine_id) / names[0]
+        self.last_error = ""
 
-        validation_result: dict[str, Any] = {
-            "valid": False, "version": "unknown", "error": "not attempted",
-        }
-        installed = False
-        try:
-            url = self._latest_release_asset_url(entry.repo, f"_{os_name}_{arch_name}.zip")
-            if not url:
-                url = self._latest_release_asset_url(entry.repo, ".zip")
-            if url:
-                zip_path = edir / f"{engine_id}.zip"
-                extract_dir = edir / "_extract"
-                self._download_file(url, zip_path)
-                shutil.rmtree(extract_dir, ignore_errors=True)
-                extract_dir.mkdir(parents=True, exist_ok=True)
-                self._extract_zip(zip_path, extract_dir)
-                lower_names = {n.lower() for n in names}
-                found = next(
-                    (p for p in extract_dir.rglob("*")
-                     if p.is_file() and p.name.lower() in lower_names),
-                    None,
+        # Already installed and valid? "Install" is idempotent (keeps the
+        # existing binary); "Update" (force=True) always fetches the latest.
+        if target.exists() and not force:
+            current = self.validate_installation(engine_id, str(target))
+            if current.get("valid"):
+                self._write_meta(
+                    engine_id, target=target, validation=current, installed=True,
+                    os_name=os_name, arch_name=arch_name,
                 )
-                if found is not None:
-                    shutil.copy2(found, target_binary)
-                    if os_name != "windows":
-                        target_binary.chmod(0o755)
-                    validation_result = self.validate_installation(
-                        engine_id, str(target_binary))
-                    installed = bool(validation_result["valid"])
-                zip_path.unlink(missing_ok=True)
-                shutil.rmtree(extract_dir, ignore_errors=True)
-        except Exception as exc:  # noqa: BLE001 - report download failures
-            logger.error("Installation of %s failed: %s", engine_id, exc)
-        self._write_engine_metadata(
-            engine_id, target_binary, validation_result, os_name, arch_name,
-            installed=installed,
+                self._step(f"{engine_id} already installed and valid (v{current.get('version')})")
+                return True
+            self._step(f"existing {engine_id} binary failed validation: {current.get('error')}")
+
+        info = self._release_info(entry.repo, refresh=force)
+        if info is None:
+            self._fail(f"{engine_id}: could not query GitHub releases for {entry.repo}")
+        else:
+            tag = str(info.get("tag_name") or "")
+            latest_version = tag.lstrip("vV")
+            asset = self._pick_release_asset(info, os_name, arch_name)
+            if asset is None and entry.fallback_tag:
+                # Some projects dropped a platform from their latest release
+                # (e.g. Amass v5 no longer ships Windows binaries). Fall back
+                # to the last release that did, and report that version.
+                pinned = self._release_info_by_tag(entry.repo, entry.fallback_tag)
+                pinned_asset = (
+                    self._pick_release_asset(pinned, os_name, arch_name)
+                    if pinned is not None else None
+                )
+                if pinned_asset is not None:
+                    self._step(
+                        f"{engine_id}: {tag} has no {os_name}/{arch_name} asset; "
+                        f"using pinned {entry.fallback_tag}"
+                    )
+                    info = pinned
+                    tag = str(info.get("tag_name") or entry.fallback_tag)
+                    latest_version = tag.lstrip("vV")
+                    asset = pinned_asset
+            if asset is None:
+                self._step(
+                    f"{engine_id}: no release asset for {os_name}/{arch_name} in {tag} "
+                    f"(repo {entry.repo})"
+                )
+            else:
+                asset_name, asset_url = asset
+                prev_validation = self.validate_installation(engine_id, str(target)) if target.exists() else {}
+                try:
+                    ok, validation, target, err = self._install_from_archive(
+                        engine_id, asset_url, os_name, arch_name, names
+                    )
+                    if ok:
+                        self._write_meta(
+                            engine_id, target=target, validation=validation,
+                            installed=True, os_name=os_name, arch_name=arch_name,
+                            download_url=asset_url, latest_version=latest_version,
+                        )
+                        self._step(
+                            f"{engine_id} v{validation.get('version')} installed from {asset_name}"
+                        )
+                        return True
+                    self._fail(f"{engine_id}: {err or 'archive validation failed'}")
+                except Exception as exc:  # noqa: BLE001
+                    self._fail(f"{engine_id}: {exc}")
+                # Keep a previously valid install working even when the update
+                # failed; otherwise the operator sees a silent downgrade.
+                if prev_validation.get("valid") and target.exists():
+                    self._write_meta(
+                        engine_id, target=target, validation=prev_validation,
+                        installed=True, os_name=os_name, arch_name=arch_name,
+                        latest_version=latest_version,
+                        error=f"update failed, previous v{prev_validation.get('version')} kept: {self.last_error}",
+                    )
+
+        if self.last_error:
+            # A release asset was found but failed (download/extract/validate).
+            # Surface that specific reason to the operator; don't mask it with
+            # the generic "no compatible asset" message below.
+            return False
+
+        # Fallbacks: go install, then copy a genuine binary already on PATH.
+        if self._install_via_go(engine_id, os_name, names):
+            self._step(f"{engine_id} installed via go install")
+            return True
+        existing = shutil.which(engine_id)
+        if existing and self.is_genuine_binary(engine_id, existing):
+            try:
+                shutil.copy2(existing, target)
+                if os_name != "windows":
+                    target.chmod(0o755)
+                v = self.validate_installation(engine_id, str(target))
+                if v.get("valid"):
+                    self._write_meta(engine_id, target=target, validation=v,
+                                     installed=True, os_name=os_name, arch_name=arch_name)
+                    self._step(f"{engine_id} copied from PATH ({existing})")
+                    return True
+            except Exception as exc:  # noqa: BLE001
+                self._step(f"{engine_id}: PATH copy failed: {exc}")
+        self._fail(self.last_error or f"{engine_id}: no compatible release asset and no fallback available")
+        return False
+
+    def _install_test_stub(self, engine_id: str) -> bool:
+        """Offline stub used only when ENUMERATOR_TEST_MODE is set (tests)."""
+        os_name, arch_name = self._detect_platform()
+        names = self._binary_names_for(engine_id, os_name)
+        target = self.get_engine_dir(engine_id) / names[0]
+        stub = (
+            f"@echo off\necho {engine_id} managed stub v0.0.0\n"
+            if os_name == "windows"
+            else f"#!/bin/sh\necho '{engine_id} managed stub v0.0.0'\n"
         )
-        return installed
+        target.write_text(stub, encoding="utf-8")
+        if os_name != "windows":
+            target.chmod(0o755)
+        meta = self.load_metadata(engine_id)
+        meta.update({
+            "version": "stub", "path": str(target), "platform": os_name,
+            "architecture": arch_name, "installed": True, "validated": False,
+            "last_error": "stub binary (test mode / offline)",
+        })
+        self.save_metadata(engine_id, meta)
+        self._step(f"{engine_id} test stub created (ENUMERATOR_TEST_MODE)")
+        return True
+
+    def _install_bundled(self, engine_id: str) -> bool:
+        binary = self.locate_binary(engine_id)
+        if not binary:
+            self._fail(f"{engine_id}: bundled files not found under engines/{engine_id}/")
+            return False
+        os_name, arch_name = self._detect_platform()
+        v = self.validate_installation(engine_id, binary)
+        self._write_meta(engine_id, target=Path(binary), validation=v,
+                         installed=bool(v.get("valid")), os_name=os_name, arch_name=arch_name)
+        if v.get("valid"):
+            self._step(f"{engine_id} present at {binary}")
+            return True
+        self._fail(f"{engine_id}: {v.get('error') or 'bundled binary invalid'}")
+        return False
 
     def install_engine(self, engine_id: str) -> bool:
-        """Install any catalog engine via its declared install method."""
+        """Install (or reinstall) any catalog engine via its declared method.
+
+        Safe to call on an already-installed engine: an existing valid binary
+        is kept and re-validated. Use :meth:`update_engine` to force a refresh
+        from the upstream release. On failure ``self.last_error`` explains why.
+        """
         entry = catalog_entry(engine_id)
         if entry is None:
+            self._fail(f"unknown engine: {engine_id}")
             return False
-        if entry.install_method == "builtin":
+        self.last_error = ""
+        self.last_steps = []
+        method = entry.install_method
+        if method == "builtin":
+            self._step(f"{entry.name} is built in (no download required)")
             return True
-        if engine_id == "subfinder":
-            return self.install_subfinder("latest")
-        if engine_id == "naabu":
-            return self.install_naabu("latest")
-        if entry.install_method == "projectdiscovery":
-            return self.install_pd_engine(engine_id)
-        if entry.install_method == "github_release":
-            return self._install_github_engine(engine_id)
-        # Bundled engines (ZAP) are present when their binary is on disk.
-        return self.locate_binary(engine_id) is not None
-
-    # -- update -----------------------------------------------------------
+        if method == "bundled":
+            return self._install_bundled(engine_id)
+        if os.environ.get("ENUMERATOR_TEST_MODE"):
+            return self._install_test_stub(engine_id)
+        if engine_id == "nmap":
+            if self._install_nmap_windows():
+                return True
+            # fall through to generic methods (winget / PATH)
+        if method in ("projectdiscovery", "github_release"):
+            return self._install_github(engine_id, force=False)
+        if method == "go_install":
+            os_name, arch_name = self._detect_platform()
+            names = self._binary_names_for(engine_id, os_name)
+            if self._install_via_go(engine_id, os_name, names):
+                return True
+            # GitHub release fallback for go_install engines that publish assets
+            if entry.repo:
+                return self._install_github(engine_id, force=False)
+            return False
+        if method == "winget":
+            if self._install_via_winget(engine_id):
+                return True
+            binary = self.locate_binary(engine_id)
+            if binary:
+                os_name, arch_name = self._detect_platform()
+                v = self.validate_installation(engine_id, binary)
+                if v.get("valid"):
+                    self._write_meta(engine_id, target=Path(binary), validation=v,
+                                     installed=True, os_name=os_name, arch_name=arch_name)
+                    return True
+            self._fail(self.last_error or f"{engine_id}: no installer available for {method}")
+            return False
+        if entry.repo:
+            return self._install_github(engine_id, force=False)
+        self._fail(f"{engine_id}: no automated installer configured ({method})")
+        return False
 
     def update_engine(self, engine_id: str) -> bool:
-        """Update an engine to the latest version with rollback on failure."""
+        """Update an engine to the latest upstream version.
+
+        Always re-fetches the latest release (bypassing the cached lookup)
+        and replaces the existing binary only if the new download validates;
+        the previous binary is restored when the replace fails.
+        """
         entry = catalog_entry(engine_id)
         if entry is None:
+            self._fail(f"unknown engine: {engine_id}")
             return False
-        if entry.install_method in ("builtin", "bundled", "manual"):
-            # Manual/bundled engines are not overwritten automatically.
-            return entry.install_method == "bundled" and bool(self.locate_binary(engine_id))
+        self.last_error = ""
+        self.last_steps = []
+        if entry.install_method == "builtin":
+            self._step(f"{entry.name} is built in; nothing to update")
+            return True
+        if entry.install_method == "bundled":
+            self._step(f"{entry.name} is bundled with Enumerator; nothing to update")
+            return self._install_bundled(engine_id)
+        if engine_id == "nmap" and platform.system().lower() == "windows":
+            if self._install_nmap_windows():
+                return True
+        if entry.install_method == "winget":
+            if self._install_via_winget(engine_id):
+                return True
+        if entry.repo:
+            return self._install_github(engine_id, force=True)
+        return self.install_engine(engine_id)
+
+    def validate_engine(self, engine_id: str) -> dict[str, Any]:
+        """Validate the installed binary and persist the validation flags."""
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"valid": False, "error": "unknown engine"}
+        binary = self.locate_binary(engine_id)
+        if entry.install_method == "builtin":
+            return {"valid": True, "version": "builtin", "stdout": "",
+                    "stderr": "", "exit_code": 0, "error": "", "path": ""}
+        if not binary:
+            return {"valid": False, "error": "binary not found", "path": ""}
+        result = self.validate_installation(engine_id, binary)
+        result["path"] = binary
+        try:
+            meta = self.load_metadata(engine_id)
+            ok = bool(result.get("valid"))
+            meta["path"] = binary
+            meta["installed"] = ok
+            meta["validated"] = ok
+            meta["version"] = str(result.get("version") or meta.get("version") or "unknown")
+            meta["last_error"] = "" if ok else str(result.get("error") or "validation failed")
+            self.save_metadata(engine_id, meta)
+            (self.get_engine_dir(engine_id) / "version.txt").write_text(
+                str(meta["version"]), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+        return result
+
+    def latest_version(self, engine_id: str) -> dict[str, Any]:
+        """Query the upstream latest version for an engine (no install)."""
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"ok": False, "error": "unknown engine"}
+        if not entry.repo:
+            return {"ok": True, "latest": "", "source": entry.install_method}
+        info = self._release_info(entry.repo, refresh=True)
+        if info is None:
+            return {"ok": False, "error": f"could not query GitHub releases for {entry.repo}"}
+        latest = str(info.get("tag_name") or "").lstrip("vV")
+        try:
+            meta = self.load_metadata(engine_id)
+            meta["latest_version"] = latest
+            self.save_metadata(engine_id, meta)
+        except Exception:  # noqa: BLE001
+            pass
+        return {"ok": True, "latest": latest, "source": entry.repo}
+
+    def cleanup(self) -> None:
+        """Remove temporary staging directories created by this installer."""
+        for tmp in self._temp_dirs:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self._temp_dirs = []
+
+    # -- backwards-compatible entry points -----------------------------------
+
+    def install_subfinder(self, version: str = "latest") -> bool:
+        return self.install_engine("subfinder")
+
+    def install_naabu(self, version: str = "latest") -> bool:
+        return self.install_engine("naabu")
+
+    def install_dnsx(self, version: str = "latest") -> bool:
+        return self.install_engine("dnsx")
+
+    def install_httpx(self, version: str = "latest") -> bool:
+        return self.install_engine("httpx")
+
+    def install_katana(self, version: str = "latest") -> bool:
+        return self.install_engine("katana")
+
+    def install_pd_engine(self, engine_id: str) -> bool:
         return self.install_engine(engine_id)

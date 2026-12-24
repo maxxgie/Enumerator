@@ -43,6 +43,9 @@ class EngineCatalogEntry:
     install_hint: str = ""
     docs_url: str = ""
     mandatory: bool = True
+    # If the latest release has no asset for this platform, fall back to this
+    # pinned tag (e.g. Amass v5 stopped shipping Windows binaries).
+    fallback_tag: str = ""
 
 
 ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
@@ -93,6 +96,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         },
         optional_config_keys=("amass_binary", "amass_wordlist"),
         docs_url="https://github.com/owasp-amass/amass",
+        fallback_tag="v4.2.0",
     ),
     EngineCatalogEntry(
         engine_id="assetfinder",
@@ -102,7 +106,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="Find related domains and subdomains from public sources.",
         capabilities=("subdomain_enumeration", "passive_dns"),
         adapter=True,
-        install_method="manual",
+        install_method="go_install",
         repo="tomnomnom/assetfinder",
         binary_names=("assetfinder", "assetfinder.exe"),
         default_config={
@@ -152,6 +156,8 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="High-performance DNS stub resolver for bulk resolution.",
         capabilities=("dns_resolution", "dns_bruteforce"),
         adapter=True,
+        # massdns is a C project: no prebuilt Windows binary is published.
+        # It must be compiled (make) or placed on PATH manually.
         install_method="manual",
         repo="blechschmidt/massdns",
         binary_names=("massdns", "massdns.exe"),
@@ -162,7 +168,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
             "confidence": 0.8,
         },
         optional_config_keys=("massdns_binary", "massdns_wordlist"),
-        install_hint="Build from https://github.com/blechschmidt/massdns (make) and place massdns on PATH or in engines/massdns/.",
+        install_hint="No prebuilt Windows binary: build from https://github.com/blechschmidt/massdns (make) or WSL, then place massdns(.exe) on PATH or in engines/massdns/.",
         docs_url="https://github.com/blechschmidt/massdns",
     ),
     # --- HTTP / web surface ------------------------------------------------
@@ -263,9 +269,10 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="Fetch URLs from the Wayback Machine for a domain.",
         capabilities=("url_history",),
         adapter=True,
-        install_method="manual",
+        install_method="github_release",
         repo="tomnomnom/waybackurls",
         binary_names=("waybackurls", "waybackurls.exe"),
+        version_args=("-h",),
         default_config={
             "waybackurls_timeout_seconds": 300,
             "record_to_db": True,
@@ -312,7 +319,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="Network port scanning and service/version detection.",
         capabilities=("port_scan", "service_detect", "os_detect"),
         adapter=True,
-        install_method="manual",
+        install_method="winget",
         repo="nmap/nmap",
         binary_names=("nmap", "nmap.exe"),
         version_args=("--version",),

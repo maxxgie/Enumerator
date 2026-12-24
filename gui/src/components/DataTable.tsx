@@ -6,9 +6,10 @@ interface DataTableProps {
   data: Array<Record<string, unknown>>
   loading?: boolean
   onRowClick?: (row: Record<string, unknown>) => void
+  emptyText?: string
 }
 
-export function DataTable({ columns, data, loading, onRowClick }: DataTableProps) {
+export function DataTable({ columns, data, loading, onRowClick, emptyText }: DataTableProps) {
   const [selectedRow, setSelectedRow] = React.useState<number | null>(null)
   const rows = Array.isArray(data) ? data : []
 
@@ -26,7 +27,7 @@ export function DataTable({ columns, data, loading, onRowClick }: DataTableProps
     return (
       <div className="table-wrap" style={{ minHeight: '100px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100px', color: 'var(--muted)' }}>
-          No data available
+          {emptyText || 'No data available'}
         </div>
       </div>
     )

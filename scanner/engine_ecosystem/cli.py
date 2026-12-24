@@ -9,6 +9,12 @@ from typing import Any
 import click
 
 from .builtin import BuiltinEngines
+from .catalog import ENGINE_CATALOG, catalog_entry
+from .settings import (
+    engine_settings,
+    parse_engine_setting,
+    update_engine_settings,
+)
 from .contracts import (
     EngineType,
 )
@@ -292,15 +298,18 @@ def engine_status(engine_id: str | None) -> None:
     """Show installation status and version for engines."""
     from .installer import EngineInstaller
     installer = EngineInstaller()
-    engines = [engine_id] if engine_id else list(BuiltinEngines.ids())
+    engines = ([engine_id.lower()] if engine_id
+               else [entry.engine_id for entry in ENGINE_CATALOG])
     for eid in engines:
-        st = installer.status(eid)
+        st = installer.inspect(eid)
         click.echo(f"Engine: {st.get('name', eid)}")
         click.echo(f"  Vendor: {st.get('vendor', 'Unknown')}")
         click.echo(f"  Type: {st.get('type', 'unknown')}")
         click.echo(f"  Installed: {'Yes' if st.get('installed') else 'No'}")
-        click.echo(f"  Version: {st.get('version', 'unknown')}")
-        click.echo(f"  Path: {st.get('path', 'not found')}")
+        click.echo(f"  Validated: {'Yes' if st.get('validated') else 'No'}")
+        click.echo(f"  Adapter: {'Yes' if st.get('adapter') else 'No'}")
+        click.echo(f"  Version: {st.get('version') or 'unknown'}")
+        click.echo(f"  Path: {st.get('path') or 'not found'}")
         click.echo(f"  Last Checked: {st.get('last_checked', '')}")
         click.echo("")
 
@@ -311,55 +320,40 @@ def engine_install(engine_id: str) -> None:
     """Install or download an official engine (e.g. subfinder)."""
     from .installer import EngineInstaller
     installer = EngineInstaller()
-    if engine_id.lower() == "subfinder":
-        st = installer.status("subfinder")
-        if st.get("installed") and st.get("validated"):
-            click.echo(
-                f"[green]Subfinder already installed and validated "
-                f"(v{st.get('version', 'unknown')}).[/green]"
-            )
-            click.echo(f"  Path: {st.get('path', 'unknown')}")
-            return
-
-        click.echo("[+] Installing official Subfinder...")
-        success = installer.install_subfinder()
-        st = installer.status("subfinder")
-        if success and st.get("validated"):
-            click.echo("[+] Downloading Subfinder... done")
-            click.echo("[+] Extracting binary... done")
-            click.echo("[+] Installing to engines/subfinder/... done")
-            click.echo(
-                f"[+] Validating installation... v{st.get('version', 'unknown')} detected"
-            )
-            click.echo("[+] Engine registered successfully")
-            click.echo(f"  Path: {st.get('path', 'unknown')}")
-            click.echo(f"  Platform: {st.get('platform', 'unknown')}")
-            click.echo(f"  Architecture: {st.get('architecture', 'unknown')}")
-        else:
-            click.echo(
-                "[red]Subfinder installation failed.[/red]"
-                " Check logs for details."
-            )
-            raise SystemExit(1)
-    elif engine_id.lower() in ("dnsx", "httpx", "katana", "naabu"):
-        eid = engine_id.lower()
-        click.echo(f"[+] Installing official {eid}...")
-        success = installer.install_pd_engine(eid)
-        st = installer.status(eid)
-        if success and st.get("validated"):
-            click.echo(
-                f"[+] {eid} v{st.get('version', 'unknown')} installed and validated"
-            )
-            click.echo(f"  Path: {st.get('path', 'unknown')}")
-            click.echo(f"  Platform: {st.get('platform', 'unknown')}")
-            click.echo(f"  Architecture: {st.get('architecture', 'unknown')}")
-        else:
-            click.echo(
-                f"[red]{eid} installation failed.[/red] Check logs for details."
-            )
-            raise SystemExit(1)
+    eid = engine_id.lower()
+    entry = catalog_entry(eid)
+    if entry is None:
+        click.echo(f"Unknown engine '{engine_id}'.", err=True)
+        raise SystemExit(1)
+    st = installer.inspect(eid)
+    if st.get("installed") and st.get("validated"):
+        click.echo(
+            f"[green]{entry.name} already installed and validated "
+            f"(v{st.get('version', 'unknown')}).[/green]"
+        )
+        click.echo(f"  Path: {st.get('path', 'unknown')}")
+        return
+    if entry.install_method == "manual":
+        click.echo(f"{entry.name} must be installed manually.", err=True)
+        if entry.install_hint:
+            click.echo(f"  Hint: {entry.install_hint}", err=True)
+        raise SystemExit(1)
+    click.echo(f"[+] Installing official {entry.name}...")
+    success = installer.install_engine(eid)
+    st = installer.inspect(eid)
+    if success and (st.get("validated") or entry.install_method == "builtin"):
+        click.echo(
+            f"[+] {entry.name} v{st.get('version', 'unknown')} installed and validated"
+        )
+        click.echo(f"  Path: {st.get('path') or 'builtin'}")
+        click.echo(f"  Platform: {st.get('platform', 'unknown')}")
+        click.echo(f"  Architecture: {st.get('architecture', 'unknown')}")
     else:
-        click.echo(f"Installation for engine '{engine_id}' not implemented yet.", err=True)
+        click.echo(
+            f"[red]{entry.name} installation failed.[/red] Check logs for details."
+        )
+        if entry.install_hint:
+            click.echo(f"  Hint: {entry.install_hint}", err=True)
         raise SystemExit(1)
 
 
@@ -405,6 +399,56 @@ def engine_update(engine_id: str) -> None:
     else:
         click.echo(f"[red]Failed to update engine {engine_id}.[/red]", err=True)
         raise SystemExit(1)
+
+
+@engine_group.command("config")
+@click.argument("engine_id")
+@click.option("--set", "set_values", multiple=True, metavar="KEY=VALUE",
+              help="Set one engine setting (repeatable).")
+@click.option("--unset", "unset_keys", multiple=True, metavar="KEY",
+              help="Remove a saved override so the default applies.")
+@click.option("--config", "config_path", default="scanner/config.yaml",
+              help="Path to config.yaml")
+@click.option("--json", "as_json", is_flag=True, help="Output JSON")
+def engine_config(engine_id: str, set_values: tuple[str, ...],
+                  unset_keys: tuple[str, ...], config_path: str,
+                  as_json: bool) -> None:
+    """Show or update per-engine settings stored under engines.<id>.
+
+    Uses the same schema, validation and config.yaml location as the GUI
+    Engine Settings screen.
+    """
+    entry = catalog_entry(engine_id)
+    if entry is None:
+        raise click.ClickException(f"unknown engine: {engine_id}")
+    updates: dict[str, Any] = {}
+    try:
+        for item in set_values:
+            if "=" not in item:
+                raise ValueError(f"expected KEY=VALUE, got: {item}")
+            key, text = item.split("=", 1)
+            updates[key.strip()] = parse_engine_setting(
+                entry, key.strip(), text)
+        if updates or unset_keys:
+            result = update_engine_settings(entry, config_path, updates,
+                                            unset_keys)
+        else:
+            result = engine_settings(entry, config_path)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    values = result["values"]
+    if as_json:
+        click.echo(json.dumps({"engine_id": engine_id, "values": values,
+                               "config_keys": result["config_keys"]},
+                              indent=2, default=str))
+        return
+    click.echo(f"Engine settings: {engine_id} ({config_path})")
+    for key in result["config_keys"]:
+        value = values.get(key)
+        rendered = (json.dumps(value, default=str) if isinstance(
+            value, (list, dict)) or value is None else
+            ("true" if value is True else "false" if value is False else str(value)))
+        click.echo(f"  {key}={rendered}")
 
 
 def register_cli(cli_group: Any) -> None:

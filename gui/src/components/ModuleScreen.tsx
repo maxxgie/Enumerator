@@ -48,6 +48,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
+  const [search, setSearch] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [selected, setSelected] = useState<RowData | null>(null)
@@ -101,6 +102,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     // meta arrives.
     setMeta(null)
     setRows([])
+    setSearch('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moduleId])
   useEffect(() => {
@@ -141,7 +143,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     if (activeSubtab && module) loadData(activeSubtab)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSubtab, moduleId, activeProgramId, refreshKey])
-  useEffect(() => { setPage(0); setSelected(null) }, [activeSubtab, activeProgramId, refreshKey])
+  useEffect(() => { setPage(0); setSelected(null); setSearch('') }, [activeSubtab, activeProgramId, refreshKey])
   // Live updates: refetch the active sub-tab when the backend broadcasts a change.
   const activeSubtabRef = useRef(activeSubtab)
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])
@@ -273,8 +275,17 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   }
   const currentSubtab = subtabs.find((s) => s.id === activeSubtab)
   const tableColumns: Column[] = columns.length ? columns : (currentSubtab?.columns || [])
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const pagedRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const needle = search.trim().toLowerCase()
+  const filteredRows = needle
+    ? rows.filter((row) => Object.values(row).some((value) => {
+        const text = value !== null && typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value ?? '')
+        return text.toLowerCase().includes(needle)
+      }))
+    : rows
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
+  const pagedRows = filteredRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
   // Cards come only from the live backend payload. Never fall back to the
   // static navigation metrics, which would display placeholder numbers as
   // real data when the backend has no cards (or is unreachable).
@@ -362,7 +373,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
         <div className="panel">
           <div className="panel-h">
             <span>{currentSubtab.label}</span>
-            <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {moduleId === 'target' && activeSubtab === 'programs' && (
                 <button className="primary" disabled={actionBusy} onClick={() => setShowNewProject((v) => !v)}>
                   {showNewProject ? 'Cancel' : 'New Project'}
@@ -398,8 +409,15 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
                   Run Recon
                 </button>
               )}
+              <input
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(0) }}
+                placeholder="Filter rows (source, check, URL...)"
+                aria-label="Filter rows"
+                style={{ width: 200 }}
+              />
               <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>
-              <span className="tag">{rows.length} rows</span>
+              <span className="tag">{filteredRows.length} rows</span>
             </div>
           </div>
           {moduleId === 'target' && activeSubtab === 'programs' && showNewProject && (
@@ -425,11 +443,12 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
               columns={tableColumns}
               data={pagedRows}
               loading={loading}
+              emptyText={needle ? 'No rows match the filter' : undefined}
               onRowClick={(row) => setSelected(row)}
             />
             <div className="rowfoot">
               <span>
-                {rows.length ? `Showing ${page * PAGE_SIZE + 1}–${page * PAGE_SIZE + pagedRows.length} of ${rows.length}` : (emptyText || 'No rows')}
+                {filteredRows.length ? `Showing ${page * PAGE_SIZE + 1}–${page * PAGE_SIZE + pagedRows.length} of ${filteredRows.length}` : (needle ? 'No rows match the filter' : (emptyText || 'No rows'))}
               </span>
               <div className="pager">
                 <button className="ghost" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>‹</button>

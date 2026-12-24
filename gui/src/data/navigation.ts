@@ -190,6 +190,7 @@ export const navigation: NavItem[] = [
       { id: 'apikeys', label: 'API Keys' },
       { id: 'users', label: 'Users' },
       { id: 'settings', label: 'Settings' },
+      { id: 'engines', label: 'Engines' },
       { id: 'account', label: 'Account & Security' },
       { id: 'updater', label: 'Updater' },
       { id: 'backup', label: 'Backup & Database' },
@@ -201,7 +202,7 @@ export const navigation: NavItem[] = [
     ],
     groups: [
       { label: 'Administration', modules: ['integrations', 'apikeys', 'users', 'account'] },
-      { label: 'Configuration', modules: ['settings', 'tools', 'updater', 'backup'] },
+      { label: 'Configuration', modules: ['settings', 'engines', 'tools', 'updater', 'backup'] },
       { label: 'Monitoring', modules: ['audit', 'health', 'contracts', 'providers'] }
     ]
   }
@@ -454,11 +455,12 @@ export const modules: Module[] = [
       },
       {
         id: 'dnsx',
-        label: 'DNS Resolution (dnsx)',
+        label: 'DNS Resolution (dnsx / massdns)',
         columns: [
           { key: 'record_type', label: 'Type' },
           { key: 'name', label: 'Name' },
           { key: 'value', label: 'Value' },
+          { key: 'source', label: 'Source' },
           { key: 'ttl', label: 'TTL' }
         ]
       },
@@ -584,8 +586,8 @@ export const modules: Module[] = [
           { key: 'url', label: 'URL' },
           { key: 'method', label: 'Method' },
           { key: 'status', label: 'Status' },
-          { key: 'first_seen', label: 'First Seen' },
-          { key: 'last_seen', label: 'Last Seen' }
+          { key: 'source', label: 'Source' },
+          { key: 'created_at', label: 'Collected' }
         ]
       }
     ]
@@ -1008,7 +1010,8 @@ export const modules: Module[] = [
           { key: 'category', label: 'Category' },
           { key: 'version', label: 'Version' },
           { key: 'risk_level', label: 'Risk' },
-          { key: 'confidence', label: 'Confidence' }
+          { key: 'confidence', label: 'Confidence' },
+          { key: 'source', label: 'Source' }
         ]
       },
       {
@@ -1030,7 +1033,8 @@ export const modules: Module[] = [
           { key: 'port', label: 'Port' },
           { key: 'protocol', label: 'Protocol' },
           { key: 'raw', label: 'Banner' },
-          { key: 'digest', label: 'Digest' }
+          { key: 'digest', label: 'Digest' },
+          { key: 'source', label: 'Source' }
         ]
       },
       {
@@ -1123,6 +1127,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1159,6 +1164,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1195,6 +1201,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1231,6 +1238,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1267,6 +1275,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1303,6 +1312,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1350,6 +1360,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1386,6 +1397,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1433,6 +1445,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1503,6 +1516,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1539,6 +1553,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1575,6 +1590,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1611,6 +1627,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1647,6 +1664,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1683,6 +1701,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1719,6 +1738,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1755,6 +1775,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1791,6 +1812,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1827,6 +1849,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1892,6 +1915,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1928,6 +1952,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -1964,6 +1989,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2000,6 +2026,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2036,6 +2063,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2072,6 +2100,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2108,6 +2137,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2144,6 +2174,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2180,6 +2211,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2216,6 +2248,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2252,6 +2285,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -2288,6 +2322,7 @@ export const modules: Module[] = [
           { key: 'id', label: 'ID' },
           { key: 'title', label: 'Title' },
           { key: 'asset', label: 'Asset' },
+          { key: 'source', label: 'Source' },
           { key: 'severity', label: 'Severity' },
           { key: 'confidence', label: 'Confidence' }
         ]
@@ -3111,77 +3146,8 @@ export const modules: Module[] = [
     has_charts: false,
     has_graph: false,
     metrics: [],
-    subtabs: [
-      {
-        id: 'engines',
-        label: 'Engine Management',
-        columns: [
-          { key: 'engine_id', label: 'Engine' },
-          { key: 'name', label: 'Name' },
-          { key: 'vendor', label: 'Vendor' },
-          { key: 'type', label: 'Type' },
-          { key: 'installed', label: 'Installed' },
-          { key: 'validated', label: 'Validated' },
-          { key: 'version', label: 'Version' },
-          { key: 'platform', label: 'Platform' },
-          { key: 'architecture', label: 'Architecture' },
-          { key: 'path', label: 'Binary Path' }
-        ]
-      }
-    ]
-  },
-  {
-    id: 'naabu',
-    route: 'naabu.html',
-    label: 'Naabu',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
-    description: 'Port scanning via Naabu engine (reserved).',
-    primary_action: null,
-    has_charts: false,
-    has_graph: false,
-    metrics: [],
     subtabs: []
   },
-  {
-    id: 'katana',
-    route: 'katana.html',
-    label: 'Katana',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
-    description: 'Web crawling via Katana engine (reserved).',
-    primary_action: null,
-    has_charts: false,
-    has_graph: false,
-    metrics: [],
-    subtabs: []
-  },
-  {
-    id: 'nuclei',
-    route: 'nuclei.html',
-    label: 'Nuclei',
-    nav: 'security',
-    nav_label: 'Security',
-    description: 'Vulnerability scanning via Nuclei engine (reserved).',
-    primary_action: null,
-    has_charts: false,
-    has_graph: false,
-    metrics: [],
-    subtabs: []
-  },
-  {
-    id: 'ffuf',
-    route: 'ffuf.html',
-    label: 'ffuf',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
-    description: 'Content discovery via ffuf engine (reserved).',
-    primary_action: null,
-    has_charts: false,
-    has_graph: false,
-    metrics: [],
-    subtabs: []
-  }
 ]
 
 export function getModule(id: string): Module | undefined {

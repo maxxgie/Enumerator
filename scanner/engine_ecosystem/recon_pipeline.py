@@ -21,6 +21,7 @@ from typing import Any, cast
 
 from ..core.db import Database
 from ..core.scope import ProgramScope
+from .catalog import engine_values
 from .manager import EngineManager
 from .contracts import (
     EngineCapability,
@@ -30,17 +31,25 @@ from .contracts import (
     EngineExecutionResult,
     EngineType,
 )
+from .engines.amass_engine import AmassEngine
 from .engines.asn_engine import AsnEngine
+from .engines.assetfinder_engine import AssetfinderEngine
 from .engines.cloud_engine import CloudEngine
 from .engines.dnsx_engine import DnsxEngine
+from .engines.ffuf_engine import FfufEngine
+from .engines.gau_engine import GauEngine
 from .engines.httpx_engine import HttpxEngine
 from .engines.katana_engine import KatanaEngine
+from .engines.massdns_engine import MassdnsEngine
 from .engines.nabu_engine import NaabuEngine
+from .engines.nmap_engine import NmapEngine
+from .engines.nuclei_engine import NucleiEngine
 from .engines.permutation_engine import PermutationEngine
 from .engines.ports_engine import PortsEngine
 from .engines.subfinder_engine import SubfinderEngine
 from .engines.technology_intel_engine import TechnologyIntelEngine
 from .engines.tls_engine import TlsEngine
+from .engines.waybackurls_engine import WaybackurlsEngine
 
 logger = logging.getLogger("enumerator.recon_pipeline")
 
@@ -281,6 +290,32 @@ def _ports_descriptor() -> EngineDescriptor:
     )
 
 
+def _external_descriptor(
+    engine_id: str,
+    name: str,
+    version: str,
+    engine_type: EngineType,
+    description: str,
+    *,
+    active: bool = True,
+) -> EngineDescriptor:
+    caps = {
+        EngineCapability.TARGET_SCOPING,
+        EngineCapability.RESULT_NORMALIZATION,
+        EngineCapability.BATCH_RESULTS,
+        EngineCapability.ACTIVE_SCAN if active
+        else EngineCapability.PASSIVE_SCAN,
+    }
+    return EngineDescriptor(
+        engine_id=engine_id,
+        name=name,
+        version=version,
+        engine_type=engine_type,
+        description=description,
+        capabilities=frozenset(caps),
+    )
+
+
 class ReconPipeline:
     """Runs the configured recon engines for a program's roots.
 
@@ -309,69 +344,159 @@ class ReconPipeline:
         engines = [
             SubfinderEngine(
                 _subfinder_descriptor(),
-                EngineConfig(engine_id="subfinder", values=dict(self.cfg)),
+                EngineConfig(engine_id="subfinder",
+                             values=engine_values(self.cfg, "subfinder")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             DnsxEngine(
                 _dnsx_descriptor(),
-                EngineConfig(engine_id="dnsx", values=dict(self.cfg)),
+                EngineConfig(engine_id="dnsx",
+                             values=engine_values(self.cfg, "dnsx")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             PermutationEngine(
                 _permutation_descriptor(),
-                EngineConfig(engine_id="permutation", values=dict(self.cfg)),
+                EngineConfig(engine_id="permutation",
+                             values=engine_values(self.cfg, "permutation")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             CloudEngine(
                 _cloud_descriptor(),
-                EngineConfig(engine_id="cloud", values=dict(self.cfg)),
+                EngineConfig(engine_id="cloud",
+                             values=engine_values(self.cfg, "cloud")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             TlsEngine(
                 _tls_descriptor(),
-                EngineConfig(engine_id="tls", values=dict(self.cfg)),
+                EngineConfig(engine_id="tls",
+                             values=engine_values(self.cfg, "tls")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             AsnEngine(
                 _asn_descriptor(),
-                EngineConfig(engine_id="asn", values=dict(self.cfg)),
+                EngineConfig(engine_id="asn",
+                             values=engine_values(self.cfg, "asn")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             PortsEngine(
                 _ports_descriptor(),
-                EngineConfig(engine_id="ports", values=dict(self.cfg)),
+                EngineConfig(engine_id="ports",
+                             values=engine_values(self.cfg, "ports")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             HttpxEngine(
                 _httpx_descriptor(),
-                EngineConfig(engine_id="httpx", values=dict(self.cfg)),
+                EngineConfig(engine_id="httpx",
+                             values=engine_values(self.cfg, "httpx")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             KatanaEngine(
                 _katana_descriptor(),
-                EngineConfig(engine_id="katana", values=dict(self.cfg)),
+                EngineConfig(engine_id="katana",
+                             values=engine_values(self.cfg, "katana")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             TechnologyIntelEngine(
                 _technology_intel_descriptor(),
-                EngineConfig(engine_id="technology_intel", values=dict(self.cfg)),
+                EngineConfig(engine_id="technology_intel",
+                             values=engine_values(self.cfg, "technology_intel")),
                 db=self.db,
                 program_id=self.program_id,
             ),
             NaabuEngine(
                 _naabu_descriptor(),
-                EngineConfig(engine_id="naabu", values=dict(self.cfg)),
+                EngineConfig(engine_id="naabu",
+                             values=engine_values(self.cfg, "naabu")),
                 db=self.db,
                 program_id=self.program_id,
+            ),
+            AmassEngine(
+                _external_descriptor(
+                    "amass", "Amass", "4.2.0", EngineType.RECON,
+                    "OWASP Amass — DNS enumeration and asset mapping",
+                    active=False,
+                ),
+                EngineConfig(engine_id="amass",
+                             values=engine_values(self.cfg, "amass")),
+                db=self.db, program_id=self.program_id,
+            ),
+            AssetfinderEngine(
+                _external_descriptor(
+                    "assetfinder", "Assetfinder", "0.1.1",
+                    EngineType.RECON,
+                    "Assetfinder — passive related domain discovery",
+                    active=False,
+                ),
+                EngineConfig(engine_id="assetfinder",
+                             values=engine_values(self.cfg, "assetfinder")),
+                db=self.db, program_id=self.program_id,
+            ),
+            MassdnsEngine(
+                _external_descriptor(
+                    "massdns", "massdns", "1.1.0", EngineType.RECON,
+                    "massdns — bulk DNS resolution",
+                ),
+                EngineConfig(engine_id="massdns",
+                             values=engine_values(self.cfg, "massdns")),
+                db=self.db, program_id=self.program_id,
+            ),
+            GauEngine(
+                _external_descriptor(
+                    "gau", "gau", "2.2.4", EngineType.RECON,
+                    "gau — historical URL discovery",
+                    active=False,
+                ),
+                EngineConfig(engine_id="gau",
+                             values=engine_values(self.cfg, "gau")),
+                db=self.db, program_id=self.program_id,
+            ),
+            WaybackurlsEngine(
+                _external_descriptor(
+                    "waybackurls", "waybackurls", "0.1.0",
+                    EngineType.RECON,
+                    "waybackurls — Wayback Machine URL discovery",
+                    active=False,
+                ),
+                EngineConfig(engine_id="waybackurls",
+                             values=engine_values(self.cfg, "waybackurls")),
+                db=self.db, program_id=self.program_id,
+            ),
+            NmapEngine(
+                _external_descriptor(
+                    "nmap", "Nmap", "7.95", EngineType.RECON,
+                    "Nmap — network port and service scanning",
+                ),
+                EngineConfig(engine_id="nmap",
+                             values=engine_values(self.cfg, "nmap")),
+                db=self.db, program_id=self.program_id,
+            ),
+            FfufEngine(
+                _external_descriptor(
+                    "ffuf", "ffuf", "2.1.0", EngineType.RECON,
+                    "ffuf — content and path discovery",
+                ),
+                EngineConfig(engine_id="ffuf",
+                             values=engine_values(self.cfg, "ffuf")),
+                db=self.db, program_id=self.program_id,
+            ),
+            NucleiEngine(
+                _external_descriptor(
+                    "nuclei", "Nuclei", "3.3.0",
+                    EngineType.VULN_TEMPLATE,
+                    "Nuclei — template-based vulnerability scanner",
+                ),
+                EngineConfig(engine_id="nuclei",
+                             values=engine_values(self.cfg, "nuclei")),
+                db=self.db, program_id=self.program_id,
             ),
         ]
         for engine in engines:
@@ -705,9 +830,16 @@ class ReconPipeline:
             if engine.engine_id == "ports":
                 if mode != "full" or not self._ports_authorized():
                     continue
+            if engine.engine_id == "nmap":
+                if mode != "full" or not self._ports_authorized():
+                    continue
+            if engine.engine_id in ("ffuf", "nuclei") \
+                    and mode == "passive":
+                continue
             if not self._engine_enabled(engine.engine_id):
                 logger.info(
-                    "Skipping engine %s (source list)", engine.engine_id)
+                    "Skipping engine %s (source list)", engine.engine_id
+                )
                 continue
             remaining_selected.append(engine)
 
@@ -791,6 +923,9 @@ class ReconPipeline:
 
         subfinder_engine = dnsx_engine = httpx_engine = None
         katana_engine = technology_intel_engine = naabu_engine = None
+        amass_engine = assetfinder_engine = massdns_engine = None
+        gau_engine = waybackurls_engine = nmap_engine = None
+        ffuf_engine = nuclei_engine = None
         other_engines: list[Any] = []
         for engine in engines:
             if engine.engine_id == "subfinder":
@@ -805,13 +940,29 @@ class ReconPipeline:
                 technology_intel_engine = engine
             elif engine.engine_id == "naabu":
                 naabu_engine = engine
+            elif engine.engine_id == "amass":
+                amass_engine = engine
+            elif engine.engine_id == "assetfinder":
+                assetfinder_engine = engine
+            elif engine.engine_id == "massdns":
+                massdns_engine = engine
+            elif engine.engine_id == "gau":
+                gau_engine = engine
+            elif engine.engine_id == "waybackurls":
+                waybackurls_engine = engine
+            elif engine.engine_id == "nmap":
+                nmap_engine = engine
+            elif engine.engine_id == "ffuf":
+                ffuf_engine = engine
+            elif engine.engine_id == "nuclei":
+                nuclei_engine = engine
             else:
                 other_engines.append(engine)
 
         ctx: dict[str, Any] = {
             "subfinder_raw": [], "dnsx_raw": [], "dnsx_targets": [],
             "httpx_raw": [], "httpx_targets": [], "tech_raw": [],
-            "katana_raw": [],
+            "katana_raw": [], "naabu_raw": [],
         }
         summaries_by_id: dict[str, EngineRunSummary] = {}
         all_raw: list[dict] = []
@@ -914,6 +1065,7 @@ class ReconPipeline:
                 summaries_by_id["naabu"] = s
                 all_raw.extend(raw)
                 errors.extend(s.errors)
+                ctx["naabu_raw"] = raw
                 return s
             sched.register("naabu", h_naabu)
             naabu_task_id = sched.submit("naabu", {})
@@ -939,6 +1091,162 @@ class ReconPipeline:
             sched.register("katana", h_katana)
             deps = [httpx_task_id] if httpx_task_id else []
             katana_task_id = sched.submit("katana", {}, deps=deps)
+
+        amass_task_id = None
+        if amass_engine is not None and self._engine_enabled("amass"):
+            async def h_amass(payload):
+                s, raw = await self._run_engine(
+                    amass_engine, in_scope, scope_rules, mode,
+                    f"recon-amass-{self.program_id}")
+                summaries_by_id["amass"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("amass", h_amass)
+            amass_task_id = sched.submit("amass", {})
+
+        assetfinder_task_id = None
+        if assetfinder_engine is not None \
+                and self._engine_enabled("assetfinder"):
+            async def h_assetfinder(payload):
+                s, raw = await self._run_engine(
+                    assetfinder_engine, in_scope, scope_rules, mode,
+                    f"recon-assetfinder-{self.program_id}")
+                summaries_by_id["assetfinder"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("assetfinder", h_assetfinder)
+            assetfinder_task_id = sched.submit("assetfinder", {})
+
+        massdns_task_id = None
+        if massdns_engine is not None and self._engine_enabled("massdns"):
+            async def h_massdns(payload):
+                targets = [
+                    str(e.get("target") or "").strip().lower().rstrip(".")
+                    for e in ctx["subfinder_raw"] if e.get("target")
+                ]
+                if not targets:
+                    targets = list(in_scope)
+                s, raw = await self._run_engine(
+                    massdns_engine, targets, scope_rules, mode,
+                    f"recon-massdns-{self.program_id}")
+                summaries_by_id["massdns"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("massdns", h_massdns)
+            deps = [subfinder_task_id] if subfinder_task_id else []
+            massdns_task_id = sched.submit("massdns", {}, deps=deps)
+
+        def _history_targets() -> list[str]:
+            hosts = list(in_scope)
+            for entry in ctx["subfinder_raw"]:
+                host = str(
+                    entry.get("target") or ""
+                ).strip().lower().rstrip(".")
+                if host and host not in hosts:
+                    hosts.append(host)
+            return hosts[:100]
+
+        gau_task_id = None
+        if gau_engine is not None and self._engine_enabled("gau"):
+            async def h_gau(payload):
+                targets = _history_targets()
+                s, raw = await self._run_engine(
+                    gau_engine, targets, scope_rules, mode,
+                    f"recon-gau-{self.program_id}")
+                summaries_by_id["gau"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("gau", h_gau)
+            deps = [subfinder_task_id] if subfinder_task_id else []
+            gau_task_id = sched.submit("gau", {}, deps=deps)
+
+        wayback_task_id = None
+        if waybackurls_engine is not None \
+                and self._engine_enabled("waybackurls"):
+            async def h_waybackurls(payload):
+                targets = _history_targets()
+                s, raw = await self._run_engine(
+                    waybackurls_engine, targets, scope_rules, mode,
+                    f"recon-waybackurls-{self.program_id}")
+                summaries_by_id["waybackurls"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("waybackurls", h_waybackurls)
+            deps = [subfinder_task_id] if subfinder_task_id else []
+            wayback_task_id = sched.submit("waybackurls", {}, deps=deps)
+
+        def _http_targets() -> list[str]:
+            urls = [
+                str(e.get("url") or e.get("endpoint") or "")
+                for e in ctx["httpx_raw"]
+                if e.get("url") or e.get("endpoint")
+            ]
+            if not urls:
+                urls = [
+                    r if r.startswith(("http://", "https://"))
+                    else "https://" + r
+                    for r in in_scope
+                ]
+            return urls
+
+        ffuf_task_id = None
+        if ffuf_engine is not None and self._engine_enabled("ffuf") \
+                and mode in ("active", "full"):
+            async def h_ffuf(payload):
+                s, raw = await self._run_engine(
+                    ffuf_engine, _http_targets(), scope_rules, mode,
+                    f"recon-ffuf-{self.program_id}")
+                summaries_by_id["ffuf"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("ffuf", h_ffuf)
+            deps = [httpx_task_id] if httpx_task_id else []
+            ffuf_task_id = sched.submit("ffuf", {}, deps=deps)
+
+        nuclei_task_id = None
+        if nuclei_engine is not None and self._engine_enabled("nuclei") \
+                and mode in ("active", "full"):
+            async def h_nuclei(payload):
+                s, raw = await self._run_engine(
+                    nuclei_engine, _http_targets(), scope_rules, mode,
+                    f"recon-nuclei-{self.program_id}")
+                summaries_by_id["nuclei"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("nuclei", h_nuclei)
+            deps = [httpx_task_id] if httpx_task_id else []
+            nuclei_task_id = sched.submit("nuclei", {}, deps=deps)
+
+        nmap_task_id = None
+        if nmap_engine is not None and self._engine_enabled("nmap") \
+                and mode == "full" and self._ports_authorized():
+            async def h_nmap(payload):
+                targets = [
+                    str(e.get("target") or e.get("ip") or "")
+                    .strip().lower().rstrip(".")
+                    for e in ctx["naabu_raw"]
+                    if e.get("target") or e.get("ip")
+                ]
+                targets = list(dict.fromkeys(t for t in targets if t))
+                if not targets:
+                    targets = list(in_scope)
+                s, raw = await self._run_engine(
+                    nmap_engine, targets, scope_rules, mode,
+                    f"recon-nmap-{self.program_id}")
+                summaries_by_id["nmap"] = s
+                all_raw.extend(raw)
+                errors.extend(s.errors)
+                return s
+            sched.register("nmap", h_nmap)
+            deps = [naabu_task_id] if naabu_task_id else []
+            nmap_task_id = sched.submit("nmap", {}, deps=deps)
 
         remaining_selected: list[Any] = []
         for engine in other_engines:
@@ -969,8 +1277,10 @@ class ReconPipeline:
         await asyncio.to_thread(sched.run)
         sched.shutdown(wait=False)
 
-        ordered_ids = ["subfinder", "dnsx", "httpx", "technology_intel",
-                       "naabu", "katana"] + [e.engine_id for e in remaining_selected]
+        ordered_ids = ["subfinder", "amass", "assetfinder", "dnsx",
+                       "massdns", "httpx", "technology_intel", "naabu",
+                       "nmap", "katana", "gau", "waybackurls", "ffuf",
+                       "nuclei"] + [e.engine_id for e in remaining_selected]
         summaries = [summaries_by_id[i] for i in ordered_ids
                      if i in summaries_by_id]
 

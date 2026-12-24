@@ -24,6 +24,15 @@ from .core.audit import AuditLog
 from .core.config import Settings, load_config, validate_config
 from .core.db import SCHEMA_VERSION, Database, User
 from .core.paths import default_config_path, default_db_path, gui_dist_path
+from .engine_ecosystem.catalog import (
+    ENGINE_CATALOG,
+    capability_index,
+    catalog_entry,
+    catalog_row,
+)
+from .engine_ecosystem.contracts import EngineConfig
+from .engine_ecosystem.installer import EngineInstaller
+from .engine_ecosystem.settings import engine_settings, update_engine_settings
 from .gui import module_runner as gui_module_runner
 from .gui import workspace as gui_workspace
 from .gui.realtime import _ROWS_KEYS, _normalize_rows, ws_manager  # noqa: F401
@@ -659,13 +668,14 @@ def create_gui_app(
         program_id: int | None = None,
         limit: int = 100,
         offset: int = 0,
+        scope: str | None = None,
     ):
         """Get data for a specific module subtab, proxied to real backend."""
         pid = program_id if program_id is not None else _resolve_default_program_id()
         if module_id in gui_workspace.MODULE_BY_ID:
             try:
                 payload = await asyncio.to_thread(
-                    gui_workspace.load, database, pid, current_cfg(), module_id, None)
+                    gui_workspace.load, database, pid, current_cfg(), module_id, scope)
             except Exception as exc:
                 return {"module_id": module_id, "subtab_id": subtab_id,
                         "data": [], "columns": [],
@@ -893,6 +903,149 @@ def create_gui_app(
         saved = {"settings": cfg.settings.model_dump()}
         _mask_config_secrets(saved)
         return {"status": "ok", "settings": saved["settings"]}
+
+    # --- Engine management (catalog, install, validate, config) -----------
+    def _engine_installer() -> EngineInstaller:
+        return EngineInstaller()
+
+    def _engine_catalog_rows() -> list[dict[str, Any]]:
+        inst = _engine_installer()
+        rows: list[dict[str, Any]] = []
+        for catalog_rec in ENGINE_CATALOG:
+            row = catalog_row(catalog_rec.engine_id) or {}
+            try:
+                status = inst.inspect(catalog_rec.engine_id)
+            except Exception:
+                status = {}
+            merged = {**row, **status}
+            merged["capabilities"] = ", ".join(row.get("capabilities") or [])
+            rows.append(merged)
+        return rows
+
+    @api_app.get("/gui/engines")
+    async def gui_engines_list():
+        rows = await asyncio.to_thread(_engine_catalog_rows)
+        return {"status": "ok", "engines": rows,
+                "capabilities": capability_index()}
+
+    @api_app.get("/gui/engines/{engine_id}/config")
+    async def gui_engine_config_get(engine_id: str):
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+        settings = engine_settings(entry, config_path)
+        return {"status": "ok", "engine_id": engine_id, **settings}
+
+    @api_app.post("/gui/engines/{engine_id}/config")
+    async def gui_engine_config_post(engine_id: str, request: Request):
+        _require(request, "config:write")
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        values = body.get("values") if isinstance(body.get("values"), dict) else body
+        try:
+            result = update_engine_settings(entry, config_path, values)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        live_cfg["cfg"] = result["config"]
+        app.state.cfg = result["config"]
+        if audit:
+            audit.write("gui_engine_config", engine=engine_id,
+                        keys=sorted(values.keys()), actor="gui")
+        return {"status": "ok", "engine_id": engine_id,
+                "values": result["values"],
+                "config_keys": result["config_keys"]}
+
+    @api_app.post("/gui/engines/{engine_id}/install")
+    async def gui_engine_install(engine_id: str, request: Request):
+        _require(request, "config:write")
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict) or not body.get("confirm"):
+            return {"status": "error", "error": "confirmation required"}
+        ok = await asyncio.to_thread(_engine_installer().install_engine, engine_id)
+        status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+        if audit:
+            audit.write("gui_engine_install", engine=engine_id, ok=bool(ok),
+                        actor="gui")
+        return {"status": "ok" if ok else "error", "engine_id": engine_id,
+                "installed": bool(status.get("installed")), "engine": status,
+                "error": "" if ok else (entry.install_hint or "install failed")}
+
+    @api_app.post("/gui/engines/{engine_id}/update")
+    async def gui_engine_update(engine_id: str, request: Request):
+        _require(request, "config:write")
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict) or not body.get("confirm"):
+            return {"status": "error", "error": "confirmation required"}
+        ok = await asyncio.to_thread(_engine_installer().update_engine, engine_id)
+        status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+        if audit:
+            audit.write("gui_engine_update", engine=engine_id, ok=bool(ok),
+                        actor="gui")
+        return {"status": "ok" if ok else "error", "engine_id": engine_id,
+                "engine": status,
+                "error": "" if ok else (entry.install_hint or "update not available")}
+
+    @api_app.post("/gui/engines/{engine_id}/validate")
+    async def gui_engine_validate(engine_id: str, request: Request):
+        _require(request, "config:write")
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+
+        def _validate() -> dict[str, Any]:
+            inst = _engine_installer()
+            binary = inst.locate_binary(engine_id)
+            if not binary:
+                return {"valid": False, "error": "binary not found"}
+            return inst.validate_installation(engine_id, binary)
+
+        result = await asyncio.to_thread(_validate)
+        ok = bool(result.get("valid"))
+        return {"status": "ok" if ok else "error", "engine_id": engine_id,
+                "validation": result,
+                "error": "" if ok else str(result.get("error") or "validation failed")}
+
+    @api_app.post("/gui/engines/{engine_id}/health")
+    async def gui_engine_health(engine_id: str, request: Request):
+        _require(request, "config:write")
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+        from .engine_ecosystem.builtin import BuiltinEngines
+
+        builtin = BuiltinEngines.by_id(engine_id)
+        if builtin is None:
+            return {"status": "error", "engine_id": engine_id,
+                    "error": "no runtime adapter for this engine"}
+        engine = builtin.engine_cls(builtin.descriptor)
+        await engine.configure(
+            EngineConfig(engine_id=engine_id, values=entry.default_config))
+        installed = await engine.install_check()
+        health = await engine.health_check() if installed else engine.health
+        return {"status": "ok", "engine_id": engine_id,
+                "installed": bool(installed),
+                "health": {"status": health.status.value,
+                           "message": health.message,
+                           "metrics": health.metrics}}
 
     # --- Live activity (audit + jobs + schedules) for the log dock --------
     @api_app.get("/gui/activity")

@@ -32,6 +32,7 @@ import { AccessDenied } from './components/AccessDenied'
 import { canAccess, requiredPermission } from './auth/permissions'
 import { PipelineScreen } from './components/PipelineScreen'
 import { UpdaterScreen, BackupScreen, ScreenshotsScreen } from './components/SystemOps'
+import { EnginesScreen } from './components/EnginesScreen'
 import { CatalogScreen, ReferenceScreen, ConsoleScreen, RunStoreScreen } from './components/CatalogScreens'
 import { AccountScreen } from './components/AccountScreen'
 import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
@@ -236,7 +237,7 @@ function App() {
 
   // Global screens do not need an active program; self-service account and
   // operator tools must stay reachable before/without project selection.
-  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'apiexplorer', 'audit', 'health', 'providers'].includes(moduleId)
+  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'engines', 'apiexplorer', 'audit', 'health', 'providers'].includes(moduleId)
 
   if ((showProjectSelect || activeProgramId == null) && !programFree) {
     return (
@@ -330,6 +331,8 @@ function App() {
             <UpdaterScreen />
           ) : moduleId === 'backup' ? (
             <BackupScreen refreshKey={refreshKey} />
+          ) : moduleId === 'engines' ? (
+            <EnginesScreen refreshKey={refreshKey} />
           ) : moduleId === 'screenshots' ? (
             <ScreenshotsScreen refreshKey={refreshKey} />
           ) : moduleId === 'catalog' ? (

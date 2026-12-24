@@ -1436,12 +1436,31 @@ def historical() -> None:
 @historical.command("urls")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--job", "job_id", type=int, default=None)
+@click.option("--source", default=None,
+              help="Filter by source (for example crawl, gau, waybackurls, ffuf).")
+@click.option("--limit", type=int, default=1000)
 @click.option("--db", default="scanner.db")
-def historical_urls(program_id: int, job_id: int | None, db: str) -> None:
-    """List archived crawled URLs."""
+def historical_urls(program_id: int, job_id: int | None, source: str | None,
+                    limit: int, db: str) -> None:
+    """List archived crawl URLs and engine-discovered web URLs."""
     database = _database(db)
-    for row in database.list_crawl_urls(program_id, job_id):
-        console.print(f"{row['id']:<6} {row['status']} {row['url']}")
+    rows: list[dict] = []
+    if job_id is not None:
+        rows = [{**r, "source": r.get("source") or "crawl"}
+                for r in database.list_crawl_urls(program_id, job_id)]
+    else:
+        rows = [{**r, "source": r.get("source") or "crawl"}
+                for r in database.list_web_urls(program_id, limit=limit)]
+        rows.extend(
+            {**r, "source": r.get("source") or "crawl"}
+            for r in database.list_crawl_urls(program_id, None))
+    if source:
+        wanted = source.lower()
+        rows = [r for r in rows if str(r.get("source") or "").lower() == wanted]
+    for row in rows[:limit]:
+        console.print(
+            f"{row.get('id', ''):<6} {row.get('status', ''):<4} "
+            f"{str(row.get('source') or 'crawl'):<12} {row['url']}")
     _close(database)
 
 
@@ -1690,6 +1709,32 @@ def parameters_list(program_id: int, risk: str | None, location: str | None,
             console.print(
                 f"{r['risk']:<7} {r['category']:<10} {r['location']:<7} "
                 f"{r['method']:<5} {r['name']:<20} {r['endpoint']}")
+    finally:
+        _close(database)
+
+
+@parameters.command("raw")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--source", default=None,
+              help="Filter by source (for example gau, waybackurls, ffuf).")
+@click.option("--limit", type=int, default=1000)
+@click.option("--db", default="scanner.db")
+def parameters_raw(program_id: int, source: str | None, limit: int,
+                   db: str) -> None:
+    """List raw web parameters discovered by engines and crawling."""
+    database = _database(db)
+    try:
+        rows = database.list_web_parameters(program_id, limit=limit)
+        if source:
+            wanted = source.lower()
+            rows = [r for r in rows
+                    if str(r.get("source") or "").lower() == wanted]
+        for r in rows:
+            console.print(
+                f"{str(r.get('source') or '-'):<12} "
+                f"{str(r.get('location') or ''):<7} "
+                f"{str(r.get('method') or ''):<5} {str(r.get('name') or ''):<20} "
+                f"{r.get('url') or ''}")
     finally:
         _close(database)
 

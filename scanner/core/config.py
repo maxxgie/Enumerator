@@ -358,6 +358,8 @@ class Config(BaseModel):
     kb: KBConfig = Field(default_factory=KBConfig)  # type: ignore[arg-type]
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)  # type: ignore[arg-type]
     update: UpdateConfig = Field(default_factory=UpdateConfig)  # type: ignore[arg-type]
+    # Per-engine settings keyed by engine_id (GUI Engine Settings screen).
+    engines: dict[str, dict[str, Any]] = Field(default_factory=dict)
     fingerprints: list[Fingerprint] = Field(default_factory=list)
 
 

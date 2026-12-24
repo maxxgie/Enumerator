@@ -25,6 +25,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .catalog import catalog_entry
+
 logger = logging.getLogger("enumerator.engine_ecosystem.installer")
 
 # Official Subfinder GitHub repository
@@ -77,17 +79,20 @@ class EngineInstaller:
 
     def load_metadata(self, engine_id: str) -> dict[str, Any]:
         """Load engine metadata from ``metadata.json`` or return defaults."""
+        entry = catalog_entry(engine_id)
         edir = self.get_engine_dir(engine_id)
         meta_path = edir / "metadata.json"
         if meta_path.exists():
             try:
-                return json.loads(meta_path.read_text(encoding="utf-8"))
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
             except Exception:
                 pass
         return {
             "name": engine_id,
-            "vendor": "ProjectDiscovery" if engine_id == "subfinder" else "OWASP",
-            "type": "recon" if engine_id == "subfinder" else "dast",
+            "vendor": entry.vendor if entry else "Unknown",
+            "type": entry.kind if entry else "recon",
             "version": "",
             "path": "",
             "platform": "",
@@ -106,14 +111,12 @@ class EngineInstaller:
 
     # -- binary discovery -------------------------------------------------
 
-    def locate_binary(self, engine_id: str) -> str | None:
-        """Locate the installed engine binary.
-
-        Priority:
-          1. Managed engine directory (``engines/<engine_id>/<binary>``)
-          2. System PATH
-        """
-        edir = self.get_engine_dir(engine_id)
+    def _locate_in(self, engine_id: str, *, create_dir: bool) -> str | None:
+        entry = catalog_entry(engine_id)
+        names = entry.binary_names if entry and entry.binary_names else (
+            f"{engine_id}.exe", engine_id)
+        edir = (self.get_engine_dir(engine_id) if create_dir
+                else self.engines_dir / engine_id)
         if engine_id == "zap":
             candidates = [
                 edir / "ZAP_2.17.1" / "zap.bat",
@@ -123,15 +126,74 @@ class EngineInstaller:
                 if c.exists() and c.is_file():
                     return str(c)
             return None
+        for name in names:
+            c = edir / name
+            if c.exists() and c.is_file():
+                return str(c)
         if engine_id in _MANAGED_BINARIES:
-            candidates = [edir / f"{engine_id}.exe", edir / engine_id]
-            for c in candidates:
-                if c.exists() and c.is_file():
-                    return str(c)
-            found = shutil.which(engine_id)
-            if found and self.is_genuine_binary(engine_id, found):
-                return found
+            for name in names:
+                found = shutil.which(name)
+                if found and self.is_genuine_binary(engine_id, found):
+                    return found
+            return None
+        if entry is not None:
+            for name in names:
+                found = shutil.which(name)
+                if found:
+                    return found
         return None
+
+    def locate_binary(self, engine_id: str) -> str | None:
+        """Locate the installed engine binary.
+
+        Priority:
+          1. Managed engine directory (``engines/<engine_id>/<binary>``)
+          2. System PATH
+        """
+        return self._locate_in(engine_id, create_dir=True)
+
+    def inspect(self, engine_id: str) -> dict[str, Any]:
+        """Read-only status for an engine (creates no files, runs no binary)."""
+        entry = catalog_entry(engine_id)
+        meta: dict[str, Any] = {}
+        meta_path = self.engines_dir / engine_id / "metadata.json"
+        if meta_path.is_file():
+            try:
+                loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    meta = loaded
+            except Exception:
+                meta = {}
+        binary = self._locate_in(engine_id, create_dir=False)
+        installed = binary is not None
+        version = str(meta.get("version") or "")
+        validated = bool(meta.get("validated")) if meta else False
+        if entry is not None and entry.install_method == "builtin":
+            installed = True
+            validated = True
+            version = version or "builtin"
+        return {
+            "engine_id": engine_id,
+            "name": entry.name if entry else meta.get("name", engine_id),
+            "vendor": entry.vendor if entry else meta.get("vendor", "Unknown"),
+            "type": entry.kind if entry else meta.get("type", "recon"),
+            "kind": entry.kind if entry else meta.get("type", "recon"),
+            "description": entry.description if entry else "",
+            "capabilities": list(entry.capabilities) if entry else [],
+            "adapter": entry.adapter if entry else False,
+            "install_method": entry.install_method if entry else "manual",
+            "mandatory": entry.mandatory if entry else False,
+            "repo": entry.repo if entry else None,
+            "install_hint": entry.install_hint if entry else "",
+            "docs_url": entry.docs_url if entry else "",
+            "installed": installed,
+            "validated": validated,
+            "version": version,
+            "path": binary or "",
+            "platform": str(meta.get("platform") or ""),
+            "architecture": str(meta.get("architecture") or ""),
+            "last_checked": str(meta.get("last_checked") or ""),
+        }
 
     def is_genuine_binary(self, engine_id: str, path: str) -> bool:
         """Return True when *path* is the ProjectDiscovery binary for *engine_id*.
@@ -252,9 +314,11 @@ class EngineInstaller:
                         f"Binary exited with code {res.returncode}: "
                         f"{result['stderr'][:200]}"
                     )
-            elif engine_id in ("naabu", "dnsx", "httpx", "katana"):
+            elif engine_id in ("naabu", "dnsx", "httpx", "katana") or catalog_entry(engine_id) is not None:
+                entry = catalog_entry(engine_id)
+                args = list(entry.version_args) if entry else ["-version"]
                 res = subprocess.run(
-                    [binary_path, "-version"],
+                    [binary_path, *args],
                     capture_output=True,
                     text=True,
                     timeout=_VERSION_TIMEOUT,
@@ -262,16 +326,11 @@ class EngineInstaller:
                 result["exit_code"] = res.returncode
                 result["stdout"] = res.stdout or ""
                 result["stderr"] = res.stderr or ""
-
-                if res.returncode == 0:
-                    text = (res.stdout or res.stderr or "").strip()
-                    version = "unknown"
-                    match = re.search(r"v?(\d+\.\d+\.\d+)", text)
-                    if match:
-                        version = match.group(1)
-                    elif text:
-                        version = text
-                    result["version"] = version
+                text = (res.stdout or res.stderr or "").strip()
+                match = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", text)
+                version = match.group(1) if match else (text.splitlines()[0] if text else "unknown")
+                result["version"] = version
+                if res.returncode == 0 or match is not None:
                     result["valid"] = True
                 else:
                     result["error"] = (
@@ -960,12 +1019,13 @@ class EngineInstaller:
         edir = self.get_engine_dir(engine_id)
         valid = bool(validation.get("valid"))
         version_str = validation.get("version", "unknown") if valid else "unknown"
+        entry = catalog_entry(engine_id)
         meta = self.load_metadata(engine_id)
         meta.update(
             {
-                "name": engine_id,
-                "vendor": "ProjectDiscovery",
-                "type": _ENGINE_TYPES.get(engine_id, "recon"),
+                "name": entry.name if entry else engine_id,
+                "vendor": entry.vendor if entry else "ProjectDiscovery",
+                "type": entry.kind if entry else _ENGINE_TYPES.get(engine_id, "recon"),
                 "version": version_str,
                 "path": str(target_binary) if target_binary.exists() else "",
                 "platform": os_name,
@@ -1083,14 +1143,90 @@ class EngineInstaller:
         """Install official Katana from the ProjectDiscovery GitHub release."""
         return self.install_pd_engine("katana")
 
-    # -- update -----------------------------------------------------------
+    def _install_github_engine(self, engine_id: str) -> bool:
+        """Install an engine from a GitHub repository's latest release.
 
-    def update_engine(self, engine_id: str) -> bool:
-        """Update an engine to the latest version with rollback on failure."""
+        Used for catalog engines not covered by the legacy ProjectDiscovery
+        helper. Asset selection accepts any archive containing the platform
+        and architecture names, so tools with differing naming schemes work.
+        """
+        entry = catalog_entry(engine_id)
+        if entry is None or not entry.repo:
+            return False
+        edir = self.get_engine_dir(engine_id)
+        os_name, arch_name = self._detect_platform()
+        names = entry.binary_names or (f"{engine_id}.exe", engine_id)
+        target_binary = edir / (names[1] if os_name == "windows" and len(names) > 1 else names[0])
+        if target_binary.exists():
+            validation = self.validate_installation(engine_id, str(target_binary))
+            if validation["valid"]:
+                self._write_engine_metadata(engine_id, target_binary, validation, os_name, arch_name)
+                return True
+
+        validation_result: dict[str, Any] = {
+            "valid": False, "version": "unknown", "error": "not attempted",
+        }
+        installed = False
+        try:
+            url = self._latest_release_asset_url(entry.repo, f"_{os_name}_{arch_name}.zip")
+            if not url:
+                url = self._latest_release_asset_url(entry.repo, ".zip")
+            if url:
+                zip_path = edir / f"{engine_id}.zip"
+                extract_dir = edir / "_extract"
+                self._download_file(url, zip_path)
+                shutil.rmtree(extract_dir, ignore_errors=True)
+                extract_dir.mkdir(parents=True, exist_ok=True)
+                self._extract_zip(zip_path, extract_dir)
+                lower_names = {n.lower() for n in names}
+                found = next(
+                    (p for p in extract_dir.rglob("*")
+                     if p.is_file() and p.name.lower() in lower_names),
+                    None,
+                )
+                if found is not None:
+                    shutil.copy2(found, target_binary)
+                    if os_name != "windows":
+                        target_binary.chmod(0o755)
+                    validation_result = self.validate_installation(
+                        engine_id, str(target_binary))
+                    installed = bool(validation_result["valid"])
+                zip_path.unlink(missing_ok=True)
+                shutil.rmtree(extract_dir, ignore_errors=True)
+        except Exception as exc:  # noqa: BLE001 - report download failures
+            logger.error("Installation of %s failed: %s", engine_id, exc)
+        self._write_engine_metadata(
+            engine_id, target_binary, validation_result, os_name, arch_name,
+            installed=installed,
+        )
+        return installed
+
+    def install_engine(self, engine_id: str) -> bool:
+        """Install any catalog engine via its declared install method."""
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return False
+        if entry.install_method == "builtin":
+            return True
         if engine_id == "subfinder":
             return self.install_subfinder("latest")
         if engine_id == "naabu":
             return self.install_naabu("latest")
-        if engine_id in ("dnsx", "httpx", "katana"):
+        if entry.install_method == "projectdiscovery":
             return self.install_pd_engine(engine_id)
-        return False
+        if entry.install_method == "github_release":
+            return self._install_github_engine(engine_id)
+        # Bundled engines (ZAP) are present when their binary is on disk.
+        return self.locate_binary(engine_id) is not None
+
+    # -- update -----------------------------------------------------------
+
+    def update_engine(self, engine_id: str) -> bool:
+        """Update an engine to the latest version with rollback on failure."""
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return False
+        if entry.install_method in ("builtin", "bundled", "manual"):
+            # Manual/bundled engines are not overwritten automatically.
+            return entry.install_method == "bundled" and bool(self.locate_binary(engine_id))
+        return self.install_engine(engine_id)

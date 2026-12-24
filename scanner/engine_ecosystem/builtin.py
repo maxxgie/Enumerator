@@ -22,15 +22,25 @@ from .contracts import (
     EngineType,
 )
 from .engines import (
+    AmassEngine,
     AsnEngine,
+    AssetfinderEngine,
     CloudEngine,
     DnsxEngine,
+    FfufEngine,
+    GauEngine,
     HttpxEngine,
     KatanaEngine,
+    MassdnsEngine,
+    NaabuEngine,
+    NmapEngine,
+    NucleiEngine,
     PermutationEngine,
     PortsEngine,
     SubfinderEngine,
+    TechnologyIntelEngine,
     TlsEngine,
+    WaybackurlsEngine,
     ZapEngine,
 )
 
@@ -98,6 +108,37 @@ _PORTS_CAPS = frozenset({
 _KATANA_CAPS = frozenset({
     EngineCapability.TARGET_SCOPING,
     EngineCapability.ACTIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
+})
+_NAABU_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.ACTIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
+})
+_INTEL_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.PASSIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
+})
+_PASSIVE_RECON_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.PASSIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
+})
+_ACTIVE_RECON_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.ACTIVE_SCAN,
+    EngineCapability.RESULT_NORMALIZATION,
+    EngineCapability.BATCH_RESULTS,
+})
+_NETWORK_ACTIVE_CAPS = frozenset({
+    EngineCapability.TARGET_SCOPING,
+    EngineCapability.ACTIVE_SCAN,
+    EngineCapability.AUTHORIZED_ONLY,
     EngineCapability.RESULT_NORMALIZATION,
     EngineCapability.BATCH_RESULTS,
 })
@@ -433,9 +474,308 @@ class BuiltinEngines:
         priority=90,
     )
 
+    NAABU = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="naabu",
+            name="Naabu",
+            version="1.2.3",
+            engine_type=EngineType.RECON,
+            description="ProjectDiscovery Naabu — fast TCP port/service discovery",
+            capabilities=_NAABU_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "naabu_binary", "naabu_timeout_seconds", "naabu_top_ports",
+                "naabu_ports", "naabu_rate_limit", "naabu_concurrency",
+                "naabu_scan_type", "naabu_service_detection",
+                "naabu_version_detection", "naabu_json", "naabu_silent",
+                "naabu_stealth", "record_to_db", "confidence",
+            }),
+            default_config={
+                "naabu_timeout_seconds": 300.0,
+                "naabu_top_ports": 100,
+                "naabu_rate_limit": 1000,
+                "naabu_concurrency": 1000,
+                "naabu_scan_type": "syn",
+                "naabu_service_detection": True,
+                "naabu_version_detection": False,
+                "naabu_json": True,
+                "naabu_silent": False,
+                "naabu_stealth": False,
+                "record_to_db": True,
+                "confidence": 0.9,
+            },
+            external_dependencies=[
+                "naabu (https://github.com/projectdiscovery/naabu)"
+            ],
+        ),
+        engine_cls=NaabuEngine,
+        tags=frozenset({"recon", "ports", "network", "naabu"}),
+        priority=85,
+    )
+
+    TECHNOLOGY_INTEL = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="technology_intel",
+            name="Technology Intel",
+            version="1.0.0",
+            engine_type=EngineType.INTELLIGENCE,
+            description="Wappalyzer-style technology fingerprint detection",
+            capabilities=_INTEL_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "fingerprint_db_path", "record_to_db", "confidence",
+                "min_confidence",
+            }),
+            default_config={
+                "record_to_db": True,
+                "confidence": 0.8,
+                "min_confidence": 50,
+            },
+            external_dependencies=[],
+        ),
+        engine_cls=TechnologyIntelEngine,
+        tags=frozenset({"intel", "technology", "fingerprint"}),
+        priority=95,
+    )
+
+    AMASS = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="amass",
+            name="Amass",
+            version="4.2.0",
+            engine_type=EngineType.RECON,
+            description="OWASP Amass — DNS enumeration and asset mapping",
+            capabilities=_PASSIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "amass_binary", "amass_timeout_seconds", "amass_passive",
+                "amass_max_depth", "amass_wordlist", "record_to_db",
+                "confidence",
+            }),
+            default_config={
+                "amass_timeout_seconds": 600,
+                "amass_passive": True,
+                "amass_max_depth": 3,
+                "record_to_db": True,
+                "confidence": 0.75,
+            },
+            external_dependencies=[
+                "amass (https://github.com/owasp-amass/amass)"
+            ],
+        ),
+        engine_cls=AmassEngine,
+        tags=frozenset({"recon", "subdomain", "amass"}),
+        priority=22,
+    )
+
+    ASSETFINDER = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="assetfinder",
+            name="Assetfinder",
+            version="0.1.1",
+            engine_type=EngineType.RECON,
+            description="Assetfinder — passive related domain and subdomain discovery",
+            capabilities=_PASSIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "assetfinder_binary", "assetfinder_timeout_seconds",
+                "assetfinder_subs_only", "record_to_db", "confidence",
+            }),
+            default_config={
+                "assetfinder_timeout_seconds": 300,
+                "assetfinder_subs_only": False,
+                "record_to_db": True,
+                "confidence": 0.7,
+            },
+            external_dependencies=[
+                "assetfinder (https://github.com/tomnomnom/assetfinder)"
+            ],
+        ),
+        engine_cls=AssetfinderEngine,
+        tags=frozenset({"recon", "subdomain", "assetfinder"}),
+        priority=24,
+    )
+
+    MASSDNS = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="massdns",
+            name="massdns",
+            version="1.1.0",
+            engine_type=EngineType.RECON,
+            description="massdns — high-performance bulk DNS resolution",
+            capabilities=_ACTIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "massdns_binary", "massdns_timeout_seconds",
+                "massdns_resolvers", "massdns_wordlist", "record_to_db",
+                "confidence",
+            }),
+            default_config={
+                "massdns_timeout_seconds": 300,
+                "massdns_resolvers": None,
+                "record_to_db": True,
+                "confidence": 0.8,
+            },
+            external_dependencies=[
+                "massdns (https://github.com/blechschmidt/massdns)"
+            ],
+        ),
+        engine_cls=MassdnsEngine,
+        tags=frozenset({"recon", "dns", "massdns"}),
+        priority=32,
+    )
+
+    GAU = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="gau",
+            name="gau",
+            version="2.2.4",
+            engine_type=EngineType.RECON,
+            description="gau — fetch known URLs from public archives",
+            capabilities=_PASSIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "gau_binary", "gau_timeout_seconds", "gau_threads",
+                "gau_max_urls", "gau_providers", "record_to_db",
+                "confidence",
+            }),
+            default_config={
+                "gau_timeout_seconds": 300,
+                "gau_threads": 5,
+                "gau_max_urls": 5000,
+                "gau_providers": ["wayback", "otx", "commoncrawl"],
+                "record_to_db": True,
+                "confidence": 0.7,
+            },
+            external_dependencies=["gau (https://github.com/lc/gau)"],
+        ),
+        engine_cls=GauEngine,
+        tags=frozenset({"recon", "url", "history", "gau"}),
+        priority=36,
+    )
+
+    WAYBACKURLS = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="waybackurls",
+            name="waybackurls",
+            version="0.1.0",
+            engine_type=EngineType.RECON,
+            description="waybackurls — Wayback Machine URL discovery",
+            capabilities=_PASSIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "waybackurls_binary", "waybackurls_timeout_seconds",
+                "record_to_db", "confidence",
+            }),
+            default_config={
+                "waybackurls_timeout_seconds": 300,
+                "record_to_db": True,
+                "confidence": 0.7,
+            },
+            external_dependencies=[
+                "waybackurls (https://github.com/tomnomnom/waybackurls)"
+            ],
+        ),
+        engine_cls=WaybackurlsEngine,
+        tags=frozenset({"recon", "url", "history", "waybackurls"}),
+        priority=38,
+    )
+
+    NMAP = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="nmap",
+            name="Nmap",
+            version="7.95",
+            engine_type=EngineType.RECON,
+            description="Nmap — network port scanning and service detection",
+            capabilities=_NETWORK_ACTIVE_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "nmap_binary", "nmap_timeout_seconds", "nmap_top_ports",
+                "nmap_service_detection", "nmap_scripts", "record_to_db",
+                "confidence",
+            }),
+            default_config={
+                "nmap_timeout_seconds": 600,
+                "nmap_top_ports": 1000,
+                "nmap_service_detection": True,
+                "record_to_db": True,
+                "confidence": 0.9,
+            },
+            external_dependencies=["nmap (https://nmap.org/)"],
+        ),
+        engine_cls=NmapEngine,
+        tags=frozenset({"recon", "ports", "network", "nmap"}),
+        priority=86,
+    )
+
+    FFUF = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="ffuf",
+            name="ffuf",
+            version="2.1.0",
+            engine_type=EngineType.RECON,
+            description="ffuf — content and path discovery",
+            capabilities=_ACTIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "ffuf_binary", "ffuf_timeout_seconds", "ffuf_threads",
+                "ffuf_rate_limit", "ffuf_wordlist", "record_to_db",
+                "confidence",
+            }),
+            default_config={
+                "ffuf_timeout_seconds": 300,
+                "ffuf_threads": 40,
+                "ffuf_rate_limit": 100,
+                "ffuf_wordlist": None,
+                "record_to_db": True,
+                "confidence": 0.75,
+            },
+            external_dependencies=["ffuf (https://github.com/ffuf/ffuf)"],
+        ),
+        engine_cls=FfufEngine,
+        tags=frozenset({"web", "fuzz", "ffuf"}),
+        priority=92,
+    )
+
+    NUCLEI = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="nuclei",
+            name="Nuclei",
+            version="3.3.0",
+            engine_type=EngineType.VULN_TEMPLATE,
+            description="Nuclei — template-based vulnerability scanner",
+            capabilities=_ACTIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({
+                "nuclei_binary", "nuclei_timeout_seconds",
+                "nuclei_severity", "nuclei_templates",
+                "nuclei_rate_limit", "nuclei_concurrency",
+                "record_to_db", "confidence",
+            }),
+            default_config={
+                "nuclei_timeout_seconds": 900,
+                "nuclei_severity": ["critical", "high", "medium"],
+                "nuclei_templates": None,
+                "nuclei_rate_limit": 150,
+                "nuclei_concurrency": 25,
+                "record_to_db": True,
+                "confidence": 0.8,
+            },
+            external_dependencies=[
+                "nuclei (https://github.com/projectdiscovery/nuclei)"
+            ],
+        ),
+        engine_cls=NucleiEngine,
+        tags=frozenset({"vuln", "template", "nuclei"}),
+        priority=94,
+    )
+
     # Ordered by priority (ascending) for stable listings.
     ALL: tuple[BuiltinEngine, ...] = (
-        ZAP, SUBFINDER, DNSX, HTTPX, PERMUTATION, CLOUD, TLS, ASN, PORTS, KATANA
+        ZAP, SUBFINDER, AMASS, ASSETFINDER, DNSX, MASSDNS, HTTPX, GAU,
+        WAYBACKURLS, PERMUTATION, CLOUD, TLS, ASN, PORTS, NAABU, NMAP,
+        KATANA, FFUF, NUCLEI, TECHNOLOGY_INTEL,
     )
 
     @classmethod

@@ -271,7 +271,9 @@ def _scope_match(row: dict, scope: str) -> bool:
         return True
     needle = scope.lower().strip().rstrip(".")
     for key in ("value", "asset_value", "host", "domain", "url", "asset",
-                "path", "name", "package_name", "ip"):
+                "path", "name", "package_name", "ip", "source",
+                "source_kind", "check_name", "title", "service",
+                "technology"):
         candidate = str(row.get(key, "")).lower()
         if candidate and (needle in candidate or candidate.endswith("." + needle)):
             return True
@@ -456,6 +458,21 @@ def _base(module_id: str, db, pid, cfg, scope: str | None) -> dict:
 def _security_rows(db, pid: int | None, check: str | None = None) -> tuple[list[dict], list[dict]]:
     evidence = db.list_security_evidence(limit=1000, program_id=pid)
     findings = db.list_security_findings(limit=1000, program_id=pid)
+    # Findings link to a check run (and optionally evidence); surface the
+    # engine/check name so nuclei and other new engines are identifiable and
+    # searchable in the GUI table.
+    try:
+        run_checks = {r.get("id"): r.get("check_name") for r in
+                      db.list_security_runs(pid, limit=1000)}
+    except Exception:
+        run_checks = {}
+    evidence_checks = {e.get("id"): e.get("check_name") for e in evidence}
+    for finding in findings:
+        source = (run_checks.get(finding.get("run_id"))
+                  or evidence_checks.get(finding.get("evidence_id"))
+                  or finding.get("source") or "")
+        finding["check_name"] = source
+        finding["source"] = source
     if check:
         evidence = [e for e in evidence if e.get("check_name") == check]
         try:
@@ -834,7 +851,11 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                                 or kind_by_source.get(r.get("source_id")))
         # tls_sni results are grouped under Certificate Transparency below,
         # not Active Discovery, so no result appears on two subtabs.
-        active_kinds = {"wordlist", "permutation", "vhost", "asn", "httpx", "subfinder", "dnsx", "cloud", "ports"}
+        active_kinds = {
+            "wordlist", "permutation", "vhost", "asn", "httpx",
+            "subfinder", "dnsx", "cloud", "ports", "amass",
+            "assetfinder", "massdns", "nmap",
+        }
         cert_kinds = {"crtsh", "cert", "tls_sni"}
 
         def _by_kinds(kinds: set[str]) -> list[dict]:
@@ -882,7 +903,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             for r in dnsx_results:
                 r["source_kind"] = ((r.get("raw") or {}).get("kind")
                                     or kind_by_source.get(r.get("source_id")))
-                if r.get("source_kind") != "dnsx":
+                if r.get("source_kind") not in ("dnsx", "massdns"):
                     continue
                 raw = r.get("raw") or {}
                 host = r.get("asset_value") or ""
@@ -896,13 +917,13 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                             "name": host,
                             "value": val,
                             "ttl": "",
-                            "source": "dnsx",
+                            "source": r.get("source_kind") or "dnsx",
                         })
         except Exception:
             dnsx_rows = []
         out["subtabs"] = [
             _subtab("records", "Records", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(rows, s)),
-            _subtab("dnsx", "DNS Resolution (dnsx)", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["ttl", "TTL"]], _filter(dnsx_rows, s)),
+            _subtab("dnsx", "DNS Resolution (dnsx / massdns)", [["record_type", "Type"], ["name", "Name"], ["value", "Value"], ["source", "Source"], ["ttl", "TTL"]], _filter(dnsx_rows, s)),
             _subtab("certs", "Certificates", [["subject", "Subject"], ["issuer", "Issuer"], ["not_after", "Not After"]], _filter(certs, s)),
         ]
         return out
@@ -1029,7 +1050,8 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         service_cols = [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"],
                         ["protocol", "Protocol"], ["service", "Service"],
                         ["category", "Category"], ["version", "Version"],
-                        ["risk_level", "Risk"], ["confidence", "Confidence"]]
+                        ["risk_level", "Risk"], ["confidence", "Confidence"],
+                        ["source", "Source"]]
         scan_cols = [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"],
                      ["protocol", "Protocol"], ["state", "State"],
                      ["service", "Service"], ["version", "Version"],
@@ -1039,7 +1061,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
                 _subtab("ports", "Ports", scan_cols, scans),
                 _subtab("services", "Services", service_cols, services),
                 _subtab("exposures", "Exposures", [["asset_value", "Asset"], ["exposure_type", "Type"], ["severity", "Severity"], ["score", "Score"]], exposures),
-                _subtab("banners", "Banners", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["protocol", "Protocol"], ["raw", "Banner"], ["digest", "Digest"]], banners),
+                _subtab("banners", "Banners", [["asset_value", "Asset"], ["ip", "IP"], ["port", "Port"], ["protocol", "Protocol"], ["raw", "Banner"], ["digest", "Digest"], ["source", "Source"]], banners),
                 _subtab("assets", "Network Assets", [["asset_value", "Asset"], ["ip", "IP"], ["asn", "ASN"], ["org", "Organization"]], assets),
                 _subtab("history", "History", [["created_at", "When"], ["event", "Event"], ["asset_value", "Asset"], ["new_value", "Detail"], ["source", "Source"]], history),
             ]
@@ -1125,7 +1147,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         else:
             urls = _filter(_program_rows(db, pid, "list_web_urls", limit=3000), s)
             out["subtabs"] = [_subtab("historical", "Historical URLs",
-                [["url", "URL"], ["method", "Method"], ["status", "Status"], ["first_seen", "First Seen"], ["last_seen", "Last Seen"]], urls)]
+                [["url", "URL"], ["method", "Method"], ["status", "Status"], ["source", "Source"], ["created_at", "Collected"]], urls)]
         return out
 
     if module_id == "crawler":
@@ -1214,7 +1236,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         evidence = _filter(evidence, s)
         findings = _filter(findings, s)
         out["subtabs"] = [
-            _subtab("findings", "Findings", [["id", "ID"], ["title", "Title"], ["asset", "Asset"], ["severity", "Severity"], ["confidence", "Confidence"]], findings),
+            _subtab("findings", "Findings", [["id", "ID"], ["title", "Title"], ["asset", "Asset"], ["source", "Source"], ["severity", "Severity"], ["confidence", "Confidence"]], findings),
             _subtab("evidence", "Evidence", [["id", "ID"], ["check_name", "Check"], ["asset", "Asset"], ["description", "Description"], ["created_at", "Created"]], evidence),
         ]
         http_evidence: list[dict] = []

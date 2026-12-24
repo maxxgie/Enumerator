@@ -2988,7 +2988,8 @@ class Database:
                      "status": r.status, "params": json.loads(r.params or "[]"),
                      "forms": json.loads(r.forms or "[]"),
                      "headers": json.loads(r.headers or "{}"),
-                     "source": r.source, "body": r.body} for r in rows]
+                     "source": r.source, "body": r.body,
+                     "created_at": r.created_at} for r in rows]
 
     def create_crawl_job(self, program_id: int, seed: str,
                          config: dict | None = None,

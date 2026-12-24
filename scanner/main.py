@@ -1399,14 +1399,23 @@ def network_scan(program_id: int, target: str, use_queue: bool,
 @network.command("services")
 @click.option("--program", "program_id", type=int, required=True)
 @click.option("--asset", default=None)
+@click.option("--source", default=None,
+              help="Filter by source engine (for example naabu, nmap).")
 @click.option("--db", default="scanner.db")
-def network_services(program_id: int, asset: str | None, db: str) -> None:
+def network_services(program_id: int, asset: str | None, source: str | None,
+                     db: str) -> None:
     """List discovered network services."""
     database = Database(db)
-    for row in database.list_network_services(program_id, asset):
+    rows = database.list_network_services(program_id, asset)
+    if source:
+        wanted = source.lower()
+        rows = [r for r in rows
+                if str(r.get("source") or "").lower() == wanted]
+    for row in rows:
         console.print(f"{row['asset_value']:<32} {row['ip']:<16} "
                       f"{row['port']}/{row['protocol']:<3} "
-                      f"{row['service']:<14} {row['risk_level']}")
+                      f"{row['service']:<14} {row['risk_level']:<14} "
+                      f"{row.get('source') or '-'}")
     database.close()
 
 
@@ -2727,14 +2736,61 @@ def recon_run(program_id: int, root: str, mode: str, config: str,
 
 @recon.command("sources")
 @click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", default=None,
+              help="Filter by source kind (for example amass, nuclei, nmap).")
 @click.option("--db", default="scanner.db")
-def recon_sources(program_id: int, db: str) -> None:
+def recon_sources(program_id: int, kind: str | None, db: str) -> None:
     """List reconnaissance source runs."""
     database = Database(db)
-    for row in database.list_recon_sources(program_id):
+    rows = database.list_recon_sources(program_id)
+    if kind:
+        wanted = kind.lower()
+        rows = [r for r in rows if str(r.get("kind") or "").lower() == wanted]
+    for row in rows:
         console.print(f"{row['id']:<6} {row['kind']:<14} {row['status']:<10} "
                       f"results={row['result_count']} {row['query']}")
     database.close()
+
+
+@recon.command("results")
+@click.option("--program", "program_id", type=int, required=True)
+@click.option("--kind", default=None,
+              help="Filter by source kind (for example amass, nuclei, nmap).")
+@click.option("--source-id", type=int, default=None)
+@click.option("--search", default=None,
+              help="Text filter over asset and raw result data.")
+@click.option("--limit", type=int, default=500)
+@click.option("--db", default="scanner.db")
+def recon_results(program_id: int, kind: str | None, source_id: int | None,
+                  search: str | None, limit: int, db: str) -> None:
+    """List reconnaissance results from every engine source."""
+    database = Database(db)
+    try:
+        sources = {r["id"]: r for r in
+                   database.list_recon_sources(program_id, limit=1000)}
+        rows = database.list_recon_results(
+            program_id, source_id=source_id, limit=max(500, min(limit * 10, 5000)))
+        if kind:
+            wanted = kind.lower()
+            rows = [r for r in rows
+                    if str(sources.get(r.get("source_id"), {}).get("kind")
+                           or "").lower() == wanted]
+        if search:
+            needle = search.lower()
+            rows = [r for r in rows
+                    if needle in str(r.get("asset_value") or "").lower()
+                    or needle in json.dumps(r.get("raw") or {}, default=str).lower()]
+        for row in rows[:limit]:
+            source_kind = sources.get(row.get("source_id"), {}).get("kind") or "-"
+            raw = row.get("raw") or {}
+            excerpt = json.dumps(raw, default=str)
+            if len(excerpt) > 120:
+                excerpt = excerpt[:117] + "..."
+            console.print(f"{row['id']:<6} {str(source_kind):<13} "
+                          f"{row.get('asset_value') or '-':<32} "
+                          f"conf={row.get('confidence', '-')} {excerpt}")
+    finally:
+        database.close()
 
 
 @recon.command("import")

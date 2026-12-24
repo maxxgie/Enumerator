@@ -119,6 +119,7 @@ class HttpxEngineConfig:
 
 
 class HttpxEngine(Engine):
+    output_format = "jsonl"
     """httpx HTTP probing and service enumeration engine.
 
     Probes verified hosts (from Subfinder + dnsx) for live HTTP/HTTPS
@@ -476,8 +477,7 @@ class HttpxEngine(Engine):
 
         results: list[dict[str, Any]] = []
         if stdout:
-            from ..parsers import JsonlParser
-            for entry in JsonlParser().parse_stream(
+            for entry in self._run_parser(
                     stdout.decode("utf-8", errors="replace")):
                 results.append(self._normalize_entry(entry, target))
 

@@ -109,6 +109,7 @@ class DnsxEngineConfig:
 
 
 class DnsxEngine(Engine):
+    output_format = "jsonl"
     """dnsx DNS resolution engine.
 
     Resolves DNS records (A, AAAA, CNAME, MX, TXT, NS) for discovered
@@ -451,8 +452,7 @@ class DnsxEngine(Engine):
 
         results: list[dict[str, Any]] = []
         if stdout:
-            from ..parsers import JsonlParser
-            for entry in JsonlParser().parse_stream(
+            for entry in self._run_parser(
                     stdout.decode("utf-8", errors="replace")):
                 results.append(self._normalize_entry(entry, target))
 

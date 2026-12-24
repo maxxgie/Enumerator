@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
-import xml.etree.ElementTree as ET
 from typing import Any
 
 from ...core.hostname import valid_hostname
@@ -52,9 +51,9 @@ class NmapEngine(ExternalCliEngine):
             start = text.find("<nmaprun")
         if start == -1:
             return []
-        try:
-            root = ET.fromstring(text[start:])
-        except ET.ParseError:
+        from ..parsers import XmlParser
+        root = XmlParser().element_tree(text[start:])
+        if root is None:
             return []
         results: list[dict[str, Any]] = []
         for host_el in root.findall(".//host"):

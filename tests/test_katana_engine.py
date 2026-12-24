@@ -179,8 +179,14 @@ async def test_install_check_binary_not_configured(katana_engine, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_install_check_bundled_binary(katana_engine):
+async def test_install_check_bundled_binary(katana_engine, tmp_path, monkeypatch):
     """install_check finds the bundled katana.exe at engines/katana/."""
+    fake_binary = tmp_path / "katana.exe"
+    fake_binary.write_text("")
+    monkeypatch.setattr(
+        katana_engine, "_bundled_katana_binary",
+        lambda: str(fake_binary),
+    )
     result = await katana_engine.install_check()
     assert result is True
     assert katana_engine.status == EngineStatus.HEALTHY

@@ -23,7 +23,8 @@ class WaybackurlsEngine(ExternalCliEngine):
         root = host_from(target)
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for line in (output or "").splitlines():
+        for record in self._run_parser(output or ""):
+            line = str(record.get("line") or "")
             url = line.strip().split()[0] if line.strip() else ""
             if not url.startswith(("http://", "https://")):
                 continue

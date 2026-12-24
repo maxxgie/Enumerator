@@ -17,11 +17,15 @@ Enumerator logic.
 
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
+
+
+logger = logging.getLogger("enumerator.engine_ecosystem.contracts")
 
 
 class EngineType(str, Enum):
@@ -341,6 +345,46 @@ class Engine(ABC):
                 )
 
     # -- Helpers --------------------------------------------------------
+    def _run_parser(
+        self, raw: str, output_format: str | None = None, *,
+        fallback: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Parse raw engine output using the generic parser layer.
+
+        Output format priority: JSONL > JSON > XML > TEXT. If
+        ``output_format`` is given it overrides the engine's declared
+        format. Malformed records are skipped; a single bad record never
+        aborts the scan. When ``fallback`` is True (default) a parse
+        failure falls back to the text parser.
+        """
+        fmt = output_format or getattr(self, "output_format", None)
+        if not fmt:
+            values = getattr(
+                getattr(self, "config", None), "values", None
+            ) or {}
+            if isinstance(values, dict):
+                fmt = values.get("output_format")
+        if not fmt:
+            fmt = "text"
+        try:
+            from .parsers import OutputFormat, parse_output
+
+            parsed = parse_output(OutputFormat(fmt), raw)
+            return parsed if parsed else []
+        except Exception as exc:
+            logger.debug(
+                "%s: parsing failed: %s",
+                getattr(self, "engine_id", "?"), exc,
+            )
+            if not fallback:
+                return []
+            try:
+                from .parsers import OutputFormat, parse_output
+
+                return parse_output(OutputFormat.TEXT, raw)
+            except Exception:
+                return []
+
     def _record_execution(self) -> None:
         self._execution_count += 1
 

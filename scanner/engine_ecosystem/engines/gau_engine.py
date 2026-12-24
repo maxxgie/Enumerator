@@ -68,8 +68,7 @@ class GauEngine(ExternalCliEngine):
                 continue
             raw: dict[str, Any]
             if line.startswith("{"):
-                from ..parsers import JsonlParser
-                objs = list(JsonlParser().parse_stream(line))
+                objs = self._run_parser(line, "jsonl", fallback=False)
                 if not objs:
                     continue
                 obj = objs[0]

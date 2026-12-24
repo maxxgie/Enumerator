@@ -129,6 +129,7 @@ class KatanaEngineConfig:
 
 
 class KatanaEngine(Engine):
+    output_format = "jsonl"
     """Katana web crawling engine.
 
     Crawls live web applications discovered by httpx and builds a
@@ -497,8 +498,7 @@ class KatanaEngine(Engine):
 
         results: list[dict[str, Any]] = []
         if stdout:
-            from ..parsers import JsonlParser
-            for entry in JsonlParser().parse_stream(
+            for entry in self._run_parser(
                     stdout.decode("utf-8", errors="replace")):
                 normalized = self._normalize_entry(entry, target)
                 if normalized:

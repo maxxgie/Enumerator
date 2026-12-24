@@ -241,9 +241,14 @@ def test_discover_binary_from_config(nabu_engine, tmp_path) -> None:
     assert nabu_engine._discover_nabu_binary() == str(fake_binary)
 
 
-def test_discover_binary_from_path(nabu_engine, tmp_path) -> None:
+def test_discover_binary_from_path(nabu_engine, tmp_path, monkeypatch) -> None:
     nabu_engine._config.naabu_binary = None
-    # The real managed naabu.exe now exists, so it takes precedence over PATH.
+    fake_binary = tmp_path / "naabu.exe"
+    fake_binary.write_bytes(b"fake")
+    monkeypatch.setattr(
+        "scanner.engine_ecosystem.engines.nabu_engine.shutil.which",
+        lambda name: str(fake_binary),
+    )
     result = nabu_engine._discover_nabu_binary()
     assert result is not None
     assert result.endswith("naabu.exe") or result.endswith("naabu")

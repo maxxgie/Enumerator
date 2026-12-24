@@ -144,12 +144,11 @@ class NucleiEngine(ExternalCliEngine):
         return item
 
     def _parse_output(self, output: str) -> list[dict[str, Any]]:
-        from ..parsers import JsonlParser
         results: list[dict[str, Any]] = []
         # Structured JSONL first (priority format).
         json_lines = [l for l in (output or "").splitlines()
                       if l.strip().startswith("{")]
-        for obj in JsonlParser().parse_stream("\n".join(json_lines)):
+        for obj in self._run_parser("\n".join(json_lines), "jsonl", fallback=False):
             if isinstance(obj, dict):
                 results.append(self._item_from_obj(obj))
         # Plain-text fallback for non-JSON findings.

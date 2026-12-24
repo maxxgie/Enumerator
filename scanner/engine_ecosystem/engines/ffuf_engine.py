@@ -67,8 +67,7 @@ class FfufEngine(ExternalCliEngine):
         self, text: str, target: str
     ) -> list[dict[str, Any]]:
         confidence = self._float("confidence", 0.75)
-        from ..parsers import JsonParser
-        parsed = JsonParser().parse(text)
+        parsed = self._run_parser(text)
         if not parsed:
             return []
         data = parsed[0] if isinstance(parsed[0], dict) else {}

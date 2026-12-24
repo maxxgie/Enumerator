@@ -148,7 +148,7 @@ class NaabuEngineConfig:
 
 
 class NaabuEngine(Engine):
-    output_format = "json"
+    output_format = "jsonl"
     """Naabu managed external port/service discovery engine.
 
     Lifecycle:
@@ -529,8 +529,7 @@ class NaabuEngine(Engine):
         """Parse Naabu JSON line output into normalized port dicts."""
         results: list[dict[str, Any]] = []
         seen: set[tuple[str, int, str]] = set()
-        from ..parsers import JsonlParser
-        for entry in JsonlParser().parse_stream(raw_text):
+        for entry in self._run_parser(raw_text):
             if not isinstance(entry, dict):
                 continue
 

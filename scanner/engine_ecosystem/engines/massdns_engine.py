@@ -48,9 +48,8 @@ class MassdnsEngine(ExternalCliEngine):
         self, output: str, targets: list[str]
     ) -> list[dict[str, Any]]:
         confidence = self._float("confidence", 0.8)
-        from ..parsers import JsonlParser
         by_host: dict[str, dict[str, Any]] = {}
-        for entry in JsonlParser().parse_stream(output or ""):
+        for entry in self._run_parser(output or ""):
             name = str(entry.get("name") or "").strip().lower().rstrip(".")
             if not name or not valid_hostname(name):
                 continue

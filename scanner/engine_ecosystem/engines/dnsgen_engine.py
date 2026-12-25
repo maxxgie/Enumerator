@@ -183,7 +183,7 @@ class DnsgenEngine(Engine):
         return None
 
     async def _run_dnsgen(self, target):
-        cmd = [self._binary_path]
+        cmd = [self._binary_path, "-"]
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,

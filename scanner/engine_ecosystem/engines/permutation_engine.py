@@ -231,7 +231,7 @@ class PermutationEngine(Engine):
         if not binary:
             return []
 
-        cmd = [binary]
+        cmd = [binary, "-"]
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,

@@ -87,7 +87,6 @@ function App() {
   const [showProjectSelect, setShowProjectSelect] = useState(false)
   const [showPresets, setShowPresets] = useState(false)
   const [showBookmarks, setShowBookmarks] = useState(false)
-  const [showReportBuilder, setShowReportBuilder] = useState(false)
   const [showComparison, setShowComparison] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
@@ -425,6 +424,7 @@ function App() {
           logdock: <LogDock />,
           livetasks: <LiveTaskStrip />,
           recon: <ReconProgress />,
+          reportbuilder: <ReportBuilder />,
         }}
         centerContent={
         <main className="content" role="main" ref={contentRef}>
@@ -569,7 +569,7 @@ function App() {
       <CommandPalette />
       <BookmarksDialog open={showBookmarks} onClose={() => setShowBookmarks(false)} />
       <ScanMiniPlayer />
-      {showReportBuilder && <ReportBuilder />}
+      {/* ReportBuilder is now a dock panel */}
       {showComparison && <ComparisonView moduleId={moduleId} subtabId={subtabId} onClose={() => setShowComparison(false)} />}
       <WorkspacePresetsDialog open={showPresets} onClose={() => setShowPresets(false)} />
       <KeyboardShortcuts />
@@ -650,10 +650,6 @@ function App() {
     }
     if (action === 'bookmarks') {
       setShowBookmarks(true)
-      return
-    }
-    if (action === 'report-builder') {
-      setShowReportBuilder((v) => !v)
       return
     }
     if (action === 'compare') {

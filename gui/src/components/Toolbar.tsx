@@ -81,7 +81,6 @@ export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, ac
       <button className="ghost" onClick={() => window.dispatchEvent(new CustomEvent('show-scan-miniplayer'))} title="Show Scan Mini Player">Mini Player</button>
       <button className="ghost" onClick={() => onAction('notifications')}>Notifications</button>
       <button className="ghost" onClick={() => onAction('bookmarks')}>Bookmarks</button>
-      <button className="ghost" onClick={() => onAction('report-builder')}>Report Builder</button>
       <button className="ghost" onClick={() => onAction('compare')}>Compare</button>
       <button className="ghost" onClick={() => onAction('reset-layout')}>Reset Layout</button>
       <button className="ghost" onClick={() => onAction('settings')}>Settings</button>

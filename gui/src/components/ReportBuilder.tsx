@@ -78,19 +78,7 @@ export function ReportBuilder() {
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        bottom: 20,
-        right: 20,
-        width: 320,
-        maxHeight: '60vh',
-        overflow: 'auto',
-        zIndex: 9998,
-        boxShadow: '0 4px 16px rgba(0,0,0,0.4)',
-      }}
-    >
-      <div
-        onDragOver={handleDragOver}
+      onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       style={{
@@ -99,6 +87,8 @@ export function ReportBuilder() {
         padding: 12,
         minHeight: 120,
         background: dragOver ? 'var(--burp-tint, rgba(255,102,51,0.08))' : 'var(--panel, #fff)',
+        height: '100%',
+        overflow: 'auto',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -140,6 +130,5 @@ export function ReportBuilder() {
         </div>
       )}
       </div>
-    </div>
   )
 }

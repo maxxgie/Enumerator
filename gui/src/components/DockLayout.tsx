@@ -74,13 +74,27 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail
-      if (detail && typeof detail === 'object') {
+      // Validate the incoming layout has the expected shape before applying.
+      const isValid =
+        detail &&
+        typeof detail === 'object' &&
+        detail.regions &&
+        typeof detail.regions === 'object' &&
+        detail.boundaries &&
+        typeof detail.boundaries === 'object' &&
+        typeof detail.boundaries.left === 'number' &&
+        typeof detail.boundaries.right === 'number' &&
+        typeof detail.boundaries.top === 'number' &&
+        typeof detail.boundaries.bottom === 'number'
+      if (isValid) {
         setLayout(detail as any)
+      } else {
+        resetLayout()
       }
     }
     window.addEventListener('apply-dock-layout', handler)
     return () => window.removeEventListener('apply-dock-layout', handler)
-  }, [setLayout])
+  }, [setLayout, resetLayout])
 
   const sideExists = (pct: number) => pct > 0 && pct < 45
 

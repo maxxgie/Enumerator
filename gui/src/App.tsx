@@ -125,30 +125,38 @@ function App() {
   useEffect(() => {
     if (activeProgramId == null) return
     let cancelled = false
-    fetchModuleMeta('dashboard', activeProgramId).then((m) => {
-      if (cancelled) return
-      const cards: Array<{ label: string; value: unknown }> = Array.isArray(m?.cards) ? m.cards : []
-      const pick = (label: string) => Number(cards.find((c) => c.label === label)?.value ?? 0)
-      setStatus({
-        state: m?.status?.state || 'idle',
-        queue: pick('Queued'),
-        workers: pick('Workers'),
-        findingsOpen: pick('Open')
+    const poll = () => {
+      fetchModuleMeta('dashboard', activeProgramId).then((m) => {
+        if (cancelled) return
+        const cards: Array<{ label: string; value: unknown }> = Array.isArray(m?.cards) ? m.cards : []
+        const pick = (label: string) => Number(cards.find((c) => c.label === label)?.value ?? 0)
+        setStatus({
+          state: m?.status?.state || 'idle',
+          queue: pick('Queued'),
+          workers: pick('Workers'),
+          findingsOpen: pick('Open')
+        })
       })
-    })
-    return () => { cancelled = true }
+    }
+    poll()
+    const interval = setInterval(poll, 4000)
+    return () => { cancelled = true; clearInterval(interval) }
   }, [activeProgramId, refreshKey, fetchModuleMeta])
   // Engines running count for the status bar.
   useEffect(() => {
     let cancelled = false
-    guiGet('/gui/engines').then((r) => {
-      if (cancelled) return
-      const rows = Array.isArray(r?.engines) ? r.engines : (Array.isArray(r?.result?.engines) ? r.result.engines : [])
-      // An engine is considered running when its binary is installed on disk.
-      const running = rows.filter((e: { installed?: boolean }) => e?.installed === true).length
-      setEnginesRunning(running)
-    }).catch(() => { if (!cancelled) setEnginesRunning(0) })
-    return () => { cancelled = true }
+    const poll = () => {
+      guiGet('/gui/engines').then((r) => {
+        if (cancelled) return
+        const rows = Array.isArray(r?.engines) ? r.engines : (Array.isArray(r?.result?.engines) ? r.result.engines : [])
+        // An engine is considered running when its binary is installed on disk.
+        const running = rows.filter((e: { installed?: boolean }) => e?.installed === true).length
+        setEnginesRunning(running)
+      }).catch(() => { if (!cancelled) setEnginesRunning(0) })
+    }
+    poll()
+    const interval = setInterval(poll, 4000)
+    return () => { cancelled = true; clearInterval(interval) }
   }, [guiGet, refreshKey])
 
   useEffect(() => {

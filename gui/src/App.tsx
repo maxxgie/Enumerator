@@ -42,6 +42,7 @@ import { ApiExplorerScreen, JobInspectorScreen, DedupeScreen } from './component
 import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, BrowserRunsScreen, HttpObsScreen, AuthDeepScreen } from './components/TierAScreens'
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
+import { CommandPalette } from './components/CommandPalette'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { LiveTaskStrip } from './components/LiveTaskStrip'
 import { DockLayout } from './components/DockLayout'
@@ -85,6 +86,13 @@ function App() {
   const coldRestoreDoneRef = useRef(false)
   const contentRef = useRef<HTMLElement>(null)
   useScrollRestore(contentRef)
+
+  // Handle command palette 'close all workspace tabs' event.
+  useEffect(() => {
+    const handler = () => { closeAllWorkspaceTabs(); navigate('/overview/dashboard') }
+    window.addEventListener('close-all-workspace-tabs', handler)
+    return () => window.removeEventListener('close-all-workspace-tabs', handler)
+  }, [closeAllWorkspaceTabs, navigate])
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
   const [enginesRunning, setEnginesRunning] = useState(0)
   const [schemaVersion, setSchemaVersion] = useState(0)
@@ -479,6 +487,7 @@ function App() {
         enginesRunning={enginesRunning}
       />
       <GlobalSearch />
+      <CommandPalette />
       <KeyboardShortcuts />
       <Notifications />
       <Toasts />

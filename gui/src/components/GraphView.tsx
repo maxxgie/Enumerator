@@ -36,6 +36,7 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
   const [tooltip, setTooltip] = useState<{ x: number; y: number; text: string } | null>(null)
   const [filterType, setFilterType] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [expandedType, setExpandedType] = useState<Record<string, boolean>>({})
   const svgRef = useRef<SVGSVGElement>(null)
   const dragStart = useRef<{ x: number; y: number; nodeX: number; nodeY: number } | null>(null)
   const panStart = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
@@ -70,6 +71,12 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
   // Single consistent node ID function — used for positions, edge filtering, and rendering.
   const nodeId = (node: GraphNode) => String(node.id || node.value || node.label || "");
   const filteredNodeIds = new Set(filteredNodes.map((n: any) => nodeId(n)));
+
+  // Filter out collapsed type groups
+  filteredNodes = filteredNodes.filter((n: any) => {
+    const t = nodeType(n)
+    return expandedType[t] !== false
+  })
 
   // Filter edges
   const filteredEdges = edges.filter((e: any) => {
@@ -185,6 +192,45 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
           {filteredNodes.length} nodes, {filteredEdges.length} edges
         </span>
       </div>
+      {/* Expand/collapse group headers — shows types present in current filtered set */}
+      {(() => {
+        const typeCounts: Record<string, number> = {}
+        filteredNodes.forEach((n: any) => {
+          const t = nodeType(n)
+          typeCounts[t] = (typeCounts[t] || 0) + 1
+        })
+        const sortedTypes = Object.keys(typeCounts).sort((a, b) => (TYPE_ORDER[a] ?? 99) - (TYPE_ORDER[b] ?? 99))
+        if (sortedTypes.length === 0) return null
+        return (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {sortedTypes.map((type) => {
+              const count = typeCounts[type]
+              const isExpanded = expandedType[type] !== false
+              return (
+                <button
+                  key={type}
+                  onClick={() => setExpandedType((prev) => ({ ...prev, [type]: !prev[type] }))}
+                  style={{
+                    fontSize: 11,
+                    padding: '2px 8px',
+                    cursor: 'pointer',
+                    background: isExpanded ? 'var(--accent, #0066cc)' : 'var(--panel, #e0e0e0)',
+                    color: isExpanded ? '#fff' : 'var(--text, #333)',
+                    border: '1px solid var(--border, #ccc)',
+                    borderRadius: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <span style={{ fontSize: 10 }}>{isExpanded ? '▾' : '▸'}</span>
+                  {type} ({count})
+                </button>
+              )
+            })}
+          </div>
+        )
+      })()}
       <svg
         ref={svgRef}
         width="100%"
@@ -214,7 +260,7 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
               />
             )
           })}
-          {nodes.map((node, i) => {
+          {filteredNodes.map((node, i) => {
             const id = nodeId(node)
             const p = positions[id]
             if (!p) return null

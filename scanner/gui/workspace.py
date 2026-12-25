@@ -650,6 +650,12 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
              + int(job_stats.get("queued", 0))},
             {"label": "Workers", "value": len(db.list_workers())},
         ]
+        # Severity breakdown cards for the status bar tooltip.
+        for _sev in ("critical", "high", "medium", "low", "info"):
+            _match = (_sev, "informational") if _sev == "info" else (_sev,)
+            out["cards"].append({"label": _sev,
+                                 "value": sum(1 for f in findings
+                                              if str(f.get("severity") or "").lower() in _match)})
         # Recon intelligence cards: count results by engine ecosystem kind.
         try:
             recon_results = db.list_recon_results(pid, limit=5000, offset=0) or []

@@ -69,6 +69,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [selected, setSelected] = useState<RowData | null>(null)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const [tableResetKey, setTableResetKey] = useState(0)
+  const [undoStack, setUndoStack] = useState<Array<{ action: string; rows: Array<Record<string, unknown>>; prevStatus: string }>>([])
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   const [actionBusy, setActionBusy] = useState(false)
@@ -166,6 +167,27 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
       localStorage.setItem(dtKey, JSON.stringify(next))
     } catch { /* ignore */ }
     setTableResetKey((k) => k + 1)
+  }
+  const undoLastAction = async () => {
+    const last = undoStack[undoStack.length - 1]
+    if (!last) return
+    setActionBusy(true)
+    try {
+      const target = last.action === 'delete' ? 'open' : 'open'
+      const results = await Promise.allSettled(last.rows.map((r) => {
+        const id = r.id
+        if (id == null) return Promise.resolve()
+        return platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target, note: `Undo ${last.action}` } })
+      }))
+      const ok = results.filter((r) => r.status === 'fulfilled').length
+      notify('success', 'Findings', `Undid ${last.action}: restored ${ok} finding(s)`)
+      setUndoStack((prev) => prev.slice(0, -1))
+      window.dispatchEvent(new CustomEvent('refresh-data'))
+    } catch (e) {
+      notify('error', 'Findings', errorText(e, 'Failed to undo'))
+    } finally {
+      setActionBusy(false)
+    }
   }
   const deleteFilter = (name: string) => {
     const next = savedFilters.filter((f) => f.name !== name)
@@ -550,6 +572,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
               />
               <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>
               <button className="ghost" onClick={() => setShowSaveFilter(true)}>Save Filter</button>
+              {undoStack.length > 0 && (
+                <button className="ghost" disabled={actionBusy} onClick={undoLastAction} title="Undo last destructive batch action">
+                  Undo ({undoStack.length})
+                </button>
+              )}
               {savedFilters.length > 0 && (
                 <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                   <select onChange={(e) => { const f = savedFilters.find((x) => x.name === e.target.value); if (f) loadFilter(f); e.target.value = '' }} defaultValue="">
@@ -641,6 +668,8 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                   onClick: async (rows) => {
                     setActionBusy(true)
                     try {
+                      // Save undo state before action
+                      setUndoStack((prev) => [...prev, { action: 'false_positive', rows: [...rows], prevStatus: 'open' }])
                       const results1 = await Promise.allSettled(rows.map((r) => {
                         const id = r.id
                         if (id == null) return Promise.resolve()
@@ -667,6 +696,8 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                   onClick: async (rows) => {
                     setActionBusy(true)
                     try {
+                      // Save undo state before action
+                      setUndoStack((prev) => [...prev, { action: 'delete', rows: [...rows], prevStatus: 'open' }])
                       const results2 = await Promise.allSettled(rows.map((r) => {
                         const id = r.id
                         if (id == null) return Promise.resolve()

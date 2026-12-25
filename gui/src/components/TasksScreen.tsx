@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { Fragment, useState, useEffect, useCallback } from 'react'
 import { useApi } from '../hooks/useApi'
 import { useNotifyStore } from '../store/notifyStore'
 import { PageHeader } from './PageHeader'
@@ -17,7 +17,7 @@ interface QueueStats {
 type RowData = Record<string, unknown>
 
 export function TasksScreen({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { getQueue, queueControl } = useApi()
+  const { getQueue, queueControl, platformCall } = useApi()
   const { notify } = useNotifyStore()
   const [stats, setStats] = useState<QueueStats>({})
   const [jobs, setJobs] = useState<RowData[]>([])
@@ -25,21 +25,31 @@ export function TasksScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const [paused, setPaused] = useState(false)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [scheduler, setScheduler] = useState<Record<string, unknown> | null>(null)
+  const [schedStats, setSchedStats] = useState<Record<string, unknown>>({})
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const r = await getQueue()
+      const [r, schedRes] = await Promise.all([
+        getQueue(),
+        platformCall('GET', '/platform/task-scheduler/status').catch(() => null),
+      ])
       setStats(r?.stats || {})
       setJobs(Array.isArray(r?.jobs) ? r.jobs : [])
       setWorkers(Array.isArray(r?.workers) ? r.workers : [])
       setPaused(!!r?.paused)
+      const schedBody = (schedRes?.result ?? schedRes ?? {}) as Record<string, unknown>
+      setScheduler(schedBody)
+      setSchedStats(schedBody?.stats && typeof schedBody.stats === 'object'
+        ? (schedBody.stats as Record<string, unknown>) : {})
     } catch {
       setJobs([]); setWorkers([])
+      setScheduler(null); setSchedStats({})
     } finally {
       setLoading(false)
     }
-  }, [getQueue])
+  }, [getQueue, platformCall])
 
   useEffect(() => {
     load()
@@ -82,6 +92,35 @@ export function TasksScreen({ refreshKey = 0 }: { refreshKey?: number }) {
             queued={stats.queued ?? 0} running={stats.running ?? 0} done={stats.done ?? 0} failed={stats.failed ?? 0}
           </span>
         </div>
+      </Panel>
+
+      <Panel title="Platform Task Scheduler" subtitle="The scheduler that runs queue tasks, workflows and findings processing">
+        {scheduler ? (
+          <>
+            <div className="rowfoot" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+              <span className="tag">state={String(schedStats.scheduler_state ?? 'unknown')}</span>
+              <span className="tag">running_tasks={String(schedStats.running_tasks ?? 0)}</span>
+              <span className="tag">submitted={String(schedStats.tasks_submitted ?? schedStats.submitted ?? 0)}</span>
+              <span className="tag">completed={String(schedStats.tasks_completed ?? schedStats.completed ?? 0)}</span>
+              <span className="tag">failed={String(schedStats.tasks_failed ?? schedStats.failed ?? 0)}</span>
+            </div>
+            <div className="kv" style={{ fontSize: '11px', gridTemplateColumns: '220px 1fr' }}>
+              {Object.entries(schedStats).map(([k, v]) => {
+                const text = typeof v === 'object' && v !== null
+                  ? JSON.stringify(v)
+                  : String(v ?? '—')
+                return (
+                  <Fragment key={k}>
+                    <div>{k}</div>
+                    <div style={{ wordBreak: 'break-word' }}>{text.length > 400 ? `${text.slice(0, 400)}…` : text}</div>
+                  </Fragment>
+                )
+              })}
+            </div>
+          </>
+        ) : (
+          <div>Task scheduler is not available.</div>
+        )}
       </Panel>
 
       <div className="section-title">Jobs</div>

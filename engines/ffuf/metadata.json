@@ -1,0 +1,15 @@
+{
+  "name": "ffuf",
+  "vendor": "ffuf",
+  "type": "web",
+  "version": "2.3.0",
+  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\ffuf\\ffuf.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-25T05:36:41.952842+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/ffuf/ffuf/releases/download/v2.3.0/ffuf_2.3.0_windows_amd64.zip",
+  "latest_version": "2.3.0"
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import secrets
 import signal
 from contextlib import asynccontextmanager
@@ -51,8 +52,21 @@ from .gui.settings_api import (  # noqa: F401
 )
 from .platform.api.api import create_app
 from .platform.auth.auth import ROLES, Auth, hash_password
-from .platform.infra import TaskQueue
+from .platform.infra.tasks import TaskQueue as TaskQueueDb
+from .platform.infra import (
+    create_task_scheduler,
+    create_workflow_engine,
+    create_engine_registry,
+    create_data_intelligence_manager,
+    create_report_generator,
+    create_config_manager,
+    create_plugin_manager,
+    create_health_checker,
+)
 from .version import VERSION
+
+
+logger = logging.getLogger("enumerator.gui_server")
 
 
 def _utcnow() -> str:
@@ -181,6 +195,10 @@ def _default_root(database: Database, program_id: int | None) -> str | None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
+    # Handlers registered by platform modules (findings bridge etc.) are added
+    # to this dict during wiring below; the worker merges it when it starts.
+    platform_task_handlers: dict[str, Any] = {}
+    app.state.platform_task_handlers = platform_task_handlers
     # Start the in-process scan worker that consumes the DB job queue so that
     # POST /scans (and any enqueued recon job) actually executes. Without this
     # consumer, queued jobs would sit idle forever in the GUI process.
@@ -189,7 +207,8 @@ async def lifespan(app: FastAPI):
                         getattr(app.state, "cfg_getter", None) or app.state.cfg,
                         default_program_resolver=getattr(
                             app.state, "default_program_resolver", None),
-                        queue_state=getattr(app.state, "queue_state", None)))
+                        queue_state=getattr(app.state, "queue_state", None),
+                        extra_handlers=platform_task_handlers))
     app.state.job_worker = worker_task
     # Phase 5: intelligence layer consumes platform-bus discoveries
     # (network bridge, knowledge contributions, finding lifecycle)
@@ -200,15 +219,166 @@ async def lifespan(app: FastAPI):
         attach_intelligence(app.state.database)
     except Exception:
         pass
+
+    # Wire platform modules: event bus, task scheduler, workflow engine,
+    # engine adapter, data intelligence, reporting, system config,
+    # production hardening, plugin ecosystem.
+    try:
+        from .platform.contracts.events import DEFAULT_BUS as _platform_bus
+
+        # Event bus (platform-level, shared)
+        app.state.event_bus = _platform_bus
+
+        # Findings intelligence pipeline + validation engine connected to the
+        # database and the durable task queue. Candidate detections recorded
+        # by any module flow through validation and become persisted findings.
+        try:
+            from .platform.infra import create_finding_pipeline as _cfp
+            from .platform.infra import create_validation_engine_layer as _cvel
+            from .platform.infra import create_findings_bridge as _cfb
+
+            app.state.findings_pipeline = _cfp()
+            app.state.validation_engine_layer = _cvel()
+            app.state.findings_bridge = _cfb(
+                app.state.database,
+                pipeline=app.state.findings_pipeline,
+                validation_engine=app.state.validation_engine_layer,
+                bus=app.state.event_bus,
+            )
+            app.state.findings_bridge.register_task_handlers(
+                platform_task_handlers)
+        except Exception as exc:
+            logger.warning("findings bridge wiring failed: %s", exc)
+
+        # System config (created early so task scheduler can read settings)
+        from .platform.infra import create_config_manager as _ccm
+        app.state.config_manager = _ccm()
+
+        # Task scheduler (uses DB task queue + worker pool)
+        from .platform.infra import create_task_scheduler as _cts
+        try:
+            _worker_pool = getattr(app.state, "worker_pool", None)
+            if _worker_pool is None:
+                from .platform.infra.managed_worker_pool import WorkerPoolManager as _WPM
+                _worker_pool = _WPM(max_workers=8)
+                app.state.worker_pool = _worker_pool
+            def _scheduler_event_publisher(event):
+                """Publish scheduler events to the platform event bus."""
+                try:
+                    bus = app.state.event_bus
+                    if bus is not None:
+                        event_type = getattr(event, "type", "custom")
+                        payload = getattr(event, "data", {}) or {}
+                        program_id = 0
+                        if isinstance(payload, dict):
+                            program_id = int(payload.get("program_id") or 0)
+                        bus.publish(
+                            event_type,
+                            program_id=program_id,
+                            source_module="task-scheduler",
+                            data=payload if isinstance(payload, dict) else {},
+                        )
+                except Exception as exc:
+                    logger.debug("scheduler event publish failed: %s", exc)
+
+            app.state.task_scheduler = _cts(
+                __import__("scanner.platform.infra.task_layer", fromlist=["TaskQueue"]).TaskQueue(),
+                _worker_pool,
+                on_event=_scheduler_event_publisher,
+                config_manager=app.state.config_manager,
+            )
+        except Exception:
+            pass
+
+        # Workflow engine (explicit import: package star-exports also expose
+        # the separate workflow_orchestration factory under the same name)
+        from .platform.infra.workflow_engine import create_workflow_engine as _cwe
+        app.state.workflow_engine = _cwe(
+            scheduler=app.state.task_scheduler,
+            event_bus=app.state.event_bus,
+        )
+        # Start the workflow engine (bridges scheduler events to event bus)
+        if hasattr(app.state.workflow_engine, "start"):
+            app.state.workflow_engine.start()
+
+        # Engine adapter registry (populated from the engine catalog so the
+        # registry matches the backend/CLI/GUI engine list)
+        from .platform.infra import create_engine_registry as _cer
+        app.state.engine_registry = _cer()
+        try:
+            from .platform.infra.engine_adapter import populate_catalog_adapters as _pca
+            _pca(app.state.engine_registry)
+        except Exception as exc:
+            logger.warning("engine registry population failed: %s", exc)
+
+        # Data intelligence
+        from .platform.infra import create_data_intelligence_manager as _cdim
+        app.state.data_intelligence = _cdim()
+        # Connect data intelligence to event bus for real-time ingestion
+        if hasattr(app.state.data_intelligence, "attach_to_bus"):
+            app.state.data_intelligence.attach_to_bus(app.state.event_bus)
+        # Start async data intelligence processing
+        if hasattr(app.state.data_intelligence, "start_async"):
+            app.state.data_intelligence.start_async()
+
+        # Attack surface graph (nodes/edges/attack paths for the GUI)
+        from .platform.infra.attack_surface_graph import (
+            create_attack_surface_graph as _casg,
+        )
+        app.state.attack_surface_graph = _casg()
+
+        # Reporting engine
+        from .platform.infra import create_report_generator as _crg
+        app.state.report_generator = _crg(data_intelligence=app.state.data_intelligence)
+
+        # System config (already created above)
+
+        # Production hardening (health checker)
+        from .platform.infra import create_health_checker as _chc
+        app.state.health_checker = _chc()
+        try:
+            def _db_health_check():
+                app.state.database.task_stats()
+                return True, "database reachable"
+
+            app.state.health_checker.register("database", _db_health_check)
+        except Exception as exc:
+            logger.warning("health checker registration failed: %s", exc)
+
+        # Plugin ecosystem
+        from .platform.infra import create_plugin_manager as _cpm
+        app.state.plugin_manager = _cpm()
+
+    except Exception as exc:
+        logger.warning("platform module wiring failed: %s", exc)
     yield
     # Shutdown
     worker_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await worker_task
 
+    # Cleanup platform modules
+    with contextlib.suppress(Exception):
+        # Stop workflow engine
+        we = getattr(app.state, "workflow_engine", None)
+        if we is not None and hasattr(we, "stop"):
+            we.stop(wait=False)
+        # Stop data intelligence async workers
+        di = getattr(app.state, "data_intelligence", None)
+        if di is not None and hasattr(di, "stop_async"):
+            di.stop_async()
+        # Stop task scheduler
+        ts = getattr(app.state, "task_scheduler", None)
+        if ts is not None and hasattr(ts, "stop"):
+            ts.stop(wait=False)
+        # Stop event bus
+        bus = getattr(app.state, "event_bus", None)
+        if bus is not None and hasattr(bus, "stop"):
+            bus.stop(wait=False)
+
 
 def _reclaim_orphaned_runs(database: Database, worker_id: str,
-                           task_queue: TaskQueue) -> None:
+                           task_queue: TaskQueueDb) -> None:
     """Requeue tasks/jobs left "running" by a previous server process."""
     try:
         rows = database.list_tasks(500, "running")
@@ -230,7 +400,8 @@ def _reclaim_orphaned_runs(database: Database, worker_id: str,
 async def _gui_job_worker(database: Database, default_program_id: int | None,
                           cfg: Any = None, poll_interval: float = 1.0,
                           default_program_resolver: Any = None,
-                          queue_state: dict[str, Any] | None = None) -> None:
+                          queue_state: dict[str, Any] | None = None,
+                          extra_handlers: dict[str, Any] | None = None) -> None:
     """Single owner of both the job queue and the ``gui`` task queue.
 
     Module runs are TaskQueue tasks; this worker drains them alongside passive
@@ -242,12 +413,14 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     settings saved at runtime take effect on the next run without a restart.
     """
     worker_id = "gui-worker"
-    task_queue = TaskQueue(database)
+    task_queue = TaskQueueDb(database)
     cfg_get = cfg if callable(cfg) else (lambda _c=cfg: _c)
     state = queue_state if queue_state is not None else _DEFAULT_QUEUE_STATE
     _loop = asyncio.get_event_loop()
     handlers = (gui_module_runner.build_handlers(database, cfg_get, state, _loop)
                 if cfg is not None else {})
+    if extra_handlers:
+        handlers.update(extra_handlers)
     # A previous server process can crash or be stopped while it holds a
     # "running" task or job. Its lease would otherwise block the queue until
     # expiry (and is never re-claimed by the new process), so reclaim every
@@ -688,7 +861,998 @@ def create_gui_app(
     # Add GUI-specific API routes to the API app (before mounting)
     # These will be available at /api/modules/...
 
+    # --- Platform module API endpoints ----------------------------------
+
+    @api_app.get("/platform/health")
+    async def platform_health():
+        """Health check for all platform modules."""
+        try:
+            checker = getattr(app.state, "health_checker", None)
+            if checker is not None:
+                if hasattr(checker, "check_all"):
+                    result = await asyncio.to_thread(checker.check_all)
+                    return {"status": "ok", "health": result}
+                if hasattr(checker, "check"):
+                    result = await asyncio.to_thread(checker.check)
+                    return {"status": "ok", "health": result}
+            return {"status": "ok", "health": {"overall": "unavailable"}}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/event-bus/stats")
+    async def platform_event_bus_stats():
+        """Event bus statistics."""
+        try:
+            bus = getattr(app.state, "event_bus", None)
+            if bus is None:
+                return {"status": "ok", "stats": {}}
+            if hasattr(bus, "get_stats"):
+                return {"status": "ok",
+                        "stats": await asyncio.to_thread(bus.get_stats)}
+            stats: dict = {
+                "recent_events": len(getattr(bus, "_recent", []) or []),
+                "errors": len(getattr(bus, "errors", []) or []),
+            }
+            handlers = getattr(bus, "_handlers", None)
+            if isinstance(handlers, dict):
+                stats["handlers"] = sum(len(v) for v in handlers.values())
+                stats["event_kinds"] = len(handlers)
+            return {"status": "ok", "stats": stats}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/event-bus/history")
+    async def platform_event_bus_history(event_type: str | None = None, limit: int = 100):
+        """Event bus history."""
+        try:
+            bus = getattr(app.state, "event_bus", None)
+            if bus is None:
+                return {"status": "ok", "history": []}
+            if hasattr(bus, "get_history"):
+                history = await asyncio.to_thread(
+                    bus.get_history, event_type=event_type, limit=limit)
+                return {"status": "ok", "history": history}
+            if hasattr(bus, "recent"):
+                history = await asyncio.to_thread(
+                    bus.recent, event_type, limit)
+                return {"status": "ok", "history": history}
+            return {"status": "ok", "history": []}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/workflow/status")
+    async def platform_workflow_status():
+        """Workflow engine status, stats and loaded workflow progress."""
+        try:
+            engine = getattr(app.state, "workflow_engine", None)
+            if engine is None:
+                return {"status": "ok", "engine": "not initialized",
+                        "running": False, "stats": {}, "workflows": []}
+            stats: dict = {}
+            workflows: list = []
+            if hasattr(engine, "get_stats"):
+                stats = await asyncio.to_thread(engine.get_stats)
+            if hasattr(engine, "list_workflows"):
+                ids = await asyncio.to_thread(engine.list_workflows)
+                for wf_id in ids:
+                    item: dict = {"workflow_id": wf_id}
+                    if hasattr(engine, "get_workflow_progress"):
+                        try:
+                            progress = await asyncio.to_thread(
+                                engine.get_workflow_progress, wf_id)
+                            if isinstance(progress, dict):
+                                item.update(progress)
+                        except Exception:
+                            pass
+                    workflows.append(item)
+            return {"status": "ok", "engine": str(engine),
+                    "running": bool(getattr(engine, "_running", False)),
+                    "stats": stats, "workflows": workflows}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/engine-registry/list")
+    async def platform_engine_registry_list():
+        """List registered engines."""
+        try:
+            registry = getattr(app.state, "engine_registry", None)
+            if registry is None:
+                return {"status": "ok", "engines": [], "summary": {}}
+            engines = []
+            summary: dict = {}
+            metadata: list = []
+            if hasattr(registry, "list_engines"):
+                engines = list(await asyncio.to_thread(registry.list_engines))
+            else:
+                engines = list(getattr(registry, "engines", []) or [])
+            if hasattr(registry, "get_status_summary"):
+                summary = await asyncio.to_thread(registry.get_status_summary)
+                # Populate adapter status on first view so the GUI never shows
+                # every engine as "unknown" before the operator clicks check.
+                if (summary.get("total_engines")
+                        and summary.get("unknown") == summary.get("total_engines")
+                        and hasattr(registry, "health_check_all")):
+                    await asyncio.to_thread(registry.health_check_all)
+                    summary = await asyncio.to_thread(registry.get_status_summary)
+            if hasattr(registry, "get_metadata_all"):
+                metadata = await asyncio.to_thread(registry.get_metadata_all)
+            adapters = []
+            for meta in metadata:
+                entry = dict(meta)
+                try:
+                    adapter = (registry.get(meta.get("engine_id", ""))
+                               if hasattr(registry, "get") else None)
+                    if adapter is not None:
+                        status = getattr(adapter, "status", None)
+                        entry["status"] = getattr(status, "value", str(status))
+                except Exception:
+                    pass
+                adapters.append(entry)
+            return {"status": "ok", "engines": engines, "adapters": adapters,
+                    "summary": summary, "metadata": metadata}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc), "engines": []}
+
+    @api_app.post("/platform/engine-registry/health-check")
+    async def platform_engine_registry_health_check():
+        """Run health checks for all registered engine adapters."""
+        try:
+            registry = getattr(app.state, "engine_registry", None)
+            if registry is None or not hasattr(registry, "health_check_all"):
+                return {"status": "error", "error": "engine registry not initialized"}
+            results = await asyncio.to_thread(registry.health_check_all)
+            summary = {}
+            if hasattr(registry, "get_status_summary"):
+                summary = await asyncio.to_thread(registry.get_status_summary)
+            statuses = {str(k): getattr(v, "value", str(v))
+                        for k, v in dict(results or {}).items()}
+            return {"status": "ok", "results": statuses, "summary": summary}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/data-intelligence/status")
+    async def platform_data_intelligence_status():
+        """Data intelligence status."""
+        try:
+            di = getattr(app.state, "data_intelligence", None)
+            if di is not None:
+                return {"status": "ok", "manager": str(di)}
+            return {"status": "ok", "manager": "not initialized"}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/reporting/status")
+    async def platform_reporting_status():
+        """Reporting engine status."""
+        try:
+            rg = getattr(app.state, "report_generator", None)
+            if rg is not None:
+                return {"status": "ok", "generator": str(rg)}
+            return {"status": "ok", "generator": "not initialized"}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/config/status")
+    async def platform_config_status():
+        """System config status."""
+        try:
+            cm = getattr(app.state, "config_manager", None)
+            if cm is not None:
+                return {"status": "ok", "manager": str(cm)}
+            return {"status": "ok", "manager": "not initialized"}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/plugins/list")
+    async def platform_plugins_list():
+        """List loaded plugins."""
+        try:
+            pm = getattr(app.state, "plugin_manager", None)
+            if pm is not None and hasattr(pm, "list_plugins"):
+                plugins = await asyncio.to_thread(pm.list_plugins)
+                return {"status": "ok", "plugins": plugins}
+            return {"status": "ok", "plugins": []}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/task-scheduler/status")
+    async def platform_task_scheduler_status():
+        """Task scheduler status."""
+        try:
+            ts = getattr(app.state, "task_scheduler", None)
+            if ts is not None:
+                payload = {"status": "ok", "scheduler": str(ts)}
+                if hasattr(ts, "stats"):
+                    try:
+                        payload["stats"] = await asyncio.to_thread(ts.stats)
+                    except Exception:
+                        pass
+                return payload
+            return {"status": "ok", "scheduler": "not initialized"}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    # --- Findings pipeline + validation engine bridge ---------------------
+
+    @api_app.get("/platform/findings/status")
+    async def platform_findings_status():
+        """Findings pipeline, validation engine and task queue status."""
+        try:
+            bridge = getattr(app.state, "findings_bridge", None)
+            if bridge is None:
+                return {"status": "ok", "initialized": False, "stats": {}}
+            stats = await asyncio.to_thread(bridge.stats)
+            return {"status": "ok", "initialized": True, "stats": stats}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/findings/list")
+    async def platform_findings_list(status: str | None = None,
+                                     severity: str | None = None,
+                                     asset: str | None = None,
+                                     limit: int = 200):
+        """List findings held by the findings pipeline."""
+        try:
+            pipeline = getattr(app.state, "findings_pipeline", None)
+            if pipeline is None:
+                return {"status": "ok", "findings": []}
+            findings = await asyncio.to_thread(pipeline.list_findings)
+            out = []
+            for f in findings:
+                if status and f.status.value != status:
+                    continue
+                if severity and f.severity.value != severity:
+                    continue
+                if asset and f.affected_asset != asset:
+                    continue
+                out.append(f.to_dict())
+            return {"status": "ok", "findings": out[:max(1, int(limit))]}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc), "findings": []}
+
+    @api_app.get("/platform/validation/status")
+    async def platform_validation_status():
+        """Validation engine layer status."""
+        try:
+            engine = getattr(app.state, "validation_engine_layer", None)
+            if engine is None:
+                return {"status": "ok", "initialized": False, "stats": {}}
+            stats = await asyncio.to_thread(engine.get_stats)
+            return {"status": "ok", "initialized": True, "stats": stats}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/validation/validators")
+    async def platform_validation_validators():
+        """List registered validation validators."""
+        try:
+            engine = getattr(app.state, "validation_engine_layer", None)
+            if engine is None:
+                return {"status": "ok", "validators": []}
+            validators = await asyncio.to_thread(engine.list_validators)
+            return {"status": "ok", "validators": validators}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc), "validators": []}
+
+    # --- Workflow management ---------------------------------------------
+
+    @api_app.get("/platform/workflows")
+    async def platform_workflows_list():
+        """List loaded workflows with live node progress."""
+        return await platform_workflow_status()
+
+    @api_app.post("/platform/workflows/load")
+    async def platform_workflows_load(request: Request):
+        """Load a workflow definition (nodes + optional edges)."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        engine = getattr(app.state, "workflow_engine", None)
+        if engine is None:
+            return {"status": "error", "error": "workflow engine not initialized"}
+        raw_nodes = body.get("nodes") or []
+        if not isinstance(raw_nodes, list) or not raw_nodes:
+            return {"status": "error", "error": "nodes are required"}
+        from .platform.infra.workflow_engine import (
+            WorkflowDefinition, WorkflowEdge, WorkflowNode,
+        )
+        allowed = (
+            "node_id", "name", "description", "task_type", "task_name",
+            "timeout", "max_retries", "priority", "depends_on",
+            "required_data", "optional_data", "min_data_count", "enabled",
+            "creates_data", "creates_nodes", "args", "kwargs",
+        )
+        nodes: list = []
+        seen: set[str] = set()
+        for item in raw_nodes:
+            if not isinstance(item, dict):
+                continue
+            kwargs = {k: item[k] for k in allowed if k in item}
+            if kwargs.get("node_id") in seen:
+                return {"status": "error",
+                        "error": f"duplicate node_id: {kwargs.get('node_id')}"}
+            if "args" in kwargs and isinstance(kwargs["args"], list):
+                kwargs["args"] = tuple(kwargs["args"])
+            if "kwargs" in kwargs and not isinstance(kwargs["kwargs"], dict):
+                kwargs["kwargs"] = {}
+            try:
+                node = WorkflowNode(**kwargs)
+            except TypeError as exc:
+                return {"status": "error", "error": str(exc)}
+            seen.add(node.node_id)
+            nodes.append(node)
+        if not nodes:
+            return {"status": "error", "error": "no valid nodes provided"}
+        edges: list = []
+        for item in body.get("edges") or []:
+            if not isinstance(item, dict):
+                continue
+            source = str(item.get("source") or "")
+            target = str(item.get("target") or "")
+            if not source or not target:
+                continue
+            if source not in seen or target not in seen:
+                return {"status": "error",
+                        "error": f"edge references unknown node: {source} -> {target}"}
+            edges.append(WorkflowEdge(source=source, target=target,
+                                      edge_type=str(item.get("edge_type")
+                                                     or "completion"),
+                                      label=str(item.get("label") or "")))
+        wf_kwargs: dict = {
+            "name": str(body.get("name") or "Custom Workflow"),
+            "description": str(body.get("description") or ""),
+            "nodes": nodes,
+            "edges": edges,
+        }
+        if body.get("workflow_id"):
+            wf_kwargs["workflow_id"] = str(body["workflow_id"])
+        try:
+            definition = WorkflowDefinition(**wf_kwargs)
+            wid = await asyncio.to_thread(engine.load_workflow, definition)
+            progress = await asyncio.to_thread(engine.get_workflow_progress, wid)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "workflow_id": wid, "progress": progress}
+
+    @api_app.post("/platform/workflows/{workflow_id}/{action}")
+    async def platform_workflow_action(workflow_id: str, action: str):
+        """Start, pause, resume or cancel a loaded workflow."""
+        engine = getattr(app.state, "workflow_engine", None)
+        if engine is None:
+            return {"status": "error", "error": "workflow engine not initialized"}
+        handlers = {
+            "start": getattr(engine, "start_workflow", None),
+            "pause": getattr(engine, "pause_workflow", None),
+            "resume": getattr(engine, "resume_workflow", None),
+            "cancel": getattr(engine, "cancel_workflow", None),
+        }
+        fn = handlers.get(action.lower())
+        if fn is None:
+            return {"status": "error",
+                    "error": "action must be start, pause, resume or cancel"}
+        try:
+            progress = await asyncio.to_thread(engine.get_workflow_progress,
+                                              workflow_id)
+            if not progress:
+                return {"status": "error",
+                        "error": f"unknown workflow: {workflow_id}"}
+            await asyncio.to_thread(fn, workflow_id)
+            progress = await asyncio.to_thread(engine.get_workflow_progress,
+                                              workflow_id)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "workflow_id": workflow_id,
+                "action": action.lower(), "progress": progress}
+
+    # --- Engine management ------------------------------------------------
+
+    @api_app.get("/platform/engines")
+    async def platform_engines_list():
+        return await platform_engine_registry_list()
+
+    @api_app.get("/platform/engines/{engine_id}")
+    async def platform_engine_detail(engine_id: str):
+        try:
+            registry = getattr(app.state, "engine_registry", None)
+            adapter = registry.get(engine_id) if registry is not None else None
+            if adapter is None:
+                return {"status": "error", "error": f"unknown engine: {engine_id}"}
+            status = getattr(adapter, "status", None)
+            config = getattr(adapter, "config", None)
+            return {
+                "status": "ok",
+                "engine": {
+                    **adapter.get_metadata().to_dict(),
+                    "status": getattr(status, "value", str(status)),
+                    "health": dict(getattr(adapter, "health_details", {}) or {}),
+                    "config": config.to_dict() if hasattr(config, "to_dict") else {},
+                },
+            }
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/platform/engines/{engine_id}/health-check")
+    async def platform_engine_health_check(engine_id: str):
+        try:
+            registry = getattr(app.state, "engine_registry", None)
+            adapter = registry.get(engine_id) if registry is not None else None
+            if adapter is None:
+                return {"status": "error", "error": f"unknown engine: {engine_id}"}
+            status = await asyncio.to_thread(adapter.health_check)
+            return {"status": "ok", "engine_id": engine_id,
+                    "health_status": getattr(status, "value", str(status)),
+                    "details": dict(getattr(adapter, "health_details", {}) or {})}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/platform/engines/{engine_id}/config")
+    async def platform_engine_config_update(engine_id: str, request: Request):
+        """Update an adapter's runtime config (binary path, timeout, limits)."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        registry = getattr(app.state, "engine_registry", None)
+        adapter = registry.get(engine_id) if registry is not None else None
+        if adapter is None:
+            return {"status": "error", "error": f"unknown engine: {engine_id}"}
+        config = getattr(adapter, "config", None)
+        if config is None:
+            return {"status": "error", "error": "engine has no config"}
+        updated: list[str] = []
+        for key, value in body.items():
+            if not hasattr(config, key):
+                continue
+            try:
+                if key in ("timeout", "rate_limit"):
+                    value = float(value) if key == "timeout" else int(value)
+                elif key == "concurrency":
+                    value = int(value)
+                elif key == "enabled":
+                    value = bool(value)
+                elif key == "extra_args":
+                    value = [str(x) for x in (value or [])]
+                elif key == "binary_path":
+                    value = str(value or "")
+                else:
+                    continue
+            except (TypeError, ValueError):
+                return {"status": "error", "error": f"invalid value for {key}"}
+            setattr(config, key, value)
+            updated.append(key)
+        if not updated:
+            return {"status": "error",
+                    "error": "no supported config keys supplied"}
+        status = await asyncio.to_thread(adapter.health_check)
+        return {"status": "ok", "engine_id": engine_id,
+                "updated": updated,
+                "config": config.to_dict() if hasattr(config, "to_dict") else {},
+                "health_status": getattr(status, "value", str(status))}
+
+    # --- Findings database management (Nuclei, ZAP, manual findings) -------
+
+    def _finding_source(row: dict) -> str:
+        return str(row.get("service") or row.get("class") or "manual").lower()
+
+    @api_app.get("/platform/findings/database")
+    async def platform_findings_database(program_id: int | None = None,
+                                         severity: str | None = None,
+                                         status: str | None = None,
+                                         source: str | None = None,
+                                         workflow_status: str | None = None,
+                                         limit: int = 200,
+                                         offset: int = 0):
+        """List persisted scan findings (ZAP, Nuclei, security checks)."""
+        try:
+            pid = program_id if program_id is not None else _resolve_default_program_id()
+            rows = await asyncio.to_thread(
+                database.list_findings, limit=10000, offset=0,
+                program_id=pid)
+            all_rows = list(rows or [])
+            by_severity: dict[str, int] = {}
+            by_status: dict[str, int] = {}
+            by_workflow: dict[str, int] = {}
+            by_source: dict[str, int] = {}
+            for row in all_rows:
+                sev = str(row.get("severity") or "informational").lower()
+                by_severity[sev] = by_severity.get(sev, 0) + 1
+                st = str(row.get("status") or "new").lower()
+                by_status[st] = by_status.get(st, 0) + 1
+                wf = str(row.get("workflow_status") or "new").lower()
+                by_workflow[wf] = by_workflow.get(wf, 0) + 1
+                src = _finding_source(row)
+                by_source[src] = by_source.get(src, 0) + 1
+            out = all_rows
+            if severity:
+                out = [r for r in out
+                       if str(r.get("severity") or "").lower() == severity.lower()]
+            if status:
+                out = [r for r in out
+                       if str(r.get("status") or "").lower() == status.lower()]
+            if workflow_status:
+                out = [r for r in out
+                       if str(r.get("workflow_status") or "new").lower()
+                       == workflow_status.lower()]
+            if source:
+                out = [r for r in out
+                       if source.lower() in _finding_source(r)]
+            total = len(out)
+            out = out[max(0, int(offset)):max(0, int(offset)) + max(1, int(limit))]
+            return {
+                "status": "ok", "program_id": pid,
+                "findings": out,
+                "stats": {"total": len(all_rows),
+                          "by_severity": by_severity,
+                          "by_status": by_status,
+                          "by_workflow_status": by_workflow,
+                          "by_source": by_source},
+                "sources": sorted(by_source),
+                "count": len(out), "total_filtered": total,
+            }
+        except Exception as exc:
+            return {"status": "error", "error": str(exc), "findings": []}
+
+    @api_app.get("/platform/findings/database/{finding_id}")
+    async def platform_findings_database_detail(finding_id: int):
+        try:
+            finding = await asyncio.to_thread(database.get_finding, finding_id)
+            if not finding:
+                return {"status": "error", "error": "finding not found"}
+            evidence = await asyncio.to_thread(
+                database.list_finding_evidence, finding_id)
+            allowed: list[str] = []
+            try:
+                from .risk.findings import TRANSITIONS
+                allowed = sorted(TRANSITIONS.get(
+                    str(finding.get("workflow_status") or "new"), set()))
+            except Exception:
+                pass
+            return {"status": "ok", "finding": finding,
+                    "evidence": evidence or [],
+                    "allowed_transitions": allowed}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    async def _finding_workflow_call(finding_id: int, method: str,
+                                     target_arg: str, actor: str = "gui",
+                                     note: str = "") -> dict:
+        from .risk.findings import FindingWorkflow, WorkflowError
+        try:
+            workflow = FindingWorkflow(database)
+            if method == "transition":
+                result = await asyncio.to_thread(
+                    workflow.transition, finding_id, target_arg,
+                    actor=actor, note=note)
+            else:
+                result = await asyncio.to_thread(
+                    workflow.set_severity, finding_id, target_arg,
+                    actor=actor, reason=note)
+            return {"status": "ok", "finding": result}
+        except (WorkflowError, ValueError) as exc:
+            return {"status": "error", "error": str(exc)}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/platform/findings/database/{finding_id}/transition")
+    async def platform_findings_database_transition(finding_id: int,
+                                                    request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        target = str(body.get("target") or body.get("workflow_status") or "")
+        if not target:
+            return {"status": "error", "error": "target state required"}
+        return await _finding_workflow_call(
+            finding_id, "transition", target,
+            actor=str(body.get("actor") or "gui"),
+            note=str(body.get("note") or ""))
+
+    @api_app.post("/platform/findings/database/{finding_id}/severity")
+    async def platform_findings_database_severity(finding_id: int,
+                                                  request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        severity = str(body.get("severity") or "").lower()
+        if not severity:
+            return {"status": "error", "error": "severity required"}
+        return await _finding_workflow_call(
+            finding_id, "severity", severity,
+            actor=str(body.get("actor") or "gui"),
+            note=str(body.get("reason") or ""))
+
+    @api_app.post("/platform/findings/database/{finding_id}/assign")
+    async def platform_findings_database_assign(finding_id: int,
+                                                request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        assignee = str(body.get("assignee") or "").strip()
+        if not assignee:
+            return {"status": "error", "error": "assignee required"}
+        try:
+            from .risk.findings import FindingWorkflow, WorkflowError
+            workflow = FindingWorkflow(database)
+            result = await asyncio.to_thread(
+                workflow.assign, finding_id, assignee,
+                actor=str(body.get("actor") or "gui"),
+                team=(str(body.get("team")) if body.get("team") else None))
+            return {"status": "ok", "finding": result}
+        except (WorkflowError, ValueError) as exc:
+            return {"status": "error", "error": str(exc)}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    # --- Validation management -------------------------------------------
+
+    @api_app.get("/platform/validation/runs")
+    async def platform_validation_runs(limit: int = 100,
+                                       target_id: str | None = None):
+        """Recent validation attempts from the validation engine layer."""
+        try:
+            engine = getattr(app.state, "validation_engine_layer", None)
+            if engine is None:
+                return {"status": "ok", "runs": []}
+            attempts = await asyncio.to_thread(
+                engine.get_history, target_id=target_id, limit=max(1, int(limit)))
+            runs = [a.to_dict() if hasattr(a, "to_dict") else vars(a)
+                    for a in attempts]
+            runs.reverse()
+            return {"status": "ok", "runs": runs, "count": len(runs)}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc), "runs": []}
+
+    @api_app.post("/platform/validation/validators/{name}/{action}")
+    async def platform_validation_validator_toggle(name: str, action: str):
+        """Enable or disable a registered validator."""
+        engine = getattr(app.state, "validation_engine_layer", None)
+        if engine is None:
+            return {"status": "error", "error": "validation engine not initialized"}
+        handler = {
+            "enable": getattr(engine, "enable_validator", None),
+            "disable": getattr(engine, "disable_validator", None),
+        }.get(action.lower())
+        if handler is None:
+            return {"status": "error", "error": "action must be enable or disable"}
+        ok = await asyncio.to_thread(handler, name)
+        if not ok:
+            return {"status": "error", "error": f"unknown validator: {name}"}
+        validators = await asyncio.to_thread(engine.list_validators)
+        return {"status": "ok", "validator": name, "action": action.lower(),
+                "validators": validators}
+
+    # --- Attack surface graph --------------------------------------------
+
+    def _sync_attack_surface_graph(pid: int | None):
+        from .platform.infra.attack_surface_graph import (
+            AttackSurfaceGraph, EdgeType, GraphEdge, GraphNode, NodeType,
+        )
+        graph = getattr(app.state, "attack_surface_graph", None)
+        if graph is None:
+            graph = AttackSurfaceGraph()
+        graph.clear()
+        if pid is not None:
+            type_map = {
+                "domain": NodeType.DOMAIN,
+                "subdomain": NodeType.SUBDOMAIN,
+                "wildcard": NodeType.DOMAIN,
+                "ip": NodeType.IP_ADDRESS,
+                "cidr": NodeType.IP_ADDRESS,
+            }
+            node_by_value: dict[str, str] = {}
+            for target in database.list_targets(pid, limit=2000):
+                value = str(target.get("value") or "")
+                if not value:
+                    continue
+                ntype = type_map.get(str(target.get("type") or ""),
+                                     NodeType.SUBDOMAIN)
+                nid = graph.add_node(GraphNode(
+                    node_type=ntype, label=value, value=value,
+                    properties={"type": target.get("type"),
+                                "criticality": target.get("criticality"),
+                                "owner": target.get("owner")},
+                ))
+                node_by_value[value.lower()] = nid
+            risk_by_sev = {"critical": 90.0, "high": 75.0, "medium": 50.0,
+                           "low": 25.0, "info": 5.0, "informational": 5.0}
+            for finding in database.list_findings(limit=2000, program_id=pid):
+                title = str(finding.get("title") or "Finding")
+                sev = str(finding.get("severity") or "medium").lower()
+                fnode = GraphNode(
+                    node_type=NodeType.FINDING, label=title, value=title,
+                    risk_score=risk_by_sev.get(sev, 50.0),
+                    properties={"severity": sev,
+                                "status": finding.get("status"),
+                                "workflow_status": finding.get("workflow_status"),
+                                "source": _finding_source(finding),
+                                "finding_id": finding.get("id")},
+                )
+                fid = graph.add_node(fnode)
+                raw_target = str(finding.get("subdomain")
+                                 or finding.get("target") or "")
+                host = raw_target.split("://")[-1].split("/")[0].lower()
+                source_id = node_by_value.get(host) or node_by_value.get(raw_target.lower())
+                if not source_id:
+                    source_id = graph.add_node(GraphNode(
+                        node_type=NodeType.ENDPOINT,
+                        label=raw_target or title, value=raw_target or title,
+                    ))
+                    node_by_value[raw_target.lower()] = source_id
+                graph.add_edge(GraphEdge(source_id=source_id, target_id=fid,
+                                         edge_type=EdgeType.HAS_FINDING))
+        try:
+            graph.calculate_all_importance()
+            graph.propagate_risk()
+        except Exception:
+            pass
+        graph.take_snapshot(f"synced-program-{pid}" if pid else "synced")
+        app.state.attack_surface_graph = graph
+        return graph
+
+    @api_app.get("/platform/attack-surface/status")
+    async def platform_attack_surface_status():
+        try:
+            graph = getattr(app.state, "attack_surface_graph", None)
+            if graph is None:
+                return {"status": "ok", "initialized": False, "stats": {}}
+            stats = await asyncio.to_thread(graph.get_stats)
+            snaps = await asyncio.to_thread(graph.get_snapshots)
+            return {"status": "ok", "initialized": True, "stats": stats,
+                    "snapshots": [s.to_dict() for s in snaps[-10:]]}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/attack-surface/graph")
+    async def platform_attack_surface_graph(program_id: int | None = None,
+                                            rebuild: bool = False):
+        """Return the graph, its stats and computed attack paths."""
+        try:
+            pid = program_id if program_id is not None else _resolve_default_program_id()
+            graph = getattr(app.state, "attack_surface_graph", None)
+            if rebuild or graph is None or (pid is not None and graph.node_count() == 0):
+                graph = await asyncio.to_thread(_sync_attack_surface_graph, pid)
+            stats = await asyncio.to_thread(graph.get_stats)
+            nodes = await asyncio.to_thread(graph.list_nodes)
+            edges = await asyncio.to_thread(graph.list_edges)
+            paths = await asyncio.to_thread(graph.find_attack_paths)
+            snaps = await asyncio.to_thread(graph.get_snapshots)
+            return {
+                "status": "ok", "program_id": pid,
+                "stats": stats,
+                "nodes": [n.to_dict() for n in nodes],
+                "edges": [e.to_dict() for e in edges],
+                "attack_paths": [p.to_dict() for p in paths],
+                "snapshots": [s.to_dict() for s in snaps[-10:]],
+            }
+        except Exception as exc:
+            return {"status": "error", "error": str(exc),
+                    "nodes": [], "edges": [], "attack_paths": []}
+
+    @api_app.post("/platform/attack-surface/rebuild")
+    async def platform_attack_surface_rebuild(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        pid = body.get("program_id") or _resolve_default_program_id()
+        try:
+            graph = await asyncio.to_thread(_sync_attack_surface_graph, pid)
+            stats = await asyncio.to_thread(graph.get_stats)
+            return {"status": "ok", "program_id": pid, "stats": stats}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/platform/attack-surface/snapshot")
+    async def platform_attack_surface_snapshot(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        label = str((body or {}).get("label") or "manual") if isinstance(body, dict) else "manual"
+        graph = getattr(app.state, "attack_surface_graph", None)
+        if graph is None:
+            return {"status": "error", "error": "graph not initialized"}
+        try:
+            sid = await asyncio.to_thread(graph.take_snapshot, label)
+            return {"status": "ok", "snapshot_id": sid}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    # --- Configuration management ---------------------------------------
+
+    @api_app.get("/platform/config")
+    async def platform_config_get(category: str | None = None):
+        """List managed configuration entries, health and change log."""
+        try:
+            cm = getattr(app.state, "config_manager", None)
+            if cm is None:
+                return {"status": "ok", "entries": [], "health": {}}
+            entries = await asyncio.to_thread(cm.get_all, None, True)
+            if category:
+                entries = [e for e in entries
+                           if str(e.get("category") or "").lower()
+                           == category.lower()]
+            health = await asyncio.to_thread(cm.get_health) \
+                if hasattr(cm, "get_health") else {}
+            history = await asyncio.to_thread(cm.get_change_log, 50) \
+                if hasattr(cm, "get_change_log") else []
+            return {"status": "ok", "entries": entries, "count": len(entries),
+                    "health": health, "history": history}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc), "entries": []}
+
+    @api_app.post("/platform/config/set")
+    async def platform_config_set(request: Request):
+        """Set one configuration value through the configuration manager."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        cm = getattr(app.state, "config_manager", None)
+        if cm is None:
+            return {"status": "error", "error": "config manager not initialized"}
+        key = str(body.get("key") or "").strip()
+        if not key:
+            return {"status": "error", "error": "key required"}
+        if "value" not in body:
+            return {"status": "error", "error": "value required"}
+        try:
+            ok, message = await asyncio.to_thread(
+                cm.set, key, body.get("value"),
+                str(body.get("modified_by") or "gui"))
+            entry = await asyncio.to_thread(cm.get_entry, key)
+            return {"status": "ok" if ok else "error", "key": key,
+                    "message": message,
+                    "entry": entry.to_dict() if entry is not None else None}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/config/export")
+    async def platform_config_export():
+        cm = getattr(app.state, "config_manager", None)
+        if cm is None:
+            return {"status": "error", "error": "config manager not initialized"}
+        try:
+            data = await asyncio.to_thread(cm.export_config)
+            return {"status": "ok", "config": data}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/platform/config/import")
+    async def platform_config_import(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        cm = getattr(app.state, "config_manager", None)
+        if cm is None:
+            return {"status": "error", "error": "config manager not initialized"}
+        data = body.get("config") if isinstance(body.get("config"), dict) else body
+        try:
+            changed = await asyncio.to_thread(
+                cm.import_config, data, str(body.get("modified_by") or "gui"))
+            return {"status": "ok", "changed": list(changed or [])}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.get("/platform/config/history")
+    async def platform_config_history(limit: int = 100):
+        cm = getattr(app.state, "config_manager", None)
+        if cm is None:
+            return {"status": "ok", "history": []}
+        try:
+            history = await asyncio.to_thread(cm.get_change_log,
+                                              max(1, int(limit)))
+            return {"status": "ok", "history": history}
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+
+    @api_app.post("/platform/findings/candidates")
+    async def platform_findings_submit_candidate(request: Request):
+        """Submit a detection as a DB candidate and queue processing."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        bridge = getattr(app.state, "findings_bridge", None)
+        if bridge is None:
+            return {"status": "error", "error": "findings bridge not initialized"}
+        program_id = body.get("program_id") or _resolve_default_program_id()
+        vuln_class = str(body.get("class") or body.get("vuln_class") or "")
+        if program_id is None or not vuln_class:
+            return {"status": "error",
+                    "error": "program_id and class are required"}
+        try:
+            result = await asyncio.to_thread(
+                bridge.submit_candidate, int(program_id), vuln_class,
+                str(body.get("location") or ""),
+                title=str(body.get("title") or ""),
+                severity=str(body.get("severity") or "medium"),
+                confidence=str(body.get("confidence") or "low"),
+                rule=str(body.get("rule") or ""),
+                source_module=str(body.get("source_module") or ""),
+                asset_id=body.get("asset_id"),
+            )
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "candidate": result, "result": result}
+
+    @api_app.post("/platform/findings/process")
+    async def platform_findings_process(request: Request):
+        """Queue a DB candidate for validation and promotion."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        bridge = getattr(app.state, "findings_bridge", None)
+        if bridge is None:
+            return {"status": "error", "error": "findings bridge not initialized"}
+        program_id = body.get("program_id") or _resolve_default_program_id()
+        candidate_id = body.get("candidate_id")
+        if program_id is None or candidate_id is None:
+            return {"status": "error",
+                    "error": "program_id and candidate_id are required"}
+        try:
+            task_id = await asyncio.to_thread(
+                bridge.enqueue_process, int(program_id), int(candidate_id))
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "task_id": task_id,
+                "program_id": int(program_id),
+                "candidate_id": int(candidate_id)}
+
+    @api_app.post("/platform/findings/validate")
+    async def platform_findings_validate(request: Request):
+        """Queue a DB candidate for validation only."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        bridge = getattr(app.state, "findings_bridge", None)
+        if bridge is None:
+            return {"status": "error", "error": "findings bridge not initialized"}
+        program_id = body.get("program_id") or _resolve_default_program_id()
+        candidate_id = body.get("candidate_id")
+        if program_id is None or candidate_id is None:
+            return {"status": "error",
+                    "error": "program_id and candidate_id are required"}
+        try:
+            task_id = await asyncio.to_thread(
+                bridge.enqueue_validate, int(program_id), int(candidate_id))
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "task_id": task_id,
+                "program_id": int(program_id),
+                "candidate_id": int(candidate_id)}
+
     # Module subtab data endpoint - proxies to real backend APIs
+
     @api_app.get("/modules/{module_id}/subtabs/{subtab_id}")
     async def get_module_subtab_data(
         module_id: str,
@@ -840,7 +2004,7 @@ def create_gui_app(
                         "error": "no active task"}
             status = {"stop": "cancelled", "pause": "paused",
                       "resume": "queued"}[action]
-            ok = await asyncio.to_thread(TaskQueue(database).set_status,
+            ok = await asyncio.to_thread(TaskQueueDb(database).set_status,
                                          int(task_id), status)
             return {"status": "ok" if ok else "error",
                     "module_id": module_id, "task_id": int(task_id),
@@ -2973,9 +4137,10 @@ def create_gui_app(
     # database the CLI uses â€” no duplicated logic).
     _PLATFORM_PREFIXES = ("/assets", "/findings", "/parameters", "/js",
                           "/email", "/access", "/auth", "/programs",
-                          "/scans", "/schedule", "/quality",
+                          "/targets", "/scans", "/schedule", "/quality",
                           "/reports/bugcrowd", "/browser", "/http",
-                          "/intelligence", "/crawler", "/evidence")
+                          "/intelligence", "/crawler", "/evidence",
+                          "/platform")
 
     @api_app.post("/gui/platform/call")
     async def gui_platform_call(request: Request):

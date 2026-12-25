@@ -1,14 +1,16 @@
 {
-  "name": "naabu",
+  "name": "Naabu",
   "vendor": "ProjectDiscovery",
   "type": "network",
   "version": "2.8.0",
-  "path": "engines/naabu/naabu.exe",
+  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\naabu\\naabu.exe",
   "platform": "windows",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-22T17:10:00Z",
+  "last_checked": "2026-12-25T05:36:36.125841+00:00",
   "download_url": "https://github.com/projectdiscovery/naabu/releases/download/v2.8.0/naabu_2.8.0_windows_amd64.zip",
-  "checksum_sha256": "ac93f42a05882be3c15dd19e367cd0776ca083af5f9ba1777b0b34c225207ef3"
+  "checksum_sha256": "ac93f42a05882be3c15dd19e367cd0776ca083af5f9ba1777b0b34c225207ef3",
+  "last_error": "",
+  "latest_version": "2.8.0"
 }

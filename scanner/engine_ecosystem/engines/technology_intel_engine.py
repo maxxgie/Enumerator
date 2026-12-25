@@ -490,9 +490,89 @@ class TechnologyIntelEngine(Engine):
     def _detect_for_asset(
         self, item: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """Match all fingerprints against one httpx-normalized asset result."""
+        """Detect technologies for one httpx-normalized asset result.
+
+        Primary path: consume httpx tech detection results (``technologies``
+        field). Falls back to Wappalyzer-style fingerprint matching when
+        httpx did not report technologies.
+        """
         host = str(item.get("target") or item.get("hostname") or "").strip()
         url = str(item.get("url") or item.get("endpoint") or "")
+        technologies_list = item.get("technologies") or []
+
+        # Primary path: use httpx tech detection results
+        if technologies_list:
+            return self._detect_from_httpx_techs(item, host, url, technologies_list)
+
+        # Fallback: Wappalyzer-style fingerprint matching
+        return self._detect_from_fingerprints(item, host, url)
+
+    def _detect_from_httpx_techs(
+        self, item: dict[str, Any], host: str, url: str,
+        technologies_list: list,
+    ) -> list[dict[str, Any]]:
+        """Create detections from httpx tech detection results."""
+        detections: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        # Build a lookup from fingerprint name -> fingerprint for category
+        fp_lookup: dict[str, TechFingerprint] = {}
+        for fp in self._fingerprints:
+            fp_lookup[fp.name.lower()] = fp
+
+        for tech in technologies_list:
+            if isinstance(tech, str):
+                tech_name = tech.strip()
+            elif isinstance(tech, dict):
+                tech_name = str(tech.get("name") or tech.get("technology") or "").strip()
+            else:
+                tech_name = str(tech).strip()
+            if not tech_name:
+                continue
+            if tech_name.lower() in seen:
+                continue
+            seen.add(tech_name.lower())
+
+            # Try to find category from fingerprints
+            fp = fp_lookup.get(tech_name.lower())
+            category = fp.category if fp else "other"
+            version = fp.version if fp else ""
+            confidence = fp.confidence if fp else 90
+            source = fp.source if fp else "httpx"
+            nuclei_templates = fp._nuclei_mappings.get(fp.name, []) if fp and hasattr(fp, "_nuclei_mappings") else []
+            # Actually, nuclei_mappings is on self, not fp
+            nuclei_templates = self._nuclei_mappings.get(tech_name, [])
+
+            confidence = min(confidence, int(self._config.confidence * 100))
+            if confidence < self._config.min_confidence:
+                continue
+
+            detections.append({
+                "result_id": hashlib.sha256(
+                    f"{host}|{tech_name}|{category}".encode()
+                ).hexdigest()[:16],
+                "target": host,
+                "url": url,
+                "technology": tech_name,
+                "category": category,
+                "category_label": self.category_label(category),
+                "version": version,
+                "confidence": confidence,
+                "confidence_score": confidence / 100.0,
+                "source": source,
+                "method": "httpx_tech_detect",
+                "evidence": f"httpx tech detection: {tech_name}",
+                "detection_source": "httpx",
+                "timestamp": datetime.now(UTC).isoformat(),
+                "raw_httpx_entry": item.get("raw_httpx_entry", {}),
+                "nuclei_templates": nuclei_templates,
+            })
+
+        return detections
+
+    def _detect_from_fingerprints(
+        self, item: dict[str, Any], host: str, url: str
+    ) -> list[dict[str, Any]]:
+        """Match all fingerprints against one httpx-normalized asset result."""
         html_body = str(item.get("html_body") or item.get("body") or "")
         headers = item.get("headers") or {}
         if not isinstance(headers, dict):

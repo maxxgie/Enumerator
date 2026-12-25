@@ -53,6 +53,8 @@ def test_cloud_detects_cloud_host_and_persists(fresh_db, program_id):
     eng = _make_engine(CloudEngine, fresh_db, program_id, "cloud")
     targets = ["example.com"]
     with mock.patch.object(
+        eng, "_run_cloud_fingerprint", return_value=[]
+    ), mock.patch.object(
         eng, "_resolve_dns", return_value=["1.2.3.4"]
     ), mock.patch(
         "scanner.engine_ecosystem.engines.cloud_engine.classify_ip",
@@ -99,6 +101,8 @@ def test_cloud_skips_non_cloud_ip(fresh_db, program_id):
 def test_asn_maps_host_and_persists(fresh_db, program_id):
     eng = _make_engine(AsnEngine, fresh_db, program_id, "asn")
     with mock.patch.object(
+        eng, "_run_amass", return_value=[]
+    ), mock.patch.object(
         eng, "_resolve_dns", return_value=["93.184.216.34"]
     ), mock.patch(
         "scanner.engine_ecosystem.engines.asn_engine.classify_ip",
@@ -166,9 +170,8 @@ def test_ports_scans_and_persists(fresh_db, program_id):
         {"port": 443, "state": "open", "service": "https", "protocol": "tcp", "banner": ""},
         {"port": 22, "state": "closed", "service": "ssh", "protocol": "tcp", "banner": ""},
     ]
-    with mock.patch.object(eng, "_resolve_ip", return_value="1.2.3.4"), mock.patch(
-        "scanner.engine_ecosystem.engines.ports_engine.PortScanner.scan",
-        return_value=fake_scan_results,
+    with mock.patch.object(eng, "_resolve_ip", return_value="1.2.3.4"), mock.patch.object(
+        eng, "_run_naabu", return_value=fake_scan_results,
     ):
         result = asyncio.run(eng.execute(_context(program_id, ["example.com"])))
 

@@ -33,6 +33,8 @@ import { canAccess, requiredPermission } from './auth/permissions'
 import { PipelineScreen } from './components/PipelineScreen'
 import { UpdaterScreen, BackupScreen, ScreenshotsScreen } from './components/SystemOps'
 import { EnginesScreen } from './components/EnginesScreen'
+import { FindingsScreen } from './components/FindingsScreen'
+import { WorkflowsScreen } from './components/WorkflowsScreen'
 import { CatalogScreen, ReferenceScreen, ConsoleScreen, RunStoreScreen } from './components/CatalogScreens'
 import { AccountScreen } from './components/AccountScreen'
 import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
@@ -301,6 +303,10 @@ function App() {
             <ReportsScreen refreshKey={refreshKey} />
           ) : moduleId === 'tasks' ? (
             <TasksScreen refreshKey={refreshKey} />
+          ) : moduleId === 'findings' ? (
+            <FindingsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'workflows' ? (
+            <WorkflowsScreen refreshKey={refreshKey} />
           ) : moduleId === 'schedule' ? (
             <ScheduleScreen refreshKey={refreshKey} />
           ) : moduleId === 'integrations' ? (

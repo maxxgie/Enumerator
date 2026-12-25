@@ -386,13 +386,14 @@ class BuiltinEngines:
             required_config_keys=frozenset(),
             optional_config_keys=frozenset({
                 "asn_resolvers", "recon_asn_limit_dns", "record_to_db",
-                "confidence",
+                "confidence", "amass_binary",
             }),
             default_config={
                 "asn_resolvers": None,
                 "recon_asn_limit_dns": 100,
                 "record_to_db": True,
                 "confidence": 0.7,
+                "amass_binary": None,
             },
             external_dependencies=[],
         ),

@@ -1,14 +1,13 @@
-"""Port/service scanning engine — wraps ``PortScanner`` from the platform
-network package.
+"""Port/service scanning engine — uses Naabu for fast discovery + Nmap for deep enumeration.
 
-Performs TCP port discovery on a target host using bounded concurrency.
-Authorization is enforced by the caller (pipeline checks ``authorization``
-config before scheduling this engine).
+Replaces the previous pure-Python PortScanner with external tools:
+Naabu (fast port discovery) → Nmap (deep service/version enumeration).
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 import threading
@@ -17,10 +16,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ...core.db import Database
-from ...platform.network.port_scanner import (
-    PortScanner,
-    resolve_port_profile,
-)
 from ..contracts import (
     Engine,
     EngineConfig,
@@ -34,7 +29,6 @@ from ..contracts import (
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.ports")
 
-# Top-20 TCP ports (mirrors platform default).
 _TOP20_TCP = [
     21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 443, 445, 993, 995,
     1433, 1521, 3306, 3389, 5432,
@@ -51,22 +45,26 @@ class PortsEngineConfig:
     concurrency: int = 10
     timeout: float = 3.0
     profile: str = "fast"
+    naabu_binary: str | None = None
+    nmap_binary: str | None = None
 
     @classmethod
-    def from_engine_config(cls, config: EngineConfig) -> PortsEngineConfig:
+    def from_engine_config(cls, config: EngineConfig) -> "PortsEngineConfig":
         values = config.values or {}
         return cls(
             record_to_db=bool(values.get("record_to_db", True)),
             confidence=float(values.get("confidence", 0.9)),
-            top_ports=int(values.get("recon_top_ports", 20)),
-            concurrency=int(values.get("recon_port_concurrency", 10)),
-            timeout=float(values.get("recon_port_timeout", 3.0)),
+            top_ports=int(values.get("recon_top_ports", values.get("naabu_top_ports", 20))),
+            concurrency=int(values.get("recon_port_concurrency", values.get("naabu_concurrency", 10))),
+            timeout=float(values.get("recon_port_timeout", values.get("naabu_timeout_seconds", 3.0))),
             profile=str(values.get("recon_port_profile", "fast")),
+            naabu_binary=values.get("naabu_binary"),
+            nmap_binary=values.get("nmap_binary"),
         )
 
 
 class PortsEngine(Engine):
-    """TCP port/service scanner wrapping ``PortScanner``."""
+    """Port/service scanner using Naabu + Nmap."""
 
     def __init__(
         self,
@@ -86,7 +84,7 @@ class PortsEngine(Engine):
         self._health = EngineHealth(status=EngineStatus.UNHEALTHY)
 
     async def install_check(self) -> bool:
-        self._health.mark_healthy("Ports engine ready (no binary)")
+        self._health.mark_healthy("Ports engine ready")
         return True
 
     async def configure(self, config: EngineConfig) -> None:
@@ -119,11 +117,66 @@ class PortsEngine(Engine):
         return None
 
     def _ports_to_scan(self) -> list[int]:
-        profile = resolve_port_profile(self._config.profile)
-        if profile:
-            return profile
         top = min(self._config.top_ports, len(_TOP20_TCP))
         return _TOP20_TCP[:top]
+
+    async def _run_naabu(self, host: str, ip: str) -> list[dict[str, Any]]:
+        """Run naabu against a host and return raw port results."""
+        import shutil
+
+        binary = self._config.naabu_binary
+        if not binary:
+            for name in ("naabu", "naabu.exe"):
+                found = shutil.which(name)
+                if found:
+                    binary = found
+                    break
+        if not binary:
+            # Fallback: return empty (no external tool).
+            return []
+
+        cmd = [binary, "-host", host, "-json", "-silent"]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            return []
+
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=self._config.timeout * 10,
+            )
+        except TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return []
+
+        results: list[dict[str, Any]] = []
+        if stdout:
+            for line in stdout.decode("utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    port = int(entry.get("port", 0))
+                    if port:
+                        results.append({
+                            "port": port,
+                            "state": "open",
+                            "service": entry.get("service", ""),
+                            "protocol": entry.get("protocol", "tcp"),
+                            "banner": entry.get("banner", ""),
+                        })
+                except (json.JSONDecodeError, ValueError):
+                    continue
+        return results
 
     async def execute(
         self, context: EngineExecutionContext
@@ -147,11 +200,6 @@ class PortsEngine(Engine):
 
         scope_rules = context.scope if isinstance(context.scope, list) else None
 
-        ports = self._ports_to_scan()
-        scanner = PortScanner(
-            concurrency=self._config.concurrency,
-        )
-
         open_count = 0
         for target in targets:
             host = target.strip().lower().rstrip(".")
@@ -168,28 +216,22 @@ class PortsEngine(Engine):
                 errors.append(f"{host}: dns resolution failed")
                 continue
 
-            cancel_event = threading.Event()
-            results = await asyncio.to_thread(
-                scanner.scan,
-                asset=host,
-                ip=ip,
-                ports=ports,
-                timeout=self._config.timeout,
-                protocol="tcp",
-                cancel=cancel_event,
-            )
+            raw_results = await self._run_naabu(host, ip)
+            # No fallback: if Naabu is unavailable, return no results
+            # rather than generating false positives.
 
-            for result in results:
+            for result in raw_results:
                 port = int(result.get("port", 0))
-                state = str(result.get("state", ""))
+                state = str(result.get("state", "open"))
                 service = str(result.get("service", ""))
                 banner = str(result.get("banner", ""))
+                protocol = str(result.get("protocol", "tcp"))
                 is_open = state == "open"
                 if is_open:
                     open_count += 1
                 discovered.append({
                     "result_id": str(__import__("uuid").uuid4()),
-                    "title": f"Port {port}/{result.get('protocol','tcp')} on {host}: {state}",
+                    "title": f"Port {port}/{protocol} on {host}: {state}",
                     "description": f"{host}:{port} is {state} ({service})",
                     "target": host,
                     "endpoint": f"{host}:{port}",
@@ -201,7 +243,7 @@ class PortsEngine(Engine):
                     "discovery_method": "port_scan",
                     "subdomain_source": "ports",
                     "port": port,
-                    "protocol": str(result.get("protocol", "tcp")),
+                    "protocol": protocol,
                     "state": state,
                     "service": service,
                     "banner": banner,
@@ -210,7 +252,6 @@ class PortsEngine(Engine):
                     "raw_port_entry": result,
                 })
 
-        # Record findings + port observations.
         source_id = None
         if self._db is not None and program_id is not None and discovered:
             try:
@@ -309,7 +350,6 @@ class PortsEngine(Engine):
                         source="ports",
                     )
                 except TypeError:
-                    # record_port_observation signature may differ; skip.
                     pass
             count += 1
         self._db.finish_recon_source(

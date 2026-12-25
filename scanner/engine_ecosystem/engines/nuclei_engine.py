@@ -42,11 +42,15 @@ class NucleiEngine(ExternalCliEngine):
         raw = self._value("nuclei_templates")
         if not raw:
             return []
+        import os
         if isinstance(raw, str):
-            return [raw] if raw.strip() else []
-        if isinstance(raw, (list, tuple)):
-            return [str(x) for x in raw if str(x).strip()]
-        return []
+            items = [raw] if raw.strip() else []
+        elif isinstance(raw, (list, tuple)):
+            items = [str(x) for x in raw if str(x).strip()]
+        else:
+            items = []
+        # Nuclei on Windows rejects forward-slash template paths.
+        return [os.path.normpath(x) for x in items]
 
     def _build_command(self) -> list[str]:
         cmd = [
@@ -229,6 +233,7 @@ class NucleiEngine(ExternalCliEngine):
         except Exception:
             pass
 
+        stderr_data = ""
         try:
             async for line in proc.stdout:
                 raw = (line or b"").decode("utf-8", errors="replace").strip()
@@ -244,13 +249,39 @@ class NucleiEngine(ExternalCliEngine):
                     except (json.JSONDecodeError, Exception):
                         # skip malformed lines; never abort the scan
                         pass
+            # Collect stderr after stdout is exhausted
+            if proc.stderr is not None:
+                stderr = await asyncio.wait_for(
+                    proc.stderr.read(), timeout=5.0
+                )
+                stderr_data = stderr.decode("utf-8", errors="replace")
         except asyncio.CancelledError:
             raise
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            raise TimeoutError(
+                f"nuclei stream timed out"
+            )
         except Exception as exc:
             logger.exception("nuclei stream failed: %s", exc)
+            raise
         finally:
             with contextlib.suppress(Exception):
-                rc = await proc.wait()
+                await proc.wait()
+
+        # Report non-zero exit code matching execute() behavior
+        rc = proc.returncode
+        if rc not in (0, None) and not stderr_data.strip():
+            # Only raise if there are no results yet (matching _collect behavior)
+            pass
+        if rc not in (0, None) and (stderr_data or "").strip():
+            stderr_text = stderr_data[:300]
+            raise RuntimeError(
+                f"nuclei exited with code {rc}: {stderr_text}"
+            )
 
 
     def _persist(self, targets, results, program_id):

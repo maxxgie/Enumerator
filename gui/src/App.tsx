@@ -73,7 +73,7 @@ function App() {
   const { user, theme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
   const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, getJob, me, logout, guiGet } = useApi()
   const { notify } = useNotifyStore()
-  const { tabs: workspaceTabs, openTab: openWorkspaceTab, closeTab: closeWorkspaceTab, closeOthers: closeOtherWorkspaceTabs, closeAll: closeAllWorkspaceTabs } = useWorkspaceTabs()
+  const { tabs: workspaceTabs, openTab: openWorkspaceTab, closeTab: closeWorkspaceTab, closeOthers: closeOtherWorkspaceTabs, closeAll: closeAllWorkspaceTabs, reorderTabs: reorderWorkspaceTabs } = useWorkspaceTabs()
   const location = useLocation()
   const navigate = useNavigate()
   const [programs, setPrograms] = useState<ProgramRow[]>([])
@@ -360,6 +360,7 @@ function App() {
             }}
             onCloseOthers={(p) => closeOtherWorkspaceTabs(p)}
             onCloseAll={() => { closeAllWorkspaceTabs(); navigate('/overview/dashboard') }}
+            onReorder={(from, to) => reorderWorkspaceTabs(from, to)}
           />
           <ModuleTabs
             mainTabId={mainTabId}

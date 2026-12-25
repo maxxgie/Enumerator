@@ -49,7 +49,19 @@ export function useWorkspaceTabs() {
     setTabs((prev) => prev.filter((t) => t.path === path))
   }, [])
 
+  const reorderTabs = useCallback((fromPath: string, toPath: string) => {
+    setTabs((prev) => {
+      const fromIdx = prev.findIndex((t) => t.path === fromPath)
+      const toIdx = prev.findIndex((t) => t.path === toPath)
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return prev
+      const next = [...prev]
+      const [moved] = next.splice(fromIdx, 1)
+      next.splice(toIdx, 0, moved)
+      return next
+    })
+  }, [])
+
   const closeAll = useCallback(() => setTabs([]), [])
 
-  return { tabs, openTab, closeTab, closeOthers, closeAll }
+  return { tabs, openTab, closeTab, closeOthers, closeAll, reorderTabs }
 }

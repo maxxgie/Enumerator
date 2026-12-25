@@ -2,24 +2,30 @@ import { useCallback, useEffect, useState } from 'react'
 
 export type DockRegion = 'top' | 'left' | 'center' | 'right' | 'bottom'
 
-export interface RegionSizes {
-  /** Percentages for each panel in this region, sum to ~100. */
-  sizes: number[]
-  /** Optional initial size if only one panel (unused if >1 panel). */
-  defaultSize?: number
-}
+export interface RegionPanels { panels: string[]; sizes: number[] }
 
-/** Full dock layout: panel order per region + per-region resize sizes. */
-export type DockLayout = Record<DockRegion, { panels: string[]; sizes: number[] }>
+/** Full dock layout: panel order + per-region resize sizes + region boundary sizes. */
+export type DockLayout = {
+  regions: Record<DockRegion, RegionPanels>
+  /** Boundary sizes as percentages of the container (0-40). */
+  boundaries: { left: number; right: number; top: number; bottom: number }
+}
 
 const STORAGE_KEY = 'dock.layout.v1'
 
 const DEFAULT_LAYOUT: DockLayout = {
-  top: { panels: [], sizes: [] },
-  left: { panels: ['rail'], sizes: [100] },
-  center: { panels: ['content'], sizes: [100] },
-  right: { panels: [], sizes: [] },
-  bottom: { panels: ['livetasks', 'logdock'], sizes: [50, 50] },
+  regions: {
+    top: { panels: [], sizes: [] },
+    left: { panels: ['rail'], sizes: [100] },
+    center: { panels: ['content'], sizes: [100] },
+    right: { panels: [], sizes: [] },
+    bottom: { panels: ['livetasks', 'logdock'], sizes: [50, 50] },
+  },
+  boundaries: { left: 18, right: 0, top: 0, bottom: 28 },
+}
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, n))
 }
 
 function readStored(): DockLayout | null {
@@ -29,128 +35,162 @@ function readStored(): DockLayout | null {
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed === 'object') {
       const regions: DockRegion[] = ['top', 'left', 'center', 'right', 'bottom']
-      const out: DockLayout = {} as DockLayout
-      for (const r of regions) {
-        if (parsed[r]) {
-          out[r] = {
-            panels: Array.isArray(parsed[r].panels) ? parsed[r].panels.filter((x: unknown) => typeof x === 'string') : [],
-            sizes: Array.isArray(parsed[r].sizes) ? parsed[r].sizes.map((n: unknown) => Number(n)).filter((n: number) => !isNaN(n)) : [100],
+      const out: DockLayout = { regions: {} as any, boundaries: { ...DEFAULT_LAYOUT.boundaries } }
+      if (parsed.regions) {
+        for (const r of regions) {
+          const src = parsed.regions[r]
+          if (src) {
+            out.regions[r] = {
+              panels: Array.isArray(src.panels) ? src.panels.filter((x: unknown) => typeof x === 'string') : [],
+              sizes: Array.isArray(src.sizes) ? src.sizes.map((n: unknown) => Number(n)).filter((n: number) => !isNaN(n)) : [],
+            }
+          } else {
+            out.regions[r] = { panels: [], sizes: [] }
           }
-        } else {
-          out[r] = { panels: [], sizes: [] }
+        }
+      } else {
+        // Backwards compat: old format had top/left/center/right/bottom directly.
+        for (const r of regions) {
+          const src = parsed[r]
+          if (src && Array.isArray(src.panels)) {
+            out.regions[r] = { panels: src.panels, sizes: src.sizes ?? [] }
+          } else if (Array.isArray(src)) {
+            out.regions[r] = { panels: src, sizes: [] }
+          } else {
+            out.regions[r] = { panels: [], sizes: [] }
+          }
         }
       }
-      // Ensure every region has at least one size entry.
-      for (const r of regions) {
-        if (out[r].sizes.length === 0) out[r].sizes = [100]
-        if (out[r].sizes.length === 1 && out[r].panels.length > 1) {
-          // Distribute equally.
-          const per = (100 / out[r].panels.length).toFixed(1)
-          out[r].sizes = Array(out[r].panels.length).fill(Number(per))
+      // Boundaries.
+      if (parsed.boundaries) {
+        out.boundaries = {
+          left: clamp(Number(parsed.boundaries.left ?? DEFAULT_LAYOUT.boundaries.left), 0, 45),
+          right: clamp(Number(parsed.boundaries.right ?? DEFAULT_LAYOUT.boundaries.right), 0, 45),
+          top: clamp(Number(parsed.boundaries.top ?? DEFAULT_LAYOUT.boundaries.top), 0, 45),
+          bottom: clamp(Number(parsed.boundaries.bottom ?? DEFAULT_LAYOUT.boundaries.bottom), 0, 45),
         }
+      }
+      // Normalize: ensure each region has at least one size entry matching panel count.
+      for (const r of regions) {
+        const rp = out.regions[r]
+        if (rp.sizes.length === 0) rp.sizes = rp.panels.length > 0 ? Array(rp.panels.length).fill(100 / rp.panels.length) : [100]
+        if (rp.sizes.length < rp.panels.length) {
+          const remaining = 100 - rp.sizes.reduce((a, b) => a + b, 0)
+          while (rp.sizes.length < rp.panels.length) rp.sizes.push(Math.max(0, remaining / (rp.panels.length - rp.sizes.length)))
+        }
+        if (rp.sizes.length > rp.panels.length) rp.sizes = rp.sizes.slice(0, rp.panels.length)
+        if (rp.panels.length === 0) rp.sizes = []
       }
       // Ensure center always has 'content'.
-      if (!out.center.panels.includes('content')) out.center.panels.unshift('content')
-      if (out.center.sizes.length === 0 || out.center.sizes.length < out.center.panels.length) {
-        const per = (100 / Math.max(out.center.panels.length, 1)).toFixed(1)
-        out.center.sizes = Array(out.center.panels.length).fill(Number(per))
+      if (!out.regions.center.panels.includes('content')) out.regions.center.panels.unshift('content')
+      if (out.regions.center.sizes.length < out.regions.center.panels.length) {
+        const per = 100 / out.regions.center.panels.length
+        out.regions.center.sizes = Array(out.regions.center.panels.length).fill(per)
       }
+      // Collapse boundaries for empty regions.
+      if (out.regions.left.panels.length === 0) out.boundaries.left = 0
+      if (out.regions.right.panels.length === 0) out.boundaries.right = 0
+      if (out.regions.top.panels.length === 0) out.boundaries.top = 0
+      if (out.regions.bottom.panels.length === 0) out.boundaries.bottom = 0
       return out
     }
   } catch { /* ignore */ }
   return null
 }
 
-function writeStored(layout: DockLayout) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(layout))
-  } catch {
-    /* ignore quota / privacy errors */
-  }
-}
-
 export function useDockLayout() {
   const [layout, setLayout] = useState<DockLayout>(() => {
     const stored = readStored()
-    if (stored) return stored
-    return { ...DEFAULT_LAYOUT }
+    return stored ?? { regions: { ...DEFAULT_LAYOUT.regions }, boundaries: { ...DEFAULT_LAYOUT.boundaries } }
   })
-  const [dragging, setDragging] = useState<{ region: DockRegion; handleIndex: number } | null>(null)
+  const [dragging, setDragging] = useState<{ panelId: string } | null>(null)
   const [overRegion, setOverRegion] = useState<DockRegion | null>(null)
 
-  // Persist on every change.
   useEffect(() => {
-    writeStored(layout)
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)) } catch { /* ignore */ }
   }, [layout])
 
   const movePanel = useCallback((panelId: string, targetRegion: DockRegion) => {
     setLayout((prev) => {
       const next: DockLayout = {
-        top: { panels: [...prev.top.panels], sizes: [...prev.top.sizes] },
-        left: { panels: [...prev.left.panels], sizes: [...prev.left.sizes] },
-        center: { panels: [...prev.center.panels], sizes: [...prev.center.sizes] },
-        right: { panels: [...prev.right.panels], sizes: [...prev.right.sizes] },
-        bottom: { panels: [...prev.bottom.panels], sizes: [...prev.bottom.sizes] },
+        regions: {
+          top: { panels: [...prev.regions.top.panels], sizes: [...prev.regions.top.sizes] },
+          left: { panels: [...prev.regions.left.panels], sizes: [...prev.regions.left.sizes] },
+          center: { panels: [...prev.regions.center.panels], sizes: [...prev.regions.center.sizes] },
+          right: { panels: [...prev.regions.right.panels], sizes: [...prev.regions.right.sizes] },
+          bottom: { panels: [...prev.regions.bottom.panels], sizes: [...prev.regions.bottom.sizes] },
+        },
+        boundaries: { ...prev.boundaries },
       }
       // Remove panel from current region.
       for (const r of ['top', 'left', 'center', 'right', 'bottom'] as DockRegion[]) {
-        const idx = next[r].panels.indexOf(panelId)
+        const idx = next.regions[r].panels.indexOf(panelId)
         if (idx >= 0) {
-          next[r].panels.splice(idx, 1)
-          next[r].sizes.splice(idx, 1)
+          next.regions[r].panels.splice(idx, 1)
+          next.regions[r].sizes.splice(idx, 1)
         }
       }
       // Content cannot leave center.
       if (panelId === 'content') {
-        // Ensure content stays in center and sizes match panels.
-        next.center.panels = ['content', ...next.center.panels.filter((p) => p !== 'content')]
-        // Rebalance sizes to match panel count.
-        const targetCount = Math.max(next.center.panels.length, 1)
-        if (next.center.sizes.length !== targetCount) {
-          const per = (100 / targetCount).toFixed(1)
-          next.center.sizes = Array(targetCount).fill(Number(per))
-        }
+        next.regions.center.panels = ['content', ...next.regions.center.panels.filter((p) => p !== 'content')]
+        const per = 100 / next.regions.center.panels.length
+        next.regions.center.sizes = Array(next.regions.center.panels.length).fill(per)
         return next
       }
       // Docking into target region.
       if (targetRegion === 'center') {
-        // Insert above content.
-        const insertIdx = next.center.panels.findIndex((p) => p === 'content')
+        const insertIdx = next.regions.center.panels.findIndex((p) => p === 'content')
         if (insertIdx >= 0) {
-          next.center.panels.splice(insertIdx, 0, panelId)
-          // Rebalance sizes.
-          const targetCount = next.center.panels.length
-          const per = (100 / targetCount).toFixed(1)
-          next.center.sizes = Array(targetCount).fill(Number(per))
+          next.regions.center.panels.splice(insertIdx, 0, panelId)
         } else {
-          next.center.panels.unshift(panelId)
-          const targetCount = next.center.panels.length
-          const per = (100 / targetCount).toFixed(1)
-          next.center.sizes = Array(targetCount).fill(Number(per))
+          next.regions.center.panels.unshift(panelId)
         }
+        const per = 100 / next.regions.center.panels.length
+        next.regions.center.sizes = Array(next.regions.center.panels.length).fill(per)
       } else {
-        // Append to target region, extending sizes array.
-        const target = next[targetRegion]
-        target.panels.push(panelId)
-        // If we now have more panels than sizes, initialize new size as remaining / count.
+        next.regions[targetRegion].panels.push(panelId)
+        // Initialize size for new panel.
+        const target = next.regions[targetRegion]
         if (target.sizes.length < target.panels.length) {
-          const remainingPct = 100 - target.sizes.reduce((a, b) => a + b, 0)
-          const newSize = Math.max(0, Math.round(remainingPct / (target.panels.length - target.sizes.length)))
-          target.sizes.push(newSize)
+          target.sizes.push(100 / target.panels.length)
         }
-        // Rebalance: redistribute so total is 100.
+        // Rebalance.
         const total = target.sizes.reduce((a, b) => a + b, 0)
-        if (total > 0 && total !== 100) {
+        if (total > 0 && Math.abs(total - 100) > 0.5) {
           const factor = 100 / total
-          target.sizes = target.sizes.map((s) => Math.round(s * factor))
+          target.sizes = target.sizes.map((s) => Math.round(s * factor * 10) / 10)
         }
+        // Ensure boundary is non-zero when panels exist.
+        if (targetRegion === 'left' && next.boundaries.left === 0) next.boundaries.left = 18
+        if (targetRegion === 'right' && next.boundaries.right === 0) next.boundaries.right = 18
+        if (targetRegion === 'top' && next.boundaries.top === 0) next.boundaries.top = 12
+        if (targetRegion === 'bottom' && next.boundaries.bottom === 0) next.boundaries.bottom = 18
       }
+      // Collapse boundaries for empty regions.
+      if (next.regions.left.panels.length === 0) next.boundaries.left = 0
+      if (next.regions.right.panels.length === 0) next.boundaries.right = 0
+      if (next.regions.top.panels.length === 0) next.boundaries.top = 0
+      if (next.regions.bottom.panels.length === 0) next.boundaries.bottom = 0
       return next
     })
   }, [])
 
+  const setBoundary = useCallback((side: 'left' | 'right' | 'top' | 'bottom', value: number) => {
+    setLayout((prev) => ({
+      ...prev,
+      boundaries: { ...prev.boundaries, [side]: clamp(value, 0, 45) },
+    }))
+  }, [])
+
+  const setRegionSizes = useCallback((region: DockRegion, sizes: number[]) => {
+    setLayout((prev) => ({
+      ...prev,
+      regions: { ...prev.regions, [region]: { ...prev.regions[region], sizes } },
+    }))
+  }, [])
+
   const resetLayout = useCallback(() => {
-    setLayout({ ...DEFAULT_LAYOUT })
+    setLayout({ regions: { ...DEFAULT_LAYOUT.regions }, boundaries: { ...DEFAULT_LAYOUT.boundaries } })
   }, [])
 
   return {
@@ -160,6 +200,8 @@ export function useDockLayout() {
     overRegion,
     setOverRegion,
     movePanel,
+    setBoundary,
+    setRegionSizes,
     resetLayout,
     setLayout,
   }

@@ -2310,3 +2310,34 @@ body[data-theme="dark"] .section-title {
   height: 100%;
 }
 .dock-resize-handle:hover { background: #ff6633; }
+
+/* Dock boundary resize handles */
+.dock-boundary-handle {
+  position: absolute;
+  background: var(--chrome-4, #4a4a4a);
+  z-index: 10;
+  border: 2px solid var(--chrome-3, #3c3c3c);
+  box-shadow: 0 0 4px rgba(0,0,0,.3);
+}
+.dock-boundary-handle.horizontal {
+  cursor: col-resize;
+  top: 0; bottom: 0;
+  width: 6px;
+  margin: auto;
+}
+.dock-boundary-handle.vertical {
+  cursor: row-resize;
+  left: 0; right: 0;
+  height: 6px;
+  margin: auto;
+}
+.dock-boundary-handle:hover { background: #ff6633; }
+/* Handles on region separators */
+.dock-resize-handle {
+  flex-shrink: 0;
+  background: var(--chrome-4, #4a4a4a);
+  z-index: 5;
+}
+.dock-resize-handle.horizontal { height: 6px; cursor: row-resize; width: 100%; }
+.dock-resize-handle.vertical { width: 6px; cursor: col-resize; height: 100%; }
+.dock-resize-handle:hover { background: #ff6633; }

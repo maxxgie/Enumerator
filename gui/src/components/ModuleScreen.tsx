@@ -51,6 +51,10 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
   const searchKey = `module.search.${instanceId}.${moduleId}.${subtabId || ''}`
+  const autoRefreshKey = `module.autorefresh.${moduleId}`
+  const [autoRefresh, setAutoRefresh] = useState(() => {
+    try { return localStorage.getItem(autoRefreshKey) === 'true' } catch { return false }
+  })
   const [search, setSearch] = useState(() => {
     try { return localStorage.getItem(searchKey) || '' } catch { return '' }
   })
@@ -155,7 +159,21 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
     if (activeSubtab && module) loadData(activeSubtab)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSubtab, moduleId, activeProgramId, refreshKey])
+
+  // Auto-refresh: poll the active sub-tab when enabled.
+  useEffect(() => {
+    if (!autoRefresh || !activeSubtab) return
+    const interval = setInterval(() => {
+      loadData(activeSubtab)
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [autoRefresh, activeSubtab, moduleId, activeProgramId])
   useEffect(() => { setSelected(null); setVisibleCount(PAGE_SIZE); try { setSearch(localStorage.getItem(`module.search.${moduleId}.${activeSubtab || ''}`) || '') } catch { setSearch('') } }, [activeSubtab, activeProgramId, refreshKey])
+  // Persist autoRefresh setting.
+  useEffect(() => {
+    try { localStorage.setItem(autoRefreshKey, String(autoRefresh)) } catch { /* ignore */ }
+  }, [autoRefresh, autoRefreshKey])
+
   // Live updates: refetch the active sub-tab when the backend broadcasts a change.
   const activeSubtabRef = useRef(activeSubtab)
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])
@@ -472,6 +490,9 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                 style={{ width: 200 }}
               />
               <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>
+              <button className={"ghost" + (autoRefresh ? " primary" : "")} onClick={() => setAutoRefresh((v) => !v)} title={autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}>
+                {autoRefresh ? "Auto-refresh: ON" : "Auto-refresh: OFF"}
+              </button>
               <span className="tag">{filteredRows.length} rows</span>
             </div>
           </div>

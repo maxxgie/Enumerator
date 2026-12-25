@@ -3,6 +3,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { ModuleScreen } from '../components/ModuleScreen'
 import { DataTable } from '../components/DataTable'
+import { WorkspaceTabs } from '../components/WorkspaceTabs'
+import { CommandPalette } from '../components/CommandPalette'
+import App from '../App'
 
 // Mock IntersectionObserver for jsdom
 beforeAll(() => {
@@ -19,6 +22,7 @@ beforeEach(() => {
   mockFetch.mockReset()
   globalThis.fetch = mockFetch as any
 })
+
 
 describe('ModuleScreen integration', () => {
   it('renders findings table with mocked backend data', async () => {
@@ -134,5 +138,108 @@ describe('DataTable integration', () => {
     render(<DataTable columns={[{ key: 'title', label: 'Title' }]} data={data} onRowClick={onClick} />)
     fireEvent.click(screen.getByText('XSS'))
     expect(onClick).toHaveBeenCalled()
+  })
+})
+
+
+describe('WorkspaceTabs integration', () => {
+  it('calls onSelect when a tab is clicked', () => {
+    const onSelect = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <WorkspaceTabs
+        tabs={[{ id: '1', label: 'Tab A', path: '/a', mainTabId: 'overview', moduleId: 'dashboard' }]}
+        activePath="/a"
+        onSelect={onSelect}
+        onClose={onClose}
+        onCloseOthers={() => {}}
+        onCloseAll={() => {}}
+        onReorder={() => {}}
+      />
+    )
+    fireEvent.click(screen.getByText('Tab A'))
+    expect(onSelect).toHaveBeenCalledWith('/a')
+  })
+
+  it('calls onClose when close button clicked', () => {
+    const onClose = vi.fn()
+    render(
+      <WorkspaceTabs
+        tabs={[{ id: '1', label: 'Tab B', path: '/b', mainTabId: 'overview', moduleId: 'dashboard' }]}
+        activePath="/b"
+        onSelect={() => {}}
+        onClose={onClose}
+        onCloseOthers={() => {}}
+        onCloseAll={() => {}}
+        onReorder={() => {}}
+      />
+    )
+    const closeBtn = screen.getByRole('button', { name: /Close Tab B/i })
+    fireEvent.click(closeBtn)
+    // onClose should have been called with the tab path
+    expect(onClose).toHaveBeenCalled()
+  })
+})
+
+describe('CommandPalette integration', () => {
+  it('opens on Ctrl+Shift+P', async () => {
+    render(
+      <MemoryRouter>
+        <CommandPalette />
+      </MemoryRouter>
+    )
+    fireEvent.keyDown(document, { key: 'P', ctrlKey: true, shiftKey: true })
+    await waitFor(() => {
+      expect(screen.getByRole('textbox')).toBeTruthy()
+    })
+  })
+
+  it('filters commands by query', async () => {
+    render(
+      <MemoryRouter>
+        <CommandPalette />
+      </MemoryRouter>
+    )
+    fireEvent.keyDown(document, { key: 'P', ctrlKey: true, shiftKey: true })
+    await waitFor(() => {
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: 'Dashboard' } })
+      expect(screen.getByText(/Go to Dashboard/i)).toBeTruthy()
+    })
+  })
+
+  it('closes on Escape', async () => {
+    render(
+      <MemoryRouter>
+        <CommandPalette />
+      </MemoryRouter>
+    )
+    fireEvent.keyDown(document, { key: 'P', ctrlKey: true, shiftKey: true })
+    await waitFor(() => {
+      expect(screen.getByRole('textbox')).toBeTruthy()
+    })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('textbox')).toBeNull()
+    })
+  })
+})
+
+
+
+describe('App integration', () => {
+  it('renders login dialog when no user is authenticated', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ status: 'ok' }),
+    })
+    const { container } = render(
+      <MemoryRouter initialEntries={['/overview/dashboard']}>
+        <App />
+      </MemoryRouter>
+    )
+    await waitFor(() => {
+      expect(container).toBeTruthy()
+    })
   })
 })

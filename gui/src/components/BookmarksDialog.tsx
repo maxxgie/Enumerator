@@ -41,10 +41,21 @@ export function BookmarksDialog({ open, onClose, navigate }: Props) {
   const handleSave = () => {
     const trimmed = name.trim()
     if (!trimmed) return
+    // Capture current DataTable sort/search and ModuleScreen search filter
+    const filters: Record<string, string> = {}
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key && (key.startsWith('module.search.') || key.startsWith('datatable.'))) {
+          const val = localStorage.getItem(key)
+          if (val !== null) filters[key] = val
+        }
+      }
+    } catch { /* ignore */ }
     const newBookmark: Bookmark = {
       name: trimmed,
       url: window.location.pathname,
-      filters: {},
+      filters,
       createdAt: Date.now(),
     }
     const next = [...bookmarks.filter((b) => b.name !== trimmed), newBookmark]
@@ -55,13 +66,20 @@ export function BookmarksDialog({ open, onClose, navigate }: Props) {
 
   const handleLoad = (bookmark: Bookmark) => {
     setName('')
+    // Restore captured filters to localStorage before navigating
+    try {
+      if (bookmark.filters) {
+        for (const [key, val] of Object.entries(bookmark.filters)) {
+          localStorage.setItem(key, val)
+        }
+      }
+    } catch { /* ignore */ }
     // Navigate to the saved URL without full page reload
     if (navigate) {
       navigate(bookmark.url)
     } else {
       window.location.href = bookmark.url
     }
-    // Optionally restore filters - would need more context
     onClose()
   }
 

@@ -15,7 +15,7 @@ export function WorkspaceTabs({ tabs, activePath, onSelect, onClose, onCloseOthe
   const [dragFrom, setDragFrom] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
 
-  if (tabs.length === 0) return null
+  if (tabs.length === 0) return <div className="workspace-tabs" style={{ minHeight: '28px' }} />
   return (
     <div className="workspace-tabs" role="tablist" aria-label="Open workspaces">
       {tabs.map((t) => (

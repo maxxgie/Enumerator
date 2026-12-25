@@ -13,7 +13,7 @@ export function ModuleTabs({ mainTabId, activeModule, onModuleChange }: ModuleTa
   const modules = getModulesForNav(mainTabId)
   const role = useAppStore((s) => s.user?.role)
 
-  if (modules.length <= 1) return null
+  if (modules.length <= 1) return <div className="tabs modtabs" style={{ minHeight: '28px' }} />
 
   const renderButton = (mod: Module) => {
     const allowed = canAccess(role, mainTabId, mod.id)

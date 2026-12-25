@@ -586,7 +586,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                 addRecentItem({ id: String(row.id ?? row.rowId ?? label), label, type: 'asset', path })
                 window.dispatchEvent(new CustomEvent('recent-items-changed'))
               }}
-              batchActions={[
+              batchActions={moduleId === 'findings' ? [
                 {
                   label: 'Mark False Positive',
                   variant: 'default',
@@ -627,7 +627,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                     }
                   },
                 },
-              ]}
+              ] : undefined}
             />
             <div className="rowfoot">
               <span>

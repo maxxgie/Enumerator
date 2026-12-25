@@ -21,6 +21,7 @@ interface DataTableProps {
   resizable?: boolean
   draggable?: boolean
   copyAsCurl?: boolean
+  groupBy?: string
 }
 
 interface PersistedState {
@@ -58,6 +59,7 @@ export function DataTable({
   resizable = true,
   draggable = false,
   copyAsCurl = false,
+  groupBy = undefined,
 }: DataTableProps) {
   const key = storageKey || `datatable.${typeof window !== 'undefined' ? window.location.pathname : 'default'}`
   const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted(key))
@@ -114,6 +116,14 @@ export function DataTable({
     })
   }, [rows, persisted.sortColumn, persisted.sortDirection])
 
+  // When groupBy is set, sort rows by that field for visual grouping
+  const displayRows = groupBy
+    ? [...sortedRows].sort((a, b) => {
+        const av = String(a[groupBy] ?? '').toLowerCase()
+        const bv = String(b[groupBy] ?? '').toLowerCase()
+        return av < bv ? -1 : av > bv ? 1 : 0
+      })
+    : sortedRows
   if (loading) {
     return (
       <div className="table-wrap" style={{ minHeight: '100px' }}>
@@ -134,7 +144,7 @@ export function DataTable({
     )
   }
 
-  const allSelected = sortedRows.length > 0 && sortedRows.every((r, i) => selectedIds.has(rowId(r, i)))
+  const allSelected = displayRows.length > 0 && displayRows.every((r, i) => selectedIds.has(rowId(r, i)))
   const someSelected = selectedIds.size > 0
 
   const toggleAll = () => {
@@ -162,7 +172,7 @@ export function DataTable({
     })
   }
 
-  const selectedRows = sortedRows.filter((r, i) => selectedIds.has(rowId(r, i)))
+  const selectedRows = displayRows.filter((r, i) => selectedIds.has(rowId(r, i)))
 
   const defaultActions: BatchAction[] = batchActions || [
     {
@@ -242,7 +252,7 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {sortedRows.map((row, rowIndex) => {
+          {displayRows.map((row, rowIndex) => {
             const id = rowId(row, rowIndex)
             const isSelected = selectedIds.has(id)
             return (

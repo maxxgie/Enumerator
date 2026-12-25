@@ -274,6 +274,7 @@ export function FindingsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           ]}
           data={dbFindings}
           draggable={true}
+          groupBy="severity"
           loading={loading}
           onRowClick={(row) => { void openFinding(row) }}
           emptyText="No scan findings for this program yet"

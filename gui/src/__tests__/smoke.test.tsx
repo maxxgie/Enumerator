@@ -6,6 +6,9 @@ import { DockLayout } from '../components/DockLayout'
 import { CommandPalette } from '../components/CommandPalette'
 import { StatusBar } from '../components/StatusBar'
 import { DataTable } from '../components/DataTable'
+import { ScanMiniPlayer } from '../components/ScanMiniPlayer'
+import { ReportBuilder } from '../components/ReportBuilder'
+import { BookmarksDialog } from '../components/BookmarksDialog'
 
 describe('WorkspaceTabs smoke', () => {
   it('renders without crashing with empty tabs', () => {
@@ -69,5 +72,37 @@ describe('DataTable smoke', () => {
   it('renders rows', () => {
     render(<DataTable columns={[{ key: 'a', label: 'A' }]} data={[{ a: 'hello' }]} />)
     expect(screen.getByText('hello')).toBeTruthy()
+  })
+})
+
+
+describe('ScanMiniPlayer smoke', () => {
+  it('renders without crashing', () => {
+    const { container } = render(<ScanMiniPlayer />)
+    expect(container).toBeTruthy()
+  })
+})
+
+describe('ReportBuilder smoke', () => {
+  it('renders without crashing', () => {
+    const { container } = render(<ReportBuilder />)
+    expect(container).toBeTruthy()
+  })
+
+  it('shows empty state', () => {
+    render(<ReportBuilder />)
+    expect(screen.getByText('Drag findings here to build a report')).toBeTruthy()
+  })
+})
+
+describe('BookmarksDialog smoke', () => {
+  it('renders nothing when closed', () => {
+    const { container } = render(<BookmarksDialog open={false} onClose={() => {}} />)
+    expect(container).toBeTruthy()
+  })
+
+  it('renders when open', () => {
+    render(<BookmarksDialog open={true} onClose={() => {}} />)
+    expect(screen.getByText('Bookmarked Views')).toBeTruthy()
   })
 })

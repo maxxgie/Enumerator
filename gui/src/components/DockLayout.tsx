@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useDockLayout, DockRegion } from '../hooks/useDockLayout'
 
 interface DockLayoutProps {
@@ -19,6 +19,25 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     setRegionSizes,
     resetLayout,
   } = useDockLayout()
+
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('dock.collapsed.v1')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') return parsed
+      }
+    } catch { /* ignore */ }
+    return {}
+  })
+
+  useEffect(() => {
+    try { localStorage.setItem('dock.collapsed.v1', JSON.stringify(collapsed)) } catch { /* ignore */ }
+  }, [collapsed])
+
+  const toggleCollapse = (panelId: string) => {
+    setCollapsed((prev) => ({ ...prev, [panelId]: !prev[panelId] }))
+  }
 
   const { boundaries } = layout
   const leftPct = boundaries.left
@@ -156,10 +175,20 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
                 className="dock-panel"
                 draggable
                 onDragStart={handleDragStart(id)}
-                style={{ flex: sizes[idx] ?? 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}
+                style={{ flex: collapsed[id] ? 0 : (sizes[idx] ?? 1), display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
               >
-                <div className="dock-panel-handle">⠿ {id}</div>
-                <div className="dock-panel-body">{node}</div>
+                <div className="dock-panel-handle" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>⠿ {id}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); toggleCollapse(id) }}
+                    style={{ background: 'transparent', border: 'none', color: '#e6e6e6', cursor: 'pointer', fontSize: '11px', padding: '0 4px' }}
+                    aria-label={collapsed[id] ? 'Expand panel' : 'Collapse panel'}
+                  >
+                    {collapsed[id] ? '▸' : '▾'}
+                  </button>
+                </div>
+                {!collapsed[id] && <div className="dock-panel-body">{node}</div>}
               </div>
             </React.Fragment>
           )

@@ -9,6 +9,7 @@ import { LogDock } from './components/LogDock'
 import { ReconProgress } from './components/ReconProgress'
 import { StatusBar } from './components/StatusBar'
 import { ModuleScreen } from './components/ModuleScreen'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ModuleTabs } from './components/ModuleTabs'
 import { SubTabs } from './components/SubTabs'
 import SettingsScreen from './components/SettingsScreen'
@@ -542,13 +543,15 @@ function App() {
           ) : moduleId === 'providers' ? (
             <ProvidersScreen refreshKey={refreshKey} />
           ) : (
-            <ModuleScreen
-              key={moduleId}
-              moduleId={moduleId}
-              subtabId={subtabId}
-              mainTabId={mainTabId}
-              refreshKey={refreshKey}
-            />
+            <ErrorBoundary>
+              <ModuleScreen
+                key={moduleId}
+                moduleId={moduleId}
+                subtabId={subtabId}
+                mainTabId={mainTabId}
+                refreshKey={refreshKey}
+              />
+            </ErrorBoundary>
           )}
         </main>
         }

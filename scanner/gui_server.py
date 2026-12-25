@@ -1,4 +1,4 @@
-﻿"""GUI server Ã¢â‚¬â€ serves the Takeover Scanner frontend and extends the REST API with WebSocket."""
+"""GUI server Ã¢â‚¬â€ serves the Takeover Scanner frontend and extends the REST API with WebSocket."""
 
 from __future__ import annotations
 
@@ -209,6 +209,18 @@ async def lifespan(app: FastAPI):
                             app.state, "default_program_resolver", None),
                         queue_state=getattr(app.state, "queue_state", None),
                         extra_handlers=platform_task_handlers))
+
+    # Heartbeat the managed worker pool so the dashboard shows it as alive.
+    async def _worker_pool_heartbeat():
+        while True:
+            try:
+                await asyncio.to_thread(
+                    app.state.database.heartbeat_worker, "worker-pool",
+                    status="idle", load=0)
+            except Exception:
+                pass
+            await asyncio.sleep(10)
+    worker_pool_heartbeat_task = asyncio.create_task(_worker_pool_heartbeat())
     app.state.job_worker = worker_task
     # Phase 5: intelligence layer consumes platform-bus discoveries
     # (network bridge, knowledge contributions, finding lifecycle)
@@ -287,6 +299,16 @@ async def lifespan(app: FastAPI):
                 on_event=_scheduler_event_publisher,
                 config_manager=app.state.config_manager,
             )
+            if hasattr(app.state.task_scheduler, "start"):
+                app.state.task_scheduler.start()
+            # Register the managed worker pool in the DB WorkerNode table so the
+            # dashboard shows workers.
+            try:
+                import socket
+                app.state.database.register_worker("worker-pool", socket.gethostname(), capacity=8)
+                app.state.database.heartbeat_worker("worker-pool", status="idle", load=0)
+            except Exception:
+                pass
         except Exception:
             pass
 
@@ -356,6 +378,12 @@ async def lifespan(app: FastAPI):
     worker_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await worker_task
+    try:
+        worker_pool_heartbeat_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker_pool_heartbeat_task
+    except Exception:
+        pass
 
     # Cleanup platform modules
     with contextlib.suppress(Exception):

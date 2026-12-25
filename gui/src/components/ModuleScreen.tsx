@@ -593,11 +593,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                   onClick: async (rows) => {
                     setActionBusy(true)
                     try {
-                      for (const r of rows) {
+                      await Promise.all(rows.map((r) => {
                         const id = r.id
-                        if (id == null) continue
-                        await platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'false_positive', note: 'Batch marked false positive' } })
-                      }
+                        if (id == null) return Promise.resolve()
+                        return platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'false_positive', note: 'Batch marked false positive' } })
+                      }))
                       notify('success', 'Findings', `Marked ${rows.length} finding(s) as false positive`)
                       window.dispatchEvent(new CustomEvent('refresh-data'))
                     } catch (e) {
@@ -613,11 +613,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                   onClick: async (rows) => {
                     setActionBusy(true)
                     try {
-                      for (const r of rows) {
+                      await Promise.all(rows.map((r) => {
                         const id = r.id
-                        if (id == null) continue
-                        await platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'suppressed', note: 'Batch deleted' } })
-                      }
+                        if (id == null) return Promise.resolve()
+                        return platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'suppressed', note: 'Batch deleted' } })
+                      }))
                       notify('success', 'Findings', `Deleted ${rows.length} finding(s)`)
                       window.dispatchEvent(new CustomEvent('refresh-data'))
                     } catch (e) {

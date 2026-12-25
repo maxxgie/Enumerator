@@ -19,7 +19,8 @@ export function useApi() {
         columns: Array.isArray(payload?.columns) ? payload.columns : [],
         empty: typeof payload?.empty === 'string' ? payload.empty : '',
         live: true as const,
-        error: payload?.meta?.error as string | undefined
+        error: payload?.meta?.error as string | undefined,
+        graph: payload?.graph as { nodes?: unknown[]; edges?: unknown[] } | undefined
       }
     } catch (error) {
       // Never invent rows: an unreachable backend must look empty and say why.

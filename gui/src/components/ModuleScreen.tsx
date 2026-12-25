@@ -47,6 +47,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [meta, setMeta] = useState<ModuleMeta | null>(null)
   const [activeSubtab, setActiveSubtab] = useState(subtabId || module?.subtabs[0]?.id || '')
   const [rows, setRows] = useState<RowData[]>([])
+  const [graphData, setGraphData] = useState<{ nodes?: unknown[]; edges?: unknown[] } | null>(null)
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
@@ -212,6 +213,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
         )
       )
       setEmptyText(result.empty || '')
+      setGraphData(result.graph || null)
       if (!result.live) setLoadError(result.error || 'Backend unreachable')
       else if (result.error) setLoadError(result.error)
     } catch (e) {
@@ -235,6 +237,13 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
     }, 5000)
     return () => clearInterval(interval)
   }, [autoRefresh, activeSubtab, moduleId, activeProgramId])
+
+  // Listen for refresh-data events for live updates.
+  useEffect(() => {
+    const handler = () => { if (activeSubtab) loadData(activeSubtab) }
+    window.addEventListener('refresh-data', handler)
+    return () => window.removeEventListener('refresh-data', handler)
+  }, [activeSubtab, moduleId, activeProgramId])
   useEffect(() => { setSelected(null); setVisibleCount(PAGE_SIZE); try { setSearch(localStorage.getItem(`module.search.${moduleId}.${activeSubtab || ''}`) || '') } catch { setSearch('') } }, [activeSubtab, activeProgramId, refreshKey])
   // Persist autoRefresh setting.
   useEffect(() => {
@@ -655,6 +664,19 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
             </div>
           )}
           <div className="panel-b">
+            {module?.has_graph && graphData && (graphData.nodes?.length || graphData.edges?.length) ? (
+              <div style={{ marginBottom: 12, padding: 8, border: '1px solid var(--line, #ccc)', borderRadius: 4 }}>
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>Graph: {graphData.nodes?.length ?? 0} nodes, {graphData.edges?.length ?? 0} edges</div>
+                {Array.isArray(graphData.nodes) && graphData.nodes.length > 0 && (
+                  <div style={{ fontSize: 12, maxHeight: 120, overflow: 'auto' }}>
+                    {graphData.nodes.slice(0, 10).map((n: any, i: number) => (
+                      <div key={i}>{String(n.label || n.value || n.id || 'node')}</div>
+                    ))}
+                    {graphData.nodes.length > 10 && <div>...and {graphData.nodes.length - 10} more</div>}
+                  </div>
+                )}
+              </div>
+            ) : null}
             <DataTable
               columns={tableColumns}
               data={visibleRows}

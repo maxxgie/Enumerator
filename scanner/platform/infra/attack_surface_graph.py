@@ -450,10 +450,14 @@ class AttackSurfaceGraph:
             if not start_nodes:
                 start_nodes = [n.node_id for n in self._nodes.values()
                                if n.node_type in (NodeType.DOMAIN, NodeType.SUBDOMAIN)]
+            # Limit start nodes to avoid combinatorial explosion
+            start_nodes = start_nodes[:20]
 
             for start in start_nodes:
                 # DFS to find paths ending at findings
                 self._dfs_attack_paths(start, [], set(), paths, min_risk, max_depth)
+                if len(paths) >= 100:
+                    break
 
         # deduplicate and sort by risk
         seen = set()
@@ -582,43 +586,80 @@ class AttackSurfaceGraph:
             return score
 
     def calculate_all_importance(self) -> None:
-        """Calculate importance for all nodes."""
+        """Calculate importance for all nodes (batched under single lock)."""
         with self._lock:
             node_ids = list(self._nodes.keys())
-        for nid in node_ids:
-            self.calculate_importance(nid)
+            for nid in node_ids:
+                node = self._nodes.get(nid)
+                if not node:
+                    continue
+                score = 0.0
+                conn_count = len(self._adjacency.get(nid, set())) + len(self._reverse_adjacency.get(nid, set()))
+                score += min(30, conn_count * 3)
+                if node.properties.get("exposed", False) or node.properties.get("internet_facing", False):
+                    score += 25
+                # findings connected
+                finding_count = 0
+                for eid in self._adjacency.get(nid, set()) | self._reverse_adjacency.get(nid, set()):
+                    e = self._edges.get(eid)
+                    if e and e.edge_type == EdgeType.HAS_FINDING:
+                        finding_count += 1
+                score += min(20, finding_count * 5)
+                tech_neighbors = []
+                for eid in self._adjacency.get(nid, set()):
+                    e = self._edges.get(eid)
+                    if e and e.edge_type == EdgeType.USES_TECHNOLOGY:
+                        tn = self._nodes.get(e.target_id)
+                        if tn:
+                            tech_neighbors.append(tn)
+                sensitive_techs = {"admin", "auth", "database", "login", "api"}
+                for t in tech_neighbors:
+                    if any(s in t.label.lower() or s in t.value.lower() for s in sensitive_techs):
+                        score += 10
+                type_bonus = {
+                    NodeType.DOMAIN: 5, NodeType.SUBDOMAIN: 3, NodeType.IP_ADDRESS: 5,
+                    NodeType.SERVICE: 5, NodeType.ENDPOINT: 3, NodeType.FINDING: 0,
+                }
+                score += type_bonus.get(node.node_type, 0)
+                if node.properties.get("business_critical", False):
+                    score += 20
+                if node.properties.get("production", False):
+                    score += 15
+                node.importance_score = min(100.0, score)
 
     # -- risk propagation --
 
     def propagate_risk(self) -> None:
-        """Propagate risk scores through the graph."""
+        """Propagate risk scores through the graph (multi-source BFS)."""
         with self._lock:
             # initialize: findings have their own risk, others 0
             for n in self._nodes.values():
                 if n.node_type != NodeType.FINDING:
                     n.risk_score = n.risk_score * 0.5  # decay existing
 
-            # propagate from findings outward
-            finding_nodes = [n for n in self._nodes.values() if n.node_type == NodeType.FINDING]
-            for fn in finding_nodes:
-                finding_risk = fn.properties.get("risk_score", fn.risk_score or 50)
-                # BFS outward, decaying
-                visited = {fn.node_id}
-                queue = deque([(fn.node_id, finding_risk)])
-                while queue:
-                    current, risk = queue.popleft()
-                    if risk < 5:
-                        continue
-                    node = self._nodes.get(current)
-                    if node and node.node_id != fn.node_id:
-                        node.risk_score = max(node.risk_score, risk)
-                    for eid in self._adjacency.get(current, set()) | self._reverse_adjacency.get(current, set()):
-                        e = self._edges.get(eid)
-                        if e:
-                            neighbor = e.target_id if e.source_id == current else e.source_id
-                            if neighbor not in visited:
-                                visited.add(neighbor)
-                                queue.append((neighbor, risk * 0.7))
+            # multi-source BFS from all findings at once
+            visited: set = set()
+            queue = deque()
+            for fn in self._nodes.values():
+                if fn.node_type == NodeType.FINDING:
+                    finding_risk = fn.properties.get("risk_score", fn.risk_score or 50)
+                    visited.add(fn.node_id)
+                    queue.append((fn.node_id, finding_risk))
+
+            while queue:
+                current, risk = queue.popleft()
+                if risk < 5:
+                    continue
+                node = self._nodes.get(current)
+                if node:
+                    node.risk_score = max(node.risk_score, risk)
+                for eid in self._adjacency.get(current, set()) | self._reverse_adjacency.get(current, set()):
+                    e = self._edges.get(eid)
+                    if e:
+                        neighbor = e.target_id if e.source_id == current else e.source_id
+                        if neighbor not in visited:
+                            visited.add(neighbor)
+                            queue.append((neighbor, risk * 0.7))
 
     # -- graph queries --
 

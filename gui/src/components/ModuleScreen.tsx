@@ -667,14 +667,45 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
             {module?.has_graph && graphData && (graphData.nodes?.length || graphData.edges?.length) ? (
               <div style={{ marginBottom: 12, padding: 8, border: '1px solid var(--line, #ccc)', borderRadius: 4 }}>
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>Graph: {graphData.nodes?.length ?? 0} nodes, {graphData.edges?.length ?? 0} edges</div>
-                {Array.isArray(graphData.nodes) && graphData.nodes.length > 0 && (
-                  <div style={{ fontSize: 12, maxHeight: 120, overflow: 'auto' }}>
-                    {graphData.nodes.slice(0, 10).map((n: any, i: number) => (
-                      <div key={i}>{String(n.label || n.value || n.id || 'node')}</div>
-                    ))}
-                    {graphData.nodes.length > 10 && <div>...and {graphData.nodes.length - 10} more</div>}
-                  </div>
-                )}
+                <svg width="100%" height="300" viewBox="0 0 600 300" style={{ background: 'var(--panel, #f9f9f9)', borderRadius: 4 }}>
+                  {(() => {
+                    const nodes = Array.isArray(graphData.nodes) ? graphData.nodes : []
+                    const edges = Array.isArray(graphData.edges) ? graphData.edges : []
+                    const n = nodes.length
+                    if (n === 0) return null
+                    const cx = 300, cy = 150, r = 120
+                    const pos: Record<string, { x: number; y: number }> = {}
+                    nodes.forEach((node: any, i: number) => {
+                      const angle = (2 * Math.PI * i) / n
+                      const id = String(node.id || node.value || node.label || i)
+                      pos[id] = { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) }
+                    })
+                    return (
+                      <>
+                        {edges.map((e: any, i: number) => {
+                          const src = String(e.source || e.src_id || e.src || '')
+                          const tgt = String(e.target || e.dst_id || e.dst || e.target_id || '')
+                          const p1 = pos[src], p2 = pos[tgt]
+                          if (!p1 || !p2) return null
+                          return <line key={`e-${i}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#999" strokeWidth="1" />
+                        })}
+                        {nodes.map((node: any, i: number) => {
+                          const id = String(node.id || node.value || node.label || i)
+                          const p = pos[id]
+                          if (!p) return null
+                          return (
+                            <g key={`n-${i}`}>
+                              <circle cx={p.x} cy={p.y} r="6" fill="var(--accent, #0066cc)" />
+                              <text x={p.x} y={p.y - 10} textAnchor="middle" fontSize="9" fill="var(--text, #333)">
+                                {String(node.label || node.value || node.id || i).slice(0, 12)}
+                              </text>
+                            </g>
+                          )
+                        })}
+                      </>
+                    )
+                  })()}
+                </svg>
               </div>
             ) : null}
             <DataTable

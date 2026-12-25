@@ -249,14 +249,27 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
               >
                 <div className="dock-panel-handle" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span>⠿ {id}</span>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); toggleCollapse(id) }}
-                    style={{ background: 'transparent', border: 'none', color: '#e6e6e6', cursor: 'pointer', fontSize: '11px', padding: '0 4px' }}
-                    aria-label={collapsed[id] ? 'Expand panel' : 'Collapse panel'}
-                  >
-                    {collapsed[id] ? '▸' : '▾'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 2 }}>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); toggleCollapse(id) }}
+                      style={{ background: 'transparent', border: 'none', color: '#e6e6e6', cursor: 'pointer', fontSize: '11px', padding: '0 4px' }}
+                      aria-label={collapsed[id] ? 'Expand panel' : 'Collapse panel'}
+                    >
+                      {collapsed[id] ? '▸' : '▾'}
+                    </button>
+                    {id === 'reportbuilder' && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent('toggle-report-builder')) }}
+                        style={{ background: 'transparent', border: 'none', color: '#e6e6e6', cursor: 'pointer', fontSize: '11px', padding: '0 4px' }}
+                        aria-label="Hide Report Builder panel"
+                        title="Hide Report Builder"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {!collapsed[id] && <div className="dock-panel-body">{node}</div>}
               </div>

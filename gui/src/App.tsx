@@ -44,6 +44,7 @@ import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { LiveTaskStrip } from './components/LiveTaskStrip'
+import { DockLayout } from './components/DockLayout'
 import { Notifications, Toasts } from './components/Notifications'
 import { HistoryDialog } from './components/HistoryDialog'
 import { useAppStore } from './store/appStore'
@@ -51,7 +52,6 @@ import { useNotifyStore } from './store/notifyStore'
 import { useApi } from './hooks/useApi'
 import { useWorkspaceTabs } from './hooks/useWorkspaceTabs'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
-import { SplitPane } from './components/SplitPane'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 const TERMINAL_JOB_STATUSES = new Set(['done', 'completed', 'failed', 'cancelled', 'dead'])
@@ -304,19 +304,19 @@ function App() {
         userRole={user.role}
         rateLimit={rateLimit}
       />
-      <SplitPane
-        direction="horizontal"
-        storageKey="layout.workspace"
-        defaultSizes={[18, 82]}
-        minSize={120}
-        className="workspace"
-      >
-        <Rail
+      <DockLayout
+        panels={{
+          rail: <Rail
           activeModule={moduleId}
           onQuickLink={handleQuickLink}
           programName={activeProgramName}
           scopeCount={scopeCount}
-        />
+        />,
+          logdock: <LogDock />,
+          livetasks: <LiveTaskStrip />,
+          recon: <ReconProgress />,
+        }}
+        centerContent={
         <main className="content" role="main">
           <WorkspaceTabs
             tabs={workspaceTabs}
@@ -440,10 +440,8 @@ function App() {
             />
           )}
         </main>
-      </SplitPane>
-      <LiveTaskStrip />
-      <LogDock />
-      <ReconProgress />
+        }
+      />
       <StatusBar
         state={status.state as 'running' | 'idle' | 'paused' | 'done'}
         queue={status.queue}

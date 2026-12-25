@@ -966,6 +966,7 @@ th {
   letter-spacing: .3px;
   position: sticky;
   top: 0;
+  z-index: 2;
 }
 
 body[data-theme="dark"] th {

@@ -1595,6 +1595,36 @@ def create_gui_app(
                                 "owner": target.get("owner")},
                 ))
                 node_by_value[value.lower()] = nid
+            # Add technologies and link to targets
+            for tech in database.list_technology_stacks(pid, limit=3000) if hasattr(database, "list_technology_stacks") else []:
+                name = str(tech.get("name") or tech.get("technology") or "")
+                if not name:
+                    continue
+                asset = str(tech.get("asset_value") or tech.get("asset") or "").lower()
+                tnode = graph.add_node(GraphNode(
+                    node_type=NodeType.TECHNOLOGY, label=name, value=name,
+                    properties={"version": tech.get("version"),
+                                "source": tech.get("source")},
+                ))
+                source_id = node_by_value.get(asset)
+                if source_id:
+                    graph.add_edge(GraphEdge(source_id=source_id, target_id=tnode,
+                                             edge_type=EdgeType.USES_TECHNOLOGY))
+            # Add API endpoints
+            for api in database.list_api_endpoints(pid, limit=3000) if hasattr(database, "list_api_endpoints") else []:
+                path = str(api.get("path") or api.get("url") or "")
+                if not path:
+                    continue
+                asset = str(api.get("asset_value") or api.get("asset") or "").lower()
+                anode = graph.add_node(GraphNode(
+                    node_type=NodeType.ENDPOINT, label=path, value=path,
+                    properties={"method": api.get("method"),
+                                "auth": api.get("auth")},
+                ))
+                source_id = node_by_value.get(asset)
+                if source_id:
+                    graph.add_edge(GraphEdge(source_id=source_id, target_id=anode,
+                                             edge_type=EdgeType.HAS_ENDPOINT))
             risk_by_sev = {"critical": 90.0, "high": 75.0, "medium": 50.0,
                            "low": 25.0, "info": 5.0, "informational": 5.0}
             for finding in database.list_findings(limit=2000, program_id=pid):

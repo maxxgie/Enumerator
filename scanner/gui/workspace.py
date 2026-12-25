@@ -251,6 +251,11 @@ def _limit(value: int | None, default: int = 500) -> int:
         return default
 
 
+_SEV_SCORES = {"critical": 90.0, "high": 75.0, "medium": 50.0, "low": 25.0, "info": 5.0, "informational": 5.0}
+
+def _sev_score(severity) -> float:
+    return _SEV_SCORES.get(str(severity or "").lower(), 0.0)
+
 def _as_float(value, default: float = 0.0) -> float:
     """Best-effort float cast that never raises on bad DB values."""
     try:
@@ -800,7 +805,8 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("technologies", "Technologies", [["asset_value", "Asset"], ["name", "Technology"], ["version", "Version"]], tech),
             _subtab("relationships", "Relationships", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
             _subtab("risk", "Risk Ranking", [["id", "ID"], ["subdomain", "Asset"], ["severity", "Severity"], ["score", "Score"]],
-                    sorted(findings, key=lambda f: _as_float(f.get("risk_score")), reverse=True)),
+                    sorted([{**f, "score": _as_float(f.get("cvss")) or _sev_score(f.get("severity"))} for f in findings],
+                           key=lambda f: f.get("score", 0), reverse=True)),
         ]
         out["graph"] = {"nodes": targets, "edges": relations}
         return out

@@ -67,7 +67,9 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
     filteredNodes = filteredNodes.filter((n: any) => String(n.label || n.value || n.id || '').toLowerCase().includes(q))
   }
 
-  const filteredNodeIds = new Set(filteredNodes.map((n: any, i: number) => String(n.id || n.value || n.label || i)))
+  // Single consistent node ID function — used for positions, edge filtering, and rendering.
+  const nodeId = (node: GraphNode) => String(node.id || node.value || node.label || "");
+  const filteredNodeIds = new Set(filteredNodes.map((n: any) => nodeId(n)));
 
   // Filter edges
   const filteredEdges = edges.filter((e: any) => {
@@ -94,7 +96,7 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
       const groupWidth = groupNodes.length * nodeSpacing
       const startX = Math.max(30, (600 - groupWidth) / 2)
       groupNodes.forEach((node: any, j: number) => {
-        const id = String(node.id || node.value || node.label || j)
+        const id = nodeId(node)
         if (!positions[id]) {
           positions[id] = { x: startX + j * nodeSpacing, y }
         }
@@ -103,7 +105,6 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
     })
   }
 
-  const nodeId = (node: GraphNode, i: number) => String(node.id || node.value || node.label || i)
   const edgeSrc = (e: GraphEdge) => String(e.source || e.src_id || e.src || '')
   const edgeTgt = (e: GraphEdge) => String(e.target || e.dst_id || e.dst || e.target_id || '')
 
@@ -214,7 +215,7 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
             )
           })}
           {nodes.map((node, i) => {
-            const id = nodeId(node, i)
+            const id = nodeId(node)
             const p = positions[id]
             if (!p) return null
             const label = nodeLabel(node)

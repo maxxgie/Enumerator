@@ -56,9 +56,14 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     e.preventDefault()
     const startPct = side === 'left' ? leftPct : side === 'right' ? rightPct : side === 'top' ? topPct : bottomPct
     const dir = side === 'left' || side === 'right' ? 'horizontal' : 'vertical'
+    const container = (e.currentTarget as HTMLElement).parentElement
+    const rect = container ? container.getBoundingClientRect() : null
+    const total = rect ? (dir === 'horizontal' ? rect.width : rect.height) : (dir === 'horizontal' ? window.innerWidth : window.innerHeight)
+    const startX = e.clientX
+    const startY = e.clientY
     const onMouseMove = (ev: MouseEvent) => {
-      const delta = dir === 'horizontal' ? ev.clientX : ev.clientY
-      const pctDelta = (delta / (window.innerWidth || 1)) * 100
+      const delta = dir === 'horizontal' ? ev.clientX - startX : ev.clientY - startY
+      const pctDelta = (delta / total) * 100
       const newPct = Math.max(RESIZE_MIN, Math.min(RESIZE_MAX, startPct + pctDelta))
       setBoundary(side, newPct)
     }

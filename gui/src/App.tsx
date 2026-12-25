@@ -206,6 +206,21 @@ function App() {
     const interval = setInterval(poll, 4000)
     return () => { cancelled = true; clearInterval(interval) }
   }, [activeProgramId, refreshKey, fetchModuleMeta])
+
+  // Browser tab title status indicator: show running job count.
+  useEffect(() => {
+    const baseTitle = 'Enumerator'
+    const update = () => {
+      const running = status.workers || 0
+      const state = status.state || 'idle'
+      if (running > 0 || state === 'running' || state === 'busy') {
+        document.title = running > 0 ? '(' + running + ' running) ' + baseTitle : '(running) ' + baseTitle
+      } else {
+        document.title = baseTitle
+      }
+    }
+    update()
+  }, [status])
   // Engines running count for the status bar.
   useEffect(() => {
     let cancelled = false

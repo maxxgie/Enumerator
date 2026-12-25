@@ -28,9 +28,10 @@ interface Props {
   open: boolean
   onClose: () => void
   navigate?: (path: string) => void
+  moduleId?: string
 }
 
-export function BookmarksDialog({ open, onClose, navigate }: Props) {
+export function BookmarksDialog({ open, onClose, navigate, moduleId }: Props) {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => loadBookmarks())
   const [name, setName] = useState('')
 
@@ -42,11 +43,21 @@ export function BookmarksDialog({ open, onClose, navigate }: Props) {
     const trimmed = name.trim()
     if (!trimmed) return
     // Capture current DataTable sort/search and ModuleScreen search filter
+    // Only capture keys matching the current URL's module to avoid restoring unrelated filters
+    const currentPath = window.location.pathname
     const filters: Record<string, string> = {}
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i)
-        if (key && (key.startsWith('module.search.') || key.startsWith('datatable.'))) {
+        if (!key) continue
+        // DataTable keys use the full pathname
+        if (key === `datatable.${currentPath}`) {
+          const val = localStorage.getItem(key)
+          if (val !== null) filters[key] = val
+          continue
+        }
+        // Module search keys use moduleId (format: module.search.<instanceId>.<moduleId>.<subtabId>)
+        if (key.startsWith('module.search.') && moduleId && key.includes(`.${moduleId}.`)) {
           const val = localStorage.getItem(key)
           if (val !== null) filters[key] = val
         }

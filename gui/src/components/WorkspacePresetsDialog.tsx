@@ -57,9 +57,15 @@ export function WorkspacePresetsDialog({ open, onClose }: Props) {
   }
 
   const handleLoad = (preset: Preset) => {
-    if (preset.layout) localStorage.setItem('dock.layout.v1', JSON.stringify(preset.layout))
-    if (preset.tabs) localStorage.setItem('enumerator.workspaceTabs.v1', JSON.stringify(preset.tabs))
-    window.location.reload()
+    if (preset.layout) {
+      localStorage.setItem('dock.layout.v1', JSON.stringify(preset.layout))
+      window.dispatchEvent(new CustomEvent('apply-dock-layout', { detail: preset.layout }))
+    }
+    if (preset.tabs) {
+      localStorage.setItem('enumerator.workspaceTabs.v1', JSON.stringify(preset.tabs))
+      window.dispatchEvent(new CustomEvent('apply-workspace-tabs', { detail: preset.tabs }))
+    }
+    onClose()
   }
 
   const handleDelete = (presetName: string) => {

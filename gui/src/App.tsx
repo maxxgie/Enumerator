@@ -76,7 +76,7 @@ function App() {
   const { user, theme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
   const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, getJob, me, logout, guiGet } = useApi()
   const { notify } = useNotifyStore()
-  const { tabs: workspaceTabs, openTab: openWorkspaceTab, closeTab: closeWorkspaceTab, closeOthers: closeOtherWorkspaceTabs, closeAll: closeAllWorkspaceTabs, reorderTabs: reorderWorkspaceTabs } = useWorkspaceTabs()
+  const { tabs: workspaceTabs, openTab: openWorkspaceTab, closeTab: closeWorkspaceTab, closeOthers: closeOtherWorkspaceTabs, closeAll: closeAllWorkspaceTabs, reorderTabs: reorderWorkspaceTabs, applyTabs: applyWorkspaceTabs } = useWorkspaceTabs()
   const location = useLocation()
   const navigate = useNavigate()
   const [programs, setPrograms] = useState<ProgramRow[]>([])
@@ -102,6 +102,15 @@ function App() {
     window.addEventListener('close-all-workspace-tabs', handler)
     return () => window.removeEventListener('close-all-workspace-tabs', handler)
   }, [closeAllWorkspaceTabs, navigate])
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (Array.isArray(detail)) applyWorkspaceTabs(detail)
+    }
+    window.addEventListener('apply-workspace-tabs', handler)
+    return () => window.removeEventListener('apply-workspace-tabs', handler)
+  }, [applyWorkspaceTabs])
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
   const [enginesRunning, setEnginesRunning] = useState(0)
   const [schemaVersion, setSchemaVersion] = useState(0)

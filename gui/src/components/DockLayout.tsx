@@ -18,6 +18,7 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     setBoundary,
     setRegionSizes,
     resetLayout,
+    setLayout,
   } = useDockLayout()
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
@@ -69,6 +70,17 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     window.addEventListener('reset-dock-layout', handler)
     return () => window.removeEventListener('reset-dock-layout', handler)
   }, [resetLayout])
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (detail && typeof detail === 'object') {
+        setLayout(detail as any)
+      }
+    }
+    window.addEventListener('apply-dock-layout', handler)
+    return () => window.removeEventListener('apply-dock-layout', handler)
+  }, [setLayout])
 
   const sideExists = (pct: number) => pct > 0 && pct < 45
 

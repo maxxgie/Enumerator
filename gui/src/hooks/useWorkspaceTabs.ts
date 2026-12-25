@@ -61,7 +61,11 @@ export function useWorkspaceTabs() {
     })
   }, [])
 
+  const applyTabs = useCallback((next: WorkspaceTab[]) => {
+    setTabs(Array.isArray(next) ? next.filter((t) => t && typeof t.path === 'string' && typeof t.id === 'string') : [])
+  }, [])
+
   const closeAll = useCallback(() => setTabs([]), [])
 
-  return { tabs, openTab, closeTab, closeOthers, closeAll, reorderTabs }
+  return { tabs, openTab, closeTab, closeOthers, closeAll, reorderTabs, applyTabs }
 }

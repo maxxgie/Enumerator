@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Column } from '../data/navigation'
 
 interface BatchAction {
@@ -16,14 +16,99 @@ interface DataTableProps {
   selectable?: boolean
   batchActions?: BatchAction[]
   getRowId?: (row: Record<string, unknown>, index: number) => string
+  storageKey?: string
+  sortable?: boolean
+  resizable?: boolean
 }
 
-export function DataTable({ columns, data, loading, onRowClick, emptyText, selectable = true, batchActions, getRowId }: DataTableProps) {
+interface PersistedState {
+  sortColumn: string | null
+  sortDirection: 'asc' | 'desc'
+  columnWidths: Record<string, number>
+}
+
+function loadPersisted(key: string): PersistedState {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return {
+        sortColumn: parsed?.sortColumn ?? null,
+        sortDirection: parsed?.sortDirection === 'desc' ? 'desc' : 'asc',
+        columnWidths: (parsed?.columnWidths && typeof parsed.columnWidths === 'object') ? parsed.columnWidths : {},
+      }
+    }
+  } catch { /* ignore */ }
+  return { sortColumn: null, sortDirection: 'asc', columnWidths: {} }
+}
+
+export function DataTable({
+  columns,
+  data,
+  loading,
+  onRowClick,
+  emptyText,
+  selectable = true,
+  batchActions,
+  getRowId,
+  storageKey,
+  sortable = true,
+  resizable = true,
+}: DataTableProps) {
+  const key = storageKey || `datatable.${typeof window !== 'undefined' ? window.location.pathname : 'default'}`
+  const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted(key))
   const [selectedRow, setSelectedRow] = useState<number | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [resizing, setResizing] = useState<{ col: string; startX: number; startW: number } | null>(null)
+
   const rows = Array.isArray(data) ? data : []
 
-  const rowId = (row: Record<string, unknown>, idx: number) => (getRowId ? getRowId(row, idx) : (row.id != null ? String(row.id) : String(idx)))
+  const rowId = (row: Record<string, unknown>, idx: number) =>
+    getRowId ? getRowId(row, idx) : (row.id != null ? String(row.id) : String(idx))
+
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(persisted)) } catch { /* ignore */ }
+  }, [key, persisted])
+
+  useEffect(() => {
+    if (!resizing) return
+    const onMove = (e: MouseEvent) => {
+      const delta = e.clientX - resizing.startX
+      const newW = Math.max(40, resizing.startW + delta)
+      setPersisted((p) => ({
+        ...p,
+        columnWidths: { ...p.columnWidths, [resizing.col]: newW },
+      }))
+    }
+    const onUp = () => setResizing(null)
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    return () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+  }, [resizing])
+
+  const sortedRows = React.useMemo(() => {
+    if (!persisted.sortColumn) return rows
+    const col = persisted.sortColumn
+    const dir = persisted.sortDirection
+    return [...rows].sort((a, b) => {
+      const av = a[col]
+      const bv = b[col]
+      let cmp = 0
+      if (av == null && bv == null) cmp = 0
+      else if (av == null) cmp = 1
+      else if (bv == null) cmp = -1
+      else if (typeof av === 'number' && typeof bv === 'number') cmp = av - bv
+      else cmp = String(av).localeCompare(String(bv))
+      return dir === 'desc' ? -cmp : cmp
+    })
+  }, [rows, persisted.sortColumn, persisted.sortDirection])
 
   if (loading) {
     return (
@@ -45,15 +130,12 @@ export function DataTable({ columns, data, loading, onRowClick, emptyText, selec
     )
   }
 
-  const allSelected = rows.length > 0 && rows.every((r, i) => selectedIds.has(rowId(r, i)))
+  const allSelected = sortedRows.length > 0 && sortedRows.every((r, i) => selectedIds.has(rowId(r, i)))
   const someSelected = selectedIds.size > 0
 
   const toggleAll = () => {
-    if (allSelected) {
-      setSelectedIds(new Set())
-    } else {
-      setSelectedIds(new Set(rows.map((r, i) => rowId(r, i))))
-    }
+    if (allSelected) setSelectedIds(new Set())
+    else setSelectedIds(new Set(sortedRows.map((r, i) => rowId(r, i))))
   }
 
   const toggleRow = (row: Record<string, unknown>, idx: number) => {
@@ -66,66 +148,80 @@ export function DataTable({ columns, data, loading, onRowClick, emptyText, selec
     })
   }
 
-  const selectedRows = rows.filter((r, i) => selectedIds.has(rowId(r, i)))
+  const handleSort = (colKey: string) => {
+    if (!sortable) return
+    setPersisted((p) => {
+      if (p.sortColumn === colKey) {
+        return { ...p, sortDirection: p.sortDirection === 'asc' ? 'desc' : 'asc' }
+      }
+      return { ...p, sortColumn: colKey, sortDirection: 'asc' }
+    })
+  }
+
+  const selectedRows = sortedRows.filter((r, i) => selectedIds.has(rowId(r, i)))
 
   const defaultActions: BatchAction[] = batchActions || [
-    { label: 'Export', onClick: (rs) => {
-      const blob = new Blob([JSON.stringify(rs, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'export.json'
-      a.click()
-      URL.revokeObjectURL(url)
-    } },
+    {
+      label: 'Export',
+      onClick: (rs) => {
+        const blob = new Blob([JSON.stringify(rs, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'export.json'
+        a.click()
+        URL.revokeObjectURL(url)
+      },
+    },
   ]
 
   const actions = batchActions ? batchActions : defaultActions
+
+  const getWidth = (colKey: string) => persisted.columnWidths[colKey]
 
   return (
     <div className="table-wrap" style={{ position: 'relative' }}>
       <table>
         <thead>
           <tr>
-            {selectable && (
-              <th style={{ width: 32 }}>
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected }}
-                  onChange={toggleAll}
-                  aria-label="Select all rows"
-                />
-              </th>
-            )}
+            {selectable && <th style={{ width: 32 }}><input type="checkbox" checked={allSelected} ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected }} onChange={toggleAll} aria-label="Select all rows" /></th>}
             {columns.map((col) => (
-              <th key={col.key}>{col.label}</th>
+              <th key={col.key} style={{ width: getWidth(col.key), position: 'relative', cursor: sortable ? 'pointer' : 'default', userSelect: 'none' }} onClick={() => handleSort(col.key)}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  {col.label}
+                  {sortable && persisted.sortColumn === col.key && (
+                    <span style={{ fontSize: '10px' }}>{persisted.sortDirection === 'asc' ? '▲' : '▼'}</span>
+                  )}
+                </span>
+                {resizable && (
+                  <span
+                    onMouseDown={(e) => {
+                      e.stopPropagation()
+                      e.preventDefault()
+                      const th = (e.currentTarget as HTMLElement).parentElement
+                      const w = th ? th.getBoundingClientRect().width : 100
+                      setResizing({ col: col.key, startX: e.clientX, startW: w })
+                    }}
+                    style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 6, cursor: 'col-resize', background: 'transparent' }}
+                  />
+                )}
+              </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, rowIndex) => {
+          {sortedRows.map((row, rowIndex) => {
             const id = rowId(row, rowIndex)
             const isSelected = selectedIds.has(id)
             return (
-              <tr
-                key={id}
-                className={selectedRow === rowIndex ? 'selected' : ''}
-                onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }}
-                style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}
-              >
+              <tr key={id} className={selectedRow === rowIndex ? 'selected' : ''} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                 {selectable && (
                   <td onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => toggleRow(row, rowIndex)}
-                      aria-label={`Select row ${rowIndex + 1}`}
-                    />
+                    <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
                   </td>
                 )}
                 {columns.map((col) => (
-                  <td key={col.key}>
+                  <td key={col.key} style={{ width: getWidth(col.key) }}>
                     {renderCell(row[col.key], col.key)}
                   </td>
                 ))}
@@ -136,50 +232,14 @@ export function DataTable({ columns, data, loading, onRowClick, emptyText, selec
       </table>
 
       {selectable && someSelected && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 40,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: 'var(--chrome, #333)',
-            color: '#fff',
-            padding: '8px 16px',
-            borderRadius: 6,
-            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            zIndex: 999,
-            fontSize: 13,
-          }}
-        >
+        <div style={{ position: 'fixed', bottom: 40, left: '50%', transform: 'translateX(-50%)', background: 'var(--chrome, #333)', color: '#fff', padding: '8px 16px', borderRadius: 6, boxShadow: '0 4px 12px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', gap: 12, zIndex: 999, fontSize: 13 }}>
           <span><b>{selectedIds.size}</b> selected</span>
           {actions.map((a, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => { a.onClick(selectedRows); setSelectedIds(new Set()) }}
-              style={{
-                padding: '4px 10px',
-                border: '1px solid rgba(255,255,255,0.3)',
-                borderRadius: 4,
-                background: a.variant === 'danger' ? 'rgba(248,81,73,0.8)' : a.variant === 'primary' ? 'rgba(46,160,67,0.8)' : 'rgba(255,255,255,0.15)',
-                color: '#fff',
-                cursor: 'pointer',
-                fontSize: 12,
-              }}
-            >
+            <button key={i} type="button" onClick={() => { a.onClick(selectedRows); setSelectedIds(new Set()) }} style={{ padding: '4px 10px', border: '1px solid rgba(255,255,255,0.3)', borderRadius: 4, background: a.variant === 'danger' ? 'rgba(248,81,73,0.8)' : a.variant === 'primary' ? 'rgba(46,160,67,0.8)' : 'rgba(255,255,255,0.15)', color: '#fff', cursor: 'pointer', fontSize: 12 }}>
               {a.label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => setSelectedIds(new Set())}
-            style={{ padding: '4px 8px', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', fontSize: 12 }}
-          >
-            Clear
-          </button>
+          <button type="button" onClick={() => setSelectedIds(new Set())} style={{ padding: '4px 8px', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', fontSize: 12 }}>Clear</button>
         </div>
       )}
     </div>

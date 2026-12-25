@@ -48,7 +48,10 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
-  const [search, setSearch] = useState('')
+  const searchKey = `module.search.${moduleId}.${subtabId || ''}`
+  const [search, setSearch] = useState(() => {
+    try { return localStorage.getItem(searchKey) || '' } catch { return '' }
+  })
   const [loadError, setLoadError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [selected, setSelected] = useState<RowData | null>(null)
@@ -148,7 +151,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     if (activeSubtab && module) loadData(activeSubtab)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSubtab, moduleId, activeProgramId, refreshKey])
-  useEffect(() => { setPage(0); setSelected(null); setSearch('') }, [activeSubtab, activeProgramId, refreshKey])
+  useEffect(() => { setPage(0); setSelected(null); try { setSearch(localStorage.getItem(`module.search.${moduleId}.${activeSubtab || ''}`) || '') } catch { setSearch('') } }, [activeSubtab, activeProgramId, refreshKey])
   // Live updates: refetch the active sub-tab when the backend broadcasts a change.
   const activeSubtabRef = useRef(activeSubtab)
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])
@@ -448,7 +451,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
               )}
               <input
                 value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(0) }}
+                onChange={(e) => { setSearch(e.target.value); setPage(0); try { localStorage.setItem(searchKey, e.target.value) } catch { /* ignore */ } }}
                 placeholder="Filter rows (source, check, URL...)"
                 aria-label="Filter rows"
                 style={{ width: 200 }}

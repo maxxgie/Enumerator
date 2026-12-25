@@ -567,7 +567,7 @@ function App() {
       />
       <GlobalSearch />
       <CommandPalette />
-      <BookmarksDialog open={showBookmarks} onClose={() => setShowBookmarks(false)} />
+      <BookmarksDialog open={showBookmarks} onClose={() => setShowBookmarks(false)} navigate={navigate} />
       <ScanMiniPlayer />
       {/* ReportBuilder is now a dock panel */}
       {showComparison && <ComparisonView moduleId={moduleId} subtabId={subtabId} onClose={() => setShowComparison(false)} />}

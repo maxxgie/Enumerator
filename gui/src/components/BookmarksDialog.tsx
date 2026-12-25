@@ -27,9 +27,10 @@ function saveBookmarks(books: Bookmark[]) {
 interface Props {
   open: boolean
   onClose: () => void
+  navigate?: (path: string) => void
 }
 
-export function BookmarksDialog({ open, onClose }: Props) {
+export function BookmarksDialog({ open, onClose, navigate }: Props) {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => loadBookmarks())
   const [name, setName] = useState('')
 
@@ -54,8 +55,12 @@ export function BookmarksDialog({ open, onClose }: Props) {
 
   const handleLoad = (bookmark: Bookmark) => {
     setName('')
-    // Navigate to the saved URL
-    window.location.href = bookmark.url
+    // Navigate to the saved URL without full page reload
+    if (navigate) {
+      navigate(bookmark.url)
+    } else {
+      window.location.href = bookmark.url
+    }
     // Optionally restore filters - would need more context
     onClose()
   }

@@ -3931,6 +3931,14 @@ def tasks_worker(db: str, queue: str, name: str, max_idle: int) -> None:
     q = TaskQueue(database)
     w = TaskWorker(q, name)
     register_aek_task_handlers(w, database)
+    try:
+        from .platform.infra.findings_bridge import create_findings_bridge
+
+        bridge = create_findings_bridge(database, task_queue=q,
+                                        queue_name=queue)
+        bridge.register_task_handlers(worker=w)
+    except Exception:
+        pass
     processed = w.run_forever(queue, max_idle=max_idle)
     click.echo(f"processed {processed} task(s)")
     database.close()

@@ -13,7 +13,9 @@ can schedule it interchangeably.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -169,6 +171,97 @@ class PermutationEngine(Engine):
         await self.stop()
         self._health.mark_unhealthy("Permutation engine shut down", errors=[])
 
+    async def _run_alterx(self, host: str) -> list[str]:
+        """Run alterx binary to generate subdomain permutations."""
+        binary = None
+        for name in ("alterx", "alterx.exe"):
+            found = shutil.which(name)
+            if found:
+                binary = found
+                break
+        if not binary:
+            return []
+
+        cmd = [binary, "-silent", "-json", "-d", host]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            return []
+
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(input=host.encode()),
+                timeout=120,
+            )
+        except TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return []
+
+        candidates: list[str] = []
+        if stdout:
+            for line in stdout.decode("utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    name = entry.get("host") or entry.get("domain") or entry.get("name")
+                    if name:
+                        candidates.append(str(name))
+                except json.JSONDecodeError:
+                    candidates.append(line)
+        return candidates
+
+    async def _run_dnsgen(self, host: str) -> list[str]:
+        """Run dnsgen binary to generate domain combinations."""
+        binary = None
+        for name in ("dnsgen", "dnsgen.exe"):
+            found = shutil.which(name)
+            if found:
+                binary = found
+                break
+        if not binary:
+            return []
+
+        cmd = [binary]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            return []
+
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(input=host.encode()),
+                timeout=120,
+            )
+        except TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return []
+
+        candidates: list[str] = []
+        if stdout:
+            for line in stdout.decode("utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if line:
+                    candidates.append(line)
+        return candidates
+
     # -- controller: execution ------------------------------------------
     async def execute(self, context: EngineExecutionContext
                       ) -> EngineExecutionResult:
@@ -203,15 +296,32 @@ class PermutationEngine(Engine):
             host = target.strip().rstrip(".")
             if not host:
                 continue
+            # Try external generators first
+            candidates: list[str] = []
             try:
+                alterx_candidates = await self._run_alterx(host)
+                if alterx_candidates:
+                    candidates = alterx_candidates
+                else:
+                    dnsgen_candidates = await self._run_dnsgen(host)
+                    if dnsgen_candidates:
+                        candidates = dnsgen_candidates
+            except Exception as exc:
+                logger.debug("External permutation failed for %s: %s", target, exc)
+            # Fall back to internal prefix generation if no external results
+            if not candidates:
                 for idx, prefix in enumerate(prefix_list):
                     if idx >= max_per_host:
                         break
                     candidate = f"{prefix}.{host}"
+                    candidates.append(candidate)
+            # Normalize all candidates
+            for candidate in candidates:
+                try:
                     discovered.append(self._normalize_entry(candidate, target))
-            except Exception as exc:
-                logger.exception("Permutation failed for %s: %s", target, exc)
-                errors.append(f"{target}: {exc}")
+                except Exception as exc:
+                    logger.exception("Permutation normalization failed for %s: %s", candidate, exc)
+                    errors.append(f"{target}: {exc}")
 
         scope_rules = context.scope if isinstance(context.scope, list) else None
         if scope_rules:

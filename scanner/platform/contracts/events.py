@@ -96,6 +96,29 @@ class PlatformEvent:
     confidence: int = 50
     created_at: str = field(default_factory=_now)
 
+    # -- compatibility aliases with the infra EventBus event model ----------
+    @property
+    def type(self) -> str:
+        return self.kind
+
+    @property
+    def event_type(self) -> str:
+        return self.kind
+
+    @property
+    def payload(self) -> Any:
+        return self.data
+
+    @property
+    def source_component(self) -> str:
+        return self.source_module
+
+    @property
+    def source_task(self) -> Any:
+        if isinstance(self.data, dict):
+            return self.data.get("task_id")
+        return None
+
     def to_dict(self) -> dict:
         return {
             "kind": self.kind,
@@ -118,10 +141,27 @@ class PlatformEventBus:
     _recent: deque = field(default_factory=lambda: deque(maxlen=RECENT_LIMIT))
     errors: list[tuple[str, str]] = field(default_factory=list)
 
-    def subscribe(self, kind: str, handler: Handler) -> Handler:
+    def subscribe(self, kind: str, handler: Handler,
+                  component: str = "") -> Handler:
+        if component and getattr(handler, "_module", None) is None:
+            try:
+                handler._module = component  # type: ignore[attr-defined]
+            except Exception:
+                pass
         with self._lock:
             self._handlers.setdefault(kind, []).append(handler)
         return handler
+
+    def unsubscribe(self, token: Any) -> bool:
+        """Remove a handler previously returned by ``subscribe``."""
+        removed = False
+        with self._lock:
+            for handlers in self._handlers.values():
+                keep = [h for h in handlers if h is not token]
+                if len(keep) != len(handlers):
+                    removed = True
+                    handlers[:] = keep
+        return removed
 
     def unsubscribe_module(self, module: str) -> int:
         """Remove handlers registered for a module (plugin reload)."""
@@ -134,12 +174,27 @@ class PlatformEventBus:
                 handlers[:] = keep
         return removed
 
-    def publish(self, kind: str, program_id: int, asset: str = "",
+    def publish(self, kind: str, program_id: int = 0, asset: str = "",
                 source_module: str = "", data: dict | None = None,
-                confidence: int = 50) -> PlatformEvent:
+                confidence: int = 50, **legacy: Any) -> PlatformEvent:
+        # Accept the infra EventBus kwargs (payload=, source_component=,
+        # source_task=) so modules written against either bus can publish.
+        if data is None and legacy.get("payload") is not None:
+            payload = legacy.get("payload")
+            data = payload if isinstance(payload, dict) else {"payload": payload}
+        if not source_module and legacy.get("source_component"):
+            source_module = str(legacy.get("source_component"))
+        if not program_id and legacy.get("program_id") is not None:
+            try:
+                program_id = int(legacy.get("program_id") or 0)
+            except (TypeError, ValueError):
+                program_id = 0
+        merged = dict(data or {})
+        if legacy.get("source_task") and "task_id" not in merged:
+            merged["task_id"] = legacy.get("source_task")
         event = PlatformEvent(
             kind=kind, program_id=program_id, asset=asset,
-            source_module=source_module, data=dict(data or {}),
+            source_module=source_module, data=merged,
             confidence=confidence)
         self.emit(event)
         return event

@@ -7,6 +7,7 @@ records resolve to cloud/CDN providers. No external binary required.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 from dataclasses import dataclass
@@ -106,6 +107,82 @@ class CloudEngine(Engine):
             pass
         return sorted(ips)
 
+    async def _run_cloud_fingerprint(self, host: str) -> list[dict[str, Any]]:
+        """Run cloud-fingerprint binary against a host."""
+        import shutil
+        from pathlib import Path
+
+        binary = None
+        for name in ("cloud-fingerprint", "cloudfingerprint", "cloud_fp"):
+            found = shutil.which(name)
+            if found:
+                binary = found
+                break
+        if not binary:
+            return []
+
+        cmd = [binary, "-json", "-target", host]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            return []
+
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=120,
+            )
+        except TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return []
+
+        results: list[dict[str, Any]] = []
+        if stdout:
+            for line in stdout.decode("utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    provider = str(entry.get("provider", "unknown"))
+                    service = str(entry.get("service", "unknown"))
+                    cloud_or_cdn = provider if provider != "unknown" else service
+                    ips = await asyncio.to_thread(self._resolve_dns, host)
+                    ip = ips[0] if ips else ""
+                    results.append({
+                        "result_id": str(__import__("uuid").uuid4()),
+                        "title": f"Cloud/CDN host: {host} ({cloud_or_cdn})",
+                        "description": f"{host} resolves to {cloud_or_cdn} ({ip})",
+                        "target": host,
+                        "endpoint": host,
+                        "asset": host,
+                        "severity": "info",
+                        "confidence": "medium",
+                        "confidence_score": self._config.confidence,
+                        "source_engine": "cloud",
+                        "discovery_method": "cloud_cdn_detection",
+                        "subdomain_source": "cloud_fingerprint",
+                        "ip": ip,
+                        "cloud": cloud_or_cdn,
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "raw_cloud_entry": {
+                            "host": host,
+                            "ip": ip,
+                            "cloud": cloud_or_cdn,
+                            "info": entry,
+                        },
+                    })
+                except json.JSONDecodeError:
+                    continue
+        return results
+
     async def execute(
         self, context: EngineExecutionContext
     ) -> EngineExecutionResult:
@@ -137,6 +214,15 @@ class CloudEngine(Engine):
                 scope = ProgramScope.from_rules(scope_rules)
                 if not scope.is_in_scope(host):
                     continue
+            try:
+                cf_results = await self._run_cloud_fingerprint(host)
+            except Exception as exc:
+                cf_results = []
+                logger.debug("cloud_fingerprint unavailable for %s: %s", host, exc)
+            if cf_results:
+                discovered.extend(cf_results)
+                continue
+            # Fallback to classify_ip when cloud_fingerprint unavailable
             try:
                 ips = await asyncio.to_thread(self._resolve_dns, host)
             except Exception as exc:

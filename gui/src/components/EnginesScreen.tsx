@@ -94,9 +94,12 @@ function engineMatches(row: EngineRow, filter: string, typeFilter: string): bool
 }
 
 export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { guiGet, guiPost } = useApi()
+  const { guiGet, guiPost, platformCall } = useApi()
   const { notify } = useNotifyStore()
   const [rows, setRows] = useState<EngineRow[]>([])
+  const [adapters, setAdapters] = useState<EngineRow[]>([])
+  const [registrySummary, setRegistrySummary] = useState<Record<string, unknown>>({})
+  const [registryBusy, setRegistryBusy] = useState(false)
   const [filter, setFilter] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
   const [loading, setLoading] = useState(false)
@@ -108,10 +111,23 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   const [result, setResult] = useState<unknown>(null)
   const [checking, setChecking] = useState(false)
 
+  const loadRegistry = useCallback(async () => {
+    try {
+      const r = await platformCall('GET', '/platform/engine-registry/list')
+      const body = (r?.result ?? r ?? {}) as Record<string, unknown>
+      setAdapters(Array.isArray(body.adapters) ? (body.adapters as EngineRow[]) : [])
+      setRegistrySummary(body.summary && typeof body.summary === 'object'
+        ? (body.summary as Record<string, unknown>) : {})
+    } catch {
+      setAdapters([])
+      setRegistrySummary({})
+    }
+  }, [platformCall])
+
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const r = await guiGet('/gui/engines')
+      const [r] = await Promise.all([guiGet('/gui/engines'), loadRegistry()])
       const list = Array.isArray(r?.engines) ? r.engines : []
       setRows(list)
       setSelected((prev) => prev || (list.length > 0 ? String(list[0].engine_id) : ''))
@@ -120,7 +136,27 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
     } finally {
       setLoading(false)
     }
-  }, [guiGet, notify])
+  }, [guiGet, loadRegistry, notify])
+
+  const checkAdapters = async () => {
+    setRegistryBusy(true)
+    try {
+      const r = await platformCall('POST', '/platform/engine-registry/health-check', { body: {} })
+      const body = (r?.result ?? r ?? {}) as Record<string, unknown>
+      if (body.status === 'ok') {
+        const s = (body.summary && typeof body.summary === 'object'
+          ? body.summary : {}) as Record<string, unknown>
+        notify('success', 'Engines', `Adapter health: ${s.ready ?? 0} ready, ${s.not_installed ?? 0} not installed, ${s.error ?? 0} error`)
+        await loadRegistry()
+      } else {
+        notify('error', 'Engines', String(body.error || 'Adapter health check failed'))
+      }
+    } catch (e) {
+      notify('error', 'Engines', (e as Error)?.message || 'Adapter health check failed')
+    } finally {
+      setRegistryBusy(false)
+    }
+  }
 
   const checkLatest = async () => {
     if (!selected) return
@@ -317,6 +353,39 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           }))}
           loading={loading}
           emptyText={filter.trim() || typeFilter !== 'all' ? 'No engines match the filter' : undefined}
+          onRowClick={(row) => setSelected(String(row.engine_id))}
+        />
+      </Panel>
+
+      <Panel title="Platform Adapter Registry" subtitle="Engines registered with the platform workflow engine and task scheduler">
+        <div className="rowfoot" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
+          <span className="tag">total={String(registrySummary.total_engines ?? adapters.length)}</span>
+          <span className="tag">ready={String(registrySummary.ready ?? 0)}</span>
+          <span className="tag">not_installed={String(registrySummary.not_installed ?? 0)}</span>
+          <span className="tag">error={String(registrySummary.error ?? 0)}</span>
+          <span className="tag">unknown={String(registrySummary.unknown ?? 0)}</span>
+          <button className="ghost" onClick={() => loadRegistry()} disabled={registryBusy}>Refresh Registry</button>
+          <button className="ghost" onClick={checkAdapters} disabled={registryBusy}>
+            {registryBusy ? 'Checking…' : 'Run Adapter Health Checks'}
+          </button>
+        </div>
+        <DataTable
+          columns={[
+            { key: 'engine_id', label: 'Engine' },
+            { key: 'name', label: 'Name' },
+            { key: 'engine_type', label: 'Adapter Type' },
+            { key: 'status', label: 'Status' },
+            { key: 'binary_name', label: 'Binary' },
+            { key: 'capabilities', label: 'Capabilities' },
+          ]}
+          data={adapters.map((row) => ({
+            ...row,
+            capabilities: Array.isArray(row.capabilities)
+              ? (row.capabilities as unknown[]).join(', ')
+              : String(row.capabilities ?? ''),
+          }))}
+          loading={loading}
+          emptyText="No adapters registered"
           onRowClick={(row) => setSelected(String(row.engine_id))}
         />
       </Panel>

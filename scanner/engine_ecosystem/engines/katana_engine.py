@@ -610,6 +610,7 @@ class KatanaEngine(Engine):
         except Exception:
             pass
 
+        stderr_data = ""
         try:
             async for line in proc.stdout:
                 raw = (line or b"").decode("utf-8", errors="replace").strip()
@@ -625,11 +626,35 @@ class KatanaEngine(Engine):
                     except (json.JSONDecodeError, Exception):
                         # skip malformed lines; never abort the scan
                         pass
+            # Collect stderr after stdout is exhausted
+            if proc.stderr is not None:
+                stderr = await asyncio.wait_for(
+                    proc.stderr.read(), timeout=5.0
+                )
+                stderr_data = stderr.decode("utf-8", errors="replace")
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            raise TimeoutError(
+                f"Katana crawl timed out for {target} after "
+                f"{self._config.katana_timeout_seconds}s"
+            )
         except Exception as exc:
             logger.exception("Katana stream failed for %s: %s", target, exc)
+            raise
         finally:
             with contextlib.suppress(Exception):
                 await proc.wait()
+
+        # Report non-zero exit code matching execute() behavior
+        rc = proc.returncode
+        if rc not in (0, None):
+            stderr_text = stderr_data[:2000] if stderr_data else ""
+            raise RuntimeError(
+                f"Katana exited with code {rc}: {stderr_text}"
+            )
 
     def _filter_scope(self, entries: list[dict[str, Any]],
                       scope_rules: list[dict]) -> list[dict[str, Any]]:

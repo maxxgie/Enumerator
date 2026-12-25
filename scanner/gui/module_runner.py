@@ -16,7 +16,7 @@ from typing import Any
 from ..core.audit import AuditLog
 from ..core.metrics import Metrics
 from ..core.scope import Scope
-from ..platform.infra import TaskQueue
+from ..platform.infra.tasks import TaskQueue
 from ..reporting.report import Report
 from ..verify.fingerprints import FingerprintDB
 from . import workspace

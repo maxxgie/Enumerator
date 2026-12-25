@@ -1,13 +1,14 @@
-"""ASN mapping engine — maps discovered subdomains to IP/ASN/Org data.
+"""ASN mapping engine — uses Amass for ASN/BGP/IP ownership intelligence.
 
-Reads DNS A/AAAA records from the database, classifies each IP via
-``classify_ip``, and records IP assets and recon results.
-No external binary required.
+Replaces the previous socket + classify_ip approach with Amass intelligence
+(ASN mapping, organization relationships, infrastructure discovery).
+Falls back to classify_ip when Amass is unavailable.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 from dataclasses import dataclass
@@ -37,19 +38,21 @@ class AsnEngineConfig:
     record_to_db: bool = True
     confidence: float = 0.8
     limit_dns: int = 100
+    amass_binary: str | None = None
 
     @classmethod
-    def from_engine_config(cls, config: EngineConfig) -> AsnEngineConfig:
+    def from_engine_config(cls, config: EngineConfig) -> "AsnEngineConfig":
         values = config.values or {}
         return cls(
             record_to_db=bool(values.get("record_to_db", True)),
             confidence=float(values.get("confidence", 0.8)),
             limit_dns=int(values.get("recon_asn_limit_dns", 100)),
+            amass_binary=values.get("amass_binary"),
         )
 
 
 class AsnEngine(Engine):
-    """Maps discovered subdomains to IP/ASN/Org data."""
+    """Maps discovered subdomains to IP/ASN/Org data via Amass."""
 
     def __init__(
         self,
@@ -69,7 +72,7 @@ class AsnEngine(Engine):
         self._health = EngineHealth(status=EngineStatus.UNHEALTHY)
 
     async def install_check(self) -> bool:
-        self._health.mark_healthy("ASN engine ready (no binary)")
+        self._health.mark_healthy("ASN engine ready")
         return True
 
     async def configure(self, config: EngineConfig) -> None:
@@ -102,6 +105,79 @@ class AsnEngine(Engine):
             pass
         return sorted(ips)
 
+    async def _run_amass(self, host: str) -> list[dict[str, Any]]:
+        """Run amass against a host for ASN intelligence."""
+        import shutil
+
+        binary = self._config.amass_binary
+        if not binary:
+            for name in ("amass", "amass.exe"):
+                found = shutil.which(name)
+                if found:
+                    binary = found
+                    break
+        if not binary:
+            return []
+
+        # Use amass enum -json for structured output with ASN data
+        cmd = [binary, "enum", "-d", host, "-json"]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError:
+            return []
+
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=120,
+            )
+        except TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return []
+
+        results: list[dict[str, Any]] = []
+        if stdout:
+            for line in stdout.decode("utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                    # Extract IP and ASN info from amass enum JSON output
+                    addresses = entry.get("addresses", [])
+                    if addresses and isinstance(addresses, list):
+                        for addr in addresses:
+                            if isinstance(addr, dict) and addr.get("ip"):
+                                info = {
+                                    "ip": addr.get("ip", ""),
+                                    "asn": addr.get("asn", ""),
+                                    "org": addr.get("desc", ""),
+                                    "cloud": addr.get("cloud", ""),
+                                    "cdn": addr.get("cdn", ""),
+                                }
+                                results.append(info)
+                    else:
+                        # Fallback: use the entry name/domain as target
+                        ip = entry.get("name", entry.get("domain", ""))
+                        if ip:
+                            results.append({
+                                "ip": ip,
+                                "asn": entry.get("asn", ""),
+                                "org": entry.get("org", ""),
+                                "cloud": entry.get("cloud", ""),
+                                "cdn": entry.get("cdn", ""),
+                            })
+                except json.JSONDecodeError:
+                    continue
+        return results
+
     async def execute(
         self, context: EngineExecutionContext
     ) -> EngineExecutionResult:
@@ -132,39 +208,77 @@ class AsnEngine(Engine):
                 if not scope.is_in_scope(host):
                     continue
             try:
-                ips = await asyncio.to_thread(self._resolve_dns, host)
+                amass_data = await self._run_amass(host)
             except Exception as exc:
-                errors.append(f"{host}: dns: {exc}")
-                continue
-            for ip in ips:
-                info = classify_ip(ip)
-                discovered.append({
-                    "result_id": str(__import__("uuid").uuid4()),
-                    "title": f"ASN mapping: {host} -> {ip}",
-                    "description": f"{host} resolves to {ip} (ASN={info.get('asn','')}, org={info.get('org','')})",
-                    "target": host,
-                    "endpoint": host,
-                    "asset": host,
-                    "severity": "info",
-                    "confidence": "medium",
-                    "confidence_score": self._config.confidence,
-                    "source_engine": "asn",
-                    "discovery_method": "asn_mapping",
-                    "subdomain_source": "asn",
-                    "ip": ip,
-                    "asn": info.get("asn", ""),
-                    "org": info.get("org", ""),
-                    "cloud": info.get("cloud", ""),
-                    "cdn": info.get("cdn", ""),
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "raw_asn_entry": {
-                        "host": host,
+                amass_data = []
+                logger.debug("amass unavailable for %s: %s", host, exc)
+            if not amass_data:
+                # Fallback to classify_ip when Amass unavailable
+                try:
+                    ips = await asyncio.to_thread(self._resolve_dns, host)
+                except Exception as exc:
+                    errors.append(f"{host}: dns: {exc}")
+                    continue
+                for ip in ips:
+                    info = classify_ip(ip)
+                    discovered.append({
+                        "result_id": str(__import__("uuid").uuid4()),
+                        "title": f"ASN mapping: {host} -> {ip}",
+                        "description": f"{host} resolves to {ip} (ASN={info.get('asn','')}, org={info.get('org','')})",
+                        "target": host,
+                        "endpoint": host,
+                        "asset": host,
+                        "severity": "info",
+                        "confidence": "medium",
+                        "confidence_score": self._config.confidence,
+                        "source_engine": "asn",
+                        "discovery_method": "asn_mapping",
+                        "subdomain_source": "asn",
                         "ip": ip,
-                        "info": info,
-                    },
-                })
+                        "asn": info.get("asn", ""),
+                        "org": info.get("org", ""),
+                        "cloud": info.get("cloud", ""),
+                        "cdn": info.get("cdn", ""),
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "raw_asn_entry": {
+                            "host": host,
+                            "ip": ip,
+                            "info": info,
+                        },
+                    })
+            else:
+                for entry in amass_data:
+                    ip = entry.get("ip", "")
+                    asn = entry.get("asn", "")
+                    org = entry.get("org", "")
+                    cloud = entry.get("cloud", "")
+                    cdn = entry.get("cdn", "")
+                    discovered.append({
+                        "result_id": str(__import__("uuid").uuid4()),
+                        "title": f"ASN mapping: {host} -> {ip}",
+                        "description": f"{host} resolved via amass (ASN={asn}, org={org})",
+                        "target": host,
+                        "endpoint": host,
+                        "asset": host,
+                        "severity": "info",
+                        "confidence": "medium",
+                        "confidence_score": self._config.confidence,
+                        "source_engine": "asn",
+                        "discovery_method": "asn_mapping",
+                        "subdomain_source": "amass",
+                        "ip": ip if ip else "",
+                        "asn": asn,
+                        "org": org,
+                        "cloud": cloud,
+                        "cdn": cdn,
+                        "timestamp": datetime.now(UTC).isoformat(),
+                        "raw_asn_entry": {
+                            "host": host,
+                            "ip": ip,
+                            "info": entry,
+                        },
+                    })
 
-        # Record findings + IP assets.
         source_id = None
         if self._db is not None and program_id is not None and discovered:
             try:

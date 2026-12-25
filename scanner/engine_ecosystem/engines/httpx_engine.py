@@ -513,10 +513,17 @@ class HttpxEngine(Engine):
                 f"httpx binary not executable: {exc}"
             ) from exc
 
+        # The per-request timeout does not cover retries, TLS probes and
+        # process shutdown, so the overall process timeout needs headroom.
+        overall_timeout = (
+            self._config.httpx_timeout_seconds
+            * (max(0, int(self._config.httpx_retries)) + 1)
+            + 15.0
+        )
         try:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(input=target.encode("utf-8")),
-                timeout=self._config.httpx_timeout_seconds,
+                timeout=overall_timeout,
             )
         except TimeoutError:
             try:
@@ -580,6 +587,7 @@ class HttpxEngine(Engine):
         except Exception:
             pass
 
+        stderr_data: list[str] = []
         try:
             async for line in proc.stdout:
                 raw = (line or b"").decode("utf-8", errors="replace").strip()
@@ -595,11 +603,37 @@ class HttpxEngine(Engine):
                     except (json.JSONDecodeError, Exception):
                         # skip malformed lines; never abort the scan
                         pass
+            # Collect stderr after stdout is exhausted
+            if proc.stderr is not None:
+                stderr = await asyncio.wait_for(
+                    proc.stderr.read(), timeout=5.0
+                )
+                stderr_data = stderr.decode("utf-8", errors="replace")
+            else:
+                stderr_data = ""
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            raise TimeoutError(
+                f"httpx scan timed out for {target} after "
+                f"{self._config.httpx_timeout_seconds}s"
+            )
         except Exception as exc:
             logger.exception("httpx stream failed for %s: %s", target, exc)
+            raise
         finally:
             with contextlib.suppress(Exception):
                 await proc.wait()
+
+        # Report non-zero exit code matching execute() behavior
+        rc = proc.returncode
+        if rc not in (0, None):
+            stderr_text = stderr_data[:2000] if stderr_data else ""
+            raise RuntimeError(
+                f"httpx exited with code {rc}: {stderr_text}"
+            )
 
     def _filter_scope(self, entries: list[dict[str, Any]],
                       scope_rules: list[dict]) -> list[dict[str, Any]]:

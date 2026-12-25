@@ -60,9 +60,14 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const [newName, setNewName] = useState('')
   const [newPlatform, setNewPlatform] = useState('private')
   const [newUrl, setNewUrl] = useState('')
+  const [showNewTarget, setShowNewTarget] = useState(false)
+  const [targetValue, setTargetValue] = useState('')
+  const [targetType, setTargetType] = useState('domain')
+  const [targetCriticality, setTargetCriticality] = useState('3')
+  const [targetOwner, setTargetOwner] = useState('')
   const activeProgramId = useAppStore((s) => s.activeProgramId)
   const activeProgramName = useAppStore((s) => s.activeProgramName)
-  const { fetchModuleData, fetchModuleMeta, runModuleAction, getJob, createProgram } = useApi()
+  const { fetchModuleData, fetchModuleMeta, runModuleAction, getJob, createProgram, platformCall } = useApi()
   const { notify } = useNotifyStore()
   // Sub-tabs: the backend registry is authoritative; navigation.ts supplies the
   // labels/columns for screens the web build knows about.
@@ -259,6 +264,33 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     }
     return 'running'
   }
+  const handleCreateTarget = async () => {
+    if (activeProgramId == null) { notify('error', 'New Target', 'Select a project first'); return }
+    if (!targetValue.trim()) { notify('error', 'New Target', 'Target value required'); return }
+    setActionBusy(true)
+    try {
+      const res = await platformCall('POST', '/targets', {
+        body: {
+          program_id: activeProgramId,
+          value: targetValue.trim(),
+          type: targetType,
+          owner: targetOwner.trim(),
+          criticality: Number(targetCriticality) || 0,
+          metadata: {},
+        },
+      })
+      const body = (res?.result && typeof res.result === 'object') ? res.result : res
+      if ((res?.status === 'ok' || res?.http_status < 400) && !(body && body.status === 'error')) {
+        notify('success', 'New Target', `Registered ${targetValue.trim()}`)
+        setTargetValue(''); setTargetOwner(''); setShowNewTarget(false)
+        await loadData(activeSubtab)
+      } else {
+        notify('error', 'New Target', String(body?.error || res?.error || 'Failed to register target'))
+      }
+    } catch (e) {
+      notify('error', 'New Target', errorText(e, 'Failed to register target'))
+    } finally { setActionBusy(false) }
+  }
   const handleCreateProgram = async () => {
     if (!newName.trim()) { notify('error', 'New Project', 'Project name required'); return }
     setActionBusy(true)
@@ -379,8 +411,13 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
                   {showNewProject ? 'Cancel' : 'New Project'}
                 </button>
               )}
+              {moduleId === 'target' && activeSubtab === 'targets' && (
+                <button className="primary" disabled={actionBusy} onClick={() => setShowNewTarget((v) => !v)}>
+                  {showNewTarget ? 'Cancel' : 'Add Target'}
+                </button>
+              )}
               {moduleId === 'target' && activeSubtab === 'targets' && runLabel && (
-                <button className="primary" disabled={running || !canRun} onClick={handleRun}>
+                <button className="ghost" disabled={running || !canRun} onClick={handleRun}>
                   {running ? 'Running…' : runLabel}
                 </button>
               )}
@@ -420,6 +457,33 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
               <span className="tag">{filteredRows.length} rows</span>
             </div>
           </div>
+          {moduleId === 'target' && activeSubtab === 'targets' && showNewTarget && (
+            <div className="panel-b">
+              <div className="kv" style={{ gridTemplateColumns: '110px 1fr' }}>
+                <div>Value</div>
+                <input value={targetValue} onChange={(e) => setTargetValue(e.target.value)} placeholder="example.com or 127.0.0.1" />
+                <div>Type</div>
+                <select value={targetType} onChange={(e) => setTargetType(e.target.value)}>
+                  <option value="domain">Domain</option>
+                  <option value="subdomain">Subdomain</option>
+                  <option value="ip">IP</option>
+                  <option value="cidr">CIDR</option>
+                </select>
+                <div>Criticality</div>
+                <select value={targetCriticality} onChange={(e) => setTargetCriticality(e.target.value)}>
+                  <option value="1">1 — Low</option>
+                  <option value="2">2</option>
+                  <option value="3">3 — Medium</option>
+                  <option value="4">4</option>
+                  <option value="5">5 — Critical</option>
+                </select>
+                <div>Owner</div>
+                <input value={targetOwner} onChange={(e) => setTargetOwner(e.target.value)} placeholder="Optional owner" />
+                <div></div>
+                <button className="primary" disabled={actionBusy} onClick={handleCreateTarget}>Register Target</button>
+              </div>
+            </div>
+          )}
           {moduleId === 'target' && activeSubtab === 'programs' && showNewProject && (
             <div className="panel-b">
               <div className="kv" style={{ gridTemplateColumns: '110px 1fr' }}>

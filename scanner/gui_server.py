@@ -208,7 +208,8 @@ async def lifespan(app: FastAPI):
                         default_program_resolver=getattr(
                             app.state, "default_program_resolver", None),
                         queue_state=getattr(app.state, "queue_state", None),
-                        extra_handlers=platform_task_handlers))
+                        extra_handlers=platform_task_handlers,
+                        app=app))
 
     # Sync managed worker pool state to the DB so the dashboard shows
     # individual workers with their real status.
@@ -274,6 +275,7 @@ async def lifespan(app: FastAPI):
 
         # Event bus (platform-level, shared)
         app.state.event_bus = _platform_bus
+        globals()["_PLATFORM_EVENT_BUS"] = _platform_bus
 
         # Findings intelligence pipeline + validation engine connected to the
         # database and the durable task queue. Candidate detections recorded
@@ -482,7 +484,8 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                           cfg: Any = None, poll_interval: float = 1.0,
                           default_program_resolver: Any = None,
                           queue_state: dict[str, Any] | None = None,
-                          extra_handlers: dict[str, Any] | None = None) -> None:
+                          extra_handlers: dict[str, Any] | None = None,
+                          app: Any = None) -> None:
     """Single owner of both the job queue and the ``gui`` task queue.
 
     Module runs are TaskQueue tasks; this worker drains them alongside passive
@@ -640,7 +643,11 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 # Publish to the platform event bus so data_intelligence and
                 # other subscribers receive recon progress.
                 try:
-                    _bus = getattr(app.state, "event_bus", None) if hasattr(app, "state") else None
+                    _app = app
+                    _bus = getattr(getattr(_app, "state", None), "event_bus", None) if _app is not None else None
+                    if _bus is None:
+                        # Fall back to a module-level reference if app not passed.
+                        _bus = globals().get("_PLATFORM_EVENT_BUS")
                     if _bus is not None and hasattr(_bus, "publish"):
                         _bus.publish("recon.progress", int(job_pid or 0),
                                     **event_data)

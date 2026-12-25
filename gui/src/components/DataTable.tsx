@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { Column } from '../data/navigation'
 
 interface BatchAction {
@@ -72,6 +72,8 @@ export function DataTable({
   const [resizing, setResizing] = useState<{ col: string; startX: number; startW: number } | null>(null)
   const [hoveredRow, setHoveredRow] = useState<number | null>(null)
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null)
+  const hoveredRowRef = useRef<HTMLElement | null>(null)
+  const observerRef = useRef<IntersectionObserver | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
 
   const rows = Array.isArray(data) ? data : []
@@ -89,6 +91,27 @@ export function DataTable({
     const loaded = loadPersisted(key)
     setPersisted(loaded)
   }, [resetKey])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Set up IntersectionObserver to hide tooltip when hovered row scrolls out of view
+  useEffect(() => {
+    if (!hoverPreview) return
+    observerRef.current = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) {
+            setHoveredRow(null)
+            setHoverPos(null)
+            hoveredRowRef.current = null
+          }
+        }
+      },
+      { threshold: 0 }
+    )
+    return () => {
+      observerRef.current?.disconnect()
+      observerRef.current = null
+    }
+  }, [hoverPreview])
 
   useEffect(() => {
     if (!resizing) return
@@ -316,7 +339,7 @@ export function DataTable({
                         document.body.appendChild(ghost)
                         e.dataTransfer.setDragImage(ghost, 0, 0)
                         setTimeout(() => document.body.removeChild(ghost), 0)
-                      } : undefined} className={(selectedRow === globalIdx ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(globalIdx); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(globalIdx); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+                      } : undefined} className={(selectedRow === globalIdx ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(globalIdx); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(globalIdx); setHoverPos({ x: e.clientX, y: e.clientY }); const el = e.currentTarget as HTMLElement; hoveredRowRef.current = el; observerRef.current?.observe(el) } }} onMouseMove={(e) => { if (hoverPreview && hoveredRow === globalIdx) { setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { if (hoveredRowRef.current) observerRef.current?.unobserve(hoveredRowRef.current); hoveredRowRef.current = null; setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                         {selectable && (
                           <td onClick={(e) => e.stopPropagation()}>
                             <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, globalIdx >= 0 ? globalIdx : rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
@@ -348,7 +371,7 @@ export function DataTable({
                   document.body.appendChild(ghost)
                   e.dataTransfer.setDragImage(ghost, 0, 0)
                   setTimeout(() => document.body.removeChild(ghost), 0)
-                } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+                } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }); const el = e.currentTarget as HTMLElement; hoveredRowRef.current = el; observerRef.current?.observe(el) } }} onMouseMove={(e) => { if (hoverPreview && hoveredRow === rowIndex) { setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { if (hoveredRowRef.current) observerRef.current?.unobserve(hoveredRowRef.current); hoveredRowRef.current = null; setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                   {selectable && (
                     <td onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />

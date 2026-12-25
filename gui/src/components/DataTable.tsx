@@ -262,7 +262,17 @@ export function DataTable({
             const id = rowId(row, rowIndex)
             const isSelected = selectedIds.has(id)
             return (
-              <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => { e.dataTransfer.setData('application/json', JSON.stringify(row)); e.dataTransfer.effectAllowed = 'copy' } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+              <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => {
+                e.dataTransfer.setData('application/json', JSON.stringify(row))
+                e.dataTransfer.effectAllowed = 'copy'
+                // Ghost preview
+                const ghost = document.createElement('div')
+                ghost.textContent = String(row.title || row.name || row.id || 'Finding')
+                ghost.style.cssText = 'position:fixed;top:-1000px;left:-1000px;padding:4px 8px;background:var(--burp,#ff6633);color:#fff;border-radius:4px;font-size:12px;pointer-events:none;'
+                document.body.appendChild(ghost)
+                e.dataTransfer.setDragImage(ghost, 0, 0)
+                setTimeout(() => document.body.removeChild(ghost), 0)
+              } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                 {selectable && (
                   <td onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />

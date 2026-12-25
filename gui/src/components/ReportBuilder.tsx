@@ -81,6 +81,7 @@ export function ReportBuilder() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
+      className={dragOver ? 'report-builder-dropzone drag-over' : 'report-builder-dropzone'}
       style={{
         border: dragOver ? '2px dashed var(--burp, #ff6633)' : '1px solid var(--line, #ccc)',
         borderRadius: 6,

@@ -2366,3 +2366,10 @@ tr.sev-row-medium { border-left: 4px solid #F9A825; }
 tr.sev-row-low { border-left: 4px solid #388E3C; }
 tr.sev-row-info { border-left: 4px solid #1976D2; }
 tr.sev-row-informational { border-left: 4px solid #1976D2; }
+
+/* Report builder drop zone highlight */
+.report-builder-dropzone.drag-over {
+  border: 2px dashed var(--burp, #ff6633) !important;
+  background: var(--burp-tint, rgba(255,102,51,0.08)) !important;
+  box-shadow: 0 0 8px rgba(255,102,51,0.3);
+}

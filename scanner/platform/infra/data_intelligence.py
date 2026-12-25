@@ -1212,6 +1212,7 @@ class DataIntelligenceManager:
         for kind, handler in (
             ("task.completed", self._on_task_completed),
             ("result.created", self._on_result_created),
+            ("recon.progress", self._on_recon_progress),
         ):
             try:
                 bus.subscribe(kind, handler)
@@ -1253,6 +1254,29 @@ class DataIntelligenceManager:
                     self.ingest([payload])
         except Exception:  # noqa: BLE001
             pass
+
+    def _on_recon_progress(self, event: Any) -> None:
+        """Handle recon progress events to ingest discovered assets."""
+        try:
+            payload = self._event_payload(event)
+            if payload and isinstance(payload, dict):
+                stage = payload.get("stage", "")
+                # Ingest recon results at key stages
+                if stage in ("completed", "discovered", "finished"):
+                    data = payload.get("data", {})
+                    if isinstance(data, list):
+                        self.ingest(data)
+                    elif isinstance(data, dict):
+                        self.ingest([data])
+        except Exception:  # noqa: BLE001
+            pass
+
+    @staticmethod
+    def _event_payload(event: Any) -> Any:
+        payload = getattr(event, "data", None)
+        if payload is None:
+            payload = getattr(event, "payload", None)
+        return payload
 
     def get_stats(self) -> Dict[str, Any]:
         stats = self.store.stats()

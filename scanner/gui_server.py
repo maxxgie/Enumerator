@@ -624,13 +624,26 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
 
             def _on_recon_event(ev):
                 try:
+                    stage = getattr(ev, "type", str(ev))
+                    task_id = getattr(ev, "task_id", None)
+                    engine = getattr(ev, "engine", None)
+                    event_data = {
+                        "stage": stage,
+                        "task": task_id,
+                        "engine": engine,
+                        "job_id": job["id"],
+                    }
                     asyncio.run_coroutine_threadsafe(
-                        _broadcast({"type": "recon_progress", "data": {
-                            "stage": getattr(ev, "type", str(ev)),
-                            "task": getattr(ev, "task_id", None),
-                            "engine": getattr(ev, "engine", None),
-                            "job_id": job["id"],
-                        }}), _loop)
+                        _broadcast({"type": "recon_progress", "data": event_data}), _loop)
+                except Exception:
+                    pass
+                # Publish to the platform event bus so data_intelligence and
+                # other subscribers receive recon progress.
+                try:
+                    _bus = getattr(app.state, "event_bus", None) if hasattr(app, "state") else None
+                    if _bus is not None and hasattr(_bus, "publish"):
+                        _bus.publish("recon.progress", int(job_pid or 0),
+                                    **event_data)
                 except Exception:
                     pass
 

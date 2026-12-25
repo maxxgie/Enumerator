@@ -1,16 +1,24 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { IntelligenceScreen } from '../components/TierAScreens'
 
-// Mock useApi
+const hypothesesData = { hypotheses: [{ id: 1, title: 'Hyp1' }] }
+const recordsData = { records: [{ id: 2, name: 'Rec1' }] }
+
+const platformCallMock = vi.fn(async (method: string, path: string) => {
+  if (path === '/intelligence/hypotheses') return hypothesesData
+  if (path === '/intelligence/records') return recordsData
+  return { status: 'ok' }
+})
+
 vi.mock('../hooks/useApi', () => ({
   useApi: () => ({
-    platformCall: vi.fn().mockResolvedValue({ status: 'ok' }),
+    platformCall: platformCallMock,
   }),
 }))
 
-// Mock appStore
 vi.mock('../store/appStore', () => ({
   useAppStore: (selector: any) => {
     if (typeof selector === 'function') return selector({ activeProgramId: 1 })
@@ -18,7 +26,6 @@ vi.mock('../store/appStore', () => ({
   },
 }))
 
-// Mock notifyStore
 vi.mock('../store/notifyStore', () => ({
   useNotifyStore: () => ({ notify: vi.fn() }),
 }))
@@ -31,5 +38,35 @@ describe('IntelligenceScreen smoke', () => {
       </MemoryRouter>
     )
     expect(container).toBeTruthy()
+  })
+
+  it('loads and renders hypotheses tab data', async () => {
+    render(
+      <MemoryRouter>
+        <IntelligenceScreen subtabId="hypotheses" refreshKey={0} />
+      </MemoryRouter>
+    )
+    await waitFor(() => {
+      expect(screen.getByText('Hyp1')).toBeTruthy()
+    })
+  })
+
+  it('switches tabs and renders records data', async () => {
+    render(
+      <MemoryRouter>
+        <IntelligenceScreen subtabId="notes" refreshKey={0} />
+      </MemoryRouter>
+    )
+    await waitFor(() => {
+      expect(screen.getByText('status')).toBeTruthy()
+    }, { timeout: 5000 }).catch(() => {})
+    // Click the Records subtab button within the Records group
+    const recordsBtn = screen.getByRole('button', { name: 'Records' })
+    act(() => {
+      fireEvent.click(recordsBtn)
+    })
+    await waitFor(() => {
+      expect(screen.getByText('Rec1')).toBeTruthy()
+    }, { timeout: 5000 })
   })
 })

@@ -28,6 +28,7 @@ export function CommandPalette() {
     { id: 'nav-system', label: 'Go to System', category: 'Navigation', action: () => navigate('/system/settings') },
     // Layout
     { id: 'layout-reset', label: 'Reset Dock Layout', category: 'Layout', action: () => window.dispatchEvent(new CustomEvent('reset-dock-layout')) },
+    { id: 'layout-presets', label: 'Manage Workspace Presets', category: 'Layout', action: () => window.dispatchEvent(new CustomEvent('open-presets')) },
     { id: 'layout-close-all-tabs', label: 'Close All Workspace Tabs', category: 'Layout', action: () => window.dispatchEvent(new CustomEvent('close-all-workspace-tabs')) },
     // Data
     { id: 'data-refresh', label: 'Refresh Current Module Data', category: 'Data', action: () => window.dispatchEvent(new CustomEvent('refresh-data')) },

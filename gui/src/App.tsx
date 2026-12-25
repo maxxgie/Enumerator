@@ -43,6 +43,7 @@ import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, Browser
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { CommandPalette } from './components/CommandPalette'
+import { WorkspacePresetsDialog } from './components/WorkspacePresetsDialog'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { LiveTaskStrip } from './components/LiveTaskStrip'
 import { DockLayout } from './components/DockLayout'
@@ -80,6 +81,7 @@ function App() {
   const navigate = useNavigate()
   const [programs, setPrograms] = useState<ProgramRow[]>([])
   const [showProjectSelect, setShowProjectSelect] = useState(false)
+  const [showPresets, setShowPresets] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -87,6 +89,12 @@ function App() {
   const coldRestoreDoneRef = useRef(false)
   const contentRef = useRef<HTMLElement>(null)
   useScrollRestore(contentRef)
+
+  useEffect(() => {
+    const handler = () => setShowPresets(true)
+    window.addEventListener('open-presets', handler)
+    return () => window.removeEventListener('open-presets', handler)
+  }, [])
 
   // Handle command palette 'close all workspace tabs' event.
   useEffect(() => {
@@ -510,6 +518,7 @@ function App() {
       />
       <GlobalSearch />
       <CommandPalette />
+      <WorkspacePresetsDialog open={showPresets} onClose={() => setShowPresets(false)} />
       <KeyboardShortcuts />
       <Notifications />
       <Toasts />

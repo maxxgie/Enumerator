@@ -144,7 +144,8 @@ function App() {
     guiGet('/gui/engines').then((r) => {
       if (cancelled) return
       const rows = Array.isArray(r?.engines) ? r.engines : (Array.isArray(r?.result?.engines) ? r.result.engines : [])
-      const running = rows.filter((e: { status?: string; running?: boolean }) => e?.running === true || e?.status === 'running').length
+      // An engine is considered running when its binary is installed on disk.
+      const running = rows.filter((e: { installed?: boolean }) => e?.installed === true).length
       setEnginesRunning(running)
     }).catch(() => { if (!cancelled) setEnginesRunning(0) })
     return () => { cancelled = true }

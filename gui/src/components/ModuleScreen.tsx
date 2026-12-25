@@ -415,7 +415,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
         return text.toLowerCase().includes(needle)
       }))
     : rows
-  const hasFindingIds = filteredRows.length > 0 && filteredRows.some((row: any) => typeof row?.id === 'number')
+  const hasFindingIds = filteredRows.length > 0 && filteredRows.every((row: any) => typeof row?.id === 'number')
 
   const visibleRows = filteredRows.slice(0, visibleCount)
 

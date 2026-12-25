@@ -60,13 +60,19 @@ export function KeyboardShortcuts() {
     }
 
     document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    const openShortcutsHandler = () => setIsOpen(true)
+    window.addEventListener('open-shortcuts', openShortcutsHandler)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('open-shortcuts', openShortcutsHandler)
+    }
   }, [navigate])
 
   if (!isOpen) return null
 
   const rows: { keys: string; description: string }[] = [
     { keys: 'Ctrl / Cmd + K', description: 'Open global search' },
+    { keys: 'Ctrl / Cmd + Shift + P', description: 'Open command palette' },
     { keys: 'Ctrl / Cmd + /  or  ?', description: 'Show this shortcuts list' },
     { keys: 'Ctrl / Cmd + R', description: 'Refresh current module data' },
     { keys: 'Ctrl / Cmd + 1…9', description: 'Switch to top-level tab (Dashboard, Target, …)' },

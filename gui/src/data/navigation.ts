@@ -628,7 +628,7 @@ export const modules: Module[] = [
         columns: [
           { key: 'name', label: 'Application' },
           { key: 'asset_value', label: 'Asset' },
-          { key: 'tech', label: 'Technology' }
+          { key: 'version', label: 'Version' }
         ]
       },
       {

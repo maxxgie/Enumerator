@@ -1683,9 +1683,17 @@ def create_gui_app(
             for finding in database.list_findings(limit=2000, program_id=pid):
                 title = str(finding.get("title") or "Finding")
                 sev = str(finding.get("severity") or "medium").lower()
+                # Use CVSS score when available, fall back to severity-based score.
+                cvss = finding.get("cvss")
+                try:
+                    risk_score = float(cvss) if cvss is not None else risk_by_sev.get(sev, 50.0)
+                except (TypeError, ValueError):
+                    risk_score = risk_by_sev.get(sev, 50.0)
+                if risk_score == 0.0:
+                    risk_score = risk_by_sev.get(sev, 50.0)
                 fnode = GraphNode(
                     node_type=NodeType.FINDING, label=title, value=title,
-                    risk_score=risk_by_sev.get(sev, 50.0),
+                    risk_score=risk_score,
                     properties={"severity": sev,
                                 "status": finding.get("status"),
                                 "workflow_status": finding.get("workflow_status"),
@@ -1697,14 +1705,15 @@ def create_gui_app(
                                  or finding.get("target") or "")
                 host = raw_target.split("://")[-1].split("/")[0].lower()
                 source_id = node_by_value.get(host) or node_by_value.get(raw_target.lower())
-                if not source_id:
+                if not source_id and raw_target:
                     source_id = graph.add_node(GraphNode(
                         node_type=NodeType.ENDPOINT,
-                        label=raw_target or title, value=raw_target or title,
+                        label=raw_target, value=raw_target,
                     ))
                     node_by_value[raw_target.lower()] = source_id
-                graph.add_edge(GraphEdge(source_id=source_id, target_id=fid,
-                                         edge_type=EdgeType.HAS_FINDING))
+                if source_id:
+                    graph.add_edge(GraphEdge(source_id=source_id, target_id=fid,
+                                             edge_type=EdgeType.HAS_FINDING))
         try:
             graph.calculate_all_importance()
             graph.propagate_risk()
@@ -1712,6 +1721,7 @@ def create_gui_app(
             pass
         graph.take_snapshot(f"synced-program-{pid}" if pid else "synced")
         app.state.attack_surface_graph = graph
+        app.state.attack_surface_graph_program_id = pid
         return graph
 
     @api_app.get("/platform/attack-surface/status")
@@ -1734,7 +1744,8 @@ def create_gui_app(
         try:
             pid = program_id if program_id is not None else _resolve_default_program_id()
             graph = getattr(app.state, "attack_surface_graph", None)
-            if rebuild or graph is None or (pid is not None and graph.node_count() == 0):
+            graph_pid = getattr(app.state, "attack_surface_graph_program_id", None)
+            if rebuild or graph is None or (pid is not None and graph_pid != pid) or (pid is not None and graph.node_count() == 0):
                 graph = await asyncio.to_thread(_sync_attack_surface_graph, pid)
             stats = await asyncio.to_thread(graph.get_stats)
             nodes = await asyncio.to_thread(graph.list_nodes)

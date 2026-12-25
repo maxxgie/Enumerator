@@ -1,4 +1,5 @@
 import { getModule } from '../data/navigation'
+import { RecentItems } from './RecentItems'
 
 interface ToolbarProps {
   moduleId: string
@@ -76,6 +77,7 @@ export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, ac
         <button className="ghost" onClick={() => onAction('search')}>Search</button>
       </div>
       <span className="sep" />
+      <RecentItems />
       <button className="ghost" onClick={() => onAction('notifications')}>Notifications</button>
       <button className="ghost" onClick={() => onAction('bookmarks')}>Bookmarks</button>
       <button className="ghost" onClick={() => onAction('report-builder')}>Report Builder</button>

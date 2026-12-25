@@ -5,6 +5,7 @@ import type { Column, Subtab } from '../data/navigation'
 import { SubTabs } from './SubTabs'
 import { Metrics } from './Metrics'
 import { DataTable } from './DataTable'
+import { addRecentItem } from './RecentItems'
 import { Panel } from './Panel'
 import { PageHeader } from './PageHeader'
 import { ScopeEditor } from './ScopeEditor'
@@ -525,7 +526,13 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
               data={visibleRows}
               loading={loading}
               emptyText={needle ? 'No rows match the filter' : undefined}
-              onRowClick={(row) => setSelected(row)}
+              onRowClick={(row) => {
+                setSelected(row)
+                const label = String(row.title || row.name || row.id || row.value || 'Item')
+                const path = window.location.pathname
+                addRecentItem({ id: String(row.id ?? row.rowId ?? label), label, type: 'asset', path })
+                window.dispatchEvent(new CustomEvent('recent-items-changed'))
+              }}
               batchActions={[
                 {
                   label: 'Mark False Positive',

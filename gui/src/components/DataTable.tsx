@@ -22,6 +22,7 @@ interface DataTableProps {
   draggable?: boolean
   copyAsCurl?: boolean
   groupBy?: string
+  hoverPreview?: boolean
 }
 
 interface PersistedState {
@@ -60,12 +61,15 @@ export function DataTable({
   draggable = false,
   copyAsCurl = false,
   groupBy = undefined,
+  hoverPreview = false,
 }: DataTableProps) {
   const key = storageKey || `datatable.${typeof window !== 'undefined' ? window.location.pathname : 'default'}`
   const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted(key))
   const [selectedRow, setSelectedRow] = useState<number | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [resizing, setResizing] = useState<{ col: string; startX: number; startW: number } | null>(null)
+  const [hoveredRow, setHoveredRow] = useState<number | null>(null)
+  const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null)
 
   const rows = Array.isArray(data) ? data : []
 
@@ -256,7 +260,7 @@ export function DataTable({
             const id = rowId(row, rowIndex)
             const isSelected = selectedIds.has(id)
             return (
-              <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => { e.dataTransfer.setData('application/json', JSON.stringify(row)); e.dataTransfer.effectAllowed = 'copy' } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+              <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => { e.dataTransfer.setData('application/json', JSON.stringify(row)); e.dataTransfer.effectAllowed = 'copy' } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                 {selectable && (
                   <td onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
@@ -272,6 +276,31 @@ export function DataTable({
           })}
         </tbody>
       </table>
+
+      {hoverPreview && hoveredRow !== null && hoverPos && displayRows[hoveredRow] && (
+        <div
+          style={{
+            position: 'fixed',
+            left: hoverPos.x + 12,
+            top: hoverPos.y + 12,
+            background: 'var(--panel, #fff)',
+            border: '1px solid var(--line, #ccc)',
+            borderRadius: 6,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+            padding: 10,
+            maxWidth: 360,
+            maxHeight: 200,
+            overflow: 'auto',
+            zIndex: 10000,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Preview</div>
+          <div style={{ wordBreak: 'break-word', color: 'var(--muted)' }}>
+            {String(displayRows[hoveredRow].evidence || displayRows[hoveredRow].snippet || displayRows[hoveredRow].description || displayRows[hoveredRow].title || '(no preview)')}
+          </div>
+        </div>
+      )}
 
       {selectable && someSelected && (
         <div style={{ position: 'fixed', bottom: 40, left: '50%', transform: 'translateX(-50%)', background: 'var(--chrome, #333)', color: '#fff', padding: '8px 16px', borderRadius: 6, boxShadow: '0 4px 12px rgba(0,0,0,0.3)', display: 'flex', alignItems: 'center', gap: 12, zIndex: 999, fontSize: 13 }}>

@@ -178,22 +178,24 @@ export function DataTable({
 
   const selectedRows = displayRows.filter((r, i) => selectedIds.has(rowId(r, i)))
 
-  const defaultActions: BatchAction[] = batchActions || [
-    {
-      label: 'Export',
-      onClick: (rs) => {
-        const blob = new Blob([JSON.stringify(rs, null, 2)], { type: 'application/json' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = 'export.json'
-        a.click()
-        URL.revokeObjectURL(url)
-      },
+  const exportAction: BatchAction = {
+    label: 'Export',
+    onClick: (rs) => {
+      const blob = new Blob([JSON.stringify(rs, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'export.json'
+      a.click()
+      URL.revokeObjectURL(url)
     },
-  ]
+  }
 
-  if (copyAsCurl && !batchActions) {
+  const defaultActions: BatchAction[] = batchActions
+    ? [exportAction, ...batchActions]
+    : [exportAction]
+
+  if (copyAsCurl) {
     const curlAction: BatchAction = {
       label: 'Copy as cURL',
       onClick: (rs) => {
@@ -221,7 +223,7 @@ export function DataTable({
     defaultActions.unshift(curlAction)
   }
 
-  const actions = batchActions ? batchActions : defaultActions
+  const actions = defaultActions
 
   const getWidth = (colKey: string) => persisted.columnWidths[colKey]
 

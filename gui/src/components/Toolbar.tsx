@@ -78,6 +78,7 @@ export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, ac
       </div>
       <span className="sep" />
       <RecentItems />
+      <button className="ghost" onClick={() => window.dispatchEvent(new CustomEvent('show-scan-miniplayer'))} title="Show Scan Mini Player">Mini Player</button>
       <button className="ghost" onClick={() => onAction('notifications')}>Notifications</button>
       <button className="ghost" onClick={() => onAction('bookmarks')}>Bookmarks</button>
       <button className="ghost" onClick={() => onAction('report-builder')}>Report Builder</button>

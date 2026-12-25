@@ -72,6 +72,18 @@ export function ScanMiniPlayer() {
   const jobs = status?.jobs_running ?? 0
   const isRunning = state === 'running' || state === 'busy' || jobs > 0
 
+  // Reset visible when a new scan starts
+  useEffect(() => {
+    if (isRunning) setVisible(true)
+  }, [isRunning])
+
+  // Listen for external show event
+  useEffect(() => {
+    const handler = () => setVisible(true)
+    window.addEventListener('show-scan-miniplayer', handler)
+    return () => window.removeEventListener('show-scan-miniplayer', handler)
+  }, [])
+
   if (!visible || !isRunning) return null
 
   return (

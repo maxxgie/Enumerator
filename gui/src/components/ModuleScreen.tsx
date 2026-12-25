@@ -167,6 +167,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
     } catch { /* ignore */ }
     setTableResetKey((k) => k + 1)
   }
+  const deleteFilter = (name: string) => {
+    const next = savedFilters.filter((f) => f.name !== name)
+    setSavedFilters(next)
+    try { localStorage.setItem(savedFiltersKey, JSON.stringify(next)) } catch { /* ignore */ }
+  }
   const loadSeq = useRef(0)
   const loadData = async (id: string) => {
     if (!id) return
@@ -546,10 +551,16 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
               <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>
               <button className="ghost" onClick={() => setShowSaveFilter(true)}>Save Filter</button>
               {savedFilters.length > 0 && (
-                <select onChange={(e) => { const f = savedFilters.find((x) => x.name === e.target.value); if (f) loadFilter(f); e.target.value = '' }} defaultValue="">
-                  <option value="" disabled>Load filter...</option>
-                  {savedFilters.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
-                </select>
+                <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                  <select onChange={(e) => { const f = savedFilters.find((x) => x.name === e.target.value); if (f) loadFilter(f); e.target.value = '' }} defaultValue="">
+                    <option value="" disabled>Load filter...</option>
+                    {savedFilters.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+                  </select>
+                  <select onChange={(e) => { if (e.target.value) { deleteFilter(e.target.value); e.target.value = '' } }} defaultValue="" title="Delete a saved filter">
+                    <option value="" disabled>Delete filter...</option>
+                    {savedFilters.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+                  </select>
+                </span>
               )}
               {showSaveFilter && (
                 <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>

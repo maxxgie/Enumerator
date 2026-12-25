@@ -6288,7 +6288,9 @@ class Database:
 
     # ---- Phase 7: worker registry ----
     def register_worker(self, worker_id: str, hostname: str = "",
-                        capacity: int = 1) -> dict | None:
+                        capacity: int = 1, worker_type: str = "generic",
+                        meta: dict | None = None) -> dict | None:
+        import json as _json
         with self.session() as s:
             w = s.execute(select(WorkerNode).where(
                 WorkerNode.worker_id == worker_id)).scalar_one_or_none()
@@ -6300,11 +6302,25 @@ class Database:
             else:
                 w.hostname = hostname or w.hostname
                 w.capacity = capacity
+            # Store worker_type and extra meta
+            try:
+                m = _json.loads(w.meta or "{}")
+            except Exception:
+                m = {}
+            m["worker_type"] = worker_type
+            if meta:
+                m.update(meta)
+            w.meta = _json.dumps(m)
             s.commit()
             return self.get_worker(worker_id)
 
     def heartbeat_worker(self, worker_id: str, status: str = "idle",
-                         load: int = 0) -> dict | None:
+                         load: int = 0, worker_type: str | None = None,
+                         current_task: str | None = None,
+                         current_engine: str | None = None,
+                         tasks_completed: int | None = None,
+                         tasks_failed: int | None = None) -> dict | None:
+        import json as _json
         with self.session() as s:
             w = s.execute(select(WorkerNode).where(
                 WorkerNode.worker_id == worker_id)).scalar_one_or_none()
@@ -6313,21 +6329,47 @@ class Database:
             w.last_heartbeat = _now()
             w.status = status
             w.load = load
+            try:
+                m = _json.loads(w.meta or "{}")
+            except Exception:
+                m = {}
+            if worker_type is not None:
+                m["worker_type"] = worker_type
+            if current_task is not None:
+                m["current_task"] = current_task
+            if current_engine is not None:
+                m["current_engine"] = current_engine
+            if tasks_completed is not None:
+                m["tasks_completed"] = tasks_completed
+            if tasks_failed is not None:
+                m["tasks_failed"] = tasks_failed
+            w.meta = _json.dumps(m)
             s.commit()
             return self.get_worker(worker_id)
 
     def get_worker(self, worker_id: str) -> dict | None:
+        import json as _json
         with self.session() as s:
             w = s.execute(select(WorkerNode).where(
                 WorkerNode.worker_id == worker_id)).scalar_one_or_none()
             if w is None:
                 return None
+            try:
+                m = _json.loads(w.meta or "{}")
+            except Exception:
+                m = {}
             return {"worker_id": w.worker_id, "hostname": w.hostname,
                     "status": w.status, "load": w.load, "capacity": w.capacity,
                     "last_heartbeat": w.last_heartbeat,
-                    "registered_at": w.registered_at}
+                    "registered_at": w.registered_at,
+                    "worker_type": m.get("worker_type", "generic"),
+                    "current_task": m.get("current_task"),
+                    "current_engine": m.get("current_engine"),
+                    "tasks_completed": m.get("tasks_completed", 0),
+                    "tasks_failed": m.get("tasks_failed", 0)}
 
     def list_workers(self, stale_seconds: int = 60) -> list[dict]:
+        import json as _json
         now = datetime.now(UTC)
         out = []
         with self.session() as s:
@@ -6337,11 +6379,20 @@ class Database:
                     alive = (now - hb).total_seconds() <= stale_seconds
                 except Exception:
                     alive = False
+                try:
+                    m = _json.loads(w.meta or "{}")
+                except Exception:
+                    m = {}
                 out.append({"worker_id": w.worker_id, "hostname": w.hostname,
                             "status": w.status, "load": w.load,
                             "capacity": w.capacity,
                             "last_heartbeat": w.last_heartbeat,
-                            "alive": alive})
+                            "alive": alive,
+                            "worker_type": m.get("worker_type", "generic"),
+                            "current_task": m.get("current_task"),
+                            "current_engine": m.get("current_engine"),
+                            "tasks_completed": m.get("tasks_completed", 0),
+                            "tasks_failed": m.get("tasks_failed", 0)})
         return out
 
     # ---- Phase 7: login history / api key meta ----

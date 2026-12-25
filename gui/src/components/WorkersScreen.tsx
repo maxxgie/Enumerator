@@ -48,16 +48,18 @@ export function WorkersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
 
   useEffect(() => {
     load()
-    const t = setInterval(load, 5000)
+    const t = setInterval(load, 3000)
     return () => clearInterval(t)
   }, [load, refreshKey])
 
   const alive = workers.filter((w) => w.alive).length
+  const busy = workers.filter((w) => w.status === 'running' || w.status === 'assigned').length
+  const idle = workers.filter((w) => w.status === 'idle').length
 
   return (
     <div>
       <PageHeader title="Workers" description="Worker pool nodes and capacity."
-        meta={<><div>Workers: {workers.length}</div><div>Alive: {alive}</div><div>Queue: {paused ? 'Paused' : 'Running'}</div></>} />
+        meta={<><div>Workers: {workers.length}</div><div>Alive: {alive}</div><div>Busy: {busy}</div><div>Idle: {idle}</div><div>Queue: {paused ? 'Paused' : 'Running'}</div></>} />
 
       <Panel title="Queue">
         <div className="rowfoot" style={{ gap: 16, flexWrap: 'wrap' }}>
@@ -77,8 +79,13 @@ export function WorkersScreen({ refreshKey = 0 }: { refreshKey?: number }) {
       <DataTable
         columns={[
           { key: 'worker_id', label: 'Worker' },
+          { key: 'worker_type', label: 'Type' },
           { key: 'hostname', label: 'Host' },
           { key: 'status', label: 'Status' },
+          { key: 'current_task', label: 'Current Task' },
+          { key: 'current_engine', label: 'Engine' },
+          { key: 'tasks_completed', label: 'Done' },
+          { key: 'tasks_failed', label: 'Failed' },
           { key: 'load', label: 'Load' },
           { key: 'capacity', label: 'Capacity' },
           { key: 'alive', label: 'Alive' },

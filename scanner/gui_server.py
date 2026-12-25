@@ -210,16 +210,50 @@ async def lifespan(app: FastAPI):
                         queue_state=getattr(app.state, "queue_state", None),
                         extra_handlers=platform_task_handlers))
 
-    # Heartbeat the managed worker pool so the dashboard shows it as alive.
+    # Sync managed worker pool state to the DB so the dashboard shows
+    # individual workers with their real status.
     async def _worker_pool_heartbeat():
         while True:
             try:
-                await asyncio.to_thread(
-                    app.state.database.heartbeat_worker, "worker-pool",
-                    status="idle", load=0)
+                _pool = getattr(app.state, "worker_pool", None)
+                _db = app.state.database
+                if _pool is not None:
+                    # Sync each individual worker
+                    for _w in _pool.worker_stats():
+                        _wid = _w.get("worker_id")
+                        if not _wid:
+                            continue
+                        _state = _w.get("status", "idle")
+                        # Map WorkerState to DB status string
+                        _status = str(_state).lower() if _state else "idle"
+                        _current_task = _w.get("current_task")
+                        _current_engine = _w.get("current_engine")
+                        _tasks_completed = _w.get("tasks_completed", 0)
+                        _tasks_failed = _w.get("tasks_failed", 0)
+                        _load = 1 if _status in ("running", "assigned") else 0
+                        await asyncio.to_thread(
+                            _db.heartbeat_worker, _wid,
+                            status=_status, load=_load,
+                            worker_type=_w.get("worker_type", "generic"),
+                            current_task=_current_task,
+                            current_engine=_current_engine,
+                            tasks_completed=_tasks_completed,
+                            tasks_failed=_tasks_failed)
+                    # Sync aggregate pool entry
+                    _ps = _pool.pool_stats()
+                    await asyncio.to_thread(
+                        _db.heartbeat_worker, "worker-pool",
+                        status="idle", load=_ps.get("busy_workers", 0),
+                        worker_type="pool",
+                        tasks_completed=_ps.get("completed", 0),
+                        tasks_failed=_ps.get("failed", 0))
+                else:
+                    await asyncio.to_thread(
+                        _db.heartbeat_worker, "worker-pool",
+                        status="idle", load=0)
             except Exception:
                 pass
-            await asyncio.sleep(10)
+            await asyncio.sleep(5)
     worker_pool_heartbeat_task = asyncio.create_task(_worker_pool_heartbeat())
     app.state.job_worker = worker_task
     # Phase 5: intelligence layer consumes platform-bus discoveries
@@ -301,12 +335,31 @@ async def lifespan(app: FastAPI):
             )
             if hasattr(app.state.task_scheduler, "start"):
                 app.state.task_scheduler.start()
-            # Register the managed worker pool in the DB WorkerNode table so the
-            # dashboard shows workers.
+            # Register each individual worker from the pool in the DB WorkerNode
+            # table so the dashboard shows real workers (not a single placeholder).
             try:
                 import socket
-                app.state.database.register_worker("worker-pool", socket.gethostname(), capacity=8)
-                app.state.database.heartbeat_worker("worker-pool", status="idle", load=0)
+                _hostname = socket.gethostname()
+                _pool = app.state.worker_pool
+                for _wid in _pool.list_workers():
+                    _stats = None
+                    try:
+                        for _w in _pool.worker_stats():
+                            if _w.get("worker_id") == _wid:
+                                _stats = _w
+                                break
+                    except Exception:
+                        _stats = None
+                    _wtype = (_stats or {}).get("worker_type", "generic")
+                    app.state.database.register_worker(
+                        _wid, _hostname, capacity=1, worker_type=_wtype)
+                    app.state.database.heartbeat_worker(
+                        _wid, status="idle", load=0, worker_type=_wtype)
+                # Keep a "worker-pool" aggregate entry for backward compat
+                app.state.database.register_worker(
+                    "worker-pool", _hostname, capacity=8, worker_type="pool")
+                app.state.database.heartbeat_worker(
+                    "worker-pool", status="idle", load=0, worker_type="pool")
             except Exception:
                 pass
         except Exception:

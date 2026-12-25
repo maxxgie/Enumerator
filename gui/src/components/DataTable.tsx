@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { Column } from '../data/navigation'
 
 interface BatchAction {
@@ -70,6 +70,7 @@ export function DataTable({
   const [resizing, setResizing] = useState<{ col: string; startX: number; startW: number } | null>(null)
   const [hoveredRow, setHoveredRow] = useState<number | null>(null)
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
 
   const rows = Array.isArray(data) ? data : []
 
@@ -120,14 +121,30 @@ export function DataTable({
     })
   }, [rows, persisted.sortColumn, persisted.sortDirection])
 
-  // When groupBy is set, sort rows by that field for visual grouping
-  const displayRows = groupBy
-    ? [...sortedRows].sort((a, b) => {
-        const av = String(a[groupBy] ?? '').toLowerCase()
-        const bv = String(b[groupBy] ?? '').toLowerCase()
-        return av < bv ? -1 : av > bv ? 1 : 0
-      })
+  // When groupBy is set, group rows by that field with collapsible headers
+  const groupedRows = useMemo(() => {
+    if (!groupBy) return null
+    const groups = new Map<string, Array<Record<string, unknown>>>()
+    for (const row of sortedRows) {
+      const val = String(row[groupBy] ?? '(none)')
+      if (!groups.has(val)) groups.set(val, [])
+      groups.get(val)!.push(row)
+    }
+    return Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+  }, [sortedRows, groupBy])
+
+  const displayRows = groupedRows
+    ? groupedRows.flatMap(([key, rows]) => collapsedGroups.has(key) ? [] : rows)
     : sortedRows
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
   if (loading) {
     return (
       <div className="table-wrap" style={{ minHeight: '100px' }}>
@@ -258,34 +275,85 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {displayRows.map((row, rowIndex) => {
-            const id = rowId(row, rowIndex)
-            const isSelected = selectedIds.has(id)
-            return (
-              <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => {
-                e.dataTransfer.setData('application/json', JSON.stringify(row))
-                e.dataTransfer.effectAllowed = 'copy'
-                // Ghost preview
-                const ghost = document.createElement('div')
-                ghost.textContent = String(row.title || row.name || row.id || 'Finding')
-                ghost.style.cssText = 'position:fixed;top:-1000px;left:-1000px;padding:4px 8px;background:var(--burp,#ff6633);color:#fff;border-radius:4px;font-size:12px;pointer-events:none;'
-                document.body.appendChild(ghost)
-                e.dataTransfer.setDragImage(ghost, 0, 0)
-                setTimeout(() => document.body.removeChild(ghost), 0)
-              } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
-                {selectable && (
-                  <td onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
-                  </td>
-                )}
-                {columns.map((col) => (
-                  <td key={col.key} style={{ width: getWidth(col.key) }}>
-                    {renderCell(row[col.key], col.key)}
-                  </td>
-                ))}
-              </tr>
-            )
-          })}
+          {groupedRows ? (
+            groupedRows.map(([groupKey, groupRows]) => {
+              const isCollapsed = collapsedGroups.has(groupKey)
+              return (
+                <React.Fragment key={groupKey}>
+                  <tr
+                    onClick={() => toggleGroup(groupKey)}
+                    style={{ cursor: 'pointer', background: 'var(--row-head, #f0f0f0)', fontWeight: 600 }}
+                  >
+                    {selectable && <td />}
+                    <td colSpan={columns.length} style={{ padding: '6px 8px' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ fontSize: 12 }}>{isCollapsed ? '▶' : '▼'}</span>
+                        <span>{groupBy}: {groupKey}</span>
+                        <span style={{ color: 'var(--muted)', fontWeight: 400, fontSize: 11 }}>({groupRows.length} rows)</span>
+                      </span>
+                    </td>
+                  </tr>
+                  {!isCollapsed && groupRows.map((row, rowIndex) => {
+                    const globalIdx = sortedRows.indexOf(row)
+                    const id = rowId(row, globalIdx >= 0 ? globalIdx : rowIndex)
+                    const isSelected = selectedIds.has(id)
+                    return (
+                      <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => {
+                        e.dataTransfer.setData('application/json', JSON.stringify(row))
+                        e.dataTransfer.effectAllowed = 'copy'
+                        const ghost = document.createElement('div')
+                        ghost.textContent = String(row.title || row.name || row.id || 'Finding')
+                        ghost.style.cssText = 'position:fixed;top:-1000px;left:-1000px;padding:4px 8px;background:var(--burp,#ff6633);color:#fff;border-radius:4px;font-size:12px;pointer-events:none;'
+                        document.body.appendChild(ghost)
+                        e.dataTransfer.setDragImage(ghost, 0, 0)
+                        setTimeout(() => document.body.removeChild(ghost), 0)
+                      } : undefined} className={(selectedRow === globalIdx ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(globalIdx); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(globalIdx); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+                        {selectable && (
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, globalIdx >= 0 ? globalIdx : rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
+                          </td>
+                        )}
+                        {columns.map((col) => (
+                          <td key={col.key} style={{ width: getWidth(col.key) }}>
+                            {renderCell(row[col.key], col.key)}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </React.Fragment>
+              )
+            })
+          ) : (
+            displayRows.map((row, rowIndex) => {
+              const id = rowId(row, rowIndex)
+              const isSelected = selectedIds.has(id)
+              return (
+                <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => {
+                  e.dataTransfer.setData('application/json', JSON.stringify(row))
+                  e.dataTransfer.effectAllowed = 'copy'
+                  // Ghost preview
+                  const ghost = document.createElement('div')
+                  ghost.textContent = String(row.title || row.name || row.id || 'Finding')
+                  ghost.style.cssText = 'position:fixed;top:-1000px;left:-1000px;padding:4px 8px;background:var(--burp,#ff6633);color:#fff;border-radius:4px;font-size:12px;pointer-events:none;'
+                  document.body.appendChild(ghost)
+                  e.dataTransfer.setDragImage(ghost, 0, 0)
+                  setTimeout(() => document.body.removeChild(ghost), 0)
+                } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} onMouseEnter={(e) => { if (hoverPreview) { setHoveredRow(rowIndex); setHoverPos({ x: e.clientX, y: e.clientY }) } }} onMouseLeave={() => { if (hoverPreview) { setHoveredRow(null); setHoverPos(null) } }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+                  {selectable && (
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
+                    </td>
+                  )}
+                  {columns.map((col) => (
+                    <td key={col.key} style={{ width: getWidth(col.key) }}>
+                      {renderCell(row[col.key], col.key)}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })
+          )}
         </tbody>
       </table>
 

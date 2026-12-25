@@ -475,7 +475,7 @@ def _security_rows(db, pid: int | None, check: str | None = None) -> tuple[list[
     for finding in findings:
         source = (run_checks.get(finding.get("run_id"))
                   or evidence_checks.get(finding.get("evidence_id"))
-                  or finding.get("source") or "")
+                  or finding.get("source") or "security")
         finding["check_name"] = source
         finding["source"] = source
     if check:

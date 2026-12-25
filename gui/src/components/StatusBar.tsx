@@ -1,3 +1,5 @@
+import { HoverStat } from './HoverStat'
+
 interface StatusBarProps {
   state: 'running' | 'idle' | 'paused' | 'done'
   queue: number
@@ -8,6 +10,7 @@ interface StatusBarProps {
   schemaVersion: number
   projectName: string
   enginesRunning: number
+  findingsBySeverity?: Record<string, number>
 }
 
 export function StatusBar({
@@ -20,8 +23,23 @@ export function StatusBar({
   schemaVersion,
   projectName,
   enginesRunning,
+  findingsBySeverity,
 }: StatusBarProps) {
   const now = new Date().toLocaleTimeString()
+
+  const sevLabels = ['critical', 'high', 'medium', 'low', 'info']
+  const sevValues = findingsBySeverity || {}
+  const sevTooltip = sevLabels
+    .map((l) => (sevValues[l] ? `${l}: ${sevValues[l]}` : ''))
+    .filter((t) => t)
+    .join(' | ')
+
+  const findingsTooltipText =
+    findingsOpen <= 0
+      ? 'No findings'
+      : sevTooltip
+        ? `${findingsOpen} findings (${sevTooltip})`
+        : `${findingsOpen} findings open`
 
   return (
     <div className="statusbar" role="status" aria-live="polite">
@@ -32,8 +50,8 @@ export function StatusBar({
       <span>Project: <b>{projectName || '—'}</b></span>
       <span>Targets: <b>{scopeCount}</b></span>
       <span>Engines: <b>{enginesRunning}</b></span>
-      <span>Workers: <b>{workers}</b></span>
-      <span>Findings: <b>{findingsOpen}</b> open</span>
+      <HoverStat label="Workers" value={workers} tooltip={workers > 0 ? `Running jobs: ${workers}` : undefined} />
+      <HoverStat label="Findings" value={findingsOpen} tooltip={findingsTooltipText} />
       <span className="grow">{modulePath}</span>
       <span>Queue: <b>{queue}</b></span>
       <span>Schema: <b>v{schemaVersion > 0 ? schemaVersion : '—'}</b></span>

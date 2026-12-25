@@ -122,7 +122,7 @@ function App() {
     window.addEventListener('apply-workspace-tabs', handler)
     return () => window.removeEventListener('apply-workspace-tabs', handler)
   }, [applyWorkspaceTabs])
-  const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
+  const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0, findingsBySeverity: {} as Record<string, number> })
   const [enginesRunning, setEnginesRunning] = useState(0)
   const [schemaVersion, setSchemaVersion] = useState(0)
   const [version, setVersion] = useState('')
@@ -194,11 +194,16 @@ function App() {
         if (cancelled) return
         const cards: Array<{ label: string; value: unknown }> = Array.isArray(m?.cards) ? m.cards : []
         const pick = (label: string) => Number(cards.find((c) => c.label === label)?.value ?? 0)
+        const sev: Record<string, number> = {}
+        for (const l of ['critical', 'high', 'medium', 'low', 'info']) {
+          sev[l] = pick(l) || 0
+        }
         setStatus({
           state: m?.status?.state || 'idle',
           queue: pick('Queued'),
           workers: pick('Workers'),
-          findingsOpen: pick('Open')
+          findingsOpen: pick('Open'),
+          findingsBySeverity: sev
         })
       })
     }
@@ -552,6 +557,7 @@ function App() {
         workers={status.workers}
         scopeCount={scopeCount}
         findingsOpen={status.findingsOpen}
+        findingsBySeverity={status.findingsBySeverity}
         modulePath={`${mainTab?.label || 'Dashboard'} › ${module?.label || 'Dashboard'}`}
         schemaVersion={schemaVersion}
         projectName={activeProgramName || ''}

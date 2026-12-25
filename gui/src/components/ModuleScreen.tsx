@@ -47,6 +47,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [meta, setMeta] = useState<ModuleMeta | null>(null)
   const [activeSubtab, setActiveSubtab] = useState(subtabId || module?.subtabs[0]?.id || '')
   const [rows, setRows] = useState<RowData[]>([])
+  const [isFindingsData, setIsFindingsData] = useState(false)
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
@@ -157,6 +158,11 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
       // was in flight) owns the panel; drop the stale response.
       if (seq !== loadSeq.current) return
       setRows(result.rows)
+      const r = result.rows || []
+      const hasFindingsShape = r.length > 0 && r.some((row: any) =>
+        typeof row?.id === 'number' && (row?.severity != null || row?.status != null)
+      )
+      setIsFindingsData(hasFindingsShape)
       setColumns(
         (result.columns as unknown[]).map((c: unknown) =>
           Array.isArray(c) ? { key: String(c[0]), label: String(c[1]) } : (c as Column)
@@ -586,7 +592,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                 addRecentItem({ id: String(row.id ?? row.rowId ?? label), label, type: 'asset', path })
                 window.dispatchEvent(new CustomEvent('recent-items-changed'))
               }}
-              batchActions={moduleId === 'findings' ? [
+              batchActions={isFindingsData ? [
                 {
                   label: 'Mark False Positive',
                   variant: 'default',

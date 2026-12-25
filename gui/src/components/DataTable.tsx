@@ -20,6 +20,7 @@ interface DataTableProps {
   sortable?: boolean
   resizable?: boolean
   draggable?: boolean
+  copyAsCurl?: boolean
 }
 
 interface PersistedState {
@@ -56,6 +57,7 @@ export function DataTable({
   sortable = true,
   resizable = true,
   draggable = false,
+  copyAsCurl = false,
 }: DataTableProps) {
   const key = storageKey || `datatable.${typeof window !== 'undefined' ? window.location.pathname : 'default'}`
   const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted(key))
@@ -176,6 +178,34 @@ export function DataTable({
       },
     },
   ]
+
+  if (copyAsCurl && !batchActions) {
+    const curlAction: BatchAction = {
+      label: 'Copy as cURL',
+      onClick: (rs) => {
+        const curls = rs.map((r) => {
+          const method = String(r.method || r.http_method || 'GET').toUpperCase()
+          const url = String(r.url || r.target_url || r.endpoint || r.path || '')
+          const headers: Record<string, string> = {}
+          if (r.headers && typeof r.headers === 'object') {
+            Object.assign(headers, r.headers as Record<string, string>)
+          }
+          const body = r.body || r.request_body || r.payload
+          let cmd = `curl -X ${method} '${url}'`
+          for (const [k, v] of Object.entries(headers)) {
+            cmd += ` -H '${k}: ${v}'`
+          }
+          if (body) {
+            cmd += ` -d '${typeof body === 'string' ? body : JSON.stringify(body)}'`
+          }
+          return cmd
+        })
+        const text = curls.join('\n')
+        navigator.clipboard.writeText(text).catch(() => {})
+      },
+    }
+    defaultActions.unshift(curlAction)
+  }
 
   const actions = batchActions ? batchActions : defaultActions
 

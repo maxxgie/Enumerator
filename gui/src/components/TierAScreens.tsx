@@ -60,7 +60,8 @@ function ResultView({ data, loading, keys = [] }: { data: unknown; loading: bool
   }
   const rows = rowsOf(data, keys)
   if (rows.length > 0) {
-    return <DataTable columns={colsOf(rows)} data={rows} loading={loading} />
+    const isHttpObs = keys.includes("observations")
+    return <DataTable columns={colsOf(rows)} data={rows} loading={loading} copyAsCurl={isHttpObs} />
   }
   const v = unwrap(data)
   const scalars = scalarEntries(v)

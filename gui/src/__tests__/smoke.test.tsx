@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { WorkspaceTabs } from '../components/WorkspaceTabs'
 import { DockLayout } from '../components/DockLayout'
@@ -80,6 +80,20 @@ describe('ScanMiniPlayer smoke', () => {
   it('renders without crashing', () => {
     const { container } = render(<ScanMiniPlayer />)
     expect(container).toBeTruthy()
+  })
+
+  it('re-shows on show-scan-miniplayer event even when hidden', () => {
+    const { rerender } = render(<ScanMiniPlayer />)
+    expect(screen.queryByText('Scan idle')).toBeTruthy()
+    // Hide it.
+    const btn = screen.getByRole('button', { name: /\u00d7$/ })
+    fireEvent.click(btn)
+    rerender(<ScanMiniPlayer />)
+    expect(screen.queryByText('Scan idle')).toBeNull()
+    // Dispatch the show event and re-render; the miniplayer should come back.
+    window.dispatchEvent(new CustomEvent('show-scan-miniplayer'))
+    rerender(<ScanMiniPlayer />)
+    expect(screen.queryByText('Scan idle')).toBeTruthy()
   })
 })
 

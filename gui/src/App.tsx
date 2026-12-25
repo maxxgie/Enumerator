@@ -42,6 +42,7 @@ import { ApiExplorerScreen, JobInspectorScreen, DedupeScreen } from './component
 import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, BrowserRunsScreen, HttpObsScreen, AuthDeepScreen } from './components/TierAScreens'
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
+import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { Notifications, Toasts } from './components/Notifications'
 import { HistoryDialog } from './components/HistoryDialog'
 import { useAppStore } from './store/appStore'
@@ -85,6 +86,13 @@ function App() {
   const [version, setVersion] = useState('')
   const [dbName, setDbName] = useState('')
   const [rateLimit, setRateLimit] = useState<number | null>(null)
+
+  // Keyboard shortcuts: Ctrl/Cmd+R triggers a data refresh.
+  useEffect(() => {
+    const handler = () => setRefreshKey((k) => k + 1)
+    window.addEventListener('refresh-data', handler)
+    return () => window.removeEventListener('refresh-data', handler)
+  }, [])
   // Backend schema version, version and db file name come from /gui/health;
   // the status bar shows an em dash until the first successful read.
   useEffect(() => {
@@ -444,6 +452,7 @@ function App() {
         schemaVersion={schemaVersion}
       />
       <GlobalSearch />
+      <KeyboardShortcuts />
       <Notifications />
       <Toasts />
       {showHistory && <HistoryDialog onClose={() => setShowHistory(false)} />}

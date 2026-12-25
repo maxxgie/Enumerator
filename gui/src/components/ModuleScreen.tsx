@@ -55,7 +55,9 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const [loadError, setLoadError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [selected, setSelected] = useState<RowData | null>(null)
-  const [page, setPage] = useState(0)
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+
   const [actionBusy, setActionBusy] = useState(false)
   const [showNewProject, setShowNewProject] = useState(false)
   const [reconMode, setReconMode] = useState<'passive' | 'active' | 'full'>('passive')
@@ -151,7 +153,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
     if (activeSubtab && module) loadData(activeSubtab)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSubtab, moduleId, activeProgramId, refreshKey])
-  useEffect(() => { setPage(0); setSelected(null); try { setSearch(localStorage.getItem(`module.search.${moduleId}.${activeSubtab || ''}`) || '') } catch { setSearch('') } }, [activeSubtab, activeProgramId, refreshKey])
+  useEffect(() => { setSelected(null); setVisibleCount(PAGE_SIZE); try { setSearch(localStorage.getItem(`module.search.${moduleId}.${activeSubtab || ''}`) || '') } catch { setSearch('') } }, [activeSubtab, activeProgramId, refreshKey])
   // Live updates: refetch the active sub-tab when the backend broadcasts a change.
   const activeSubtabRef = useRef(activeSubtab)
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])
@@ -319,8 +321,19 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
         return text.toLowerCase().includes(needle)
       }))
     : rows
-  const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
-  const pagedRows = filteredRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const visibleRows = filteredRows.slice(0, visibleCount)
+
+  // Infinite scroll: load more rows as sentinel scrolls into view
+  useEffect(() => {
+    if (!sentinelRef.current) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting && visibleCount < filteredRows.length) {
+        setVisibleCount((v) => Math.min(v + PAGE_SIZE, filteredRows.length))
+      }
+    }, { rootMargin: '200px' })
+    observer.observe(sentinelRef.current)
+    return () => observer.disconnect()
+  }, [visibleCount, filteredRows.length])
   // Cards come only from the live backend payload. Never fall back to the
   // static navigation metrics, which would display placeholder numbers as
   // real data when the backend has no cards (or is unreachable).
@@ -451,7 +464,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
               )}
               <input
                 value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(0); try { localStorage.setItem(searchKey, e.target.value) } catch { /* ignore */ } }}
+                onChange={(e) => { setSearch(e.target.value); setVisibleCount(PAGE_SIZE); try { localStorage.setItem(searchKey, e.target.value) } catch { /* ignore */ } }}
                 placeholder="Filter rows (source, check, URL...)"
                 aria-label="Filter rows"
                 style={{ width: 200 }}
@@ -508,7 +521,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
           <div className="panel-b">
             <DataTable
               columns={tableColumns}
-              data={pagedRows}
+              data={visibleRows}
               loading={loading}
               emptyText={needle ? 'No rows match the filter' : undefined}
               onRowClick={(row) => setSelected(row)}
@@ -557,13 +570,14 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
             />
             <div className="rowfoot">
               <span>
-                {filteredRows.length ? `Showing ${page * PAGE_SIZE + 1}–${page * PAGE_SIZE + pagedRows.length} of ${filteredRows.length}` : (needle ? 'No rows match the filter' : (emptyText || 'No rows'))}
+                {filteredRows.length ? `Showing ${visibleRows.length} of ${filteredRows.length}` : (needle ? 'No rows match the filter' : (emptyText || 'No rows'))}
               </span>
-              <div className="pager">
-                <button className="ghost" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>‹</button>
-                <span>{page + 1}/{pageCount}</span>
-                <button className="ghost" disabled={page >= pageCount - 1} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}>›</button>
+            <div ref={sentinelRef} style={{ height: 1, margin: "8px 0" }} />
+            {visibleCount < filteredRows.length && (
+              <div style={{ textAlign: "center", padding: "8px", color: "var(--muted)", fontSize: "12px" }}>
+                Loading more rows... ({visibleCount} of {filteredRows.length})
               </div>
+            )}
             </div>
           </div>
         </div>

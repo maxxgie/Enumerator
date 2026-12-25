@@ -227,22 +227,70 @@ export function DataTable({
 
   const selectedRows = displayRows.filter((r, i) => selectedIds.has(rowId(r, i)))
 
-  const exportAction: BatchAction = {
-    label: 'Export',
+  const downloadBlob = (content: string, type: string, filename: string) => {
+    const blob = new Blob([content], { type })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const exportJsonAction: BatchAction = {
+    label: 'Export JSON',
     onClick: (rs) => {
-      const blob = new Blob([JSON.stringify(rs, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'export.json'
-      a.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(JSON.stringify(rs, null, 2), 'application/json', 'export.json')
+    },
+  }
+
+  const exportCsvAction: BatchAction = {
+    label: 'Export CSV',
+    onClick: (rs) => {
+      if (!rs.length) return
+      const keys = Object.keys(rs[0])
+      const header = keys.join(',')
+      const rows = rs.map((r) => keys.map((k) => {
+        const v = r[k]
+        const str = v == null ? '' : String(v)
+        // Escape commas, quotes, newlines
+        if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+          return '"' + str.replace(/"/g, '""') + '"'
+        }
+        return str
+      }).join(','))
+      downloadBlob([header, ...rows].join('\n'), 'text/csv', 'export.csv')
+    },
+  }
+
+  const exportSarifAction: BatchAction = {
+    label: 'Export SARIF',
+    onClick: (rs) => {
+      const results = rs.map((r) => ({
+        ruleId: String(r.rule_id || r.check || r.title || 'finding'),
+        level: String(r.severity || 'note').toLowerCase() === 'critical' || String(r.severity || '').toLowerCase() === 'high' ? 'error' : String(r.severity || '').toLowerCase() === 'medium' ? 'warning' : 'note',
+        message: { text: String(r.description || r.title || r.message || '') },
+        locations: r.url || r.target || r.location ? [{
+          physicalLocation: {
+            artifactLocation: { uri: String(r.url || r.target || r.location || '') },
+          },
+        }] : [],
+      }))
+      const sarif = {
+        $schema: 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json',
+        version: '2.1.0',
+        runs: [{
+          tool: { driver: { name: 'Enumerator', version: '1.0' } },
+          results,
+        }],
+      }
+      downloadBlob(JSON.stringify(sarif, null, 2), 'application/sarif+json', 'export.sarif')
     },
   }
 
   const defaultActions: BatchAction[] = batchActions
-    ? [exportAction, ...batchActions]
-    : [exportAction]
+    ? [exportJsonAction, exportCsvAction, exportSarifAction, ...batchActions]
+    : [exportJsonAction, exportCsvAction, exportSarifAction]
 
   if (copyAsCurl) {
     const curlAction: BatchAction = {

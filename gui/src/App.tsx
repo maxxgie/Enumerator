@@ -121,6 +121,8 @@ function App() {
   const wsUrl = typeof window !== 'undefined'
     ? `${wsProto}://${window.location.host}/ws`
     : 'ws://127.0.0.1:8090/ws'
+  const lastRefreshRef = useRef<number>(0)
+  const debounceMs = 3000
   useWebSocket(wsUrl, {
     onMessage: (msg) => {
       const data = (msg?.data ?? {}) as { status?: string }
@@ -131,7 +133,11 @@ function App() {
         }
       }
       if (msg?.type === 'recon_progress') {
-        window.dispatchEvent(new CustomEvent('refresh-data'))
+        const now = Date.now()
+        if (now - lastRefreshRef.current >= debounceMs) {
+          lastRefreshRef.current = now
+          window.dispatchEvent(new CustomEvent('refresh-data'))
+        }
       }
     },
     reconnect: true,

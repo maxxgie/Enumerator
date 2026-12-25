@@ -45,6 +45,7 @@ import { GlobalSearch } from './components/GlobalSearch'
 import { CommandPalette } from './components/CommandPalette'
 import { ScanMiniPlayer } from './components/ScanMiniPlayer'
 import { ReportBuilder } from './components/ReportBuilder'
+import { ComparisonView } from './components/ComparisonView'
 import { BookmarksDialog } from './components/BookmarksDialog'
 import { WorkspacePresetsDialog } from './components/WorkspacePresetsDialog'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
@@ -87,6 +88,7 @@ function App() {
   const [showPresets, setShowPresets] = useState(false)
   const [showBookmarks, setShowBookmarks] = useState(false)
   const [showReportBuilder, setShowReportBuilder] = useState(false)
+  const [showComparison, setShowComparison] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -568,6 +570,7 @@ function App() {
       <BookmarksDialog open={showBookmarks} onClose={() => setShowBookmarks(false)} />
       <ScanMiniPlayer />
       {showReportBuilder && <ReportBuilder />}
+      {showComparison && <ComparisonView moduleId={moduleId} subtabId={subtabId} onClose={() => setShowComparison(false)} />}
       <WorkspacePresetsDialog open={showPresets} onClose={() => setShowPresets(false)} />
       <KeyboardShortcuts />
       <Notifications />
@@ -651,6 +654,10 @@ function App() {
     }
     if (action === 'report-builder') {
       setShowReportBuilder((v) => !v)
+      return
+    }
+    if (action === 'compare') {
+      setShowComparison((v) => !v)
       return
     }
     if (action === 'Refresh') {

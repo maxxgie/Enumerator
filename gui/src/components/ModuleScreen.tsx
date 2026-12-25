@@ -18,6 +18,7 @@ interface ModuleScreenProps {
   subtabId?: string
   mainTabId: string
   refreshKey?: number
+  instanceId?: string
 }
 type RowData = Record<string, unknown>
 
@@ -39,7 +40,7 @@ function errorText(error: unknown, fallback: string): string {
 
 const PAGE_SIZE = 25
 const TERMINAL = ['done', 'completed', 'failed', 'cancelled', 'dead']
-export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: ModuleScreenProps) {
+export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, instanceId = "default" }: ModuleScreenProps) {
   const module = getModule(moduleId)
   const navigate = useNavigate()
   const [meta, setMeta] = useState<ModuleMeta | null>(null)
@@ -48,7 +49,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
-  const searchKey = `module.search.${moduleId}.${subtabId || ''}`
+  const searchKey = `module.search.${instanceId}.${moduleId}.${subtabId || ''}`
   const [search, setSearch] = useState(() => {
     try { return localStorage.getItem(searchKey) || '' } catch { return '' }
   })

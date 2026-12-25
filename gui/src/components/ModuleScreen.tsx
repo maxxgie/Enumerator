@@ -51,6 +51,12 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
   const searchKey = `module.search.${instanceId}.${moduleId}.${subtabId || ''}`
+  const savedFiltersKey = `module.savedfilters.${instanceId}.${moduleId}`
+  const [savedFilters, setSavedFilters] = useState<{ name: string; search: string }[]>(() => {
+    try { const raw = localStorage.getItem(savedFiltersKey); return raw ? JSON.parse(raw) : [] } catch { return [] }
+  })
+  const [showSaveFilter, setShowSaveFilter] = useState(false)
+  const [filterName, setFilterName] = useState('')
   const autoRefreshKey = `module.autorefresh.${moduleId}`
   const [autoRefresh, setAutoRefresh] = useState(() => {
     try { return localStorage.getItem(autoRefreshKey) === 'true' } catch { return false }
@@ -127,6 +133,18 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subtabId, moduleId])
+  const saveFilter = () => {
+    if (!filterName.trim()) return
+    const next = [...savedFilters.filter((f) => f.name !== filterName.trim()), { name: filterName.trim(), search }]
+    setSavedFilters(next)
+    try { localStorage.setItem(savedFiltersKey, JSON.stringify(next)) } catch { /* ignore */ }
+    setShowSaveFilter(false)
+    setFilterName('')
+  }
+  const loadFilter = (f: { name: string; search: string }) => {
+    setSearch(f.search)
+    try { localStorage.setItem(searchKey, f.search) } catch { /* ignore */ }
+  }
   const loadSeq = useRef(0)
   const loadData = async (id: string) => {
     if (!id) return
@@ -490,6 +508,20 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                 style={{ width: 200 }}
               />
               <button className="ghost" disabled={loading} onClick={() => loadData(activeSubtab)}>Refresh</button>
+              <button className="ghost" onClick={() => setShowSaveFilter(true)}>Save Filter</button>
+              {savedFilters.length > 0 && (
+                <select onChange={(e) => { const f = savedFilters.find((x) => x.name === e.target.value); if (f) loadFilter(f); e.target.value = '' }} defaultValue="">
+                  <option value="" disabled>Load filter...</option>
+                  {savedFilters.map((f) => <option key={f.name} value={f.name}>{f.name}</option>)}
+                </select>
+              )}
+              {showSaveFilter && (
+                <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                  <input value={filterName} onChange={(e) => setFilterName(e.target.value)} placeholder="Filter name" style={{ width: 120 }} onKeyDown={(e) => { if (e.key === 'Enter') saveFilter(); if (e.key === 'Escape') setShowSaveFilter(false) }} />
+                  <button className="ghost" onClick={saveFilter}>OK</button>
+                  <button className="ghost" onClick={() => setShowSaveFilter(false)}>Cancel</button>
+                </span>
+              )}
               <button className={"ghost" + (autoRefresh ? " primary" : "")} onClick={() => setAutoRefresh((v) => !v)} title={autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}>
                 {autoRefresh ? "Auto-refresh: ON" : "Auto-refresh: OFF"}
               </button>

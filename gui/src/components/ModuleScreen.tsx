@@ -364,16 +364,28 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const visibleRows = filteredRows.slice(0, visibleCount)
 
   // Infinite scroll: load more rows as sentinel scrolls into view
+  // Use a ref to track the observer so it isn't recreated on every render.
+  const observerRef = useRef<IntersectionObserver | null>(null)
   useEffect(() => {
-    if (!sentinelRef.current) return
-    const observer = new IntersectionObserver((entries) => {
+    // Clean up existing observer if it exists
+    if (observerRef.current) {
+      observerRef.current.disconnect()
+    }
+    observerRef.current = new IntersectionObserver((entries) => {
       if (entries[0].isIntersecting && visibleCount < filteredRows.length) {
         setVisibleCount((v) => Math.min(v + PAGE_SIZE, filteredRows.length))
       }
     }, { rootMargin: '200px' })
-    observer.observe(sentinelRef.current)
-    return () => observer.disconnect()
-  }, [visibleCount, filteredRows.length])
+    if (sentinelRef.current) {
+      observerRef.current.observe(sentinelRef.current)
+    }
+    return () => {
+      if (observerRef.current) {
+        observerRef.current.disconnect()
+        observerRef.current = null
+      }
+    }
+  }, [visibleCount])
   // Cards come only from the live backend payload. Never fall back to the
   // static navigation metrics, which would display placeholder numbers as
   // real data when the backend has no cards (or is unreachable).
@@ -635,13 +647,13 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
               <span>
                 {filteredRows.length ? `Showing ${visibleRows.length} of ${filteredRows.length}` : (needle ? 'No rows match the filter' : (emptyText || 'No rows'))}
               </span>
+            </div>
             <div ref={sentinelRef} style={{ height: 1, margin: "8px 0" }} />
             {visibleCount < filteredRows.length && (
               <div style={{ textAlign: "center", padding: "8px", color: "var(--muted)", fontSize: "12px" }}>
                 Loading more rows... ({visibleCount} of {filteredRows.length})
               </div>
             )}
-            </div>
           </div>
         </div>
       )}

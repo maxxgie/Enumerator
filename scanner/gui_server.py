@@ -4485,9 +4485,16 @@ async def serve_gui(
         port=port,
         log_level="info",
         access_log=True,
+        timeout_keep_alive=5,
     )
     server = uvicorn.Server(config)
-    await server.serve()
+    try:
+        await server.serve()
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        pass
+    finally:
+        server.should_exit = True
+        server.force_exit = True
 
 
 def main():
@@ -4525,10 +4532,13 @@ def main():
             config_path=args.config,
             dist_dir=args.dist,
         ))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         pass
     finally:
-        loop.close()
+        try:
+            loop.close()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

@@ -49,6 +49,7 @@ import { useNotifyStore } from './store/notifyStore'
 import { useApi } from './hooks/useApi'
 import { useWorkspaceTabs } from './hooks/useWorkspaceTabs'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
+import { SplitPane } from './components/SplitPane'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 const TERMINAL_JOB_STATUSES = new Set(['done', 'completed', 'failed', 'cancelled', 'dead'])
@@ -294,7 +295,13 @@ function App() {
         userRole={user.role}
         rateLimit={rateLimit}
       />
-      <div className="workspace">
+      <SplitPane
+        direction="horizontal"
+        storageKey="layout.workspace"
+        defaultSizes={[18, 82]}
+        minSize={120}
+        className="workspace"
+      >
         <Rail
           activeModule={moduleId}
           onQuickLink={handleQuickLink}
@@ -424,7 +431,7 @@ function App() {
             />
           )}
         </main>
-      </div>
+      </SplitPane>
       <LogDock />
       <ReconProgress />
       <StatusBar

@@ -2193,3 +2193,45 @@ body[data-theme="dark"] .section-title {
   color: #fff;
   background: var(--chrome-4);
 }
+
+/* Live task strip */
+.live-task-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--chrome-3, #3c3c3c);
+  color: #e6e6e6;
+  font-size: 12px;
+  border-top: 1px solid var(--line, #555);
+  flex-shrink: 0;
+  min-height: 26px;
+}
+.live-task-strip.collapsed { justify-content: flex-start; }
+.live-task-strip-label { font-weight: 600; color: #ffb088; }
+.live-task-chip {
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.live-task-chip.running { background: #2e7d32; color: #fff; }
+.live-task-chip.queued { background: #616161; color: #fff; }
+.live-task-chip.failed { background: #c62828; color: #fff; }
+.live-task-list {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.live-task-item {
+  padding: 1px 6px;
+  background: var(--chrome-4, #4a4a4a);
+  border-radius: 2px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+.live-task-empty { color: var(--muted, #aaa); font-style: italic; }

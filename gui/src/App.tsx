@@ -43,6 +43,7 @@ import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, Browser
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
+import { LiveTaskStrip } from './components/LiveTaskStrip'
 import { Notifications, Toasts } from './components/Notifications'
 import { HistoryDialog } from './components/HistoryDialog'
 import { useAppStore } from './store/appStore'
@@ -440,6 +441,7 @@ function App() {
           )}
         </main>
       </SplitPane>
+      <LiveTaskStrip />
       <LogDock />
       <ReconProgress />
       <StatusBar

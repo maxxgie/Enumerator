@@ -27,7 +27,7 @@ describe('WorkspaceTabs smoke', () => {
         onReorder={() => {}}
       />
     )
-    expect(screen.getByText('Tab 1')).toBeInTheDocument()
+    expect(screen.getByText('Tab 1')).toBeTruthy()
   })
 })
 
@@ -63,11 +63,11 @@ describe('StatusBar smoke', () => {
 describe('DataTable smoke', () => {
   it('renders empty state', () => {
     render(<DataTable columns={[{ key: 'a', label: 'A' }]} data={[]} />)
-    expect(screen.getByText('No data available')).toBeInTheDocument()
+    expect(screen.getByText('No data available')).toBeTruthy()
   })
 
   it('renders rows', () => {
     render(<DataTable columns={[{ key: 'a', label: 'A' }]} data={[{ a: 'hello' }]} />)
-    expect(screen.getByText('hello')).toBeInTheDocument()
+    expect(screen.getByText('hello')).toBeTruthy()
   })
 })

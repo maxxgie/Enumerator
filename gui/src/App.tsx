@@ -43,6 +43,7 @@ import { IntelligenceScreen, AuditScreen, HealthScreen, ProvidersScreen, Browser
 import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { CommandPalette } from './components/CommandPalette'
+import { ScanMiniPlayer } from './components/ScanMiniPlayer'
 import { WorkspacePresetsDialog } from './components/WorkspacePresetsDialog'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { LiveTaskStrip } from './components/LiveTaskStrip'
@@ -533,6 +534,7 @@ function App() {
       />
       <GlobalSearch />
       <CommandPalette />
+      <ScanMiniPlayer />
       <WorkspacePresetsDialog open={showPresets} onClose={() => setShowPresets(false)} />
       <KeyboardShortcuts />
       <Notifications />

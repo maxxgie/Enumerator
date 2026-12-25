@@ -10,5 +10,8 @@
     "python.testing.unittestEnabled": false,
     "python.testing.pytestArgs": [
         "tests"
-    ]
+    ],
+    "makefile.makePath": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\massdns\\",
+    "makefile.makefilePath": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\massdns",
+    "cmake.sourceDirectory": "C:/Users/maxwe/Downloads/projo/Enumerator/engines/massdns"
 }

@@ -1,11 +1,15 @@
 {
   "name": "httpx",
   "vendor": "ProjectDiscovery",
-  "type": "recon",
+  "type": "web",
   "version": "1.13.1",
   "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\httpx\\httpx.exe",
   "platform": "windows",
   "architecture": "amd64",
   "installed": true,
-  "last_checked": "2026-12-22T07:30:00Z"
+  "last_checked": "2026-12-24T09:43:51.649114+00:00",
+  "validated": true,
+  "last_error": "",
+  "download_url": "https://github.com/projectdiscovery/httpx/releases/download/v1.13.1/httpx_1.13.1_windows_amd64.zip",
+  "latest_version": "1.13.1"
 }

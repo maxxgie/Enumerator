@@ -1,0 +1,15 @@
+{
+  "name": "Assetfinder",
+  "vendor": "tomnomnom",
+  "type": "recon",
+  "version": "unknown",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\assetfinder\\assetfinder.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-24T10:37:34.754280+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/tomnomnom/assetfinder/releases/download/v0.1.1/assetfinder-windows-amd64-0.1.1.zip",
+  "latest_version": "0.1.1"
+}

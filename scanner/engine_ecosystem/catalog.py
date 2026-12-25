@@ -486,7 +486,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         install_method="pip",
         repo="ProjectAnte/dnsgen",
         binary_names=("dnsgen", "dnsgen.exe"),
-        version_args=("--version",),
+        version_args=("--help",),
         default_config={
             "dnsgen_timeout_seconds": 300.0,
             "record_to_db": True,

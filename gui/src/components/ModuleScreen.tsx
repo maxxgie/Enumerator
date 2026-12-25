@@ -607,12 +607,18 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                   onClick: async (rows) => {
                     setActionBusy(true)
                     try {
-                      await Promise.all(rows.map((r) => {
+                      const results1 = await Promise.allSettled(rows.map((r) => {
                         const id = r.id
                         if (id == null) return Promise.resolve()
                         return platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'false_positive', note: 'Batch marked false positive' } })
                       }))
-                      notify('success', 'Findings', `Marked ${rows.length} finding(s) as false positive`)
+                      const ok1 = results1.filter((r) => r.status === 'fulfilled').length
+                      const fail1 = results1.length - ok1
+                      if (fail1 > 0) {
+                        notify('warning', 'Findings', `Marked ${ok1} of ${rows.length} finding(s) as false positive (${fail1} failed)`)
+                      } else {
+                        notify('success', 'Findings', `Marked ${ok1} finding(s) as false positive`)
+                      }
                       window.dispatchEvent(new CustomEvent('refresh-data'))
                     } catch (e) {
                       notify('error', 'Findings', errorText(e, 'Failed to mark false positive'))
@@ -627,12 +633,18 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
                   onClick: async (rows) => {
                     setActionBusy(true)
                     try {
-                      await Promise.all(rows.map((r) => {
+                      const results2 = await Promise.allSettled(rows.map((r) => {
                         const id = r.id
                         if (id == null) return Promise.resolve()
                         return platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'suppressed', note: 'Batch deleted' } })
                       }))
-                      notify('success', 'Findings', `Deleted ${rows.length} finding(s)`)
+                      const ok2 = results2.filter((r) => r.status === 'fulfilled').length
+                      const fail2 = results2.length - ok2
+                      if (fail2 > 0) {
+                        notify('warning', 'Findings', `Deleted ${ok2} of ${rows.length} finding(s) (${fail2} failed)`)
+                      } else {
+                        notify('success', 'Findings', `Deleted ${ok2} finding(s)`)
+                      }
                       window.dispatchEvent(new CustomEvent('refresh-data'))
                     } catch (e) {
                       notify('error', 'Findings', errorText(e, 'Failed to delete findings'))

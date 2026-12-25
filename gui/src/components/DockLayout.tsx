@@ -16,6 +16,7 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     setOverRegion,
     movePanel,
     setBoundary,
+    setRegionSizes,
     resetLayout,
   } = useDockLayout()
 
@@ -79,6 +80,38 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     document.addEventListener('mouseup', onMouseUp)
   }
 
+  const startPanelResize = (region: DockRegion, idx: number) => (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const regionEl = (e.currentTarget as HTMLElement).parentElement as HTMLElement | null
+    const total = regionEl ? regionEl.getBoundingClientRect().height : window.innerHeight
+    const sizes = [...layout.regions[region].sizes]
+    const startA = sizes[idx] ?? 0
+    const startB = sizes[idx + 1] ?? 0
+    const pairTotal = startA + startB
+    const startY = e.clientY
+    const onMouseMove = (ev: MouseEvent) => {
+      const delta = ev.clientY - startY
+      const pctDelta = (delta / total) * 100
+      let newA = Math.max(5, Math.min(pairTotal - 5, startA + pctDelta))
+      let newB = pairTotal - newA
+      const next = [...sizes]
+      next[idx] = newA
+      next[idx + 1] = newB
+      setRegionSizes(region, next)
+    }
+    const onMouseUp = () => {
+      document.removeEventListener('mousemove', onMouseMove)
+      document.removeEventListener('mouseup', onMouseUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+    document.body.style.cursor = 'row-resize'
+    document.body.style.userSelect = 'none'
+    document.addEventListener('mousemove', onMouseMove)
+    document.addEventListener('mouseup', onMouseUp)
+  }
+
   const renderRegion = (region: DockRegion) => {
     const regionLayout = layout.regions[region]
     const ids = regionLayout.panels
@@ -93,30 +126,42 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
         onDrop={handleDrop(region)}
       >
         {ids.map((id, idx) => {
+          const handle = idx > 0 ? (
+            <div
+              key={`resize-${id}`}
+              className="dock-panel-resize-handle"
+              style={{ height: 6, cursor: 'row-resize', background: 'var(--chrome-3, #3a3a3a)', flex: 'none' }}
+              onMouseDown={startPanelResize(region, idx - 1)}
+            />
+          ) : null
           if (id === 'content') {
             return (
-              <div
-                key="content"
-                className="dock-content"
-                style={{ flex: sizes[idx] ?? 1, overflow: 'auto' }}
-              >
-                {centerContent}
-              </div>
+              <React.Fragment key="content">
+                {handle}
+                <div
+                  className="dock-content"
+                  style={{ flex: sizes[idx] ?? 1, overflow: 'auto' }}
+                >
+                  {centerContent}
+                </div>
+              </React.Fragment>
             )
           }
           const node = panels[id]
           if (!node) return null
           return (
-            <div
-              key={id}
-              className="dock-panel"
-              draggable
-              onDragStart={handleDragStart(id)}
-              style={{ flex: sizes[idx] ?? 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}
-            >
-              <div className="dock-panel-handle">⠿ {id}</div>
-              <div className="dock-panel-body">{node}</div>
-            </div>
+            <React.Fragment key={id}>
+              {handle}
+              <div
+                className="dock-panel"
+                draggable
+                onDragStart={handleDragStart(id)}
+                style={{ flex: sizes[idx] ?? 1, display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0 }}
+              >
+                <div className="dock-panel-handle">⠿ {id}</div>
+                <div className="dock-panel-body">{node}</div>
+              </div>
+            </React.Fragment>
           )
         })}
         {ids.length === 0 && region !== 'center' && (

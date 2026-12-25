@@ -53,6 +53,7 @@ import { useNotifyStore } from './store/notifyStore'
 import { useApi } from './hooks/useApi'
 import { useWorkspaceTabs } from './hooks/useWorkspaceTabs'
 import { useScrollRestore } from './hooks/useScrollRestore'
+import { useWebSocket } from './hooks/useWebSocket'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
@@ -106,6 +107,27 @@ function App() {
     window.addEventListener('refresh-data', handler)
     return () => window.removeEventListener('refresh-data', handler)
   }, [])
+
+  // Live scan output: refresh module data when a task or job completes via WebSocket.
+  const wsProto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss' : 'ws'
+  const wsUrl = typeof window !== 'undefined'
+    ? `${wsProto}://${window.location.host}/ws`
+    : 'ws://127.0.0.1:8090/ws'
+  useWebSocket(wsUrl, {
+    onMessage: (msg) => {
+      const data = (msg?.data ?? {}) as { status?: string }
+      const status = String(data?.status ?? '').toLowerCase()
+      if (msg?.type === 'task' || msg?.type === 'job') {
+        if (status === 'completed' || status === 'done' || status === 'finished' || status === 'failed') {
+          window.dispatchEvent(new CustomEvent('refresh-data'))
+        }
+      }
+      if (msg?.type === 'recon_progress') {
+        window.dispatchEvent(new CustomEvent('refresh-data'))
+      }
+    },
+    reconnect: true,
+  })
   // Backend schema version, version and db file name come from /gui/health;
   // the status bar shows an em dash until the first successful read.
   useEffect(() => {

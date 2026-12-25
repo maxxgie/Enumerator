@@ -567,7 +567,32 @@ def _program_subdomains(db, pid: int | None, limit: int = 5000) -> list[dict]:
         h = str(host or "").strip().lower().rstrip(".")
         return any(h == v or h.endswith("." + v) for v in values)
 
-    return [r for r in rows if _belongs(r.get("host"))]
+    filtered = [r for r in rows if _belongs(r.get("host"))]
+
+    # Recon (GUI pipeline) persists discovered subdomains as targets of type
+    # "subdomain" in the Target table rather than as Subdomain rows.  Fall
+    # back to those targets so the Subdomains tab is populated even when the
+    # legacy Subdomain table is empty.
+    if not filtered:
+        target_subs = [
+            t for t in _program_rows(db, pid, "list_targets", limit=5000)
+            if str(t.get("type") or "").lower() == "subdomain"
+        ]
+        for t in target_subs:
+            if not _belongs(t.get("value")):
+                continue
+            filtered.append({
+                "id": t.get("id"),
+                "host": t.get("value"),
+                "service": t.get("service") or t.get("criticality") or "",
+                "status": t.get("status") or "discovered",
+                "severity": t.get("severity") or "informational",
+                "provider": t.get("source") or "",
+                "first_seen": t.get("first_seen") or t.get("created_at"),
+                "last_seen": t.get("last_seen") or t.get("updated_at"),
+            })
+
+    return filtered
 
 
 def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,

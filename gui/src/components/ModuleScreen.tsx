@@ -51,7 +51,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [columns, setColumns] = useState<Column[]>([])
   const [emptyText, setEmptyText] = useState('')
   const [loading, setLoading] = useState(false)
-  const searchKey = `module.search.${instanceId}.${moduleId}.${subtabId || ''}`
+  const searchKey = `module.search.${instanceId}.${moduleId}.${activeSubtab || ''}`
   const savedFiltersKey = `module.savedfilters.${instanceId}.${moduleId}`
   const [savedFilters, setSavedFilters] = useState<{ name: string; search: string; sortColumn?: string | null; sortDirection?: 'asc' | 'desc' }[]>(() => {
     try { const raw = localStorage.getItem(savedFiltersKey); return raw ? JSON.parse(raw) : [] } catch { return [] }
@@ -237,13 +237,6 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
     }, 5000)
     return () => clearInterval(interval)
   }, [autoRefresh, activeSubtab, moduleId, activeProgramId])
-
-  // Listen for refresh-data events for live updates.
-  useEffect(() => {
-    const handler = () => { if (activeSubtab) loadData(activeSubtab) }
-    window.addEventListener('refresh-data', handler)
-    return () => window.removeEventListener('refresh-data', handler)
-  }, [activeSubtab, moduleId, activeProgramId])
   useEffect(() => { setSelected(null); setVisibleCount(PAGE_SIZE); try { setSearch(localStorage.getItem(`module.search.${moduleId}.${activeSubtab || ''}`) || '') } catch { setSearch('') } }, [activeSubtab, activeProgramId, refreshKey])
   // Persist autoRefresh setting.
   useEffect(() => {
@@ -664,7 +657,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
             </div>
           )}
           <div className="panel-b">
-            {module?.has_graph && graphData && (graphData.nodes?.length || graphData.edges?.length) ? (
+            {module?.has_graph && activeSubtab === 'relationships' && graphData && (graphData.nodes?.length || graphData.edges?.length) ? (
               <div style={{ marginBottom: 12, padding: 8, border: '1px solid var(--line, #ccc)', borderRadius: 4 }}>
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>Graph: {graphData.nodes?.length ?? 0} nodes, {graphData.edges?.length ?? 0} edges</div>
                 <svg width="100%" height="300" viewBox="0 0 600 300" style={{ background: 'var(--panel, #f9f9f9)', borderRadius: 4 }}>

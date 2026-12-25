@@ -7,7 +7,7 @@ import { IntelligenceScreen } from '../components/TierAScreens'
 const hypothesesData = { hypotheses: [{ id: 1, title: 'Hyp1' }] }
 const recordsData = { records: [{ id: 2, name: 'Rec1' }] }
 
-const platformCallMock = vi.fn(async (method: string, path: string) => {
+const platformCallMock = vi.fn(async (_method: string, path: string) => {
   if (path === '/intelligence/hypotheses') return hypothesesData
   if (path === '/intelligence/records') return recordsData
   return { status: 'ok' }

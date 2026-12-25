@@ -1,0 +1,120 @@
+import { useState, useEffect } from 'react'
+
+interface Bookmark {
+  name: string
+  url: string
+  filters: Record<string, string>
+  createdAt: number
+}
+
+const STORAGE_KEY = 'enumerator.bookmarks.v1'
+
+function loadBookmarks(): Bookmark[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch { /* ignore */ }
+  return []
+}
+
+function saveBookmarks(books: Bookmark[]) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(books)) } catch { /* ignore */ }
+}
+
+interface Props {
+  open: boolean
+  onClose: () => void
+}
+
+export function BookmarksDialog({ open, onClose }: Props) {
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => loadBookmarks())
+  const [name, setName] = useState('')
+
+  useEffect(() => {
+    if (open) setBookmarks(loadBookmarks())
+  }, [open])
+
+  const handleSave = () => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const newBookmark: Bookmark = {
+      name: trimmed,
+      url: window.location.pathname,
+      filters: {},
+      createdAt: Date.now(),
+    }
+    const next = [...bookmarks.filter((b) => b.name !== trimmed), newBookmark]
+    setBookmarks(next)
+    saveBookmarks(next)
+    setName('')
+  }
+
+  const handleLoad = (bookmark: Bookmark) => {
+    setName('')
+    // Navigate to the saved URL
+    window.location.href = bookmark.url
+    // Optionally restore filters - would need more context
+    onClose()
+  }
+
+  const handleDelete = (name: string) => {
+    const next = bookmarks.filter((b) => b.name !== name)
+    setBookmarks(next)
+    saveBookmarks(next)
+  }
+
+  if (!open) return null
+
+  return (
+    <div className="backdrop" onClick={onClose} style={{ zIndex: 1003 }}>
+      <div className="dialog" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+        <div className="dialog-h">
+          <span>Bookmarked Views</span>
+          <span className="x" onClick={onClose}>×</span>
+        </div>
+        <div className="dialog-b" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Bookmark name..."
+              style={{ flex: 1, padding: '6px 10px', fontSize: 13 }}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSave() }}
+            />
+            <button type="button" onClick={handleSave} style={{ padding: '6px 12px', fontSize: 13 }}>Save Current View</button>
+          </div>
+          <div style={{ maxHeight: '350px', overflow: 'auto' }}>
+            {bookmarks.length === 0 && (
+              <div style={{ padding: 16, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+                No bookmarks saved yet.
+              </div>
+            )}
+            {bookmarks.map((b) => (
+              <div
+                key={b.name}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '8px 10px',
+                  borderBottom: '1px solid var(--line-soft)',
+                  fontSize: 13,
+                }}
+              >
+                <span>{b.name}</span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" onClick={() => handleLoad(b)} style={{ fontSize: 12, padding: '2px 8px' }}>Load</button>
+                  <button type="button" onClick={() => handleDelete(b.name)} style={{ fontSize: 12, padding: '2px 8px', color: 'var(--err, #f85149)' }}>Delete</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

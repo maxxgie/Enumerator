@@ -77,6 +77,7 @@ export function Toolbar({ moduleId, onAction, programs = [], activeProgramId, ac
       </div>
       <span className="sep" />
       <button className="ghost" onClick={() => onAction('notifications')}>Notifications</button>
+      <button className="ghost" onClick={() => onAction('bookmarks')}>Bookmarks</button>
       <button className="ghost" onClick={() => onAction('reset-layout')}>Reset Layout</button>
       <button className="ghost" onClick={() => onAction('settings')}>Settings</button>
       <button className="ghost" onClick={() => onAction('logout')}>Logout</button>

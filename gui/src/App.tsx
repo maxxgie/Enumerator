@@ -44,6 +44,7 @@ import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { CommandPalette } from './components/CommandPalette'
 import { ScanMiniPlayer } from './components/ScanMiniPlayer'
+import { BookmarksDialog } from './components/BookmarksDialog'
 import { WorkspacePresetsDialog } from './components/WorkspacePresetsDialog'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
 import { LiveTaskStrip } from './components/LiveTaskStrip'
@@ -83,6 +84,7 @@ function App() {
   const [programs, setPrograms] = useState<ProgramRow[]>([])
   const [showProjectSelect, setShowProjectSelect] = useState(false)
   const [showPresets, setShowPresets] = useState(false)
+  const [showBookmarks, setShowBookmarks] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -95,6 +97,12 @@ function App() {
     const handler = () => setShowPresets(true)
     window.addEventListener('open-presets', handler)
     return () => window.removeEventListener('open-presets', handler)
+  }, [])
+
+  useEffect(() => {
+    const handler = () => setShowBookmarks(true)
+    window.addEventListener('open-bookmarks', handler)
+    return () => window.removeEventListener('open-bookmarks', handler)
   }, [])
 
   // Handle command palette 'close all workspace tabs' event.
@@ -534,6 +542,7 @@ function App() {
       />
       <GlobalSearch />
       <CommandPalette />
+      <BookmarksDialog open={showBookmarks} onClose={() => setShowBookmarks(false)} />
       <ScanMiniPlayer />
       <WorkspacePresetsDialog open={showPresets} onClose={() => setShowPresets(false)} />
       <KeyboardShortcuts />
@@ -610,6 +619,10 @@ function App() {
     }
     if (action === 'notifications') {
       window.dispatchEvent(new CustomEvent('open-notifications'))
+      return
+    }
+    if (action === 'bookmarks') {
+      setShowBookmarks(true)
       return
     }
     if (action === 'Refresh') {

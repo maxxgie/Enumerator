@@ -42,6 +42,11 @@ export function KeyboardShortcuts() {
         refresh()
         return
       }
+      if (mod && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault()
+        window.dispatchEvent(new CustomEvent('open-bookmarks'))
+        return
+      }
       if (mod && /^[1-9]$/.test(e.key)) {
         e.preventDefault()
         const idx = parseInt(e.key, 10) - 1
@@ -75,6 +80,7 @@ export function KeyboardShortcuts() {
     { keys: 'Ctrl / Cmd + Shift + P', description: 'Open command palette' },
     { keys: 'Ctrl / Cmd + /  or  ?', description: 'Show this shortcuts list' },
     { keys: 'Ctrl / Cmd + R', description: 'Refresh current module data' },
+    { keys: 'Ctrl / Cmd + B', description: 'Open bookmarks' },
     { keys: 'Ctrl / Cmd + 1…9', description: 'Switch to top-level tab (Dashboard, Target, …)' },
     { keys: 'Esc', description: 'Close open dialog or overlay' },
   ]

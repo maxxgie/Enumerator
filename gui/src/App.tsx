@@ -44,6 +44,7 @@ import { ProjectSelect } from './components/ProjectSelect'
 import { GlobalSearch } from './components/GlobalSearch'
 import { CommandPalette } from './components/CommandPalette'
 import { ScanMiniPlayer } from './components/ScanMiniPlayer'
+import { ReportBuilder } from './components/ReportBuilder'
 import { BookmarksDialog } from './components/BookmarksDialog'
 import { WorkspacePresetsDialog } from './components/WorkspacePresetsDialog'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
@@ -85,6 +86,7 @@ function App() {
   const [showProjectSelect, setShowProjectSelect] = useState(false)
   const [showPresets, setShowPresets] = useState(false)
   const [showBookmarks, setShowBookmarks] = useState(false)
+  const [showReportBuilder, setShowReportBuilder] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [scopeCount, setScopeCount] = useState(0)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -544,6 +546,7 @@ function App() {
       <CommandPalette />
       <BookmarksDialog open={showBookmarks} onClose={() => setShowBookmarks(false)} />
       <ScanMiniPlayer />
+      {showReportBuilder && <ReportBuilder />}
       <WorkspacePresetsDialog open={showPresets} onClose={() => setShowPresets(false)} />
       <KeyboardShortcuts />
       <Notifications />
@@ -623,6 +626,10 @@ function App() {
     }
     if (action === 'bookmarks') {
       setShowBookmarks(true)
+      return
+    }
+    if (action === 'report-builder') {
+      setShowReportBuilder((v) => !v)
       return
     }
     if (action === 'Refresh') {

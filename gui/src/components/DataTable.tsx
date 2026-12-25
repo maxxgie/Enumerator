@@ -19,6 +19,7 @@ interface DataTableProps {
   storageKey?: string
   sortable?: boolean
   resizable?: boolean
+  draggable?: boolean
 }
 
 interface PersistedState {
@@ -54,6 +55,7 @@ export function DataTable({
   storageKey,
   sortable = true,
   resizable = true,
+  draggable = false,
 }: DataTableProps) {
   const key = storageKey || `datatable.${typeof window !== 'undefined' ? window.location.pathname : 'default'}`
   const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted(key))
@@ -214,7 +216,7 @@ export function DataTable({
             const id = rowId(row, rowIndex)
             const isSelected = selectedIds.has(id)
             return (
-              <tr key={id} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+              <tr key={id} draggable={draggable} onDragStart={draggable ? (e) => { e.dataTransfer.setData('application/json', JSON.stringify(row)); e.dataTransfer.effectAllowed = 'copy' } : undefined} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                 {selectable && (
                   <td onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />

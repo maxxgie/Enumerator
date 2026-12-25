@@ -273,6 +273,7 @@ export function FindingsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
             { key: 'created_at', label: 'Created' },
           ]}
           data={dbFindings}
+          draggable={true}
           loading={loading}
           onRowClick={(row) => { void openFinding(row) }}
           emptyText="No scan findings for this program yet"
@@ -374,6 +375,7 @@ export function FindingsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
             { key: 'risk_score', label: 'Risk' },
           ]}
           data={findings}
+          draggable={true}
           loading={loading}
           emptyText="No pipeline findings match the filter"
         />

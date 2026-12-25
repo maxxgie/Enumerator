@@ -538,16 +538,26 @@ def _upload_endpoint_rows(evidence: list[dict]) -> list[dict]:
 
 
 def _program_subdomains(db, pid: int | None, limit: int = 5000) -> list[dict]:
-    """Subdomain rows scoped to one program (the Subdomain table is global).
+    """Subdomain rows scoped to one program.
+
+    Unified asset model: subdomains are stored as targets of type "subdomain"
+    in the Target table (written by the recon pipeline).  This replaces the
+    legacy Subdomain table, which required a domain_id foreign key and was
+    only populated by the CLI scanner.
 
     A row belongs to the program when its host is a program target or sits
-    under a program target/scope value. A program with no targets and no
+    under a program target/scope value.  A program with no targets and no
     allow-domain scope rules owns no subdomains: return [] rather than
     leaking other programs' rows into its views.
     """
-    rows = db.list_subdomains(limit=limit)
     if not pid:
-        return rows
+        # No program filter: return all subdomain-type targets.
+        return [
+            _target_to_subdomain(t)
+            for t in db.list_targets(limit=limit)
+            if str(t.get("type") or "").lower() == "subdomain"
+        ]
+
     values = [str(t.get("value") or "").strip().lower().rstrip(".")
               for t in _program_rows(db, pid, "list_targets", limit=5000)]
     values = [v for v in values if v]
@@ -567,32 +577,28 @@ def _program_subdomains(db, pid: int | None, limit: int = 5000) -> list[dict]:
         h = str(host or "").strip().lower().rstrip(".")
         return any(h == v or h.endswith("." + v) for v in values)
 
-    filtered = [r for r in rows if _belongs(r.get("host"))]
+    result = []
+    for t in _program_rows(db, pid, "list_targets", limit=limit):
+        if str(t.get("type") or "").lower() != "subdomain":
+            continue
+        if not _belongs(t.get("value")):
+            continue
+        result.append(_target_to_subdomain(t))
+    return result
 
-    # Recon (GUI pipeline) persists discovered subdomains as targets of type
-    # "subdomain" in the Target table rather than as Subdomain rows.  Fall
-    # back to those targets so the Subdomains tab is populated even when the
-    # legacy Subdomain table is empty.
-    if not filtered:
-        target_subs = [
-            t for t in _program_rows(db, pid, "list_targets", limit=5000)
-            if str(t.get("type") or "").lower() == "subdomain"
-        ]
-        for t in target_subs:
-            if not _belongs(t.get("value")):
-                continue
-            filtered.append({
-                "id": t.get("id"),
-                "host": t.get("value"),
-                "service": t.get("service") or t.get("criticality") or "",
-                "status": t.get("status") or "discovered",
-                "severity": t.get("severity") or "informational",
-                "provider": t.get("source") or "",
-                "first_seen": t.get("first_seen") or t.get("created_at"),
-                "last_seen": t.get("last_seen") or t.get("updated_at"),
-            })
 
-    return filtered
+def _target_to_subdomain(t: dict) -> dict:
+    """Convert a Target row (type=subdomain) to Subdomain-shaped dict."""
+    return {
+        "id": t.get("id"),
+        "host": t.get("value"),
+        "service": t.get("service") or t.get("criticality") or "",
+        "status": t.get("status") or "discovered",
+        "severity": t.get("severity") or "informational",
+        "provider": t.get("source") or "",
+        "first_seen": t.get("first_seen") or t.get("created_at"),
+        "last_seen": t.get("last_seen") or t.get("updated_at"),
+    }
 
 
 def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,

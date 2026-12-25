@@ -240,7 +240,7 @@ export function FindingsScreen({ refreshKey = 0 }: { refreshKey?: number }) {
         <div className="rowfoot" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
           <span className="tag">total={String(dbStats.total ?? 0)}</span>
           {Object.entries(dbBySource).map(([k, v]) => <span key={`src-${k}`} className="tag">source:{k}={String(v)}</span>)}
-          {Object.entries(dbBySeverity).map(([k, v]) => <span key={`sev-${k}`} className="tag">{k}={String(v)}</span>)}
+          {Object.entries(dbBySeverity).map(([k, v]) => <span key={`sev-${k}`} className={`tag sev-bar ${k.toLowerCase()}`}>{k}={String(v)}</span>)}
           {Object.entries(dbByWorkflow).map(([k, v]) => <span key={`wf-${k}`} className="tag">state:{k}={String(v)}</span>)}
         </div>
         <div className="rowfoot" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>

@@ -214,7 +214,7 @@ export function DataTable({
             const id = rowId(row, rowIndex)
             const isSelected = selectedIds.has(id)
             return (
-              <tr key={id} className={selectedRow === rowIndex ? 'selected' : ''} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
+              <tr key={id} className={(selectedRow === rowIndex ? 'selected ' : '') + (row.severity ? 'sev-row-' + String(row.severity).toLowerCase() : '')} onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }} style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}>
                 {selectable && (
                   <td onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row, rowIndex)} aria-label={`Select row ${rowIndex + 1}`} />
@@ -246,12 +246,19 @@ export function DataTable({
   )
 }
 
+const SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info', 'informational'])
+
 function renderCell(value: unknown, key: string) {
   if (value === null || value === undefined) return <span style={{ color: 'var(--muted)' }}>(empty)</span>
   if (React.isValidElement(value)) return value
   if (typeof value === 'object') return <code>{JSON.stringify(value)}</code>
-  if (key.includes('sha256') || key.includes('hash') || key.includes('id')) {
-    return <code>{String(value)}</code>
+  const str = String(value)
+  if (key === 'severity' && SEVERITIES.has(str.toLowerCase())) {
+    const sev = str.toLowerCase()
+    return <span className={'sev-bar ' + sev}>{str}</span>
   }
-  return String(value)
+  if (key.includes('sha256') || key.includes('hash') || key.includes('id')) {
+    return <code>{str}</code>
+  }
+  return str
 }

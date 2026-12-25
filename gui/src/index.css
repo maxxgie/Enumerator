@@ -2341,3 +2341,27 @@ body[data-theme="dark"] .section-title {
 .dock-resize-handle.horizontal { height: 6px; cursor: row-resize; width: 100%; }
 .dock-resize-handle.vertical { width: 6px; cursor: col-resize; height: 100%; }
 .dock-resize-handle:hover { background: #ff6633; }
+
+/* ---------- Severity color bars ---------- */
+.sev-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 4px solid var(--sev-color, #999);
+  font-weight: 600;
+}
+.sev-bar.critical { --sev-color: #D32F2F; color: #D32F2F; }
+.sev-bar.high { --sev-color: #E65100; color: #E65100; }
+.sev-bar.medium { --sev-color: #F9A825; color: #7B6000; }
+.sev-bar.low { --sev-color: #388E3C; color: #388E3C; }
+.sev-bar.info { --sev-color: #1976D2; color: #1976D2; }
+.sev-bar.informational { --sev-color: #1976D2; color: #1976D2; }
+
+/* Row-level severity left border */
+tr.sev-row-critical { border-left: 4px solid #D32F2F; }
+tr.sev-row-high { border-left: 4px solid #E65100; }
+tr.sev-row-medium { border-left: 4px solid #F9A825; }
+tr.sev-row-low { border-left: 4px solid #388E3C; }
+tr.sev-row-info { border-left: 4px solid #1976D2; }
+tr.sev-row-informational { border-left: 4px solid #1976D2; }

@@ -1,5 +1,11 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Column } from '../data/navigation'
+
+interface BatchAction {
+  label: string
+  onClick: (rows: Array<Record<string, unknown>>) => void
+  variant?: 'danger' | 'default' | 'primary'
+}
 
 interface DataTableProps {
   columns: Column[]
@@ -7,11 +13,17 @@ interface DataTableProps {
   loading?: boolean
   onRowClick?: (row: Record<string, unknown>) => void
   emptyText?: string
+  selectable?: boolean
+  batchActions?: BatchAction[]
+  getRowId?: (row: Record<string, unknown>, index: number) => string
 }
 
-export function DataTable({ columns, data, loading, onRowClick, emptyText }: DataTableProps) {
-  const [selectedRow, setSelectedRow] = React.useState<number | null>(null)
+export function DataTable({ columns, data, loading, onRowClick, emptyText, selectable = true, batchActions, getRowId }: DataTableProps) {
+  const [selectedRow, setSelectedRow] = useState<number | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const rows = Array.isArray(data) ? data : []
+
+  const rowId = (row: Record<string, unknown>, idx: number) => (getRowId ? getRowId(row, idx) : (row.id != null ? String(row.id) : String(idx)))
 
   if (loading) {
     return (
@@ -33,32 +45,143 @@ export function DataTable({ columns, data, loading, onRowClick, emptyText }: Dat
     )
   }
 
+  const allSelected = rows.length > 0 && rows.every((r, i) => selectedIds.has(rowId(r, i)))
+  const someSelected = selectedIds.size > 0
+
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(rows.map((r, i) => rowId(r, i))))
+    }
+  }
+
+  const toggleRow = (row: Record<string, unknown>, idx: number) => {
+    const id = rowId(row, idx)
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const selectedRows = rows.filter((r, i) => selectedIds.has(rowId(r, i)))
+
+  const defaultActions: BatchAction[] = batchActions || [
+    { label: 'Export', onClick: (rs) => {
+      const blob = new Blob([JSON.stringify(rs, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'export.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } },
+  ]
+
+  const actions = batchActions ? batchActions : defaultActions
+
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" style={{ position: 'relative' }}>
       <table>
         <thead>
           <tr>
+            {selectable && (
+              <th style={{ width: 32 }}>
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected && !allSelected }}
+                  onChange={toggleAll}
+                  aria-label="Select all rows"
+                />
+              </th>
+            )}
             {columns.map((col) => (
               <th key={col.key}>{col.label}</th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr
-              key={row.id != null ? String(row.id) : rowIndex}
-              className={selectedRow === rowIndex ? 'selected' : ''}
-              onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }}
-            >
-              {columns.map((col) => (
-                <td key={col.key}>
-                  {renderCell(row[col.key], col.key)}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {rows.map((row, rowIndex) => {
+            const id = rowId(row, rowIndex)
+            const isSelected = selectedIds.has(id)
+            return (
+              <tr
+                key={id}
+                className={selectedRow === rowIndex ? 'selected' : ''}
+                onClick={() => { setSelectedRow(rowIndex); onRowClick?.(row) }}
+                style={isSelected ? { background: 'var(--burp-tint, rgba(255,102,51,0.12))' } : undefined}
+              >
+                {selectable && (
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleRow(row, rowIndex)}
+                      aria-label={`Select row ${rowIndex + 1}`}
+                    />
+                  </td>
+                )}
+                {columns.map((col) => (
+                  <td key={col.key}>
+                    {renderCell(row[col.key], col.key)}
+                  </td>
+                ))}
+              </tr>
+            )
+          })}
         </tbody>
       </table>
+
+      {selectable && someSelected && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 40,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'var(--chrome, #333)',
+            color: '#fff',
+            padding: '8px 16px',
+            borderRadius: 6,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            zIndex: 999,
+            fontSize: 13,
+          }}
+        >
+          <span><b>{selectedIds.size}</b> selected</span>
+          {actions.map((a, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => { a.onClick(selectedRows); setSelectedIds(new Set()) }}
+              style={{
+                padding: '4px 10px',
+                border: '1px solid rgba(255,255,255,0.3)',
+                borderRadius: 4,
+                background: a.variant === 'danger' ? 'rgba(248,81,73,0.8)' : a.variant === 'primary' ? 'rgba(46,160,67,0.8)' : 'rgba(255,255,255,0.15)',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              {a.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            style={{ padding: '4px 8px', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
     </div>
   )
 }

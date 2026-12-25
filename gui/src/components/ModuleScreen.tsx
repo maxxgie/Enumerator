@@ -509,6 +509,48 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0 }: 
               loading={loading}
               emptyText={needle ? 'No rows match the filter' : undefined}
               onRowClick={(row) => setSelected(row)}
+              batchActions={[
+                {
+                  label: 'Mark False Positive',
+                  variant: 'default',
+                  onClick: async (rows) => {
+                    setActionBusy(true)
+                    try {
+                      for (const r of rows) {
+                        const id = r.id
+                        if (id == null) continue
+                        await platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'false_positive', note: 'Batch marked false positive' } })
+                      }
+                      notify('success', 'Findings', `Marked ${rows.length} finding(s) as false positive`)
+                      window.dispatchEvent(new CustomEvent('refresh-data'))
+                    } catch (e) {
+                      notify('error', 'Findings', errorText(e, 'Failed to mark false positive'))
+                    } finally {
+                      setActionBusy(false)
+                    }
+                  },
+                },
+                {
+                  label: 'Delete',
+                  variant: 'danger',
+                  onClick: async (rows) => {
+                    setActionBusy(true)
+                    try {
+                      for (const r of rows) {
+                        const id = r.id
+                        if (id == null) continue
+                        await platformCall('POST', `/platform/findings/database/${id}/transition`, { body: { target: 'suppressed', note: 'Batch deleted' } })
+                      }
+                      notify('success', 'Findings', `Deleted ${rows.length} finding(s)`)
+                      window.dispatchEvent(new CustomEvent('refresh-data'))
+                    } catch (e) {
+                      notify('error', 'Findings', errorText(e, 'Failed to delete findings'))
+                    } finally {
+                      setActionBusy(false)
+                    }
+                  },
+                },
+              ]}
             />
             <div className="rowfoot">
               <span>

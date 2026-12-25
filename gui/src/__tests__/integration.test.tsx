@@ -6,7 +6,7 @@ import { DataTable } from '../components/DataTable'
 
 // Mock IntersectionObserver for jsdom
 beforeAll(() => {
-  global.IntersectionObserver = class {
+  globalThis.IntersectionObserver = class {
     observe() {}
     unobserve() {}
     disconnect() {}
@@ -17,7 +17,7 @@ beforeAll(() => {
 const mockFetch = vi.fn()
 beforeEach(() => {
   mockFetch.mockReset()
-  global.fetch = mockFetch as any
+  globalThis.fetch = mockFetch as any
 })
 
 describe('ModuleScreen integration', () => {
@@ -34,7 +34,7 @@ describe('ModuleScreen integration', () => {
 
     render(
       <MemoryRouter>
-        <ModuleScreen moduleId="findings" subtabId="findings" />
+        <ModuleScreen moduleId="findings" subtabId="findings" mainTabId="findings" />
       </MemoryRouter>
     )
 
@@ -56,7 +56,7 @@ describe('ModuleScreen integration', () => {
 
     render(
       <MemoryRouter>
-        <ModuleScreen moduleId="findings" subtabId="findings" />
+        <ModuleScreen moduleId="findings" subtabId="findings" mainTabId="findings" />
       </MemoryRouter>
     )
 
@@ -81,7 +81,7 @@ describe('ModuleScreen integration', () => {
 
     render(
       <MemoryRouter>
-        <ModuleScreen moduleId="findings" subtabId="findings" />
+        <ModuleScreen moduleId="findings" subtabId="findings" mainTabId="findings" />
       </MemoryRouter>
     )
 
@@ -107,7 +107,7 @@ describe('ModuleScreen integration', () => {
 
     render(
       <MemoryRouter>
-        <ModuleScreen moduleId="findings" subtabId="findings" />
+        <ModuleScreen moduleId="findings" subtabId="findings" mainTabId="findings" />
       </MemoryRouter>
     )
 

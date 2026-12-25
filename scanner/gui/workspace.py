@@ -781,7 +781,9 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         apps = _filter(_program_rows(db, pid, "list_applications", limit=2000), s)
         apis = _filter(_program_rows(db, pid, "list_api_endpoints", limit=3000), s)
         tech = _filter(_program_rows(db, pid, "list_technology_stacks", limit=3000), s)
-        relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        raw_relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        relations = [{**r, "source": r.get("src_value") or r.get("source"),
+                      "target": r.get("dst_value") or r.get("target")} for r in raw_relations]
         findings = _filter(db.list_findings(limit=5000, program_id=pid), s)
         # Recon only persists subdomain-type targets, so a domain-type target is
         # usually absent. Fall back to the program's in-scope root domains from
@@ -800,7 +802,7 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("domains", "Domains", [["value", "Domain"], ["type", "Type"], ["criticality", "Criticality"]],
                     domain_rows),
             _subtab("subdomains", "Subdomains", [["host", "Host"], ["service", "Service"], ["status", "Status"]], subs),
-            _subtab("applications", "Applications", [["name", "Application"], ["asset_value", "Asset"], ["tech", "Technology"]], apps),
+            _subtab("applications", "Applications", [["name", "Application"], ["asset_value", "Asset"], ["version", "Version"]], apps),
             _subtab("apis", "APIs", [["method", "Method"], ["path", "Path"], ["auth", "Auth"]], apis),
             _subtab("technologies", "Technologies", [["asset_value", "Asset"], ["name", "Technology"], ["version", "Version"]], tech),
             _subtab("relationships", "Relationships", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
@@ -815,7 +817,9 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
         targets = _filter(_program_rows(db, pid, "list_targets", limit=5000), s)
         network = _filter(_program_rows(db, pid, "list_network_assets", limit=5000), s)
         apps = _filter(_program_rows(db, pid, "list_applications", limit=2000), s)
-        relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        raw_relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        relations = [{**r, "source": r.get("src_value") or r.get("source"),
+                      "target": r.get("dst_value") or r.get("target")} for r in raw_relations]
         out["subtabs"] = [
             _subtab("all", "All Assets", [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),
             _subtab("network", "Network Assets", [["asset_value", "Asset"], ["ip", "IP"], ["asn", "ASN"], ["org", "Organization"]], network),
@@ -1221,7 +1225,9 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
 
     if module_id == "attack-paths":
         targets = _filter(_program_rows(db, pid, "list_targets", limit=2000), s)
-        relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        raw_relations = _filter(_program_rows(db, pid, "list_relations", limit=3000), s)
+        relations = [{**r, "source": r.get("src_value") or r.get("source"),
+                      "target": r.get("dst_value") or r.get("target")} for r in raw_relations]
         out["subtabs"] = [
             _subtab("graph", "Relationship Graph", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
             _subtab("assets", "Assets", [["value", "Asset"], ["type", "Type"], ["criticality", "Criticality"]], targets),

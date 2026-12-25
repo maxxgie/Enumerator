@@ -813,7 +813,8 @@ def load(db, pid: int | None, cfg: Config | dict | None, module_id: str,
             _subtab("technologies", "Technologies", [["asset_value", "Asset"], ["name", "Technology"], ["version", "Version"]], tech),
             _subtab("relationships", "Relationships", [["source", "Source"], ["relation", "Relation"], ["target", "Target"]], relations),
             _subtab("risk", "Risk Ranking", [["id", "ID"], ["subdomain", "Asset"], ["severity", "Severity"], ["score", "Score"]],
-                    sorted([{**f, "score": _as_float(f.get("cvss")) or _sev_score(f.get("severity"))} for f in findings],
+                    sorted([{**f, "subdomain": f.get("subdomain") or f.get("target") or "",
+                             "score": _as_float(f.get("cvss")) or _sev_score(f.get("severity"))} for f in findings],
                            key=lambda f: f.get("score", 0), reverse=True)),
         ]
         out["graph"] = {"nodes": targets, "edges": relations}

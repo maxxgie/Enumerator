@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from cryptography.fernet import Fernet
+
 logger = logging.getLogger("enumerator.infra.hardening")
 
 
@@ -32,29 +34,43 @@ class SecretManager:
     """Manage secrets securely. Encrypts at rest, masks in logs."""
 
     def __init__(self, master_key: Optional[str] = None):
-        self._master_key = master_key or os.environ.get("ENUMERATOR_MASTER_KEY", "")
+        # Generate a proper Fernet key from the master key
+        if master_key:
+            # Derive a 32-byte key from the master key and hash it
+            key_material = hashlib.sha256(master_key.encode()).digest()
+            # Fernet requires key material that encodes to a valid token
+            # We base64-encode the sha256 output to get a valid Fernet key
+            fernet_key = base64.urlsafe_b64encode(key_material)
+            self._fernet = Fernet(fernet_key)
+        else:
+            # Try to get from environment, generate if not present
+            env_key = os.environ.get("ENUMERATOR_MASTER_KEY")
+            if env_key:
+                key_material = hashlib.sha256(env_key.encode()).digest()
+                fernet_key = base64.urlsafe_b64encode(key_material)
+                self._fernet = Fernet(fernet_key)
+            else:
+                # Generate a new key and warn
+                import warnings
+                warnings.warn(
+                    "No ENUMERATOR_MASTER_KEY set; generating ephemeral key. "
+                    "Secrets will not persist across restarts.",
+                    stacklevel=2,
+                )
+                key_material = os.urandom(32)
+                fernet_key = base64.urlsafe_b64encode(key_material)
+                self._fernet = Fernet(fernet_key)
+
         self._secrets: Dict[str, str] = {}
         self._lock = threading.RLock()
         self._access_log: List[Dict[str, Any]] = []
 
-    def _derive_key(self, salt: bytes = b"enumerator") -> bytes:
-        if not self._master_key:
-            # fallback to a derived key from hostname (not secure, but functional)
-            import socket
-            seed = f"{socket.gethostname()}:enumerator".encode()
-            return hashlib.sha256(seed + salt).digest()
-        return hashlib.sha256(self._master_key.encode() + salt).digest()
-
     def store(self, name: str, value: str, accessed_by: str = "system") -> bool:
         """Store a secret. Returns True on success."""
         with self._lock:
-            # encrypt value
-            key = self._derive_key()
-            # simple XOR-based obfuscation (not crypto-grade, but better than plaintext)
-            encrypted = base64.b64encode(
-                bytes(b ^ key[i % len(key)] for i, b in enumerate(value.encode()))
-            ).decode()
-            self._secrets[name] = encrypted
+            # Encrypt using Fernet
+            encrypted_bytes = self._fernet.encrypt(value.encode())
+            self._secrets[name] = encrypted_bytes.decode()
             self._log_access(name, "store", accessed_by)
             return True
 
@@ -64,12 +80,9 @@ class SecretManager:
             encrypted = self._secrets.get(name)
             if encrypted is None:
                 return None
-            key = self._derive_key()
             try:
-                decrypted = bytes(
-                    b ^ key[i % len(key)]
-                    for i, b in enumerate(base64.b64decode(encrypted))
-                ).decode()
+                decrypted_bytes = self._fernet.decrypt(encrypted.encode())
+                decrypted = decrypted_bytes.decode()
                 self._log_access(name, "retrieve", accessed_by)
                 return decrypted
             except Exception as exc:  # noqa: BLE001
@@ -100,12 +113,14 @@ class SecretManager:
         return value[:visible_chars] + "*" * (len(value) - visible_chars)
 
     def _log_access(self, name: str, action: str, accessed_by: str) -> None:
-        self._access_log.append({
-            "secret_name": name,
-            "action": action,
-            "accessed_by": accessed_by,
-            "timestamp": time.monotonic(),
-        })
+        self._access_log.append(
+            {
+                "secret_name": name,
+                "action": action,
+                "accessed_by": accessed_by,
+                "timestamp": time.monotonic(),
+            }
+        )
         if len(self._access_log) > 10000:
             self._access_log = self._access_log[-5000:]
 
@@ -114,16 +129,16 @@ class SecretManager:
             return list(self._access_log[-limit:])
 
     def redact_from_text(self, text: str) -> str:
-        """Redact any known secret values from text (for logging)."""
+        """Redact any known secret values from text (for logging).
+
+        Retrieve each secret's decrypted value (via Fernet) and replace
+        it in the text so secret values never leak into logs.
+        """
         result = text
         with self._lock:
             for name, encrypted in self._secrets.items():
-                key = self._derive_key()
                 try:
-                    decrypted = bytes(
-                        b ^ key[i % len(key)]
-                        for i, b in enumerate(base64.b64decode(encrypted))
-                    ).decode()
+                    decrypted = self._fernet.decrypt(encrypted.encode()).decode()
                     if decrypted and decrypted in result:
                         result = result.replace(decrypted, f"[REDACTED:{name}]")
                 except Exception:  # noqa: BLE001

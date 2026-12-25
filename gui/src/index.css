@@ -2128,3 +2128,68 @@ body[data-theme="dark"] .section-title {
   }
 }
 
+
+/* ---------- Workspace Tabs (managed workspaces) ---------- */
+.workspace-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  background: var(--chrome-2);
+  border: 1px solid #0F0F0F;
+  padding: 3px 4px;
+  margin-bottom: 8px;
+}
+.workspace-tab {
+  display: inline-flex;
+  align-items: center;
+  background: #333333;
+  border: 1px solid #2A2A2A;
+  color: #C2C2C2;
+  font-size: 10.5px;
+}
+.workspace-tab.active {
+  background: var(--chrome-3);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: inset 0 2px 0 var(--burp);
+}
+.workspace-tab .ws-label {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 3px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.workspace-tab .ws-close {
+  background: transparent;
+  border: 0;
+  color: #9A9A9A;
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.workspace-tab .ws-close:hover {
+  color: #fff;
+  background: #C42B1C;
+}
+.workspace-tabs-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+.workspace-tabs-actions .ws-act {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #9A9A9A;
+  font-size: 9.5px;
+  padding: 2px 6px;
+  text-transform: lowercase;
+  cursor: pointer;
+}
+.workspace-tabs-actions .ws-act:hover {
+  color: #fff;
+  background: var(--chrome-4);
+}

@@ -2292,3 +2292,21 @@ body[data-theme="dark"] .section-title {
 .dock-panel-handle:active { cursor: grabbing; }
 .dock-panel-body { flex: 1; overflow: auto; min-height: 0; }
 .dock-content { width: 100%; height: 100%; overflow: auto; }
+
+/* Dock resize handles between panels in a region */
+.dock-resize-handle {
+  flex-shrink: 0;
+  background: var(--chrome-4, #4a4a4a);
+  z-index: 5;
+}
+.dock-resize-handle.horizontal {
+  height: 6px;
+  cursor: row-resize;
+  width: 100%;
+}
+.dock-resize-handle.vertical {
+  width: 6px;
+  cursor: col-resize;
+  height: 100%;
+}
+.dock-resize-handle:hover { background: #ff6633; }

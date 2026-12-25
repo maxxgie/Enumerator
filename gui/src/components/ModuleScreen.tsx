@@ -241,6 +241,13 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
     try { localStorage.setItem(autoRefreshKey, String(autoRefresh)) } catch { /* ignore */ }
   }, [autoRefresh, autoRefreshKey])
 
+  // Listen for command palette toggle-auto-refresh event.
+  useEffect(() => {
+    const handler = () => setAutoRefresh((v) => !v)
+    window.addEventListener('toggle-auto-refresh', handler)
+    return () => window.removeEventListener('toggle-auto-refresh', handler)
+  }, [])
+
   // Live updates: refetch the active sub-tab when the backend broadcasts a change.
   const activeSubtabRef = useRef(activeSubtab)
   useEffect(() => { activeSubtabRef.current = activeSubtab }, [activeSubtab])

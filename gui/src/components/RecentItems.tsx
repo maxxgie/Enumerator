@@ -40,7 +40,12 @@ export function RecentItems() {
   useEffect(() => {
     const refresh = () => setItems(loadItems())
     window.addEventListener('recent-items-changed', refresh)
-    return () => window.removeEventListener('recent-items-changed', refresh)
+    const openHandler = () => { setItems(loadItems()); setOpen(true) }
+    window.addEventListener('open-recent-items', openHandler)
+    return () => {
+      window.removeEventListener('recent-items-changed', refresh)
+      window.removeEventListener('open-recent-items', openHandler)
+    }
   }, [])
 
   const handleSelect = (item: RecentItem) => {

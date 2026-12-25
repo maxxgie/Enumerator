@@ -28,6 +28,11 @@ export function CommandPalette() {
     { id: 'nav-system', label: 'Go to System', category: 'Navigation', action: () => navigate('/system/settings') },
     // Layout
     { id: 'layout-reset', label: 'Reset Dock Layout', category: 'Layout', action: () => window.dispatchEvent(new CustomEvent('reset-dock-layout')) },
+    // View
+    { id: 'view-toggle-auto-refresh', label: 'Toggle Auto-Refresh', category: 'View', action: () => window.dispatchEvent(new CustomEvent('toggle-auto-refresh')) },
+    { id: 'view-show-mini-player', label: 'Show Scan Mini Player', category: 'View', action: () => window.dispatchEvent(new CustomEvent('show-scan-miniplayer')) },
+    { id: 'view-open-bookmarks', label: 'Open Bookmarks', category: 'View', action: () => window.dispatchEvent(new CustomEvent('open-bookmarks')) },
+    { id: 'view-open-recent', label: 'Open Recent Items', category: 'View', action: () => window.dispatchEvent(new CustomEvent('open-recent-items')) },
     { id: 'layout-presets', label: 'Manage Workspace Presets', category: 'Layout', action: () => window.dispatchEvent(new CustomEvent('open-presets')) },
     { id: 'layout-close-all-tabs', label: 'Close All Workspace Tabs', category: 'Layout', action: () => window.dispatchEvent(new CustomEvent('close-all-workspace-tabs')) },
     // Data

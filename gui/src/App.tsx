@@ -651,6 +651,10 @@ function App() {
       window.dispatchEvent(new CustomEvent('open-notifications'))
       return
     }
+    if (action === 'toggle-report-builder') {
+      window.dispatchEvent(new CustomEvent('toggle-report-builder'))
+      return
+    }
     if (action === 'bookmarks') {
       setShowBookmarks(true)
       return

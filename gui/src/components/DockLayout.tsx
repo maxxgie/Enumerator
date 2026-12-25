@@ -72,6 +72,50 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
   }, [resetLayout])
 
   useEffect(() => {
+    const handler = () => {
+      setLayout((prev) => {
+        const next: any = {
+          regions: {
+            top: { panels: [...prev.regions.top.panels], sizes: [...prev.regions.top.sizes] },
+            left: { panels: [...prev.regions.left.panels], sizes: [...prev.regions.left.sizes] },
+            center: { panels: [...prev.regions.center.panels], sizes: [...prev.regions.center.sizes] },
+            right: { panels: [...prev.regions.right.panels], sizes: [...prev.regions.right.sizes] },
+            bottom: { panels: [...prev.regions.bottom.panels], sizes: [...prev.regions.bottom.sizes] },
+          },
+          boundaries: { ...prev.boundaries },
+        }
+        // Check if reportbuilder is in any region
+        let found = false
+        for (const r of ['top', 'left', 'center', 'right', 'bottom'] as any[]) {
+          const idx = next.regions[r].panels.indexOf('reportbuilder')
+          if (idx >= 0) {
+            next.regions[r].panels.splice(idx, 1)
+            next.regions[r].sizes.splice(idx, 1)
+            found = true
+          }
+        }
+        if (!found) {
+          // Show: add to bottom
+          next.regions.bottom.panels.push('reportbuilder')
+          next.regions.bottom.sizes.push(50)
+          if (next.boundaries.bottom === 0) next.boundaries.bottom = 18
+        } else {
+          // Collapse bottom boundary if empty
+          if (next.regions.bottom.panels.length === 0) next.boundaries.bottom = 0
+        }
+        // Rebalance bottom sizes
+        if (next.regions.bottom.panels.length > 0) {
+          const per = 100 / next.regions.bottom.panels.length
+          next.regions.bottom.sizes = Array(next.regions.bottom.panels.length).fill(per)
+        }
+        return next
+      })
+    }
+    window.addEventListener('toggle-report-builder', handler)
+    return () => window.removeEventListener('toggle-report-builder', handler)
+  }, [setLayout])
+
+  useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail
       // Validate the incoming layout has the expected shape before applying.

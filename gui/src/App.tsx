@@ -86,6 +86,7 @@ function App() {
   const contentRef = useRef<HTMLElement>(null)
   useScrollRestore(contentRef)
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
+  const [enginesRunning, setEnginesRunning] = useState(0)
   const [schemaVersion, setSchemaVersion] = useState(0)
   const [version, setVersion] = useState('')
   const [dbName, setDbName] = useState('')
@@ -137,6 +138,17 @@ function App() {
     })
     return () => { cancelled = true }
   }, [activeProgramId, refreshKey, fetchModuleMeta])
+  // Engines running count for the status bar.
+  useEffect(() => {
+    let cancelled = false
+    guiGet('/gui/engines').then((r) => {
+      if (cancelled) return
+      const rows = Array.isArray(r?.engines) ? r.engines : (Array.isArray(r?.result?.engines) ? r.result.engines : [])
+      const running = rows.filter((e: { status?: string; running?: boolean }) => e?.running === true || e?.status === 'running').length
+      setEnginesRunning(running)
+    }).catch(() => { if (!cancelled) setEnginesRunning(0) })
+    return () => { cancelled = true }
+  }, [guiGet, refreshKey])
 
   useEffect(() => {
     // Theme is restored from persisted store state (see appStore.savedTheme);
@@ -453,6 +465,8 @@ function App() {
         findingsOpen={status.findingsOpen}
         modulePath={`${mainTab?.label || 'Dashboard'} › ${module?.label || 'Dashboard'}`}
         schemaVersion={schemaVersion}
+        projectName={activeProgramName || ''}
+        enginesRunning={enginesRunning}
       />
       <GlobalSearch />
       <KeyboardShortcuts />

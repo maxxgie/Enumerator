@@ -1,0 +1,15 @@
+{
+  "name": "Amass",
+  "vendor": "OWASP",
+  "type": "recon",
+  "version": "5.1.3",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\amass\\amass.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-24T10:38:35.509551+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/owasp-amass/amass/releases/download/v5.1.3/amass_windows_amd64.tar.gz",
+  "latest_version": "5.1.3"
+}

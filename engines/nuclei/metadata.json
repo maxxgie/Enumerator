@@ -1,0 +1,15 @@
+{
+  "name": "Nuclei",
+  "vendor": "ProjectDiscovery",
+  "type": "vuln",
+  "version": "3.11.1",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\nuclei\\nuclei.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-24T09:45:53.761790+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/projectdiscovery/nuclei/releases/download/v3.11.1/nuclei_3.11.1_windows_amd64.zip",
+  "latest_version": "3.11.1"
+}

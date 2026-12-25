@@ -52,7 +52,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [loading, setLoading] = useState(false)
   const searchKey = `module.search.${instanceId}.${moduleId}.${subtabId || ''}`
   const savedFiltersKey = `module.savedfilters.${instanceId}.${moduleId}`
-  const [savedFilters, setSavedFilters] = useState<{ name: string; search: string }[]>(() => {
+  const [savedFilters, setSavedFilters] = useState<{ name: string; search: string; sortColumn?: string | null; sortDirection?: 'asc' | 'desc' }[]>(() => {
     try { const raw = localStorage.getItem(savedFiltersKey); return raw ? JSON.parse(raw) : [] } catch { return [] }
   })
   const [showSaveFilter, setShowSaveFilter] = useState(false)
@@ -68,6 +68,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const [running, setRunning] = useState(false)
   const [selected, setSelected] = useState<RowData | null>(null)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [tableResetKey, setTableResetKey] = useState(0)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   const [actionBusy, setActionBusy] = useState(false)
@@ -135,15 +136,36 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   }, [subtabId, moduleId])
   const saveFilter = () => {
     if (!filterName.trim()) return
-    const next = [...savedFilters.filter((f) => f.name !== filterName.trim()), { name: filterName.trim(), search }]
+    // Capture current sort state from the DataTable's persisted localStorage
+    let sortColumn: string | null = null
+    let sortDirection: 'asc' | 'desc' = 'asc'
+    try {
+      const dtKey = `datatable.${window.location.pathname}`
+      const raw = localStorage.getItem(dtKey)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        sortColumn = parsed?.sortColumn ?? null
+        sortDirection = parsed?.sortDirection === 'desc' ? 'desc' : 'asc'
+      }
+    } catch { /* ignore */ }
+    const next = [...savedFilters.filter((f) => f.name !== filterName.trim()), { name: filterName.trim(), search, sortColumn, sortDirection }]
     setSavedFilters(next)
     try { localStorage.setItem(savedFiltersKey, JSON.stringify(next)) } catch { /* ignore */ }
     setShowSaveFilter(false)
     setFilterName('')
   }
-  const loadFilter = (f: { name: string; search: string }) => {
+  const loadFilter = (f: { name: string; search: string; sortColumn?: string | null; sortDirection?: 'asc' | 'desc' }) => {
     setSearch(f.search)
     try { localStorage.setItem(searchKey, f.search) } catch { /* ignore */ }
+    // Restore sort state into the DataTable's persisted localStorage
+    try {
+      const dtKey = `datatable.${window.location.pathname}`
+      const raw = localStorage.getItem(dtKey)
+      const parsed = raw ? JSON.parse(raw) : {}
+      const next = { ...parsed, sortColumn: f.sortColumn ?? null, sortDirection: f.sortDirection === 'desc' ? 'desc' : 'asc' }
+      localStorage.setItem(dtKey, JSON.stringify(next))
+    } catch { /* ignore */ }
+    setTableResetKey((k) => k + 1)
   }
   const loadSeq = useRef(0)
   const loadData = async (id: string) => {
@@ -592,6 +614,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
               columns={tableColumns}
               data={visibleRows}
               loading={loading}
+              resetKey={tableResetKey}
               emptyText={needle ? 'No rows match the filter' : undefined}
               onRowClick={(row) => {
                 setSelected(row)

@@ -23,6 +23,7 @@ interface DataTableProps {
   copyAsCurl?: boolean
   groupBy?: string
   hoverPreview?: boolean
+  resetKey?: number
 }
 
 interface PersistedState {
@@ -62,6 +63,7 @@ export function DataTable({
   copyAsCurl = false,
   groupBy = undefined,
   hoverPreview = false,
+  resetKey = 0,
 }: DataTableProps) {
   const key = storageKey || `datatable.${typeof window !== 'undefined' ? window.location.pathname : 'default'}`
   const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted(key))
@@ -80,6 +82,13 @@ export function DataTable({
   useEffect(() => {
     try { localStorage.setItem(key, JSON.stringify(persisted)) } catch { /* ignore */ }
   }, [key, persisted])
+
+  // Re-read persisted state when resetKey changes (e.g. restored saved filter)
+  useEffect(() => {
+    if (resetKey === 0) return
+    const loaded = loadPersisted(key)
+    setPersisted(loaded)
+  }, [resetKey])  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!resizing) return

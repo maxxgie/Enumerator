@@ -51,6 +51,7 @@ import { useAppStore } from './store/appStore'
 import { useNotifyStore } from './store/notifyStore'
 import { useApi } from './hooks/useApi'
 import { useWorkspaceTabs } from './hooks/useWorkspaceTabs'
+import { useScrollRestore } from './hooks/useScrollRestore'
 import { WorkspaceTabs } from './components/WorkspaceTabs'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
@@ -82,6 +83,8 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(0)
   const navProgramRef = useRef<number | null>(null)
   const coldRestoreDoneRef = useRef(false)
+  const contentRef = useRef<HTMLElement>(null)
+  useScrollRestore(contentRef)
   const [status, setStatus] = useState({ state: 'idle', queue: 0, workers: 0, findingsOpen: 0 })
   const [schemaVersion, setSchemaVersion] = useState(0)
   const [version, setVersion] = useState('')
@@ -317,7 +320,7 @@ function App() {
           recon: <ReconProgress />,
         }}
         centerContent={
-        <main className="content" role="main">
+        <main className="content" role="main" ref={contentRef}>
           <WorkspaceTabs
             tabs={workspaceTabs}
             activePath={location.pathname}

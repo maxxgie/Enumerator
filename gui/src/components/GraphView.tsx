@@ -34,22 +34,74 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
   const [dragging, setDragging] = useState<string | null>(null)
   const [panning, setPanning] = useState(false)
   const [tooltip, setTooltip] = useState<{ x: number; y: number; text: string } | null>(null)
+  const [filterType, setFilterType] = useState<string>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const svgRef = useRef<SVGSVGElement>(null)
   const dragStart = useRef<{ x: number; y: number; nodeX: number; nodeY: number } | null>(null)
   const panStart = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
 
-  const cx = 300, cy = 150, r = 120
-  const n = nodes.length
+  const TYPE_ORDER: Record<string, number> = {
+    domain: 0, organization: 0, root: 0,
+    subdomain: 1, wildcard: 1,
+    ip_address: 2, ip: 2, cidr: 2,
+    port: 3,
+    service: 4,
+    application: 5, app: 5, host: 5,
+    url: 6, endpoint: 6, api: 6,
+    technology: 7, tech: 7,
+    certificate: 8, tls: 8,
+    finding: 9, vulnerability: 9,
+  }
 
-  // Initialize positions
-  const positions: Record<string, { x: number; y: number }> = { ...nodePositions }
-  nodes.forEach((node, i) => {
-    const id = String(node.id || node.value || node.label || i)
-    if (!positions[id]) {
-      const angle = (2 * Math.PI * i) / Math.max(n, 1)
-      positions[id] = { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) }
-    }
+  function nodeType(n: any): string {
+    return String(n.node_type || n.type || 'unknown').toLowerCase()
+  }
+
+  // Filter nodes
+  let filteredNodes = nodes
+  if (filterType !== 'all') {
+    filteredNodes = filteredNodes.filter((n: any) => nodeType(n) === filterType)
+  }
+  if (searchQuery.trim()) {
+    const q = searchQuery.toLowerCase()
+    filteredNodes = filteredNodes.filter((n: any) => String(n.label || n.value || n.id || '').toLowerCase().includes(q))
+  }
+
+  const filteredNodeIds = new Set(filteredNodes.map((n: any, i: number) => String(n.id || n.value || n.label || i)))
+
+  // Filter edges
+  const filteredEdges = edges.filter((e: any) => {
+    const s = String(e.source || e.src_id || e.src || '')
+    const t = String(e.target || e.dst_id || e.dst || e.target_id || '')
+    return filteredNodeIds.has(s) && filteredNodeIds.has(t)
   })
+
+  // Hierarchical layout by type
+  const positions: Record<string, { x: number; y: number }> = { ...nodePositions }
+  if (filteredNodes.length > 0) {
+    const groups: Record<string, any[]> = {}
+    filteredNodes.forEach((node: any) => {
+      const t = nodeType(node)
+      if (!groups[t]) groups[t] = []
+      groups[t].push(node)
+    })
+    const sortedTypes = Object.keys(groups).sort((a, b) => (TYPE_ORDER[a] ?? 99) - (TYPE_ORDER[b] ?? 99))
+    const nodeSpacing = 70
+    const layerHeight = 55
+    let y = 40
+    sortedTypes.forEach((type) => {
+      const groupNodes = groups[type]
+      const groupWidth = groupNodes.length * nodeSpacing
+      const startX = Math.max(30, (600 - groupWidth) / 2)
+      groupNodes.forEach((node: any, j: number) => {
+        const id = String(node.id || node.value || node.label || j)
+        if (!positions[id]) {
+          positions[id] = { x: startX + j * nodeSpacing, y }
+        }
+      })
+      y += layerHeight
+    })
+  }
 
   const nodeId = (node: GraphNode, i: number) => String(node.id || node.value || node.label || i)
   const edgeSrc = (e: GraphEdge) => String(e.source || e.src_id || e.src || '')
@@ -110,6 +162,27 @@ export function GraphView({ nodes, edges, height = 300 }: GraphViewProps) {
         <button onClick={() => setScale((s) => Math.min(4, s * 1.2))} style={{ fontSize: 11, padding: '2px 6px', cursor: 'pointer' }}>+</button>
         <button onClick={() => setScale((s) => Math.max(0.3, s * 0.8))} style={{ fontSize: 11, padding: '2px 6px', cursor: 'pointer' }}>-</button>
         <button onClick={resetView} style={{ fontSize: 11, padding: '2px 6px', cursor: 'pointer' }}>Reset</button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input
+          type="text"
+          placeholder="Search assets..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          style={{ fontSize: 11, padding: '2px 6px', width: 160 }}
+        />
+        <select value={filterType} onChange={(e) => setFilterType(e.target.value)} style={{ fontSize: 11, padding: '2px 4px' }}>
+          <option value="all">All types ({nodes.length})</option>
+          {Array.from(new Set(nodes.map((n: any) => String(n.node_type || n.type || 'unknown').toLowerCase()))).sort().map((t) => (
+            <option key={t} value={t}>{t} ({nodes.filter((n: any) => String(n.node_type || n.type || 'unknown').toLowerCase() === t).length})</option>
+          ))}
+        </select>
+        <button onClick={() => setScale((sc) => Math.min(4, sc * 1.2))} style={{ fontSize: 11, padding: '2px 6px', cursor: 'pointer' }}>+</button>
+        <button onClick={() => setScale((sc) => Math.max(0.3, sc * 0.8))} style={{ fontSize: 11, padding: '2px 6px', cursor: 'pointer' }}>-</button>
+        <button onClick={resetView} style={{ fontSize: 11, padding: '2px 6px', cursor: 'pointer' }}>Reset</button>
+        <span style={{ fontSize: 11, color: 'var(--muted, #888)' }}>
+          {filteredNodes.length} nodes, {filteredEdges.length} edges
+        </span>
       </div>
       <svg
         ref={svgRef}

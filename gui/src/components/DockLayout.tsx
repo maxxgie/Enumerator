@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { useDockLayout, DockRegion } from '../hooks/useDockLayout'
 
 interface DockLayoutProps {
@@ -16,6 +16,7 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     setOverRegion,
     movePanel,
     setBoundary,
+    resetLayout,
   } = useDockLayout()
 
   const { boundaries } = layout
@@ -42,6 +43,12 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
     }
     setOverRegion(null)
   }
+
+  useEffect(() => {
+    const handler = () => resetLayout()
+    window.addEventListener('reset-dock-layout', handler)
+    return () => window.removeEventListener('reset-dock-layout', handler)
+  }, [resetLayout])
 
   const sideExists = (pct: number) => pct > 0 && pct < 45
 

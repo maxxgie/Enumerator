@@ -519,6 +519,11 @@ function App() {
       window.dispatchEvent(new CustomEvent('open-search'))
       return
     }
+    if (action === 'reset-layout') {
+      window.dispatchEvent(new CustomEvent('reset-dock-layout'))
+      notify('info', 'Layout', 'Dock layout reset to default')
+      return
+    }
     if (action === 'notifications') {
       window.dispatchEvent(new CustomEvent('open-notifications'))
       return

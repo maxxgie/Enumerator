@@ -8,8 +8,6 @@ import { StatusBar } from '../components/StatusBar'
 import { DataTable } from '../components/DataTable'
 import { ScanMiniPlayer } from '../components/ScanMiniPlayer'
 import { GraphView } from '../components/GraphView'
-import { ReportBuilder } from '../components/ReportBuilder'
-import { BookmarksDialog } from '../components/BookmarksDialog'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const window: any
@@ -147,9 +145,9 @@ describe('GraphView expand/collapse', () => {
     // Edge coverage: only the ip↔port edge remains.
     const lines = container.querySelectorAll('svg line')
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toHaveAttribute('x1', '140')
-    expect(lines[0]).toHaveAttribute('y1', '40')
-    expect(lines[0]).toHaveAttribute('x2', '210')
-    expect(lines[0]).toHaveAttribute('y2', '40')
+    expect(lines[0].getAttribute('x1')).toBe('140')
+    expect(lines[0].getAttribute('y1')).toBe('40')
+    expect(lines[0].getAttribute('x2')).toBe('210')
+    expect(lines[0].getAttribute('y2')).toBe('40')
   })
 })

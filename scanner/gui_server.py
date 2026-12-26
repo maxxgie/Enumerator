@@ -3577,6 +3577,195 @@ def create_gui_app(
         return {"status": "ok" if result.get("status") == "done"
                 else "error", "run": result}
 
+    # --- Automation workflows (CRUD) ----------------------------------------
+
+    def _auto_workflow_view(wf: dict) -> dict:
+        return {
+            "id": wf.get("id"),
+            "program_id": wf.get("program_id"),
+            "name": wf.get("name"),
+            "definition": wf.get("definition"),
+            "status": wf.get("status"),
+            "created_at": wf.get("created_at"),
+            "step_count": len((wf.get("definition") or {}).get("steps", [])),
+        }
+
+    @api_app.get("/gui/automation/workflows")
+    async def gui_auto_workflow_list(program_id: int | None = None):
+        rows = await asyncio.to_thread(
+            database.list_auto_workflows, program_id)
+        return {"status": "ok",
+                "workflows": [_auto_workflow_view(r) for r in rows]}
+
+    @api_app.post("/gui/automation/workflows")
+    async def gui_auto_workflow_create(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        name = str(body.get("name") or "").strip()
+        if not name:
+            return {"status": "error", "error": "name required"}
+        try:
+            program_id = int(body.get("program_id"))
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "program_id required"}
+        definition = body.get("definition")
+        if not isinstance(definition, dict):
+            steps = body.get("steps") or []
+            if isinstance(steps, str):
+                steps = [s.strip() for s in steps.split(",") if s.strip()]
+            definition = {"steps": steps}
+        # Validate step types using the automation engine's validator.
+        from .platform.ops.automation import validate_definition
+        order, errors = validate_definition(definition)
+        if errors:
+            return {"status": "error", "error": "; ".join(errors)}
+        try:
+            wid = await asyncio.to_thread(
+                database.create_auto_workflow, program_id, name, definition)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        wf = await asyncio.to_thread(database.get_auto_workflow, wid)
+        return {"status": "ok", "workflow": _auto_workflow_view(wf)}
+
+    @api_app.get("/gui/automation/workflows/{workflow_id}")
+    async def gui_auto_workflow_get(workflow_id: int):
+        wf = await asyncio.to_thread(
+            database.get_auto_workflow, workflow_id)
+        if wf is None:
+            return {"status": "error", "error": "workflow not found"}
+        return {"status": "ok", "workflow": _auto_workflow_view(wf)}
+
+    @api_app.delete("/gui/automation/workflows/{workflow_id}")
+    async def gui_auto_workflow_delete(workflow_id: int):
+        wf = await asyncio.to_thread(
+            database.get_auto_workflow, workflow_id)
+        if wf is None:
+            return {"status": "error", "error": "workflow not found"}
+        # Drop any schedules referencing this workflow first.
+        for sch in await asyncio.to_thread(
+                database.list_auto_schedules, None):
+            if int(sch.get("workflow_id") or 0) == workflow_id:
+                await asyncio.to_thread(
+                    database.delete_auto_schedule, int(sch.get("id")))
+        deleted = await asyncio.to_thread(
+            database.delete_auto_workflow, workflow_id)
+        if not deleted:
+            return {"status": "error", "error": "workflow not found"}
+        return {"status": "ok", "deleted": workflow_id}
+
+    @api_app.get("/gui/automation/workflows/{workflow_id}/runs")
+    async def gui_auto_workflow_runs(workflow_id: int, limit: int = 200):
+        wf = await asyncio.to_thread(
+            database.get_auto_workflow, workflow_id)
+        if wf is None:
+            return {"status": "error", "error": "workflow not found"}
+        runs = await asyncio.to_thread(
+            database.list_auto_runs, workflow_id, limit)
+        return {"status": "ok", "workflow": _auto_workflow_view(wf),
+                "runs": runs}
+
+    @api_app.post("/gui/automation/workflows/{workflow_id}/run")
+    async def gui_auto_workflow_run_now(workflow_id: int, request: Request):
+        wf = await asyncio.to_thread(
+            database.get_auto_workflow, workflow_id)
+        if wf is None:
+            return {"status": "error", "error": "workflow not found"}
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        resume = bool(body.get("resume", True))
+        cfg = _auto_schedule_cfg()
+        try:
+            from .platform.ops.automation import AutomationEngine
+            out = await asyncio.to_thread(
+                AutomationEngine.for_program(
+                    database, int(wf["program_id"]), cfg).run,
+                workflow_id, resume=resume)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok" if out.get("status") == "done"
+                else "error", "run": out}
+
+    @api_app.get("/gui/automation/workflows/suggest")
+    async def gui_auto_workflow_suggest(program_id: int | None = None,
+                                        name: str | None = None):
+        """Suggest a workflow definition from recon findings/assets for a
+        program. Returns a ready-to-post ``definition`` plus a default name."""
+        if program_id is None:
+            return {"status": "error", "error": "program_id required"}
+        try:
+            pid = int(program_id)
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "invalid program_id"}
+
+        # Gather what recon has already found for this program.
+        recon = await asyncio.to_thread(
+            database.list_recon_results, pid, limit=200)
+        findings = await asyncio.to_thread(
+            database.list_findings, program_id=pid, limit=200)
+        assets = await asyncio.to_thread(
+            database.list_ip_assets, pid, limit=200)
+
+        steps: list[dict] = []
+        hints: list[str] = []
+
+        # Always start with recon to refresh the asset picture.
+        steps.append({"name": "recon", "depends_on": []})
+        hints.append("recon: refresh subdomains/hosts")
+
+        has_http = any(
+            "http" in str(r.get("raw", {})).lower()
+            or "http" in str(r.get("asset_value", "")).lower()
+            for r in recon)
+        has_tls = any(
+            "tls" in str(r.get("raw", {})).lower()
+            or "ssl" in str(r.get("raw", {})).lower()
+            or "https" in str(r.get("asset_value", "")).lower()
+            for r in recon)
+        has_open_ports = any(
+            (r.get("raw") or {}).get("ports") for r in assets)
+        has_xss_findings = any(
+            "xss" in str(f.get("title", "")).lower()
+            or "xss" in str(f.get("class", "")).lower()
+            for f in findings)
+
+        if has_http or not recon:
+            steps.append({"name": "crawl", "depends_on": ["recon"]})
+            hints.append("crawl: map endpoints from discovered hosts")
+        if has_tls:
+            steps.append({"name": "http", "depends_on": ["crawl"]})
+            hints.append("http: probe TLS/HTTPS services")
+        if has_open_ports or has_xss_findings:
+            steps.append({"name": "vuln", "depends_on": ["http"]})
+            hints.append("vuln: run vulnerability checks on live services")
+        if has_xss_findings:
+            steps.append({"name": "validate", "depends_on": ["vuln"]})
+            hints.append("validate: confirm XSS/upload findings")
+        steps.append({"name": "report", "depends_on": [s["name"]
+                                                      for s in steps
+                                                      if s["name"] != "report"]})
+        hints.append("report: aggregate results into findings")
+
+        default_name = (name or "").strip() or (
+            f"Recon-driven workflow (program {pid})")
+
+        definition = {"steps": steps}
+        return {"status": "ok",
+                "program_id": pid,
+                "name": default_name,
+                "definition": definition,
+                "hints": hints,
+                "recon_count": len(recon),
+                "finding_count": len(findings),
+                "asset_count": len(assets)}
+
     def _schedule_runner(task_name: str, payload: dict):
         """Synchronous runner used by the scheduler for due schedules."""
         if task_name in ("workflow", "automation") or payload.get("workflow_id"):

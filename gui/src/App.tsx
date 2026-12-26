@@ -36,6 +36,7 @@ import { UpdaterScreen, BackupScreen, ScreenshotsScreen } from './components/Sys
 import { EnginesScreen } from './components/EnginesScreen'
 import { FindingsScreen } from './components/FindingsScreen'
 import { WorkflowsScreen } from './components/WorkflowsScreen'
+import { WorkflowBuilderScreen } from './components/WorkflowBuilderScreen'
 import { CatalogScreen, ReferenceScreen, ConsoleScreen, RunStoreScreen } from './components/CatalogScreens'
 import { AccountScreen } from './components/AccountScreen'
 import { ToolsScreen, ScopeTesterScreen } from './components/ToolsScreens'
@@ -474,6 +475,8 @@ function App() {
             <FindingsScreen refreshKey={refreshKey} />
           ) : moduleId === 'workflows' ? (
             <WorkflowsScreen refreshKey={refreshKey} />
+          ) : moduleId === 'workflow-builder' ? (
+            <WorkflowBuilderScreen refreshKey={refreshKey} />
           ) : moduleId === 'schedule' ? (
             <ScheduleScreen refreshKey={refreshKey} />
           ) : moduleId === 'integrations' ? (

@@ -168,6 +168,7 @@ export const navigation: NavItem[] = [
     label: 'Automation',
     modules: [
       { id: 'workflows', label: 'Workflows' },
+      { id: 'workflow-builder', label: 'Workflow Builder' },
       { id: 'tasks', label: 'Tasks' },
       { id: 'schedule', label: 'Schedule' },
       { id: 'workers', label: 'Workers' },
@@ -178,7 +179,7 @@ export const navigation: NavItem[] = [
       { id: 'reference', label: 'CLI Reference' }
     ],
     groups: [
-      { label: 'Execution', modules: ['workflows', 'tasks', 'schedule', 'workers', 'jobs'] },
+      { label: 'Execution', modules: ['execution', 'workflows', 'workflow-builder', 'tasks', 'schedule', 'workers'] },
       { label: 'Operator Library', modules: ['console', 'runstore', 'catalog', 'reference'] }
     ]
   },
@@ -2671,6 +2672,19 @@ export const modules: Module[] = [
     nav_label: 'Automation',
     description: 'Scheduled (cron) task definitions. Create schedules and run due jobs now.',
     primary_action: 'New Schedule',
+    has_charts: false,
+    has_graph: false,
+    metrics: [],
+    subtabs: []
+  },
+  {
+    id: 'workflow-builder',
+    route: 'workflow-builder.html',
+    label: 'Workflow Builder',
+    nav: 'automation',
+    nav_label: 'Automation',
+    description: 'Create automation workflows from recon findings and schedule them to run targeted checks (XSS, upload, TLS, crawl, etc.).',
+    primary_action: 'New Workflow',
     has_charts: false,
     has_graph: false,
     metrics: [],

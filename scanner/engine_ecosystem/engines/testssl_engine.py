@@ -45,6 +45,7 @@ _BASH_NAMES = ["bash.exe", "bash"]
 @dataclass
 class TestsslEngineConfig:
     testssl_script: str | None = None
+    testssl_bash: str | None = None
     testssl_timeout_seconds: float = 600.0
     record_to_db: bool = True
     confidence: float = 0.85
@@ -55,6 +56,7 @@ class TestsslEngineConfig:
         values = config.values or {}
         return cls(
             testssl_script=values.get("testssl_script"),
+            testssl_bash=values.get("testssl_bash"),
             testssl_timeout_seconds=float(
                 values.get("testssl_timeout_seconds", 600.0)
             ),
@@ -86,6 +88,8 @@ class TestsslEngine(Engine):
         self._testssl_script: str | None = None
         self._scan_logs: list[str] = []
         self._temp_script_paths: list[str] = []
+        self._hash_buffers: set[str] = set()
+        self._hash_buffers: set[str] = set()
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -739,11 +743,15 @@ class TestsslEngine(Engine):
 
     def _discover_bash(self) -> str | None:
         """Locate bash.exe for cygwin-style testssl.sh execution."""
-        explicit = self._config.testssl_script
-        if explicit:
-            bash_candidate = shutil.which("bash.exe") or shutil.which("bash")
-            if bash_candidate and Path(self._config.testssl_script).exists():
-                return bash_candidate
+        # Explicit operator override first.
+        explicit = self._config.testssl_bash
+        if explicit and Path(str(explicit)).exists():
+            return str(explicit)
+        # Default Cygwin location on Windows.
+        cygwin_bash = Path("C:/cygwin64/bin/bash.exe")
+        if cygwin_bash.exists():
+            return str(cygwin_bash)
+        # Fall back to PATH discovery.
         return shutil.which("bash.exe") or shutil.which("bash") or None
 
     def _discover_testssl_script(self) -> str | None:

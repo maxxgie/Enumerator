@@ -49,6 +49,7 @@ const MODULE_PERMISSIONS: Record<string, string> = {
   'auth-deep': 'scan:read',
   'browser-runs': 'scan:read',
   'http-obs': 'scan:read',
+  'workflow-builder': 'scan:run',
   audit: 'scan:read',
   health: 'scan:read',
   providers: 'scan:read'

@@ -203,6 +203,67 @@ export function useApi() {
     return await response.json()
   }, [])
 
+  // --- Automation workflows (AutoWorkflow) --------------------------------
+  const listWorkflows = useCallback(async (programId?: number | null) => {
+    const q = programId != null ? `?program_id=${programId}` : ''
+    const response = await fetch(`${API_BASE}/gui/automation/workflows${q}`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    const rows = payload?.workflows ?? []
+    return Array.isArray(rows) ? rows : []
+  }, [])
+
+  const createWorkflow = useCallback(async (body: { name: string; program_id: number; definition: Record<string, unknown>; steps?: string[] }) => {
+    const response = await fetch(`${API_BASE}/gui/automation/workflows`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const getWorkflow = useCallback(async (workflowId: number) => {
+    const response = await fetch(`${API_BASE}/gui/automation/workflows/${workflowId}`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const deleteWorkflow = useCallback(async (workflowId: number) => {
+    const response = await fetch(`${API_BASE}/gui/automation/workflows/${workflowId}`, { method: 'DELETE' })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const runAutomationWorkflow = useCallback(async (workflowId: number, resume?: boolean) => {
+    const response = await fetch(`${API_BASE}/gui/automation/workflows/${workflowId}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resume: resume !== false })
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  const suggestWorkflow = useCallback(async (programId: number, name?: string) => {
+    const q = new URLSearchParams({ program_id: String(programId) })
+    if (name) q.set('name', name)
+    const response = await fetch(`${API_BASE}/gui/automation/workflows/suggest?${q}`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
+  // --- Automation schedules (AutoSchedule) --------------------------------
+  const createAutomationSchedule = useCallback(async (body: { workflow_id: number; cron: string; enabled?: boolean }) => {
+    const response = await fetch(`${API_BASE}/gui/automation/schedules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return await response.json()
+  }, [])
+
   const getJob = useCallback(async (jobId: number) => {
     const response = await fetch(`${API_BASE}/gui/jobs/${jobId}`)
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -449,5 +510,5 @@ export function useApi() {
     return guiPost('/gui/platform/call', { method, path, body: opts?.body, query: opts?.query })
   }, [guiPost])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall }
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall, listWorkflows, createWorkflow, getWorkflow, deleteWorkflow, runAutomationWorkflow, suggestWorkflow, createAutomationSchedule }
 }

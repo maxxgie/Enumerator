@@ -5186,6 +5186,15 @@ class Database:
                      "started_at": r.started_at, "finished_at": r.finished_at,
                      "stats": json.loads(r.stats or "{}")} for r in rows]
 
+    def delete_auto_workflow(self, workflow_id: int) -> bool:
+        with self.session() as s:
+            r = s.get(AutoWorkflow, workflow_id)
+            if not r:
+                return False
+            s.delete(r)
+            s.commit()
+            return True
+
     def add_auto_step(self, run_id: int, step: str, status: str = "pending",
                       attempts: int = 0, output: dict | None = None) -> int:
         with self.session() as s:

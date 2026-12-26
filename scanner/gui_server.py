@@ -8,6 +8,7 @@ import json
 import logging
 import secrets
 import signal
+import socket
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -214,6 +215,22 @@ async def lifespan(app: FastAPI):
     # to this dict during wiring below; the worker merges it when it starts.
     platform_task_handlers: dict[str, Any] = {}
     app.state.platform_task_handlers = platform_task_handlers
+    # Register the real in-process consumer before the first dashboard poll so
+    # the Workers screen shows it as alive from startup.
+    app.state.gui_worker_state = {
+        "status": "idle", "current_task": None, "current_engine": None,
+        "tasks_completed": 0, "tasks_failed": 0,
+    }
+    try:
+        await asyncio.to_thread(
+            app.state.database.register_worker, "gui-worker",
+            socket.gethostname(), capacity=1, worker_type="gui")
+        await asyncio.to_thread(
+            app.state.database.heartbeat_worker, "gui-worker",
+            status="idle", load=0, worker_type="gui")
+    except Exception as exc:
+        logger.warning("gui worker registration failed: %s", exc)
+
     # Start the in-process scan worker that consumes the DB job queue so that
     # POST /scans (and any enqueued recon job) actually executes. Without this
     # consumer, queued jobs would sit idle forever in the GUI process.
@@ -287,6 +304,18 @@ async def lifespan(app: FastAPI):
                     await asyncio.to_thread(
                         _db.heartbeat_worker, "worker-pool",
                         status="idle", load=0)
+                # The GUI job worker is the real consumer of both queues.
+                _gs = getattr(app.state, "gui_worker_state", {}) or {}
+                _gstatus = str(_gs.get("status", "idle"))
+                await asyncio.to_thread(
+                    _db.heartbeat_worker, "gui-worker",
+                    status=_gstatus,
+                    load=1 if _gstatus in ("running", "assigned") else 0,
+                    worker_type="gui",
+                    current_task=_gs.get("current_task") or "",
+                    current_engine=_gs.get("current_engine") or "",
+                    tasks_completed=int(_gs.get("tasks_completed", 0) or 0),
+                    tasks_failed=int(_gs.get("tasks_failed", 0) or 0))
             except Exception:
                 pass
             await asyncio.sleep(5)
@@ -345,6 +374,29 @@ async def lifespan(app: FastAPI):
                 from .platform.infra.managed_worker_pool import WorkerPoolManager as _WPM
                 _worker_pool = _WPM(max_workers=8)
                 app.state.worker_pool = _worker_pool
+            # Register each individual worker from the pool in the DB WorkerNode
+            # table so the dashboard shows real workers (not a single placeholder).
+            try:
+                _hostname = socket.gethostname()
+                _pool = app.state.worker_pool
+                _stats_by_id = {
+                    str(_w.get("worker_id")): _w
+                    for _w in _pool.worker_stats()
+                }
+                for _wid in _pool.list_workers():
+                    _wtype = (_stats_by_id.get(_wid) or {}).get(
+                        "worker_type", "generic")
+                    app.state.database.register_worker(
+                        _wid, _hostname, capacity=1, worker_type=_wtype)
+                    app.state.database.heartbeat_worker(
+                        _wid, status="idle", load=0, worker_type=_wtype)
+                # Keep a "worker-pool" aggregate entry for backward compat
+                app.state.database.register_worker(
+                    "worker-pool", _hostname, capacity=8, worker_type="pool")
+                app.state.database.heartbeat_worker(
+                    "worker-pool", status="idle", load=0, worker_type="pool")
+            except Exception as exc:
+                logger.warning("worker pool registration failed: %s", exc)
             def _scheduler_event_publisher(event):
                 """Publish scheduler events to the platform event bus."""
                 try:
@@ -372,35 +424,8 @@ async def lifespan(app: FastAPI):
             )
             if hasattr(app.state.task_scheduler, "start"):
                 app.state.task_scheduler.start()
-            # Register each individual worker from the pool in the DB WorkerNode
-            # table so the dashboard shows real workers (not a single placeholder).
-            try:
-                import socket
-                _hostname = socket.gethostname()
-                _pool = app.state.worker_pool
-                for _wid in _pool.list_workers():
-                    _stats = None
-                    try:
-                        for _w in _pool.worker_stats():
-                            if _w.get("worker_id") == _wid:
-                                _stats = _w
-                                break
-                    except Exception:
-                        _stats = None
-                    _wtype = (_stats or {}).get("worker_type", "generic")
-                    app.state.database.register_worker(
-                        _wid, _hostname, capacity=1, worker_type=_wtype)
-                    app.state.database.heartbeat_worker(
-                        _wid, status="idle", load=0, worker_type=_wtype)
-                # Keep a "worker-pool" aggregate entry for backward compat
-                app.state.database.register_worker(
-                    "worker-pool", _hostname, capacity=8, worker_type="pool")
-                app.state.database.heartbeat_worker(
-                    "worker-pool", status="idle", load=0, worker_type="pool")
-            except Exception:
-                pass
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("task scheduler wiring failed: %s", exc)
 
         # Workflow engine (explicit import: package star-exports also expose
         # the separate workflow_orchestration factory under the same name)
@@ -717,6 +742,40 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     task_queue = TaskQueueDb(database)
     cfg_get = cfg if callable(cfg) else (lambda _c=cfg: _c)
     state = queue_state if queue_state is not None else _DEFAULT_QUEUE_STATE
+    worker_state = getattr(getattr(app, "state", None), "gui_worker_state", None)
+    if not isinstance(worker_state, dict):
+        worker_state = {
+            "status": "idle", "current_task": None,
+            "current_engine": None, "tasks_completed": 0,
+            "tasks_failed": 0,
+        }
+
+    async def _heartbeat(status: str | None = None,
+                         current_task: str | None = None,
+                         current_engine: str | None = None) -> None:
+        if status is not None:
+            worker_state["status"] = status
+            worker_state["current_task"] = current_task
+            worker_state["current_engine"] = current_engine
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(
+                database.heartbeat_worker, worker_id,
+                status=str(worker_state.get("status", "idle")),
+                load=1 if worker_state.get("status") in
+                ("running", "assigned") else 0,
+                worker_type="gui",
+                current_task=worker_state.get("current_task") or "",
+                current_engine=worker_state.get("current_engine") or "",
+                tasks_completed=int(worker_state.get("tasks_completed", 0)),
+                tasks_failed=int(worker_state.get("tasks_failed", 0)))
+
+    with contextlib.suppress(Exception):
+        def _register() -> None:
+            database.register_worker(
+                worker_id, socket.gethostname(), capacity=1,
+                worker_type="gui")
+        await asyncio.to_thread(_register)
+        await _heartbeat("idle", None, None)
     _loop = asyncio.get_event_loop()
     _exec_scheduler = (getattr(getattr(app, "state", None),
                                "execution_scheduler", None)
@@ -764,6 +823,7 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
         except Exception:
             handle = None
         if handle is not None:
+            await _heartbeat("running", handle.name, None)
             await _broadcast({"type": "task", "data": {"id": handle.id,
                                                       "name": handle.name,
                                                       "status": "running"}})
@@ -771,6 +831,9 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             if handler is None:
                 await asyncio.to_thread(task_queue.fail, handle,
                                         f"no handler for task {handle.name}")
+                worker_state["tasks_failed"] = int(
+                    worker_state.get("tasks_failed", 0)) + 1
+                await _heartbeat("idle", None, None)
                 await _broadcast({"type": "task", "data": {"id": handle.id,
                                                           "name": handle.name,
                                                           "status": "failed"}})
@@ -778,12 +841,18 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             try:
                 result = await asyncio.to_thread(handler, handle.payload)
                 await asyncio.to_thread(task_queue.complete, handle, result)
+                worker_state["tasks_completed"] = int(
+                    worker_state.get("tasks_completed", 0)) + 1
+                await _heartbeat("idle", None, None)
                 await _broadcast({"type": "task", "data": {"id": handle.id,
                                                           "name": handle.name,
                                                           "status": "done"}})
             except Exception as exc:
                 await asyncio.to_thread(task_queue.fail, handle,
                                         f"{type(exc).__name__}: {exc}")
+                worker_state["tasks_failed"] = int(
+                    worker_state.get("tasks_failed", 0)) + 1
+                await _heartbeat("idle", None, None)
                 await _broadcast({"type": "task", "data": {"id": handle.id,
                                                           "name": handle.name,
                                                           "status": "failed",
@@ -799,6 +868,8 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             continue
         root = (job or {}).get("root")
         job_pid = (job or {}).get("program_id")
+        await _heartbeat("running", f"job:{job['id']}",
+                         str(root) if root is not None else None)
         await _broadcast({"type": "job", "data": {"id": job["id"],
                                                   "status": "running",
                                                   "root": root}})
@@ -830,6 +901,9 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                                "result": result}
                 await asyncio.to_thread(database.finish_job, job["id"], "done",
                                         summary)
+                worker_state["tasks_completed"] = int(
+                    worker_state.get("tasks_completed", 0)) + 1
+                await _heartbeat("idle", None, None)
                 await _broadcast({"type": "job", "data": {"id": job["id"],
                                                           "status": "done",
                                                           "root": root}})
@@ -933,6 +1007,9 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 }
             await asyncio.to_thread(database.finish_job, job["id"], "done",
                                     summary)
+            worker_state["tasks_completed"] = int(
+                worker_state.get("tasks_completed", 0)) + 1
+            await _heartbeat("idle", None, None)
             await _broadcast({"type": "job", "data": {"id": job["id"],
                                                       "status": "done",
                                                       "root": root}})
@@ -940,6 +1017,9 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(database.finish_job, job["id"],
                                         "failed", {"error": str(exc)})
+            worker_state["tasks_failed"] = int(
+                worker_state.get("tasks_failed", 0)) + 1
+            await _heartbeat("idle", None, None)
             await _broadcast({"type": "job", "data": {"id": job["id"],
                                                       "status": "failed",
                                                       "root": root,

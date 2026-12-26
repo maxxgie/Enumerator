@@ -54,9 +54,10 @@ def test_buffered_scheduler_events_are_forwarded_in_order() -> None:
             if len(received) >= 3:
                 done.set()
 
-        bridge = ExecutionBusWebSocketBridge(bus, broadcast)
-        bridge.start()
         sched = create_buffered_scheduler(SchedulerDependencies(event_bus=bus))
+        bridge = ExecutionBusWebSocketBridge(
+            bus, broadcast, buffer=sched.buffer)
+        bridge.start()
 
         async def engine(deps) -> None:
             deps.event_bus.publish(
@@ -76,6 +77,8 @@ def test_buffered_scheduler_events_are_forwarded_in_order() -> None:
         assert len(received) == 3
         assert all(m["type"] == EXECUTION_EVENT_MESSAGE_TYPE for m in received)
         assert all(m["data"]["run_id"] == "gui-run" for m in received)
+        sequences = [m["data"]["sequence"] for m in received]
+        assert sequences == [0, 1, 2]
         assert received[0]["data"]["kind"] == "status"
         assert received[0]["data"]["data"]["lifecycle"] == "started"
         assert received[1]["data"]["kind"] == "stream"
@@ -148,5 +151,6 @@ def test_gui_websocket_receives_buffered_scheduler_events() -> None:
             assert all(m["data"]["run_id"] == "ws-run" for m in messages)
             kinds = [m["data"]["kind"] for m in messages]
             assert kinds == ["status", "stream", "status"]
+            assert [m["data"]["sequence"] for m in messages] == [0, 1, 2]
             assert messages[1]["data"]["data"]["line"] == "hello gui"
             assert messages[2]["data"]["data"]["lifecycle"] == "completed"

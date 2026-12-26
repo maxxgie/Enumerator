@@ -59,10 +59,12 @@ class ExecutionBusWebSocketBridge:
         bus: ExecutionEventBus,
         broadcast: Callable[[dict[str, Any]], Any],
         *,
+        buffer: Any = None,
         max_queue: int = 1024,
     ) -> None:
         self.bus = bus
         self._broadcast = broadcast
+        self._buffer = buffer
         self._max_queue = max(1, int(max_queue))
         self._loop: asyncio.AbstractEventLoop | None = None
         self._queue: asyncio.Queue[dict[str, Any]] | None = None
@@ -97,12 +99,26 @@ class ExecutionBusWebSocketBridge:
         loop = self._loop
         if loop is None or loop.is_closed():
             return
-        message = execution_event_to_message(event)
         try:
-            loop.call_soon_threadsafe(self._enqueue, message)
+            loop.call_soon_threadsafe(self._enqueue_event, event)
         except RuntimeError:
             # Loop closed between the check and the call.
             pass
+
+    def _canonical_event(self, event: ExecutionEvent) -> ExecutionEvent:
+        """Return the buffered event carrying the canonical sequence."""
+        buffer = self._buffer
+        if buffer is None:
+            return event
+        lookup = getattr(buffer, "canonical_for", None)
+        if lookup is None:
+            return event
+        canonical = lookup(event)
+        return canonical if canonical is not None else event
+
+    def _enqueue_event(self, event: ExecutionEvent) -> None:
+        message = execution_event_to_message(self._canonical_event(event))
+        self._enqueue(message)
 
     def _enqueue(self, message: dict[str, Any]) -> None:
         queue = self._queue

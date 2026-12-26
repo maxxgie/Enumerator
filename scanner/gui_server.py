@@ -471,14 +471,16 @@ async def lifespan(app: FastAPI):
         from .gui.execution_bridge import ExecutionBusWebSocketBridge as _EBW
 
         app.state.execution_bus = _ceb()
-        app.state.execution_bridge = _EBW(app.state.execution_bus, _broadcast)
-        app.state.execution_bridge.start()
-
         _exec_scheduler = create_buffered_scheduler(
             SchedulerDependencies(event_bus=app.state.execution_bus)
         )
         await _exec_scheduler.start()
         app.state.execution_scheduler = _exec_scheduler
+        app.state.execution_bridge = _EBW(
+            app.state.execution_bus, _broadcast,
+            buffer=_exec_scheduler.buffer,
+        )
+        app.state.execution_bridge.start()
         _exec_loop = asyncio.get_running_loop()
         _exec_cfg = getattr(app.state, "cfg_getter", None) or (
             lambda: getattr(app.state, "cfg", None)

@@ -68,6 +68,7 @@ class BufferedEventBuffer:
         self._events: dict[str, list[ExecutionEvent]] = {}
         self._next_sequence: dict[str, int] = {}
         self._seen: dict[str, OrderedDict[tuple, None]] = {}
+        self._canonical: dict[str, OrderedDict[tuple, ExecutionEvent]] = {}
         self._dropped: dict[str, int] = {}
         self._max_seen = max(4096, self.max_events_per_run)
 
@@ -89,11 +90,24 @@ class BufferedEventBuffer:
             sequence = self._next_sequence.get(event.run_id, 0)
             self._next_sequence[event.run_id] = sequence + 1
             canonical = replace(event, sequence=sequence)
+            canonical_map = self._canonical.setdefault(
+                event.run_id, OrderedDict())
+            canonical_map[signature] = canonical
+            while len(canonical_map) > self._max_seen:
+                canonical_map.popitem(last=False)
             events = self._events.setdefault(event.run_id, [])
             events.append(canonical)
             if len(events) > self.max_events_per_run:
                 del events[: len(events) - self.max_events_per_run]
             return canonical
+
+    def canonical_for(self, event: ExecutionEvent) -> ExecutionEvent | None:
+        """Return the buffered canonical copy for a raw published event."""
+        with self._lock:
+            canonical = self._canonical.get(event.run_id)
+            if canonical is None:
+                return None
+            return canonical.get(event_fingerprint(event))
 
     def dropped(self, run_id: str) -> int:
         """Number of duplicate events ignored for a run."""

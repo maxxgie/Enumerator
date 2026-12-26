@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useApi } from '../hooks/useApi'
+import { useExecutionEvents } from '../hooks/useExecutionEvents'
 import { useAppStore } from '../store/appStore'
 
 const STORAGE_KEY = 'scan.miniplayer.pos'
@@ -20,6 +21,7 @@ function loadPos(): Pos {
 export function ScanMiniPlayer() {
   const { fetchModuleMeta } = useApi()
   const activeProgramId = useAppStore((s) => s.activeProgramId)
+  const { connected: liveConnected, events: executionEvents } = useExecutionEvents()
   const [status, setStatus] = useState<{ state?: string; progress?: number; jobs_running?: number } | null>(null)
   const [minimized, setMinimized] = useState(false)
   const [visible, setVisible] = useState(true)
@@ -85,10 +87,32 @@ export function ScanMiniPlayer() {
   const jobs = status?.jobs_running ?? 0
   const isRunning = state === 'running' || state === 'busy' || jobs > 0
 
+  // Buffered scheduler events for the latest run.
+  const latestRunId = executionEvents.length > 0 ? executionEvents[executionEvents.length - 1].run_id : null
+  const runEvents = latestRunId ? executionEvents.filter((e) => e.run_id === latestRunId) : []
+  const lastStatus = [...runEvents].reverse().find((e) => e.kind === 'status')
+  const liveStatusText = lastStatus
+    ? String(lastStatus.data?.lifecycle ?? lastStatus.data?.status ?? 'running')
+    : null
+  const liveFinal = lastStatus?.data?.final === true || liveStatusText === 'completed' || liveStatusText === 'failed'
+  const liveRunning = runEvents.length > 0 && liveStatusText != null && !liveFinal
+  const liveLines = runEvents.flatMap((e) => {
+    const d = e.data || {}
+    if (e.kind === 'stream') {
+      if (typeof d.line === 'string') return [`[${String(d.channel || 'stdout')}] ${d.line}`]
+      if (d.finding != null) {
+        const finding = typeof d.finding === 'string' ? d.finding : JSON.stringify(d.finding)
+        return [`[finding] ${finding}`]
+      }
+    }
+    if (e.kind === 'log' && d.error != null) return [`[log] ${String(d.error)}`]
+    return []
+  })
+
   // Reset visible when a new scan starts
   useEffect(() => {
-    if (isRunning) setVisible(true)
-  }, [isRunning])
+    if (isRunning || liveRunning) setVisible(true)
+  }, [isRunning, liveRunning])
 
   // Listen for external show event — show even when nothing is running yet.
   useEffect(() => {
@@ -131,7 +155,7 @@ export function ScanMiniPlayer() {
           fontWeight: 600,
         }}
       >
-        <span>{minimized ? '▶' : (isRunning ? `Scan ${progress}%` : 'Scan idle')}</span>
+        <span>{minimized ? '▶' : ((isRunning || liveRunning) ? `Scan ${progress}%` : 'Scan idle')}</span>
         <div style={{ display: 'flex', gap: 6 }}>
           <button
             type="button"
@@ -153,7 +177,7 @@ export function ScanMiniPlayer() {
       </div>
       {!minimized && (
         <div style={{ padding: '8px 10px' }}>
-          {isRunning ? (
+          {(isRunning || liveRunning) ? (
             <>
               <div style={{ marginBottom: 4 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
@@ -165,13 +189,31 @@ export function ScanMiniPlayer() {
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'rgba(255,255,255,0.7)' }}>
-                <span>State: {state}</span>
+                <span>State: {liveStatusText || state}</span>
                 <span>Jobs: {jobs}</span>
               </div>
             </>
-          ) : (
+          ) : runEvents.length === 0 ? (
             <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>
               No scan running — drag me anywhere. I will show when a scan starts.
+            </div>
+          ) : null}
+          {runEvents.length > 0 && (
+            <div
+              data-testid="live-scan-panel"
+              style={{ marginTop: (isRunning || liveRunning) ? 6 : 0, borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 6 }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'rgba(255,255,255,0.75)', marginBottom: 4 }}>
+                <span>{lastStatus?.engine_id || 'engine'}: {liveStatusText || 'running'}</span>
+                <span title={liveConnected ? 'Connected to execution bus' : 'Offline'}>{liveConnected ? '● live' : '○ offline'}</span>
+              </div>
+              <pre
+                role="log"
+                aria-label="Live scan output"
+                style={{ margin: 0, maxHeight: 140, overflow: 'auto', fontSize: 10, lineHeight: 1.4, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+              >
+                {liveLines.length > 0 ? liveLines.slice(-20).join('\n') : 'No output yet.'}
+              </pre>
             </div>
           )}
         </div>

@@ -26,6 +26,7 @@ export function useWebSocket(url: string, options: UseWebSocketOptions = {}) {
   optionsRef.current = options
 
   const connect = useCallback(() => {
+    if (typeof WebSocket === 'undefined') return
     try {
       const ws = new WebSocket(url)
       wsRef.current = ws

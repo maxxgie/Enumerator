@@ -428,8 +428,24 @@ async def lifespan(app: FastAPI):
 
     except Exception as exc:
         logger.warning("platform module wiring failed: %s", exc)
+
+    # Execution event bus for the buffered scheduler, bridged to the GUI
+    # WebSocket so live scan panels receive status and output in real time.
+    try:
+        from .platform.infra.execution_bus import create_event_bus as _ceb
+        from .gui.execution_bridge import ExecutionBusWebSocketBridge as _EBW
+
+        app.state.execution_bus = _ceb()
+        app.state.execution_bridge = _EBW(app.state.execution_bus, _broadcast)
+        app.state.execution_bridge.start()
+    except Exception as exc:
+        logger.warning("execution event bridge wiring failed: %s", exc)
     yield
     # Shutdown
+    bridge = getattr(app.state, "execution_bridge", None)
+    if bridge is not None:
+        with contextlib.suppress(Exception):
+            bridge.stop()
     worker_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await worker_task

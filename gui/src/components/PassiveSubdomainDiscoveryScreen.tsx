@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 interface Setting {
   id: string
@@ -27,7 +28,12 @@ interface Finding {
   time: string
 }
 
-export function PassiveSubdomainDiscoveryScreen() {
+interface PassiveSubdomainDiscoveryScreenProps {
+  onFeedTo?: (capabilityId: string, findings: Finding[]) => void
+}
+
+export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDiscoveryScreenProps = {}) {
+  const navigate = useNavigate()
   const [settings, setSettings] = useState<Setting[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
   const [values, setValues] = useState<Record<string, any>>({})
@@ -41,8 +47,10 @@ export function PassiveSubdomainDiscoveryScreen() {
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
   const [history, setHistory] = useState<any[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
+  const [artifacts, setArtifacts] = useState<{ raw_output_path?: string; export_path?: string; surface_updated?: boolean; run_id?: string }>({})
 
   const abortRef = useRef<AbortController | null>(null)
+  const findingsBufferRef = useRef<Finding[]>([])
 
   useEffect(() => {
     if (activeTab !== 'history') return
@@ -55,6 +63,10 @@ export function PassiveSubdomainDiscoveryScreen() {
   }, [activeTab])
   const startTimeRef = useRef<number>(0)
   const processedRef = useRef<number>(0)
+
+  useEffect(() => {
+    if (Array.isArray(values.sources)) setSelectedProviders(values.sources)
+  }, [values.sources])
 
   useEffect(() => {
     (async () => {
@@ -85,12 +97,13 @@ export function PassiveSubdomainDiscoveryScreen() {
   }, [])
 
   const handleRun = useCallback(async () => {
-    if (!target) return
+    if (!target && !values.target_domain && !values.target_list_file) return
     setStatus('running')
     setFindings([])
     setLogs([])
     setStats({ elapsed: '0s', speed: '0/s', total: 0, processed: 0 })
     processedRef.current = 0
+    findingsBufferRef.current = []
     startTimeRef.current = Date.now()
 
     const ts = new Date().toISOString()
@@ -149,7 +162,10 @@ export function PassiveSubdomainDiscoveryScreen() {
                   source: data.source || 'passive',
                   time: data.time || now,
                 }
-                setFindings(prev => [...prev, finding])
+                findingsBufferRef.current.push(finding)
+                if (values.stream_findings !== false) {
+                  setFindings(prev => [...prev, finding])
+                }
                 processedRef.current += 1
                 const elapsed = (Date.now() - startTimeRef.current) / 1000
                 const speed = elapsed > 0 ? (processedRef.current / elapsed).toFixed(1) : '0'
@@ -162,7 +178,19 @@ export function PassiveSubdomainDiscoveryScreen() {
               } else if (currentEvent === 'log') {
                 addLog(`[${now}] ${data.line || data.message || ''}`)
               } else if (currentEvent === 'completed') {
+                if (values.stream_findings === false) {
+                  setFindings(findingsBufferRef.current)
+                }
                 addLog(`[${now}] Scan completed. Found ${data.count ?? processedRef.current} subdomains.`)
+                if (data.raw_output_path) addLog(`[${now}] Raw output saved: ${data.raw_output_path}`)
+                if (data.export_path) addLog(`[${now}] Auto-export saved: ${data.export_path}`)
+                if (data.surface_updated) addLog(`[${now}] Attack surface graph updated.`)
+                setArtifacts({
+                  raw_output_path: data.raw_output_path,
+                  export_path: data.export_path,
+                  surface_updated: data.surface_updated,
+                  run_id: data.run_id,
+                })
                 setStatus('completed')
               } else if (currentEvent === 'error') {
                 addLog(`[${now}] Error: ${data.error || 'Unknown error'}`)
@@ -320,8 +348,11 @@ export function PassiveSubdomainDiscoveryScreen() {
                   <div style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
                     <span>{p.name}</span>
                     <input type="checkbox" checked={selectedProviders.includes(p.id)} onChange={e => {
-                      if (e.target.checked) setSelectedProviders(prev => [...prev, p.id])
-                      else setSelectedProviders(prev => prev.filter(x => x !== p.id))
+                      const next = e.target.checked
+                        ? [...selectedProviders, p.id]
+                        : selectedProviders.filter(x => x !== p.id)
+                      setSelectedProviders(next)
+                      handleValueChange('sources', next)
                     }} />
                   </div>
                   <div style={{ color: '#888', fontSize: 11 }}>{p.description}</div>
@@ -352,7 +383,7 @@ export function PassiveSubdomainDiscoveryScreen() {
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button onClick={() => { setValues({}); const d: Record<string, any> = {}; settings.forEach(s => { d[s.id] = s.default_value }); setValues(d) }} style={{ padding: '8px 16px' }}>Reset to Defaults</button>
-            <button onClick={handleRun} disabled={status === 'running' || !target} style={{ padding: '8px 24px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
+            <button onClick={handleRun} disabled={status === 'running' || (!target && !values.target_domain && !values.target_list_file)} style={{ padding: '8px 24px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
               Start Scan
             </button>
           </div>
@@ -367,7 +398,7 @@ export function PassiveSubdomainDiscoveryScreen() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>Execution Control</h3>
               <div style={{ display: 'flex', gap: 8 }}>
-                {status === 'ready' && <button onClick={handleRun} disabled={!target} style={{ padding: '6px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Start</button>}
+                {status !== 'running' && <button onClick={handleRun} disabled={!target && !values.target_domain && !values.target_list_file} style={{ padding: '6px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Start</button>}
                 {status === 'running' && <>
                   <button onClick={handleCancel} style={{ padding: '6px 16px', background: '#f44', color: '#fff', border: 'none', borderRadius: 4 }}>Cancel</button>
                 </>}
@@ -400,6 +431,19 @@ export function PassiveSubdomainDiscoveryScreen() {
               {stats.processed} / {stats.total} processed
             </div>
           </div>
+
+          {/* Saved artifacts */}
+          {(artifacts.raw_output_path || artifacts.export_path || artifacts.surface_updated) && (
+            <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+              <h3 style={{ margin: '0 0 8px 0' }}>Saved Artifacts</h3>
+              <div style={{ fontSize: 12, color: '#ccc', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {artifacts.run_id && <div>Run ID: {artifacts.run_id}</div>}
+                {artifacts.raw_output_path && <div>Raw output: {artifacts.raw_output_path}</div>}
+                {artifacts.export_path && <div>Export: {artifacts.export_path}</div>}
+                {artifacts.surface_updated && <div>Attack surface graph updated.</div>}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -459,10 +503,36 @@ export function PassiveSubdomainDiscoveryScreen() {
             <h3 style={{ margin: '0 0 8px 0' }}>Feed To</h3>
             <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Pass discovered subdomains to the next capability for further analysis.</p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button style={{ padding: '6px 12px', fontSize: 12 }}>Active DNS Discovery</button>
-              <button style={{ padding: '6px 12px', fontSize: 12 }}>DNS Validation</button>
-              <button style={{ padding: '6px 12px', fontSize: 12 }}>HTTP Service Discovery</button>
-              <button style={{ padding: '6px 12px', fontSize: 12 }}>Export to File</button>
+              <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
+                const subs = findings.map(f => f.subdomain)
+                if (onFeedTo) onFeedTo('active-dns-discovery', findings)
+                else { sessionStorage.setItem('fedSubdomains:active-dns-discovery', JSON.stringify(findings)); navigate('/recon/recon?feed=active-dns-discovery') }
+                addLog(`[${new Date().toISOString()}] Fed ${subs.length} subdomains to Active DNS Discovery.`)
+              }}>Active DNS Discovery</button>
+              <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
+                if (onFeedTo) onFeedTo('dns-validation', findings)
+                else { sessionStorage.setItem('fedSubdomains:dns-validation', JSON.stringify(findings)); navigate('/recon/recon?feed=dns-validation') }
+                addLog(`[${new Date().toISOString()}] Fed ${findings.length} subdomains to DNS Validation.`)
+              }}>DNS Validation</button>
+              <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
+                if (onFeedTo) onFeedTo('http-discovery', findings)
+                else { sessionStorage.setItem('fedSubdomains:http-discovery', JSON.stringify(findings)); navigate('/recon/recon?feed=http-discovery') }
+                addLog(`[${new Date().toISOString()}] Fed ${findings.length} subdomains to HTTP Service Discovery.`)
+              }}>HTTP Service Discovery</button>
+              <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={async () => {
+                try {
+                  const res = await fetch('/api/gui/recon/passive-subdomain/export', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ findings, format: values.export_format || 'json' }),
+                  })
+                  const data = await res.json()
+                  if (data.path) addLog(`[${new Date().toISOString()}] Exported to file: ${data.path}`)
+                  else addLog(`[${new Date().toISOString()}] Export failed: ${data.error || 'unknown'}`)
+                } catch (e: any) {
+                  addLog(`[${new Date().toISOString()}] Export failed: ${e?.message || e}`)
+                }
+              }}>Export to File</button>
             </div>
           </div>
         </div>

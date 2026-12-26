@@ -186,6 +186,7 @@ class SubfinderEngine(Engine):
         self._process: asyncio.subprocess.Process | None = None
         self._scan_logs: list[str] = []
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self._cancelled: bool = False
 
     # -- contract: identity (inherited from Engine via descriptor) ------
 
@@ -548,7 +549,7 @@ class SubfinderEngine(Engine):
 
         return results
 
-    async def discover_stream(self, target: str):
+    async def discover_stream(self, target: str, seen_hosts: set[str] | None = None):
         """Run Subfinder against one target, yielding findings as they arrive.
 
         Yields normalized finding dicts. Reads stdout line-by-line so the
@@ -560,6 +561,11 @@ class SubfinderEngine(Engine):
             self._subfinder_binary_path = self._discover_subfinder_binary()
         if not self._subfinder_binary_path:
             raise RuntimeError("Subfinder binary not found")
+
+        # Track raw output and source_id for this scan target.
+        self._raw_output_lines = []
+        self.last_source_id = None
+        self._cancelled = False
 
         cmd = self._build_command(target)
         self._log(f"Running Subfinder (streaming): {' '.join(cmd)}")
@@ -576,6 +582,7 @@ class SubfinderEngine(Engine):
                     query=f"subfinder {target}",
                     status="running",
                 )
+                self.last_source_id = source_id
             except Exception as exc:
                 logger.warning("failed to create recon source: %s", exc)
                 source_id = None
@@ -593,10 +600,13 @@ class SubfinderEngine(Engine):
 
         self._process = proc
         count = 0
-        seen_hosts: set[str] = set()
+        if seen_hosts is None:
+            seen_hosts = set()
         try:
             async for raw_line in proc.stdout:
                 line = raw_line.decode("utf-8", errors="replace").strip()
+                # Collect raw lines before JSON parsing.
+                self._raw_output_lines.append(line)
                 if not line:
                     continue
                 # Subfinder with -json emits one JSON object per line.
@@ -671,7 +681,7 @@ class SubfinderEngine(Engine):
                 try:
                     db.finish_recon_source(
                         source_id=source_id,
-                        status="completed",
+                        status="cancelled" if getattr(self, "_cancelled", False) else "completed",
                         result_count=count,
                     )
                 except Exception as exc:

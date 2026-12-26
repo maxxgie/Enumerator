@@ -8,6 +8,7 @@ import json
 import logging
 import secrets
 import signal
+import uuid
 import socket
 import threading
 from contextlib import asynccontextmanager
@@ -5438,8 +5439,44 @@ def create_gui_app(
         body = await request.json()
         target = str(body.get("target", "")).strip()
         settings = body.get("settings", {}) or {}
-        if not target:
-            raise HTTPException(status_code=400, detail="target is required")
+        target_list_file = str(settings.get("target_list_file", "") or "").strip()
+
+        # Build the target list: explicit target plus any domains in the list file.
+        targets: list[str] = []
+        if target:
+            targets.append(target)
+        if target_list_file:
+            list_path = Path(target_list_file).expanduser()
+            if not list_path.is_file():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"target list file not found: {target_list_file}",
+                )
+            try:
+                for raw_line in list_path.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines():
+                    line = raw_line.strip()
+                    if line and not line.startswith("#"):
+                        targets.append(line)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"cannot read target list file: {exc}",
+                )
+        # Deduplicate targets while preserving order.
+        seen_targets: set[str] = set()
+        unique_targets: list[str] = []
+        for t in targets:
+            key = t.lower()
+            if key not in seen_targets:
+                seen_targets.add(key)
+                unique_targets.append(t)
+        targets = unique_targets
+        if not targets:
+            raise HTTPException(
+                status_code=400, detail="target or target list file is required"
+            )
 
         from .platform.recon.passive_subdomain_capability import translate_to_engine_config
         from .engine_ecosystem.contracts import EngineConfig
@@ -5448,6 +5485,10 @@ def create_gui_app(
         from fastapi.responses import StreamingResponse
 
         engine_config_dict = translate_to_engine_config(settings)
+        engine_config_dict.setdefault(
+            "deduplicate", bool(settings.get("deduplicate", True))
+        )
+        engine_config_dict["deduplicate"] = bool(settings.get("deduplicate", True))
         config = EngineConfig(engine_id="subfinder", values=engine_config_dict)
         # Resolve a default program for database persistence.
         prog_id = _resolve_default_program_id()
@@ -5458,7 +5499,81 @@ def create_gui_app(
             program_id=prog_id,
         )
 
+        # Platform settings.
+        update_attack_surface = bool(settings.get("update_attack_surface", True))
+        save_raw_output = bool(settings.get("save_raw_output", True))
+        save_engine_logs = bool(settings.get("save_engine_logs", True))
+        auto_export = bool(settings.get("auto_export", False))
+        export_format = str(settings.get("export_format", "json") or "json").lower()
+        record_to_db = bool(settings.get("record_to_db", True))
+        deduplicate = bool(settings.get("deduplicate", True))
+        run_id = f"passive-subdomain-{uuid.uuid4().hex[:12]}"
+
+        def _exports_dir() -> Path:
+            return Path("reports") / "exports"
+
+        def _raw_dir() -> Path:
+            return Path("reports") / "raw_output"
+
+        def _export_findings(items: list[dict[str, Any]], fmt: str) -> str:
+            stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+            fmt = fmt if fmt in ("json", "csv", "txt", "xml") else "json"
+            suffix = {"json": "json", "csv": "csv", "txt": "txt", "xml": "xml"}[fmt]
+            out_dir = _exports_dir()
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out_path = out_dir / f"passive-subdomain-{stamp}.{suffix}"
+            if fmt == "json":
+                out_path.write_text(
+                    json.dumps(items, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            elif fmt == "csv":
+                lines = ["subdomain,source,time"]
+                for it in items:
+                    lines.append(
+                        f"{it.get('subdomain', '')},{it.get('source', '')},"
+                        f"{it.get('time', '')}"
+                    )
+                out_path.write_text("\n".join(lines), encoding="utf-8")
+            elif fmt == "txt":
+                out_path.write_text(
+                    "\n".join(str(it.get("subdomain", "")) for it in items),
+                    encoding="utf-8",
+                )
+            else:  # xml
+                rows = "\n".join(
+                    "  <subdomain source=\"%s\" time=\"%s\">%s</subdomain>"
+                    % (
+                        str(it.get("source", "")).replace("&", "&amp;").replace("<", "&lt;"),
+                        str(it.get("time", "")),
+                        str(it.get("subdomain", "")).replace("&", "&amp;").replace("<", "&lt;"),
+                    )
+                    for it in items
+                )
+                out_path.write_text(
+                    f"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<results>\n{rows}\n</results>\n",
+                    encoding="utf-8",
+                )
+            return str(out_path)
+
+        def _persist_event(seq: int, kind: str, data: dict[str, Any]) -> None:
+            try:
+                database.save_execution_event({
+                    "run_id": run_id,
+                    "engine_id": "subfinder",
+                    "sequence": seq,
+                    "kind": kind,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "data": data,
+                })
+            except Exception as exc:
+                logger.warning("failed to persist execution event: %s", exc)
+
         async def event_stream():
+            all_findings: list[dict[str, Any]] = []
+            all_raw_lines: list[str] = []
+            all_logs: list[str] = []
+            cancelled = False
             try:
                 ok = await engine.install_check()
                 if not ok:
@@ -5467,22 +5582,139 @@ def create_gui_app(
                 await engine.configure(config)
                 await engine.start()
 
-                count = 0
-                async for finding in engine.discover_stream(target):
+                seen_hosts_global: set[str] = set()
+                for tgt in targets:
                     if await request.is_disconnected():
+                        cancelled = True
                         break
-                    count += 1
-                    subdomain = finding.get("target", "")
-                    source = finding.get("subdomain_source", "passive")
-                    ts = finding.get("timestamp", "")
-                    payload = json.dumps({
-                        "subdomain": subdomain,
-                        "source": source,
-                        "time": ts,
-                    })
-                    yield f"event: finding\ndata: {payload}\n\n"
+                    yield "event: log\ndata: " + json.dumps({"line": f"Starting scan for {tgt}"}) + "\n\n"
+                    async for finding in engine.discover_stream(
+                        tgt, seen_hosts=seen_hosts_global
+                    ):
+                        if await request.is_disconnected():
+                            cancelled = True
+                            break
+                        all_findings.append(finding)
+                        lines = getattr(engine, "_raw_output_lines", None)
+                        if lines:
+                            all_raw_lines.extend(lines)
+                            engine._raw_output_lines = []
+                        host = str(finding.get("target", "")).strip().lower()
+                        if host and deduplicate:
+                            seen_hosts_global.add(host)
+                        subdomain = finding.get("target", "")
+                        source = finding.get("subdomain_source", "passive")
+                        ts = finding.get("timestamp", "")
+                        payload = json.dumps({
+                            "subdomain": subdomain,
+                            "source": source,
+                            "time": ts,
+                        })
+                        yield f"event: finding\ndata: {payload}\n\n"
+                    if cancelled:
+                        break
+                    for lg in engine.get_logs():
+                        if lg not in all_logs:
+                            all_logs.append(lg)
 
-                yield "event: completed\ndata: {\"status\": \"completed\", \"count\": " + str(count) + "}\n\n"
+                if cancelled:
+                    engine._cancelled = True
+                    sid = getattr(engine, "last_source_id", None)
+                    if sid is not None:
+                        try:
+                            database.finish_recon_source(
+                                source_id=sid,
+                                status="cancelled",
+                                result_count=len(all_findings),
+                            )
+                        except Exception:
+                            pass
+                    yield "event: completed\ndata: " + json.dumps(
+                        {"status": "cancelled", "count": len(all_findings)}
+                    ) + "\n\n"
+                    return
+
+                # Save raw output.
+                raw_output_path = None
+                if save_raw_output and all_raw_lines:
+                    try:
+                        _raw_dir().mkdir(parents=True, exist_ok=True)
+                        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+                        raw_output_path = str(
+                            _raw_dir() / f"passive-subdomain-{stamp}.jsonl"
+                        )
+                        Path(raw_output_path).write_text(
+                            "\n".join(all_raw_lines) + "\n", encoding="utf-8"
+                        )
+                        _persist_event(
+                            len(all_findings) + 1,
+                            "artifact",
+                            {"type": "raw_output", "path": raw_output_path},
+                        )
+                    except Exception as exc:
+                        logger.warning("failed to save raw output: %s", exc)
+
+                # Save engine logs to the database.
+                if save_engine_logs:
+                    seq = len(all_findings) + 2
+                    for lg in all_logs:
+                        _persist_event(seq, "log", {"line": lg})
+                        seq += 1
+                    _persist_event(
+                        seq,
+                        "status",
+                        {"logs_saved": len(all_logs)},
+                    )
+
+                # Update attack surface graph.
+                surface_updated = False
+                if update_attack_surface and prog_id is not None:
+                    if record_to_db:
+                        try:
+                            await asyncio.to_thread(
+                                _sync_attack_surface_graph, prog_id
+                            )
+                            surface_updated = True
+                        except Exception as exc:
+                            logger.warning(
+                                "failed to update attack surface: %s", exc
+                            )
+                    else:
+                        yield "event: log\ndata: " + json.dumps(
+                            {
+                                "line": "Attack surface graph update skipped "
+                                "(Record to Database disabled)."
+                            }
+                        ) + "\n\n"
+
+                # Auto export.
+                export_path = None
+                if auto_export:
+                    try:
+                        export_path = _export_findings(all_findings, export_format)
+                        _persist_event(
+                            len(all_findings) + 3,
+                            "artifact",
+                            {"type": "export", "path": export_path},
+                        )
+                    except Exception as exc:
+                        logger.warning("failed to auto export: %s", exc)
+
+                completed_payload = {
+                    "status": "completed",
+                    "count": len(all_findings),
+                    "targets_scanned": len(targets),
+                    "run_id": run_id,
+                }
+                if raw_output_path:
+                    completed_payload["raw_output_path"] = raw_output_path
+                if export_path:
+                    completed_payload["export_path"] = export_path
+                if surface_updated:
+                    completed_payload["surface_updated"] = True
+                yield "event: completed\ndata: " + json.dumps(
+                    completed_payload
+                ) + "\n\n"
             except Exception as exc:
                 logger.exception("Passive subdomain stream failed")
                 yield f"event: error\ndata: {json.dumps({'error': str(exc)})}\n\n"
@@ -5516,6 +5748,60 @@ def create_gui_app(
             sources = []
         runs = [s for s in sources if s.get("kind") == "subfinder"]
         return {"status": "ok", "runs": runs}
+
+    @api_app.post("/gui/recon/passive-subdomain/export")
+    async def passive_subdomain_export(request: Request):
+        """Export passive subdomain findings to a file on disk."""
+        _require(request, "scan:run")
+        body = await request.json()
+        findings = body.get("findings", []) or []
+        fmt = str(body.get("format", "json") or "json").lower()
+        if fmt not in ("json", "csv", "txt", "xml"):
+            fmt = "json"
+        import time as _t
+        out_dir = Path("reports") / "exports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        suffix = fmt
+        out_path = out_dir / f"passive-subdomain-{stamp}.{suffix}"
+        if fmt == "json":
+            out_path.write_text(
+                json.dumps(findings, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        elif fmt == "csv":
+            lines = ["subdomain,source,time"]
+            for it in findings:
+                lines.append(
+                    f"{it.get('subdomain', '')},{it.get('source', '')},"
+                    f"{it.get('time', '')}"
+                )
+            out_path.write_text("\n".join(lines), encoding="utf-8")
+        elif fmt == "txt":
+            out_path.write_text(
+                "\n".join(str(it.get("subdomain", "")) for it in findings),
+                encoding="utf-8",
+            )
+        else:
+            rows = "\n".join(
+                "  <subdomain source=\"%s\" time=\"%s\">%s</subdomain>"
+                % (
+                    str(it.get("source", "")).replace("&", "&amp;").replace("<", "&lt;"),
+                    str(it.get("time", "")),
+                    str(it.get("subdomain", "")).replace("&", "&amp;").replace("<", "&lt;"),
+                )
+                for it in findings
+            )
+            out_path.write_text(
+                f"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<results>\n{rows}\n</results>\n",
+                encoding="utf-8",
+            )
+        # Record generated file in reports meta.
+        try:
+            database.add_report_meta(str(out_path), fmt)
+        except Exception:
+            pass
+        return {"status": "ok", "path": str(out_path), "format": fmt}
 
     @api_app.post("/settings/export")
     async def export_settings(request: Request):

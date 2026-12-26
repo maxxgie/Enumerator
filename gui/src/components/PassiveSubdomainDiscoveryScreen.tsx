@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { PageHeader } from './PageHeader'
 import { useNavigate } from 'react-router-dom'
 
 interface Setting {
@@ -298,16 +299,8 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
 
   return (
     <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h2 style={{ margin: 0 }}>Passive Subdomain Discovery</h2>
-          <p style={{ color: '#888', margin: '4px 0 0 0', fontSize: 13 }}>
-            Discover subdomains using passive sources. No active probing is performed. Powered by passive intelligence gathering.
-          </p>
-        </div>
-        <button title="Settings" onClick={() => setActiveTab('config')} style={{ background: 'transparent', border: '1px solid #444', borderRadius: 4, color: '#ccc', padding: '4px 8px', fontSize: 14, cursor: 'pointer' }}>⚙</button>
-      </div>
+      <PageHeader title="Passive Subdomain Discovery" description="Discover subdomains using passive sources. No active probing is performed. Powered by passive intelligence gathering."
+        meta={<button title="Settings" onClick={() => setActiveTab('config')} style={{ background: 'transparent', border: '1px solid #444', borderRadius: 4, color: '#ccc', padding: '4px 8px', fontSize: 14, cursor: 'pointer' }}>⚙</button>} />
 
       {/* Tab navigation */}
       <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #333', paddingBottom: 0 }}>

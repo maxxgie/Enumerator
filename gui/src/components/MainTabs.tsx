@@ -10,25 +10,25 @@ interface MainTabsProps {
 export function MainTabs({ activeTab, onTabChange }: MainTabsProps) {
   const role = useAppStore((s) => s.user?.role)
   return (
-    <div className="tabs" role="tablist" aria-label="Main navigation" style={{ padding: '4px 6px' }}>
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)' }}>
-        <span style={{ textTransform: 'uppercase', letterSpacing: '.4px', fontSize: 10 }}>Section</span>
-        <select
-          value={activeTab}
-          aria-label="Section selector"
-          onChange={(e) => onTabChange(e.target.value)}
-          style={{ minWidth: 160 }}
-        >
-          {navigation.map((nav) => {
-            const allowed = canAccess(role, nav.id, nav.modules[0]?.id)
-            return (
-              <option key={nav.id} value={nav.id} disabled={!allowed}>
-                {nav.label}
-              </option>
-            )
-          })}
-        </select>
-      </label>
+    <div className="tabs" role="tablist" aria-label="Main navigation">
+      {navigation.map((nav) => {
+        const allowed = canAccess(role, nav.id, nav.modules[0]?.id)
+        return (
+          <button
+            key={nav.id}
+            role="tab"
+            aria-selected={activeTab === nav.id}
+            disabled={!allowed}
+            title={allowed ? undefined : 'Your role cannot access this section'}
+            onClick={() => allowed && onTabChange(nav.id)}
+            className={activeTab === nav.id ? 'active' : ''}
+            style={{ opacity: allowed ? 1 : 0.4, cursor: allowed ? 'pointer' : 'not-allowed' }}
+          >
+            {nav.label}
+            <span className="n">{nav.modules.length}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }

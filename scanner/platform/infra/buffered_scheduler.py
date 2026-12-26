@@ -122,6 +122,24 @@ class BufferedScheduler:
         """Register an engine handler by engine id."""
         self._handlers[engine_id] = handler
 
+    def register_engine(
+        self,
+        engine_id: str,
+        engine: Any,
+        *,
+        start_engine: bool = False,
+        stop_engine: bool = False,
+    ) -> None:
+        """Connect a real streaming engine that implements execute_stream."""
+        from .engine_stream_bridge import make_engine_handler
+
+        self.register(
+            engine_id,
+            make_engine_handler(
+                engine, start_engine=start_engine, stop_engine=stop_engine
+            ),
+        )
+
     def has_handler(self, engine_id: str) -> bool:
         return engine_id in self._handlers
 

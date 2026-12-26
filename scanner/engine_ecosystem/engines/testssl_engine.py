@@ -627,6 +627,30 @@ class TestsslEngine(Engine):
             deduped.append(item)
         return deduped
 
+    def _normalize_entry(
+        self, entry: dict[str, Any], target: str
+    ) -> dict[str, Any]:
+        """Wrap a parsed report line in the standard finding envelope."""
+        finding_text = str(entry.get("finding", "TLS finding")).strip()
+        severity = str(entry.get("severity", "info")).lower()
+        title = finding_text if len(finding_text) <= 200 else finding_text[:197] + "..."
+        return {
+            "result_id": str(uuid.uuid4()),
+            "engine": "testssl",
+            "engine_id": self.engine_id,
+            "title": title,
+            "description": finding_text,
+            "target": target,
+            "endpoint": target,
+            "asset": target,
+            "severity": severity,
+            "confidence": "medium",
+            "confidence_score": self._config.confidence,
+            "finding": finding_text,
+            "section": entry.get("section", ""),
+            "raw": dict(entry),
+        }
+
     def _parse_report_line(
         self, target: str, section: str, line: str
     ) -> dict[str, Any] | None:

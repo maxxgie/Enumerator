@@ -4,7 +4,6 @@ import { navigation, modules, getModule } from './data/navigation'
 import { TitleBar } from './components/TitleBar'
 import { MenuBar } from './components/MenuBar'
 import { Toolbar } from './components/Toolbar'
-import { Rail } from './components/Rail'
 import { LogDock } from './components/LogDock'
 import { ReconProgress } from './components/ReconProgress'
 import { StatusBar } from './components/StatusBar'
@@ -64,7 +63,6 @@ import { useApi } from './hooks/useApi'
 import { useWorkspaceTabs } from './hooks/useWorkspaceTabs'
 import { useScrollRestore } from './hooks/useScrollRestore'
 import { useWebSocket } from './hooks/useWebSocket'
-import { WorkspaceTabs } from './components/WorkspaceTabs'
 
 const moduleMap = new Map(modules.map(m => [m.id, m]))
 const TERMINAL_JOB_STATUSES = new Set(['done', 'completed', 'failed', 'cancelled', 'dead'])
@@ -85,7 +83,7 @@ function App() {
   const { user, theme, setUser, activeProgramId, activeProgramName, setActiveProgram, navMemory, rememberNav } = useAppStore()
   const { listPrograms, runModuleAction, queueControl, exportProgram, fetchModuleMeta, fetchHealth, getJob, me, logout, guiGet } = useApi()
   const { notify } = useNotifyStore()
-  const { tabs: workspaceTabs, openTab: openWorkspaceTab, closeTab: closeWorkspaceTab, closeOthers: closeOtherWorkspaceTabs, closeAll: closeAllWorkspaceTabs, reorderTabs: reorderWorkspaceTabs, applyTabs: applyWorkspaceTabs } = useWorkspaceTabs()
+  const { closeAll: closeAllWorkspaceTabs, applyTabs: applyWorkspaceTabs } = useWorkspaceTabs()
   const location = useLocation()
   const navigate = useNavigate()
   const [programs, setPrograms] = useState<ProgramRow[]>([])
@@ -291,22 +289,6 @@ function App() {
   const moduleId = pathParts[1] || navigation.find(n => n.id === mainTabId)?.modules[0]?.id || 'dashboard'
   const subtabId = pathParts[2]
 
-  // Managed workspaces: keep the active module open as a tab so operators can
-  // switch between several assessments without losing their place.
-  useEffect(() => {
-    if (!user) return
-    if (location.pathname === '/') return
-    const mainTab = navigation.find(n => n.id === mainTabId)
-    const module = moduleMap.get(moduleId)
-    if (!mainTab || !module) return
-    openWorkspaceTab({
-      id: `${mainTabId}:${moduleId}`,
-      label: module.label,
-      path: location.pathname,
-      mainTabId,
-      moduleId,
-    })
-  }, [user, location.pathname, mainTabId, moduleId, openWorkspaceTab])
 
   const mainTab = navigation.find(n => n.id === mainTabId)
   const module = moduleMap.get(moduleId)
@@ -420,12 +402,7 @@ function App() {
       />
       <DockLayout
         panels={{
-          rail: <Rail
-          activeModule={moduleId}
-          onQuickLink={handleQuickLink}
-          programName={activeProgramName}
-          scopeCount={scopeCount}
-        />,
+          rail: null,
           logdock: <LogDock />,
           livetasks: <LiveTaskStrip />,
           recon: <ReconProgress />,
@@ -433,26 +410,6 @@ function App() {
         }}
         centerContent={
         <main className="content" role="main" ref={contentRef}>
-          <WorkspaceTabs
-            tabs={workspaceTabs}
-            activePath={location.pathname}
-            onSelect={(p) => navigate(p)}
-            onClose={(p) => {
-              closeWorkspaceTab(p)
-              // If we closed the active workspace, move to a neighbour.
-              if (p === location.pathname) {
-                const remaining = workspaceTabs.filter((t) => t.path !== p)
-                if (remaining.length > 0) {
-                  navigate(remaining[remaining.length - 1].path)
-                } else {
-                  navigate('/overview/dashboard')
-                }
-              }
-            }}
-            onCloseOthers={(p) => closeOtherWorkspaceTabs(p)}
-            onCloseAll={() => { closeAllWorkspaceTabs(); navigate('/overview/dashboard') }}
-            onReorder={(from, to) => reorderWorkspaceTabs(from, to)}
-          />
           <ModuleTabs
             mainTabId={mainTabId}
             activeModule={moduleId}
@@ -631,12 +588,6 @@ function App() {
     }
   }
 
-  function handleQuickLink(link: string) {
-    const [tab, mod] = link.split(':')
-    if (tab && mod) {
-      navigate(`/${tab}/${mod}`)
-    }
-  }
 
   async function handleToolbarAction(action: string) {
     if (action === 'logout') {

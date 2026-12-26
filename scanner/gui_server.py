@@ -5431,6 +5431,75 @@ def create_gui_app(
         from .platform.recon.passive_subdomain_capability import translate_to_engine_config
         return {"engine_config": translate_to_engine_config(body.get("settings", {}))}
 
+    @api_app.post("/gui/recon/passive-subdomain/stream")
+    async def stream_passive_subdomain(request: Request):
+        """Stream passive subdomain discovery findings via Server-Sent Events."""
+        _require(request, "scan:run")
+        body = await request.json()
+        target = str(body.get("target", "")).strip()
+        settings = body.get("settings", {}) or {}
+        if not target:
+            raise HTTPException(status_code=400, detail="target is required")
+
+        from .platform.recon.passive_subdomain_capability import translate_to_engine_config
+        from .engine_ecosystem.contracts import EngineConfig
+        from .engine_ecosystem.engines.subfinder_engine import SubfinderEngine
+        from .engine_ecosystem.recon_pipeline import _subfinder_descriptor
+        from fastapi.responses import StreamingResponse
+
+        engine_config_dict = translate_to_engine_config(settings)
+        config = EngineConfig(engine_id="subfinder", values=engine_config_dict)
+        # Resolve a default program for database persistence.
+        prog_id = _resolve_default_program_id()
+        engine = SubfinderEngine(
+            _subfinder_descriptor(),
+            config,
+            db=database,
+            program_id=prog_id,
+        )
+
+        async def event_stream():
+            try:
+                ok = await engine.install_check()
+                if not ok:
+                    yield "event: error\ndata: {\"error\": \"Subfinder binary not found\"}\n\n"
+                    return
+                await engine.configure(config)
+                await engine.start()
+
+                count = 0
+                async for finding in engine.discover_stream(target):
+                    count += 1
+                    subdomain = finding.get("target", "")
+                    source = finding.get("subdomain_source", "passive")
+                    ts = finding.get("timestamp", "")
+                    payload = json.dumps({
+                        "subdomain": subdomain,
+                        "source": source,
+                        "time": ts,
+                    })
+                    yield f"event: finding\ndata: {payload}\n\n"
+
+                yield "event: completed\ndata: {\"status\": \"completed\", \"count\": " + str(count) + "}\n\n"
+            except Exception as exc:
+                logger.exception("Passive subdomain stream failed")
+                yield f"event: error\ndata: {json.dumps({'error': str(exc)})}\n\n"
+            finally:
+                try:
+                    await engine.stop()
+                except Exception:
+                    pass
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @api_app.post("/settings/export")
     async def export_settings(request: Request):
         """Export settings as YAML."""

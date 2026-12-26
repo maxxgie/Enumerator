@@ -60,10 +60,10 @@ describe('IntelligenceScreen smoke', () => {
     await waitFor(() => {
       expect(screen.getByText('status')).toBeTruthy()
     }, { timeout: 5000 }).catch(() => {})
-    // Click the Records subtab button within the Records group
-    const recordsBtn = screen.getByRole('button', { name: 'Records' })
+    // Switch to the Records tab via the tab selector dropdown
+    const tabSelect = screen.getByRole('combobox', { name: 'Tab selector' })
     act(() => {
-      fireEvent.click(recordsBtn)
+      fireEvent.change(tabSelect, { target: { value: 'records' } })
     })
     await waitFor(() => {
       expect(screen.getByText('Rec1')).toBeTruthy()

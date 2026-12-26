@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 
 interface Setting {
   id: string
@@ -21,18 +21,28 @@ interface Provider {
 
 type ScanStatus = 'ready' | 'running' | 'paused' | 'completed' | 'cancelled' | 'failed'
 
+interface Finding {
+  subdomain: string
+  source: string
+  time: string
+}
+
 export function PassiveSubdomainDiscoveryScreen() {
   const [settings, setSettings] = useState<Setting[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
   const [values, setValues] = useState<Record<string, any>>({})
   const [status, setStatus] = useState<ScanStatus>('ready')
-  const [findings, setFindings] = useState<{ subdomain: string; source: string; time: string }[]>([])
+  const [findings, setFindings] = useState<Finding[]>([])
   const [logs, setLogs] = useState<string[]>([])
   const [stats, setStats] = useState({ elapsed: '0s', speed: '0/s', total: 0, processed: 0 })
   const [target, setTarget] = useState('')
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('config')
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
+
+  const abortRef = useRef<AbortController | null>(null)
+  const startTimeRef = useRef<number>(0)
+  const processedRef = useRef<number>(0)
 
   useEffect(() => {
     (async () => {
@@ -58,20 +68,122 @@ export function PassiveSubdomainDiscoveryScreen() {
     setValues(prev => ({ ...prev, [id]: value }))
   }
 
+  const addLog = useCallback((line: string) => {
+    setLogs(prev => [...prev, line])
+  }, [])
+
   const handleRun = useCallback(async () => {
+    if (!target) return
     setStatus('running')
     setFindings([])
     setLogs([])
     setStats({ elapsed: '0s', speed: '0/s', total: 0, processed: 0 })
+    processedRef.current = 0
+    startTimeRef.current = Date.now()
+
     const ts = new Date().toISOString()
-    setLogs(prev => [...prev, `[${ts}] Starting Passive Subdomain Discovery for ${target}`])
-    setLogs(prev => [...prev, `[${ts}] Configuration loaded: ${Object.keys(values).length} settings`])
-    // In production, this triggers the engine via the job queue
-    // For now, demonstrate the flow
-  }, [target, values])
+    addLog(`[${ts}] Starting Passive Subdomain Discovery for ${target}`)
+
+    const abort = new AbortController()
+    abortRef.current = abort
+
+    try {
+      const response = await fetch('/api/gui/recon/passive-subdomain/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, settings: values }),
+        signal: abort.signal,
+      })
+
+      if (!response.ok) {
+        const err = await response.text()
+        addLog(`[${new Date().toISOString()}] Error: ${err}`)
+        setStatus('failed')
+        return
+      }
+
+      const reader = response.body?.getReader()
+      if (!reader) {
+        addLog(`[${new Date().toISOString()}] No response stream`)
+        setStatus('failed')
+        return
+      }
+
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let currentEvent = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        for (const line of lines) {
+          if (line.startsWith('event:')) {
+            currentEvent = line.slice(6).trim()
+          } else if (line.startsWith('data:')) {
+            const dataStr = line.slice(5).trim()
+            if (!dataStr) continue
+            try {
+              const data = JSON.parse(dataStr)
+              const now = new Date().toISOString()
+
+              if (currentEvent === 'finding') {
+                const finding: Finding = {
+                  subdomain: data.subdomain || '',
+                  source: data.source || 'passive',
+                  time: data.time || now,
+                }
+                setFindings(prev => [...prev, finding])
+                processedRef.current += 1
+                const elapsed = (Date.now() - startTimeRef.current) / 1000
+                const speed = elapsed > 0 ? (processedRef.current / elapsed).toFixed(1) : '0'
+                setStats({
+                  elapsed: `${elapsed.toFixed(1)}s`,
+                  speed: `${speed}/s`,
+                  total: processedRef.current,
+                  processed: processedRef.current,
+                })
+              } else if (currentEvent === 'log') {
+                addLog(`[${now}] ${data.line || data.message || ''}`)
+              } else if (currentEvent === 'completed') {
+                addLog(`[${now}] Scan completed. Found ${data.count ?? processedRef.current} subdomains.`)
+                setStatus('completed')
+              } else if (currentEvent === 'error') {
+                addLog(`[${now}] Error: ${data.error || 'Unknown error'}`)
+                setStatus('failed')
+              }
+            } catch (e) {
+              // ignore parse errors for partial chunks
+            }
+          }
+        }
+      }
+
+      if (status === 'running') {
+        setStatus('completed')
+      }
+    } catch (e: any) {
+      if (e?.name === 'AbortError') {
+        addLog(`[${new Date().toISOString()}] Scan cancelled by user.`)
+        setStatus('cancelled')
+      } else {
+        addLog(`[${new Date().toISOString()}] Error: ${e?.message || e}`)
+        setStatus('failed')
+      }
+    } finally {
+      abortRef.current = null
+    }
+  }, [target, values, addLog])
 
   const handlePause = () => setStatus('paused')
-  const handleCancel = () => setStatus('cancelled')
+  const handleCancel = () => {
+    abortRef.current?.abort()
+    setStatus('cancelled')
+  }
   const handleResume = () => setStatus('running')
 
   const renderControl = (s: Setting) => {

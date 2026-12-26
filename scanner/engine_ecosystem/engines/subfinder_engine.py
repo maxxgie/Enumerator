@@ -72,30 +72,83 @@ class SubfinderEngineConfig:
     subfinder_sources: str | None = None
     subfinder_exclude_sources: str | None = None
     subfinder_recursive: bool = False
+    subfinder_all: bool = False
+    subfinder_rate_limit: int = 0
+    subfinder_max_time: int = 10
+    subfinder_resolvers: str | None = None
+    subfinder_resolver_list: str | None = None
+    subfinder_provider_config: str | None = None
+    subfinder_collect_sources: bool = False
+    subfinder_ip: bool = False
+    subfinder_cdn: bool = False
+    subfinder_active: bool = False
+    subfinder_exclude_ips: bool = False
+    subfinder_no_passive: bool = True
+    subfinder_no_color: bool = False
+    subfinder_verbose: bool = False
+    subfinder_output: str | None = None
+    subfinder_proxy: str | None = None
     record_to_db: bool = True
     confidence: float = 0.75
 
     @classmethod
     def from_engine_config(cls, config: EngineConfig) -> SubfinderEngineConfig:
         values = config.values or {}
+        # The capability layer translates UI settings to keys like
+        # subfinder_timeout / subfinder_threads; accept both the UI and
+        # engine-native names so translated settings take effect.
+        timeout_raw = values.get("subfinder_timeout_seconds",
+                                values.get("subfinder_timeout", _DEFAULT_SUBFINDER_TIMEOUT))
+        try:
+            timeout_val = float(timeout_raw)
+        except (TypeError, ValueError):
+            timeout_val = _DEFAULT_SUBFINDER_TIMEOUT
+        threads_raw = values.get("subfinder_threads", _DEFAULT_SUBFINDER_THREADS)
+        try:
+            threads_val = int(threads_raw)
+        except (TypeError, ValueError):
+            threads_val = _DEFAULT_SUBFINDER_THREADS
+        # UI multiselect sends lists; Subfinder expects comma-joined strings.
+        sources_raw = values.get("subfinder_sources")
+        if isinstance(sources_raw, (list, tuple)):
+            sources_raw = ",".join(str(x) for x in sources_raw) if sources_raw else None
+        exclude_raw = values.get("subfinder_exclude_sources")
+        if isinstance(exclude_raw, (list, tuple)):
+            exclude_raw = ",".join(str(x) for x in exclude_raw) if exclude_raw else None
+        confidence_raw = values.get("confidence", 0.75)
+        try:
+            confidence_val = float(confidence_raw)
+        except (TypeError, ValueError):
+            confidence_val = 0.75
         return cls(
             subfinder_binary=values.get("subfinder_binary"),
-            subfinder_timeout_seconds=float(
-                values.get("subfinder_timeout_seconds",
-                           _DEFAULT_SUBFINDER_TIMEOUT)
-            ),
-            subfinder_threads=int(
-                values.get("subfinder_threads", _DEFAULT_SUBFINDER_THREADS)
-            ),
+            subfinder_timeout_seconds=timeout_val,
+            subfinder_threads=threads_val,
             subfinder_silent=bool(values.get("subfinder_silent", True)),
             subfinder_json=bool(values.get("subfinder_json", True)),
-            subfinder_sources=values.get("subfinder_sources"),
-            subfinder_exclude_sources=values.get("subfinder_exclude_sources"),
+            subfinder_sources=sources_raw or None,
+            subfinder_exclude_sources=exclude_raw or None,
             subfinder_recursive=bool(
                 values.get("subfinder_recursive", False)
             ),
+            subfinder_all=bool(values.get("subfinder_all", False)),
+            subfinder_rate_limit=int(values.get("subfinder_rate_limit", 0) or 0),
+            subfinder_max_time=int(values.get("subfinder_max_time", 10) or 10),
+            subfinder_resolvers=values.get("subfinder_resolvers") or None,
+            subfinder_resolver_list=values.get("subfinder_resolver_list") or None,
+            subfinder_provider_config=values.get("subfinder_provider_config") or None,
+            subfinder_collect_sources=bool(values.get("subfinder_collect_sources", False)),
+            subfinder_ip=bool(values.get("subfinder_ip", False)),
+            subfinder_cdn=bool(values.get("subfinder_cdn", False)),
+            subfinder_active=bool(values.get("subfinder_active", False)),
+            subfinder_exclude_ips=bool(values.get("subfinder_exclude_ips", False)),
+            subfinder_no_passive=bool(values.get("subfinder_no_passive", True)),
+            subfinder_no_color=bool(values.get("subfinder_no_color", False)),
+            subfinder_verbose=bool(values.get("subfinder_verbose", False)),
+            subfinder_output=values.get("subfinder_output") or None,
+            subfinder_proxy=values.get("subfinder_proxy") or None,
             record_to_db=bool(values.get("record_to_db", True)),
-            confidence=float(values.get("confidence", 0.75)),
+            confidence=confidence_val,
         )
 
 
@@ -365,6 +418,36 @@ class SubfinderEngine(Engine):
             cmd.extend(
                 ["-exclude-sources", self._config.subfinder_exclude_sources]
             )
+        if self._config.subfinder_all:
+            cmd.append("-all")
+        if self._config.subfinder_rate_limit and self._config.subfinder_rate_limit > 0:
+            cmd.extend(["-rate-limit", str(self._config.subfinder_rate_limit)])
+        if self._config.subfinder_max_time and self._config.subfinder_max_time > 0:
+            cmd.extend(["-max-time", str(self._config.subfinder_max_time)])
+        if self._config.subfinder_resolvers:
+            cmd.extend(["-r", self._config.subfinder_resolvers])
+        if self._config.subfinder_resolver_list:
+            cmd.extend(["-rL", self._config.subfinder_resolver_list])
+        if self._config.subfinder_provider_config:
+            cmd.extend(["-pc", self._config.subfinder_provider_config])
+        if self._config.subfinder_collect_sources:
+            cmd.append("-cs")
+        if self._config.subfinder_ip:
+            cmd.append("-ip")
+        if self._config.subfinder_cdn:
+            cmd.append("-cdn")
+        if self._config.subfinder_active or not self._config.subfinder_no_passive:
+            cmd.append("-active")
+        if self._config.subfinder_exclude_ips:
+            cmd.append("-exclude-ip")
+        if self._config.subfinder_no_color:
+            cmd.append("-no-color")
+        if self._config.subfinder_verbose:
+            cmd.append("-v")
+        if self._config.subfinder_output:
+            cmd.extend(["-o", self._config.subfinder_output])
+        if self._config.subfinder_proxy:
+            cmd.extend(["-proxy", self._config.subfinder_proxy])
         return cmd
 
     async def _run_version(self) -> str | None:
@@ -462,6 +545,131 @@ class SubfinderEngine(Engine):
             )
 
         return results
+
+    async def discover_stream(self, target: str):
+        """Run Subfinder against one target, yielding findings as they arrive.
+
+        Yields normalized finding dicts. Reads stdout line-by-line so the
+        caller can stream results to the UI in real time instead of waiting
+        for the whole scan to finish. Persists each finding to the database
+        when a database handle and program id are available.
+        """
+        if not self._subfinder_binary_path:
+            self._subfinder_binary_path = self._discover_subfinder_binary()
+        if not self._subfinder_binary_path:
+            raise RuntimeError("Subfinder binary not found")
+
+        cmd = self._build_command(target)
+        self._log(f"Running Subfinder (streaming): {' '.join(cmd)}")
+
+        # Set up database persistence if available.
+        source_id = None
+        program_id = self._program_id
+        db = self._db
+        if db is not None and program_id is not None:
+            try:
+                source_id = db.create_recon_source(
+                    program_id=program_id,
+                    kind="subfinder",
+                    query=f"subfinder {target}",
+                    status="running",
+                )
+            except Exception as exc:
+                logger.warning("failed to create recon source: %s", exc)
+                source_id = None
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                f"Subfinder binary not executable: {exc}"
+            ) from exc
+
+        self._process = proc
+        count = 0
+        try:
+            async for raw_line in proc.stdout:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                # Subfinder with -json emits one JSON object per line.
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    self._log(f"Non-JSON line: {line[:200]}")
+                    continue
+                result = self._normalize_entry(entry, target)
+                if not result:
+                    continue
+
+                # Persist to database as the finding arrives.
+                if db is not None and program_id is not None and source_id is not None:
+                    try:
+                        host = result.get("target", "") or result.get("host", "")
+                        if host:
+                            raw = {
+                                "source": result.get("subdomain_source", "subfinder"),
+                                "timestamp": result.get("timestamp", ""),
+                                "discovery_method": result.get("discovery_method", "passive_recon"),
+                                "raw_subfinder_entry": result.get("raw_subfinder_entry", {}),
+                            }
+                            asset_id = db.upsert_target(
+                                program_id, host, "subdomain"
+                            )
+                            db.record_recon_result(
+                                source_id=source_id,
+                                asset_value=host,
+                                confidence=self._config.confidence,
+                                raw=raw,
+                                asset_id=asset_id,
+                            )
+                            db.record_intel(
+                                program_id=program_id,
+                                asset_value=host,
+                                kind="recon",
+                                source="subfinder",
+                                confidence=int(self._config.confidence * 100),
+                                data=raw,
+                            )
+                            count += 1
+                    except Exception as exc:
+                        logger.warning("failed to persist finding: %s", exc)
+
+                yield result
+        finally:
+            self._process = None
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+            # Finish the recon source.
+            if db is not None and program_id is not None and source_id is not None:
+                try:
+                    db.finish_recon_source(
+                        source_id=source_id,
+                        status="completed",
+                        result_count=count,
+                    )
+                except Exception as exc:
+                    logger.warning("failed to finish recon source: %s", exc)
+                try:
+                    self._audit().write(
+                        "recon_source",
+                        kind="subfinder",
+                        query=f"subfinder {target}",
+                        found=count,
+                        confidence=self._config.confidence,
+                    )
+                except Exception:
+                    pass
 
     def _filter_scope(self, entries: list[dict[str, Any]],
                       scope_rules: list[dict]) -> list[dict[str, Any]]:

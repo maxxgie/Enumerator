@@ -449,8 +449,8 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
             "record_to_db": True,
             "confidence": 0.85,
         },
-        optional_config_keys=("testssl_binary",),
-        install_hint="Install testssl.sh from https://github.com/drwetter/testssl.sh",
+        optional_config_keys=("testssl_script", "testssl_timeout_seconds", "testssl_color"),
+        install_hint="Install testssl.sh and run it under bash.exe (Cygwin/WSL) on Windows",
         docs_url="https://github.com/drwetter/testssl.sh",
     ),
     # --- Subdomain expansion (external) ------------------------------------

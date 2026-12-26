@@ -5583,13 +5583,29 @@ def create_gui_app(
                 await engine.start()
 
                 seen_hosts_global: set[str] = set()
+
+                # Create one recon source for the whole batch run.
+                batch_source_id = None
+                if record_to_db and prog_id is not None:
+                    try:
+                        batch_source_id = database.create_recon_source(
+                            program_id=prog_id,
+                            kind="subfinder",
+                            query="subfinder " + ", ".join(targets),
+                            status="running",
+                        )
+                    except Exception as exc:
+                        logger.warning("failed to create recon source: %s", exc)
+                        batch_source_id = None
+
                 for tgt in targets:
                     if await request.is_disconnected():
                         cancelled = True
                         break
                     yield "event: log\ndata: " + json.dumps({"line": f"Starting scan for {tgt}"}) + "\n\n"
                     async for finding in engine.discover_stream(
-                        tgt, seen_hosts=seen_hosts_global
+                        tgt, seen_hosts=seen_hosts_global,
+                        source_id=batch_source_id,
                     ):
                         if await request.is_disconnected():
                             cancelled = True
@@ -5619,11 +5635,10 @@ def create_gui_app(
 
                 if cancelled:
                     engine._cancelled = True
-                    sid = getattr(engine, "last_source_id", None)
-                    if sid is not None:
+                    if batch_source_id is not None:
                         try:
                             database.finish_recon_source(
-                                source_id=sid,
+                                source_id=batch_source_id,
                                 status="cancelled",
                                 result_count=len(all_findings),
                             )
@@ -5699,6 +5714,17 @@ def create_gui_app(
                         )
                     except Exception as exc:
                         logger.warning("failed to auto export: %s", exc)
+
+                # Finish the batch recon source with the total finding count.
+                if batch_source_id is not None:
+                    try:
+                        database.finish_recon_source(
+                            source_id=batch_source_id,
+                            status="completed",
+                            result_count=len(all_findings),
+                        )
+                    except Exception as exc:
+                        logger.warning("failed to finish recon source: %s", exc)
 
                 completed_payload = {
                     "status": "completed",

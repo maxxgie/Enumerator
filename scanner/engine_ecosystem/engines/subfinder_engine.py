@@ -549,7 +549,7 @@ class SubfinderEngine(Engine):
 
         return results
 
-    async def discover_stream(self, target: str, seen_hosts: set[str] | None = None):
+    async def discover_stream(self, target: str, seen_hosts: set[str] | None = None, source_id: int | None = None):
         """Run Subfinder against one target, yielding findings as they arrive.
 
         Yields normalized finding dicts. Reads stdout line-by-line so the
@@ -571,10 +571,10 @@ class SubfinderEngine(Engine):
         self._log(f"Running Subfinder (streaming): {' '.join(cmd)}")
 
         # Set up database persistence if available.
-        source_id = None
         program_id = self._program_id
         db = self._db
-        if db is not None and program_id is not None:
+        owns_source = False
+        if source_id is None and db is not None and program_id is not None:
             try:
                 source_id = db.create_recon_source(
                     program_id=program_id,
@@ -582,10 +582,12 @@ class SubfinderEngine(Engine):
                     query=f"subfinder {target}",
                     status="running",
                 )
-                self.last_source_id = source_id
+                owns_source = True
             except Exception as exc:
                 logger.warning("failed to create recon source: %s", exc)
                 source_id = None
+        if source_id is not None:
+            self.last_source_id = source_id
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -676,8 +678,8 @@ class SubfinderEngine(Engine):
                 except Exception:
                     pass
 
-            # Finish the recon source.
-            if db is not None and program_id is not None and source_id is not None:
+            # Finish the recon source only if this call created it.
+            if owns_source and db is not None and program_id is not None and source_id is not None:
                 try:
                     db.finish_recon_source(
                         source_id=source_id,

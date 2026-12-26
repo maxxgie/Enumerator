@@ -15,6 +15,7 @@ import { SubTabs } from './components/SubTabs'
 import SettingsScreen from './components/SettingsScreen'
 import { ReportsScreen } from './components/ReportsScreen'
 import { TasksScreen } from './components/TasksScreen'
+import { ExecutionDashboardScreen } from './components/ExecutionDashboardScreen'
 import { ScheduleScreen } from './components/ScheduleScreen'
 import { IntegrationsScreen } from './components/IntegrationsScreen'
 import { ApiKeysScreen } from './components/ApiKeysScreen'
@@ -471,6 +472,8 @@ function App() {
             <ReportsScreen refreshKey={refreshKey} />
           ) : moduleId === 'tasks' ? (
             <TasksScreen refreshKey={refreshKey} />
+          ) : moduleId === 'execution-dashboard' ? (
+            <ExecutionDashboardScreen refreshKey={refreshKey} />
           ) : moduleId === 'findings' ? (
             <FindingsScreen refreshKey={refreshKey} />
           ) : moduleId === 'workflows' ? (

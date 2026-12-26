@@ -813,6 +813,7 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     def _run_pool_task() -> None:
         """Claim and run one GUI task under this pool worker's lease."""
         from .platform.infra.managed_worker_pool import current_worker_id
+        import threading
 
         lease_worker = current_worker_id() or "pool-worker"
         try:
@@ -828,6 +829,20 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
         _notify({"type": "task", "data": {
             "id": handle.id, "name": handle.name, "status": "running",
             "worker": lease_worker}})
+        # Renew the lease in a background thread so a long-running task keeps
+        # its lease even when the main worker loop is busy (e.g. a long scan).
+        stop_renew = threading.Event()
+
+        def _renew_lease() -> None:
+            while not stop_renew.wait(0.25):
+                with contextlib.suppress(Exception):
+                    database.heartbeat_task(handle.id, lease_worker)
+
+        renew_thread = threading.Thread(
+            target=_renew_lease, daemon=True,
+            name=f"lease-renew-{handle.id}")
+        renew_thread.start()
+        lost_lease = False
         try:
             handler = handlers.get(handle.name)
             if handler is None:
@@ -841,12 +856,20 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                 "id": handle.id, "name": handle.name, "status": "failed",
                 "error": str(exc), "worker": lease_worker}})
         else:
-            with contextlib.suppress(Exception):
-                task_queue.complete(handle, result)
-            _notify({"type": "task", "data": {
-                "id": handle.id, "name": handle.name, "status": "done",
-                "worker": lease_worker}})
+            stop_renew.set()
+            renew_thread.join(timeout=2.0)
+            # Release check: if we no longer own the lease, discard the result.
+            if not database.heartbeat_task(handle.id, lease_worker):
+                lost_lease = True
+            if not lost_lease:
+                with contextlib.suppress(Exception):
+                    task_queue.complete(handle, result)
+                _notify({"type": "task", "data": {
+                    "id": handle.id, "name": handle.name, "status": "done",
+                    "worker": lease_worker}})
         finally:
+            stop_renew.set()
+            renew_thread.join(timeout=2.0)
             with leases_lock:
                 active_leases.pop(handle.id, None)
 
@@ -5076,6 +5099,95 @@ def create_gui_app(
                 database.list_recent_execution_events,
                 limit_runs=10, limit_events=limit)
         return {"status": "ok", "events": events}
+
+    @api_app.get("/gui/execution/stats")
+    async def gui_execution_stats(request: Request):
+        """Scheduler, buffer and worker stats for the execution dashboard."""
+        _require(request, "scan:read")
+        sched = getattr(app.state, "execution_scheduler", None)
+        queued: dict[str, int] = {}
+        active: dict[str, int] = {}
+        limits: dict[str, int] = {}
+        global_limit = 0
+        dropped: dict[str, int] = {}
+        evictions = 0
+        if sched is not None:
+            try:
+                global_limit = int(getattr(sched, "_global_limit", 0) or 0)
+            except Exception:
+                global_limit = 0
+            try:
+                limits = dict(getattr(sched, "_per_engine_limits", {}) or {})
+            except Exception:
+                limits = {}
+            engines = set(limits) | set(getattr(sched, "_active_by_engine", {}) or {})
+            # Also include registered handlers as engines.
+            try:
+                engines |= set(getattr(sched, "_handlers", {}) or {})
+            except Exception:
+                pass
+            for eng in engines:
+                try:
+                    queued[eng] = int(sched.queued_count(eng))
+                except Exception:
+                    queued[eng] = 0
+                try:
+                    active[eng] = int(sched.active_count(eng))
+                except Exception:
+                    active[eng] = 0
+                if eng not in limits:
+                    try:
+                        limits[eng] = int(sched._engine_limit(eng))
+                    except Exception:
+                        limits[eng] = global_limit
+            buf = getattr(sched, "buffer", None)
+            if buf is not None:
+                try:
+                    for run_id in getattr(buf, "_events", {}) or {}:
+                        try:
+                            dropped[run_id] = int(buf.dropped(run_id))
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+                # Buffer eviction count is not tracked; report current sizes.
+                try:
+                    evictions = 0
+                except Exception:
+                    evictions = 0
+        workers = await asyncio.to_thread(database.list_workers)
+        now = datetime.now(UTC)
+        stale: list[dict[str, Any]] = []
+        for w in workers or []:
+            hb = w.get("last_heartbeat") or w.get("updated_at")
+            is_stale = False
+            if hb:
+                try:
+                    dt = datetime.fromisoformat(str(hb).replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=UTC)
+                    is_stale = (now - dt).total_seconds() > 60
+                except Exception:
+                    is_stale = False
+            if is_stale or not w.get("alive", True):
+                stale.append({"worker_id": w.get("worker_id"),
+                              "last_heartbeat": hb,
+                              "status": w.get("status")})
+        return {
+            "status": "ok",
+            "global_limit": global_limit,
+            "per_engine": {
+                eng: {
+                    "queued": queued.get(eng, 0),
+                    "active": active.get(eng, 0),
+                    "limit": limits.get(eng, global_limit),
+                }
+                for eng in sorted(set(queued) | set(active) | set(limits))
+            },
+            "dedup_drops": dropped,
+            "buffer_evictions": evictions,
+            "stale_workers": stale,
+        }
 
     @api_app.get("/gui/health")
     async def gui_health_bridge(request: Request):

@@ -510,5 +510,15 @@ export function useApi() {
     return guiPost('/gui/platform/call', { method, path, body: opts?.body, query: opts?.query })
   }, [guiPost])
 
-  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall, listWorkflows, createWorkflow, getWorkflow, deleteWorkflow, runAutomationWorkflow, suggestWorkflow, createAutomationSchedule }
+  const getExecutionStats = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE}/gui/execution/stats`)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return await response.json()
+    } catch (error) {
+      return { status: 'error', error: errorMessage(error) }
+    }
+  }, [])
+
+  return { fetchModuleData, fetchModuleMeta, fetchModuleConfig, fetchHealth, runModuleAction, listPrograms, createProgram, deleteProgram, listScopeRules, addScopeRule, removeScopeRule, exportProgram, getProgramHistory, getQueue, queueControl, getExecutionStats, listIntegrations, saveIntegration, listSchedule, createSchedule, runSchedule, getJob, getConfig, saveConfig, listReports, generateReport, getActivity, listApiKeys, generateApiKey, revokeApiKey, getClaims, initClaim, verifyClaim, getValidate, runValidate, getKb, addKb, getAnalytics, getQuality, getFingerprints, getFindings, getVulnCandidates, runDetection, getEvidence, getEvidenceItem, getAttackPath, getAccuracy, runWorkflow, me, login, logout, setup, listUsers, createUser, updateUser, deleteUser, guiGet, guiPost, guiDelete, platformCall, listWorkflows, createWorkflow, getWorkflow, deleteWorkflow, runAutomationWorkflow, suggestWorkflow, createAutomationSchedule }
 }

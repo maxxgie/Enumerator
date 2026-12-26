@@ -211,6 +211,26 @@ async def lifespan(app: FastAPI):
                         extra_handlers=platform_task_handlers,
                         app=app))
 
+    # Background automation scheduler: wakes periodically and runs due
+    # AutoSchedule workflows through AutomationEngine.
+    _auto_schedule_daemon = None
+    _auto_schedule_task = None
+    try:
+        from .platform.infra.automation_scheduler import AutoScheduleDaemon
+
+        _cfg_getter = getattr(app.state, "cfg_getter", None) or (
+            lambda: getattr(app.state, "cfg", None))
+        _interval = float(getattr(app.state, "automation_schedule_interval",
+                                  60.0))
+        _auto_schedule_daemon = AutoScheduleDaemon(
+            app.state.database, _cfg_getter, interval=_interval)
+        app.state.automation_schedule_daemon = _auto_schedule_daemon
+        _auto_schedule_task = asyncio.create_task(
+            _auto_schedule_daemon.run_forever())
+        app.state.automation_schedule_task = _auto_schedule_task
+    except Exception as exc:
+        logger.warning("automation schedule daemon failed to start: %s", exc)
+
     # Sync managed worker pool state to the DB so the dashboard shows
     # individual workers with their real status.
     async def _worker_pool_heartbeat():
@@ -577,6 +597,15 @@ async def lifespan(app: FastAPI):
         logger.warning("execution event bridge wiring failed: %s", exc)
     yield
     # Shutdown
+    _auto_daemon = getattr(app.state, "automation_schedule_daemon", None)
+    if _auto_daemon is not None:
+        with contextlib.suppress(Exception):
+            _auto_daemon.stop()
+    _auto_task = getattr(app.state, "automation_schedule_task", None)
+    if _auto_task is not None:
+        _auto_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await _auto_task
     bridge = getattr(app.state, "execution_bridge", None)
     if bridge is not None:
         with contextlib.suppress(Exception):
@@ -3374,8 +3403,170 @@ def create_gui_app(
             return {"status": "error", "error": str(exc)}
         return {"status": "ok", "runs": results}
 
+    # --- Automation workflow schedules (AutoSchedule) ----------------------
+    def _auto_schedule_view(sch: dict | None) -> dict | None:
+        if not sch:
+            return None
+        out = dict(sch)
+        wf = database.get_auto_workflow(int(sch.get("workflow_id") or 0))
+        out["workflow_name"] = wf.get("name") if wf else ""
+        out["program_id"] = wf.get("program_id") if wf else None
+        return out
+
+    def _auto_schedule_cfg() -> dict:
+        try:
+            cfg = gui_module_runner.cfg_dict(current_cfg())
+            return cfg if isinstance(cfg, dict) else {}
+        except Exception:
+            return {}
+
+    @api_app.get("/gui/automation/schedules")
+    async def gui_auto_schedule_list(workflow_id: int | None = None):
+        rows = await asyncio.to_thread(
+            database.list_auto_schedules, workflow_id)
+        return {"status": "ok",
+                "schedules": [_auto_schedule_view(r) for r in rows]}
+
+    @api_app.post("/gui/automation/schedules")
+    async def gui_auto_schedule_create(request: Request):
+        from .platform.infra.scheduler import default_next_run
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        try:
+            workflow_id = int(body.get("workflow_id"))
+        except (TypeError, ValueError):
+            return {"status": "error", "error": "workflow_id required"}
+        cron = str(body.get("cron") or "").strip()
+        if not cron:
+            return {"status": "error", "error": "cron required"}
+        if default_next_run(cron, datetime.now(UTC)) is None:
+            return {"status": "error", "error": "invalid cron expression"}
+        wf = await asyncio.to_thread(database.get_auto_workflow, workflow_id)
+        if wf is None:
+            return {"status": "error", "error": "workflow not found"}
+        enabled = bool(body.get("enabled", True))
+        sid = await asyncio.to_thread(
+            database.create_auto_schedule, workflow_id, cron, enabled)
+        sch = await asyncio.to_thread(database.get_auto_schedule, sid)
+        return {"status": "ok", "schedule": _auto_schedule_view(sch)}
+
+    @api_app.post("/gui/automation/schedules/run-due")
+    async def gui_auto_schedule_run_due():
+        from .platform.infra.automation_scheduler import (
+            run_due_auto_schedules,
+        )
+        try:
+            runs = await asyncio.to_thread(
+                run_due_auto_schedules, database,
+                cfg=_auto_schedule_cfg())
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        return {"status": "ok", "runs": runs}
+
+    @api_app.get("/gui/automation/schedules/{schedule_id}")
+    async def gui_auto_schedule_get(schedule_id: int):
+        sch = await asyncio.to_thread(
+            database.get_auto_schedule, schedule_id)
+        if sch is None:
+            return {"status": "error", "error": "schedule not found"}
+        return {"status": "ok", "schedule": _auto_schedule_view(sch)}
+
+    async def _gui_auto_schedule_update(schedule_id: int,
+                                        request: Request | None = None,
+                                        enabled: bool | None = None):
+        from .platform.infra.scheduler import default_next_run
+        body: dict = {}
+        if request is not None:
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+        cron = body.get("cron")
+        if cron is not None:
+            cron = str(cron).strip()
+            if not cron or default_next_run(cron, datetime.now(UTC)) is None:
+                return {"status": "error",
+                        "error": "invalid cron expression"}
+        if enabled is None and "enabled" in body:
+            enabled = bool(body.get("enabled"))
+        sch = await asyncio.to_thread(
+            database.update_auto_schedule, schedule_id,
+            cron=cron, enabled=enabled)
+        if sch is None:
+            return {"status": "error", "error": "schedule not found"}
+        return {"status": "ok", "schedule": _auto_schedule_view(sch)}
+
+    @api_app.patch("/gui/automation/schedules/{schedule_id}")
+    async def gui_auto_schedule_patch(schedule_id: int, request: Request):
+        return await _gui_auto_schedule_update(schedule_id, request)
+
+    @api_app.post("/gui/automation/schedules/{schedule_id}/enable")
+    async def gui_auto_schedule_enable(schedule_id: int):
+        return await _gui_auto_schedule_update(schedule_id, enabled=True)
+
+    @api_app.post("/gui/automation/schedules/{schedule_id}/disable")
+    async def gui_auto_schedule_disable(schedule_id: int):
+        return await _gui_auto_schedule_update(schedule_id, enabled=False)
+
+    @api_app.delete("/gui/automation/schedules/{schedule_id}")
+    async def gui_auto_schedule_delete(schedule_id: int):
+        deleted = await asyncio.to_thread(
+            database.delete_auto_schedule, schedule_id)
+        if not deleted:
+            return {"status": "error", "error": "schedule not found"}
+        return {"status": "ok", "deleted": schedule_id}
+
+    @api_app.get("/gui/automation/schedules/{schedule_id}/runs")
+    async def gui_auto_schedule_runs(schedule_id: int, limit: int = 200):
+        sch = await asyncio.to_thread(
+            database.get_auto_schedule, schedule_id)
+        if sch is None:
+            return {"status": "error", "error": "schedule not found"}
+        runs = await asyncio.to_thread(
+            database.list_auto_schedule_runs, schedule_id, limit)
+        return {"status": "ok", "schedule": _auto_schedule_view(sch),
+                "runs": runs}
+
+    @api_app.post("/gui/automation/schedules/{schedule_id}/run")
+    async def gui_auto_schedule_run_now(schedule_id: int, request: Request):
+        from .platform.infra.automation_scheduler import run_auto_schedule
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        resume = bool(body.get("resume", True))
+        result = await asyncio.to_thread(
+            run_auto_schedule, database, schedule_id,
+            cfg=_auto_schedule_cfg(), resume=resume)
+        return {"status": "ok" if result.get("status") == "done"
+                else "error", "run": result}
+
     def _schedule_runner(task_name: str, payload: dict):
         """Synchronous runner used by the scheduler for due schedules."""
+        if task_name in ("workflow", "automation") or payload.get("workflow_id"):
+            from .platform.ops.automation import AutomationEngine
+            wid = payload.get("workflow_id")
+            if not wid:
+                return {"status": "error", "error": "workflow_id required"}
+            wf = database.get_auto_workflow(int(wid))
+            if wf is None:
+                return {"status": "error", "error": "workflow not found"}
+            try:
+                out = AutomationEngine.for_program(
+                    database, int(wf["program_id"]),
+                    gui_module_runner.cfg_dict(current_cfg())).run(
+                        int(wid), resume=bool(payload.get("resume", True)))
+            except Exception as exc:
+                return {"status": "error", "error": str(exc)}
+            return {"status": "ok", **out}
         pid = payload.get("program_id") or _resolve_default_program_id()
         if pid is None:
             return {"status": "error", "error": "no program resolved for scheduled task"}

@@ -38,11 +38,14 @@ def test_recurring_schedule_keeps_enabled() -> None:
     db.close()
 
 
-def test_default_next_run_only_supports_every() -> None:
+def test_default_next_run_supports_every_and_cron() -> None:
     from datetime import UTC, datetime
     after = datetime(2026, 1, 1, tzinfo=UTC)
     assert default_next_run("every 5 m", after) is not None
-    assert default_next_run("0 3 * * *", after) is None
+    nxt = default_next_run("0 3 * * *", after)
+    assert nxt is not None
+    assert (nxt.hour, nxt.minute) == (3, 0)
+    assert default_next_run("not a cron", after) is None
 
 
 def test_cli_registration() -> None:

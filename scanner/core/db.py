@@ -58,6 +58,7 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
     AuthProfile,
     AuthSession,
     AutoSchedule,
+    AutoScheduleRun,
     AutoWorkflow,
     AutoWorkflowRun,
     AutoWorkflowStep,
@@ -307,6 +308,7 @@ class Database:
             ("mobile_apps", "source_files", "TEXT DEFAULT '[]'"),
             ("jobs", "program_id", "INTEGER"),
             ("tasks", "program_id", "INTEGER"),
+            ("auto_schedules", "next_run", "TEXT"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -5219,13 +5221,23 @@ class Database:
                      "created_at": r.created_at} for r in rows]
 
     def create_auto_schedule(self, workflow_id: int, cron: str,
-                             enabled: bool = True) -> int:
+                             enabled: bool = True,
+                             next_run: str | None = None) -> int:
+        if next_run is None:
+            from ..platform.infra.scheduler import default_next_run
+            nxt = default_next_run(cron, datetime.now(UTC))
+            next_run = nxt.isoformat() if nxt else None
         with self.session() as s:
             row = AutoSchedule(workflow_id=workflow_id, cron=cron,
-                               enabled=bool(enabled))
+                               enabled=bool(enabled), next_run=next_run)
             s.add(row)
             s.commit()
             return row.id
+
+    def _auto_schedule_dict(self, r: AutoSchedule) -> dict:
+        return {"id": r.id, "workflow_id": r.workflow_id, "cron": r.cron,
+                "enabled": r.enabled, "next_run": r.next_run,
+                "created_at": r.created_at}
 
     def list_auto_schedules(self, workflow_id: int | None = None,
                             limit: int = 200) -> list[dict]:
@@ -5235,9 +5247,130 @@ class Database:
                 stmt = stmt.where(AutoSchedule.workflow_id == workflow_id)
             rows = s.execute(stmt.order_by(AutoSchedule.id.desc())
                              .limit(limit)).scalars().all()
-            return [{"id": r.id, "workflow_id": r.workflow_id, "cron": r.cron,
-                     "enabled": r.enabled, "created_at": r.created_at}
-                    for r in rows]
+            return [self._auto_schedule_dict(r) for r in rows]
+
+    def get_auto_schedule(self, schedule_id: int) -> dict | None:
+        with self.session() as s:
+            r = s.get(AutoSchedule, schedule_id)
+            return self._auto_schedule_dict(r) if r else None
+
+    def update_auto_schedule(self, schedule_id: int, *,
+                             cron: str | None = None,
+                             enabled: bool | None = None,
+                             next_run: str | None = None,
+                             clear_next_run: bool = False) -> dict | None:
+        with self.session() as s:
+            r = s.get(AutoSchedule, schedule_id)
+            if r is None:
+                return None
+            if cron is not None:
+                r.cron = cron
+            if enabled is not None:
+                r.enabled = bool(enabled)
+            if next_run is not None:
+                r.next_run = next_run
+            elif clear_next_run:
+                r.next_run = None
+            now_iso = datetime.now(UTC).isoformat()
+            if next_run is None and not clear_next_run and (
+                    cron is not None or (
+                        enabled and (r.next_run is None
+                                     or str(r.next_run) <= now_iso))):
+                from ..platform.infra.scheduler import default_next_run
+                nxt = default_next_run(r.cron, datetime.now(UTC))
+                r.next_run = nxt.isoformat() if nxt else None
+            s.commit()
+            return self._auto_schedule_dict(r)
+
+    def set_auto_schedule_enabled(self, schedule_id: int,
+                                  enabled: bool) -> dict | None:
+        return self.update_auto_schedule(schedule_id, enabled=enabled)
+
+    def mark_auto_schedule_run(self, schedule_id: int,
+                               next_run: str | None) -> None:
+        with self.session() as s:
+            r = s.get(AutoSchedule, schedule_id)
+            if r is not None:
+                r.next_run = next_run
+                s.commit()
+
+    def delete_auto_schedule(self, schedule_id: int) -> bool:
+        with self.session() as s:
+            r = s.get(AutoSchedule, schedule_id)
+            if r is None:
+                return False
+            s.delete(r)
+            s.commit()
+            return True
+
+    def due_auto_schedules(self, now_iso: str | None = None) -> list[dict]:
+        """Enabled automation schedules whose next_run is due."""
+        now = now_iso or _now()
+        with self.session() as s:
+            rows = s.execute(
+                select(AutoSchedule, AutoWorkflow)
+                .join(AutoWorkflow, AutoWorkflow.id == AutoSchedule.workflow_id)
+                .where(AutoSchedule.enabled.is_(True))
+                .order_by(AutoSchedule.id)).all()
+            out = []
+            for sch, wf in rows:
+                if sch.next_run is not None and str(sch.next_run) > now:
+                    continue
+                out.append({"id": sch.id, "workflow_id": sch.workflow_id,
+                            "cron": sch.cron, "enabled": sch.enabled,
+                            "next_run": sch.next_run,
+                            "created_at": sch.created_at,
+                            "program_id": wf.program_id,
+                            "workflow_name": wf.name})
+            return out
+
+    def create_auto_schedule_run(self, schedule_id: int, workflow_id: int,
+                                 status: str = "running",
+                                 run_id: int | None = None) -> int:
+        with self.session() as s:
+            row = AutoScheduleRun(schedule_id=schedule_id,
+                                  workflow_id=workflow_id, run_id=run_id,
+                                  status=status)
+            s.add(row)
+            s.commit()
+            return row.id
+
+    def finish_auto_schedule_run(self, history_id: int, status: str,
+                                 output: dict | None = None,
+                                 error: str = "",
+                                 run_id: int | None = None) -> None:
+        with self.session() as s:
+            r = s.get(AutoScheduleRun, history_id)
+            if r is None:
+                return
+            r.status = status
+            r.finished_at = _now()
+            r.output = json.dumps(output or {}, default=str)
+            r.error = error or ""
+            if run_id is not None:
+                r.run_id = run_id
+            s.commit()
+
+    def list_auto_schedule_runs(self, schedule_id: int | None = None,
+                                limit: int = 200) -> list[dict]:
+        with self.session() as s:
+            stmt = select(AutoScheduleRun)
+            if schedule_id is not None:
+                stmt = stmt.where(AutoScheduleRun.schedule_id == schedule_id)
+            rows = s.execute(stmt.order_by(AutoScheduleRun.id.desc())
+                             .limit(limit)).scalars().all()
+            out = []
+            for r in rows:
+                try:
+                    output = json.loads(r.output or "{}")
+                except (TypeError, ValueError):
+                    output = {}
+                out.append({"id": r.id, "schedule_id": r.schedule_id,
+                            "workflow_id": r.workflow_id, "run_id": r.run_id,
+                            "status": r.status, "output": output,
+                            "error": r.error, "started_at": r.started_at,
+                            "finished_at": r.finished_at})
+            return out
 
     def upsert_analytics_daily(self, program_id: int, date: str, assets: int,
                                findings: int, confirmed: int,

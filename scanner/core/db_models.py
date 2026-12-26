@@ -535,7 +535,22 @@ class AutoSchedule(Base):
     workflow_id: Mapped[int] = mapped_column(Integer, nullable=False)
     cron: Mapped[str] = mapped_column(String, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    next_run: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+class AutoScheduleRun(Base):
+    __tablename__ = "auto_schedule_runs"
+    __table_args__ = (Index("ix_autoschedrun_schedule", "schedule_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    schedule_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    workflow_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String, default="running")
+    output: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[str] = mapped_column(String, default=_now)
+    finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class AnalyticsDaily(Base):

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { PageHeader } from './PageHeader'
 import { useNavigate } from 'react-router-dom'
+import { useAppStore } from '../store/appStore'
+import { PageHeader } from './PageHeader'
 
 interface Setting {
   id: string
@@ -43,6 +44,19 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const [logs, setLogs] = useState<string[]>([])
   const [stats, setStats] = useState({ elapsed: '0s', speed: '0/s', total: 0, processed: 0 })
   const [target, setTarget] = useState('')
+  const activeProgramId = useAppStore(s => s.activeProgramId)
+  const [scopeTargets, setScopeTargets] = useState<string[]>([])
+  useEffect(() => {
+    if (activeProgramId == null) return
+    fetch(`/api/gui/programs/${activeProgramId}/scope`)
+      .then(r => r.json())
+      .then(res => {
+        const rules = res?.rules ?? res?.result?.rules ?? []
+        const vals = (Array.isArray(rules) ? rules : []).map((r: any) => r.value).filter(Boolean)
+        setScopeTargets(Array.from(new Set(vals)))
+      })
+      .catch(() => setScopeTargets([]))
+  }, [activeProgramId])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('execution')
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
@@ -330,11 +344,20 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           <div className="panel">
             <div className="panel-h">Target</div>
             <div className="panel-b">
+              {scopeTargets.length > 0 && (
+                <div style={{ marginBottom: 8 }}>
+                  <label style={{ fontSize: 12, color: '#888', display: 'block', marginBottom: 4 }}>Preconfigured targets from project</label>
+                  <select value="" onChange={e => { if (e.target.value) setTarget(e.target.value) }} style={{ width: '100%', padding: 4 }}>
+                    <option value="">Select a configured domain/URL...</option>
+                    {scopeTargets.map((t, i) => <option key={i} value={t}>{t}</option>)}
+                  </select>
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input type="text" placeholder="example.com" value={target} onChange={e => setTarget(e.target.value)} style={{ flex: 1, padding: 4 }} />
               </div>
               <div style={{ marginTop: 8, fontSize: 12, color: '#888' }}>
-                Enter a single domain or use the target list file option below for multiple domains.
+                Enter a single domain or pick a preconfigured target above. Use the target list file option below for multiple domains.
               </div>
             </div>
           </div>

@@ -184,7 +184,8 @@ class AutomationEngine:
                 continue
         return {"findings": len(findings), "reports": len(generated)}
 
-    def run(self, workflow_id: int, resume: bool = True) -> dict:
+    def run(self, workflow_id: int, resume: bool = True,
+            resume_from_run_id: int | None = None) -> dict:
         wf = self.db.get_auto_workflow(int(workflow_id))
         if wf is None:
             raise ValueError(f"workflow {workflow_id} not found")
@@ -194,15 +195,20 @@ class AutomationEngine:
         run_id = self.db.create_auto_run(workflow_id, "running")
         max_retry = int(self._conf("retry", 2))
         stats: dict[str, Any] = {"steps": {}, "total_steps": len(order)}
-        # resume: skip steps already succeeded in the latest prior run
+        # resume: skip steps already succeeded in the chosen prior run
         done: set[str] = set()
         if resume:
-            prior = [r for r in self.db.list_auto_runs(workflow_id)
-                     if r["id"] != run_id]
-            if prior:
-                for st in self.db.list_auto_steps(prior[0]["id"]):
+            prior_id = resume_from_run_id
+            if prior_id is None:
+                prior = [r for r in self.db.list_auto_runs(workflow_id)
+                         if r["id"] != run_id]
+                if prior:
+                    prior_id = prior[0]["id"]
+            if prior_id is not None:
+                for st in self.db.list_auto_steps(int(prior_id)):
                     if st["status"] == "done":
                         done.add(st["step"])
+                stats["resumed_from_run_id"] = int(prior_id)
         failed = False
         for step in order:
             if step in done:

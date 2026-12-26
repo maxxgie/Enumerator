@@ -315,17 +315,20 @@ class TestsslEngine(Engine):
 
         scanned = 0
         errors: list[str] = []
-        sequence = 0
+        counter = [0]
 
         for target in targets:
             scanned += 1
-            sequence = await self._emit_target_stream(
-                context, target, sequence, errors
-            )
+            async for event in self._emit_target_stream(
+                context, target, counter, errors
+            ):
+                yield event
 
+        sequence = counter[0]
         if errors:
             for err in errors:
                 sequence += 1
+                counter[0] = sequence
                 yield StreamResult(
                     execution_id=context.execution_id,
                     engine_id=self.engine_id,
@@ -350,21 +353,20 @@ class TestsslEngine(Engine):
         self,
         context: EngineExecutionContext,
         target: str,
-        sequence: int,
+        counter: list[int],
         errors: list[str],
-    ) -> int:
+    ) -> AsyncIterator[StreamResult]:
         """Stream one target and emit findings/status/logs."""
         self._log(f"testssl: starting {target}")
-        yielded = sequence
 
         try:
             async for fragment in self._run_testssl_stream(target):
-                yielded += 1
+                counter[0] += 1
                 if fragment.kind == "finding":
                     yield StreamResult(
                         execution_id=context.execution_id,
                         engine_id=self.engine_id,
-                        sequence=yielded,
+                        sequence=counter[0],
                         kind="finding",
                         data=fragment.data,
                     )
@@ -372,7 +374,7 @@ class TestsslEngine(Engine):
                     yield StreamResult(
                         execution_id=context.execution_id,
                         engine_id=self.engine_id,
-                        sequence=yielded,
+                        sequence=counter[0],
                         kind="log",
                         data=fragment.data,
                     )
@@ -380,7 +382,7 @@ class TestsslEngine(Engine):
                     yield StreamResult(
                         execution_id=context.execution_id,
                         engine_id=self.engine_id,
-                        sequence=yielded,
+                        sequence=counter[0],
                         kind="status",
                         data=fragment.data,
                     )
@@ -388,17 +390,17 @@ class TestsslEngine(Engine):
             self._log(f"testssl failed for {target}: {exc}")
             logger.exception("testssl failed for %s: %s", target, exc)
             errors.append(f"{target}: {exc}")
+            counter[0] += 1
             yield StreamResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
-                sequence=yielded + 1,
+                sequence=counter[0],
                 kind="log",
                 data={"error": f"{target}: {exc}"},
             )
-            return yielded + 1
+            return
 
         self._log(f"testssl: finished {target}")
-        return yielded
 
     async def _run_testssl_stream(
         self, target: str
@@ -478,7 +480,8 @@ class TestsslEngine(Engine):
                     else:
                         stdout_buffer.extend(lines)
                         stdout_task = asyncio.ensure_future(_read_stream(proc.stdout))
-                        yield from self._emit_stdout_lines(target, lines)
+                        for event in self._emit_stdout_lines(target, lines):
+                            yield event
 
                 if stderr_task in done:
                     lines = stderr_task.result()
@@ -508,7 +511,8 @@ class TestsslEngine(Engine):
             leftover_stderr = _drain_task(stderr_task)
             if leftover_stdout:
                 stdout_buffer.extend(leftover_stdout)
-                yield from self._emit_stdout_lines(target, leftover_stdout)
+                for event in self._emit_stdout_lines(target, leftover_stdout):
+                    yield event
             if leftover_stderr:
                 stderr_buffer.extend(leftover_stderr)
 
@@ -533,13 +537,28 @@ class TestsslEngine(Engine):
             await self._cleanup_temp_scripts()
 
         findings = self._parse_report_text(target, "\n".join(stdout_buffer))
-                for finding in findings:
+        for finding in findings:
             yield StreamResult(
-                execution_id=context.execution_id,
+                execution_id="",
                 engine_id=self.engine_id,
                 sequence=0,
                 kind="finding",
                 data=finding,
+            )
+
+    def _emit_stdout_lines(self, target: str, lines: list[str]):
+        """Yield one log StreamResult per stdout line."""
+        for line in lines:
+            yield StreamResult(
+                execution_id="",
+                engine_id=self.engine_id,
+                sequence=0,
+                kind="log",
+                data={
+                    "target": target,
+                    "stream": "stdout",
+                    "line": line,
+                },
             )
 
     # -- parsing ----------------------------------------------------------
@@ -798,24 +817,23 @@ _CLOSED = object()
 
 
 async def _read_stream(stream: Any) -> list[str] | object:
-    """Read all available lines from an async stream reader.
+    """Read one line from an async stream reader.
 
-    Returns ``_CLOSED`` when the stream is exhausted, otherwise a list of
-    decoded text lines.
+    Returns ``_CLOSED`` when the stream is exhausted, otherwise a one-item
+    list with the decoded line. Reading one line per call keeps output live
+    instead of waiting for the process to close the stream.
     """
-    lines: list[str] = []
     try:
-        while True:
-            line = await stream.readline()
-            if not line:
-                return _CLOSED
-            try:
-                decoded = line.decode("utf-8", errors="replace").rstrip("\n")
-            except Exception:
-                decoded = ""
-            lines.append(decoded)
+        line = await stream.readline()
     except Exception:
-        return lines or _CLOSED
+        return _CLOSED
+    if not line:
+        return _CLOSED
+    try:
+        decoded = line.decode("utf-8", errors="replace").rstrip("\r\n")
+    except Exception:
+        decoded = ""
+    return [decoded]
 
 
 def _drain_task(task: asyncio.Task | None) -> list[str]:

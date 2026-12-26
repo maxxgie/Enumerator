@@ -31,7 +31,9 @@ def _next_iso(cron: str, after: datetime,
 def run_auto_schedule(db, schedule: dict | int, *, cfg: dict | None = None,
                       resume: bool = True,
                       now: datetime | None = None,
-                      next_run_fn=default_next_run) -> dict:
+                      next_run_fn=default_next_run,
+                      resume_from_run_id: int | None = None,
+                      history_id: int | None = None) -> dict:
     """Run one automation schedule now and advance its ``next_run``.
 
     Accepts a schedule dict (as returned by ``due_auto_schedules`` or
@@ -49,8 +51,32 @@ def run_auto_schedule(db, schedule: dict | int, *, cfg: dict | None = None,
     cron = str(schedule.get("cron") or "")
     started_at = now or _now()
 
-    history_id = db.create_auto_schedule_run(schedule_id, workflow_id,
-                                             "running")
+    # Prevent duplicate runs for the same schedule: skip if an active run exists.
+    if history_id is None:
+        try:
+            existing = db.list_auto_schedule_runs(schedule_id)
+            for r in existing:
+                if r.get("status") in ("running", "pending", "resumed"):
+                    return {"schedule_id": schedule_id,
+                            "workflow_id": workflow_id,
+                            "history_id": r.get("id"),
+                            "run_id": r.get("run_id"),
+                            "status": "skipped",
+                            "error": "duplicate run prevented",
+                            "output": {},
+                            "next_run": None}
+        except Exception:
+            pass
+
+    if history_id is None:
+        history_id = db.create_auto_schedule_run(schedule_id, workflow_id,
+                                                 "running")
+    else:
+        # Reuse the existing (interrupted) history row.
+        try:
+            db.finish_auto_schedule_run(history_id, "running", output={})
+        except Exception:
+            pass
     status = "failed"
     output: dict = {}
     error = ""
@@ -63,7 +89,8 @@ def run_auto_schedule(db, schedule: dict | int, *, cfg: dict | None = None,
 
         engine = AutomationEngine.for_program(
             db, int(workflow["program_id"]), cfg or {})
-        output = engine.run(workflow_id, resume=resume)
+        output = engine.run(workflow_id, resume=resume,
+                           resume_from_run_id=resume_from_run_id)
         run_id = output.get("run_id")
         status = "done" if output.get("status") == "done" else "failed"
         if status == "failed":

@@ -100,6 +100,7 @@ def recover_interrupted_runs(db, *, now: str | None = None,
         "task_runs": 0,
     }
     to_resume: list[dict] = []
+    to_resume_schedules: list[dict] = []
     with db.session() as s:
         # Automation workflow runs and their running steps.
         rows = s.execute(select(AutoWorkflowRun).where(
@@ -134,16 +135,29 @@ def recover_interrupted_runs(db, *, now: str | None = None,
                 row.stats = _dumps(stats)
 
         # Scheduled automation history rows.
-        rows = s.execute(select(AutoScheduleRun).where(
+        sched_rows = s.execute(select(AutoScheduleRun).where(
             AutoScheduleRun.status.in_(("pending", "running")))).scalars().all()
-        for row in rows:
+        to_resume_schedules: list[dict] = []
+        for row in sched_rows:
             output = _loads(row.output)
-            output["error"] = error
-            row.status = "failed"
-            row.error = error
-            row.output = _dumps(output)
-            row.finished_at = finished_at
             counts["auto_schedule_runs"] += 1
+            if resume_interrupted:
+                output["resumed"] = True
+                row.status = "resumed"
+                row.output = _dumps(output)
+                row.finished_at = finished_at
+                to_resume_schedules.append({
+                    "history_id": row.id,
+                    "schedule_id": row.schedule_id,
+                    "workflow_id": row.workflow_id,
+                    "run_id": row.run_id,
+                })
+            else:
+                output["error"] = error
+                row.status = "failed"
+                row.error = error
+                row.output = _dumps(output)
+                row.finished_at = finished_at
 
         # Security check runs.
         rows = s.execute(select(SecurityCheckRun).where(
@@ -274,6 +288,34 @@ def recover_interrupted_runs(db, *, now: str | None = None,
                     "run_id": old_id, "workflow_id": workflow_id,
                     "status": "failed", "error": str(exc),
                 })
+
+    # Resume interrupted automation schedule runs.
+    resumed_schedules: list[dict] = []
+    for item in to_resume_schedules:
+        history_id = int(item["history_id"])
+        schedule_id = int(item["schedule_id"])
+        wf_id = int(item["workflow_id"])
+        prior_run_id = item.get("run_id")
+        try:
+            from .automation_scheduler import run_auto_schedule
+            out = run_auto_schedule(
+                db, schedule_id, cfg=cfg, resume=True,
+                resume_from_run_id=prior_run_id,
+                history_id=history_id,
+            )
+            resumed_schedules.append({
+                "history_id": history_id,
+                "schedule_id": schedule_id,
+                "status": out.get("status"),
+                "run_id": out.get("run_id"),
+            })
+        except Exception as exc:  # noqa: BLE001
+            resumed_schedules.append({
+                "history_id": history_id,
+                "schedule_id": schedule_id,
+                "status": "failed",
+                "error": str(exc),
+            })
 
     return {"recovered": sum(
                 value for key, value in counts.items()

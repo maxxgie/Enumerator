@@ -192,6 +192,15 @@ class AutomationEngine:
         order, errors = validate_definition(wf["definition"])
         if errors:
             raise ValueError("; ".join(errors))
+        # Idempotent resume: if a run was already resumed from this prior run,
+        # return it instead of creating a duplicate.
+        if resume and resume_from_run_id is not None:
+            for r in self.db.list_auto_runs(workflow_id):
+                st = r.get("stats") or {}
+                if st.get("resumed_from_run_id") == int(resume_from_run_id):
+                    return {"run_id": r["id"],
+                            "status": r["status"],
+                            "stats": st}
         run_id = self.db.create_auto_run(workflow_id, "running")
         max_retry = int(self._conf("retry", 2))
         stats: dict[str, Any] = {"steps": {}, "total_steps": len(order)}

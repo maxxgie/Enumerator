@@ -5502,6 +5502,21 @@ def create_gui_app(
             },
         )
 
+    @api_app.get("/gui/recon/passive-subdomain/history")
+    async def passive_subdomain_history(request: Request):
+        """List past passive subdomain discovery runs for the default program."""
+        _require(request, "scan:read")
+        prog_id = _resolve_default_program_id()
+        if prog_id is None:
+            return {"status": "ok", "runs": []}
+        try:
+            sources = database.list_recon_sources(prog_id, limit=50)
+        except Exception as exc:
+            logger.warning("failed to list recon sources: %s", exc)
+            sources = []
+        runs = [s for s in sources if s.get("kind") == "subfinder"]
+        return {"status": "ok", "runs": runs}
+
     @api_app.post("/settings/export")
     async def export_settings(request: Request):
         """Export settings as YAML."""

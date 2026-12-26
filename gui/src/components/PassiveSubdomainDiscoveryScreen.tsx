@@ -39,8 +39,20 @@ export function PassiveSubdomainDiscoveryScreen() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('config')
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
+  const [history, setHistory] = useState<any[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
 
   const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (activeTab !== 'history') return
+    setHistoryLoading(true)
+    fetch('/api/gui/recon/passive-subdomain/history')
+      .then(r => r.json())
+      .then(res => setHistory(res.runs || []))
+      .catch(() => setHistory([]))
+      .finally(() => setHistoryLoading(false))
+  }, [activeTab])
   const startTimeRef = useRef<number>(0)
   const processedRef = useRef<number>(0)
 
@@ -179,12 +191,10 @@ export function PassiveSubdomainDiscoveryScreen() {
     }
   }, [target, values, addLog])
 
-  const handlePause = () => setStatus('paused')
   const handleCancel = () => {
     abortRef.current?.abort()
     setStatus('cancelled')
   }
-  const handleResume = () => setStatus('running')
 
   const renderControl = (s: Setting) => {
     const val = values[s.id]
@@ -359,11 +369,6 @@ export function PassiveSubdomainDiscoveryScreen() {
               <div style={{ display: 'flex', gap: 8 }}>
                 {status === 'ready' && <button onClick={handleRun} disabled={!target} style={{ padding: '6px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Start</button>}
                 {status === 'running' && <>
-                  <button onClick={handlePause} style={{ padding: '6px 16px' }}>Pause</button>
-                  <button onClick={handleCancel} style={{ padding: '6px 16px', background: '#f44', color: '#fff', border: 'none', borderRadius: 4 }}>Cancel</button>
-                </>}
-                {status === 'paused' && <>
-                  <button onClick={handleResume} style={{ padding: '6px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Resume</button>
                   <button onClick={handleCancel} style={{ padding: '6px 16px', background: '#f44', color: '#fff', border: 'none', borderRadius: 4 }}>Cancel</button>
                 </>}
               </div>
@@ -405,9 +410,24 @@ export function PassiveSubdomainDiscoveryScreen() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>Discovered Subdomains ({findings.length})</h3>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button style={{ padding: '4px 12px', fontSize: 12 }}>Export JSON</button>
-                <button style={{ padding: '4px 12px', fontSize: 12 }}>Export CSV</button>
-                <button style={{ padding: '4px 12px', fontSize: 12 }}>Copy All</button>
+                <button style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => {
+                  const blob = new Blob([JSON.stringify(findings, null, 2)], { type: 'application/json' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url; a.download = 'subdomains.json'; a.click()
+                  URL.revokeObjectURL(url)
+                }}>Export JSON</button>
+                <button style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => {
+                  const csv = 'subdomain,source,time\n' + findings.map(f => `${f.subdomain},${f.source},${f.time}`).join('\n')
+                  const blob = new Blob([csv], { type: 'text/csv' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url; a.download = 'subdomains.csv'; a.click()
+                  URL.revokeObjectURL(url)
+                }}>Export CSV</button>
+                <button style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => {
+                  navigator.clipboard.writeText(findings.map(f => f.subdomain).join('\n'))
+                }}>Copy All</button>
               </div>
             </div>
             <div style={{ maxHeight: 500, overflow: 'auto' }}>
@@ -452,7 +472,34 @@ export function PassiveSubdomainDiscoveryScreen() {
       {activeTab === 'history' && (
         <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
           <h3 style={{ margin: '0 0 12px 0' }}>Scan History</h3>
-          <div style={{ color: '#888', fontSize: 12 }}>No previous scans recorded.</div>
+          {historyLoading ? (
+            <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>
+          ) : history.length === 0 ? (
+            <div style={{ color: '#888', fontSize: 12 }}>No previous scans recorded.</div>
+          ) : (
+            <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #444' }}>
+                  <th style={{ textAlign: 'left', padding: 6 }}>ID</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Query</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Status</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Found</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Started</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((r: any) => (
+                  <tr key={r.id} style={{ borderBottom: '1px solid #222' }}>
+                    <td style={{ padding: 6 }}>{r.id}</td>
+                    <td style={{ padding: 6, fontFamily: 'monospace' }}>{r.query}</td>
+                    <td style={{ padding: 6 }}>{r.status}</td>
+                    <td style={{ padding: 6 }}>{r.result_count}</td>
+                    <td style={{ padding: 6, color: '#666', fontSize: 11 }}>{r.started_at}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>

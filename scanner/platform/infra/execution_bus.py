@@ -19,10 +19,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, AsyncIterator, Callable, cast as typing_cast
+
+logger = logging.getLogger("enumerator.infra.execution_bus")
 
 
 
@@ -131,6 +134,8 @@ class ExecutionEventBus:
     def __init__(self) -> None:
         self._subs: list[asyncio.Queue[ExecutionEvent]] = []
         self._filtered: list[tuple[EventFilter, asyncio.Queue[ExecutionEvent]]] = []
+        self._listeners: dict[int, Callable[[ExecutionEvent], None]] = {}
+        self._next_listener_id = 0
         self._lock = threading.Lock()
         self._latest: dict[str, ExecutionEvent] = {}
         self._sequence: dict[str, int] = {}
@@ -157,6 +162,7 @@ class ExecutionEventBus:
         with self._lock:
             subs = list(self._subs)
             filtered = list(self._filtered)
+            listeners = list(self._listeners.values())
 
         if self._loop is not None and self._loop.is_running():
             for queue in subs:
@@ -186,6 +192,32 @@ class ExecutionEventBus:
                         queue.put_nowait(event)
                 except asyncio.QueueFull:
                     pass
+
+        # Synchronous listeners run inside publish(), so consumers that need
+        # guaranteed in-order delivery (for example the buffered scheduler)
+        # do not depend on a queue or an async pump.
+        for listener in listeners:
+            try:
+                listener(event)
+            except Exception:  # noqa: BLE001
+                logger.exception("execution bus listener failed")
+
+    # -- synchronous listeners -------------------------------------------
+
+    def add_listener(
+        self, callback: Callable[[ExecutionEvent], None]
+    ) -> int:
+        """Register a callback that runs synchronously on every publish."""
+        with self._lock:
+            listener_id = self._next_listener_id
+            self._next_listener_id += 1
+            self._listeners[listener_id] = callback
+            return listener_id
+
+    def remove_listener(self, listener_id: int) -> bool:
+        """Remove a synchronous listener. Returns True if it existed."""
+        with self._lock:
+            return self._listeners.pop(listener_id, None) is not None
 
     # -- subscribe -------------------------------------------------------
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -180,6 +181,146 @@ def test_buffer_caps_and_assigns_canonical_sequence() -> None:
     assert [e.sequence for e in events] == [1, 2]
     assert [e.data["seq"] for e in events] == [1, 2]
     assert buf.count("x") == 2
+
+
+def test_no_events_lost_on_rapid_synchronous_publish() -> None:
+    async def _run() -> None:
+        bus = create_event_bus()
+
+        async def engine(deps) -> None:
+            for i in range(1000):
+                deps.event_bus.publish(
+                    StreamChunk(
+                        run_id=deps.run_id,
+                        engine_id="eng",
+                        sequence=0,
+                        data={"channel": "stdout", "index": i},
+                    )
+                )
+
+        sched = create_buffered_scheduler(SchedulerDependencies(event_bus=bus))
+        sched.register("eng", engine)
+        await sched.run(
+            RunRequest(engine_id="eng", targets=["a"], run_id="many")
+        )
+        events = sched.poll("many")
+        assert len(events) == 1002
+        assert [e.sequence for e in events] == list(range(1002))
+        chunks = [e for e in events if isinstance(e, StreamChunk)]
+        assert [c.data["index"] for c in chunks] == list(range(1000))
+        assert isinstance(events[-1], RunStatus)
+        assert events[-1].is_final is True
+        await sched.stop()
+
+    asyncio.run(_run())
+
+
+def test_buffer_captures_publish_synchronously_without_await() -> None:
+    async def _run() -> None:
+        bus = create_event_bus()
+        sched = create_buffered_scheduler(SchedulerDependencies(event_bus=bus))
+        await sched.start()
+        bus.publish(
+            StreamChunk(
+                run_id="sync-run",
+                engine_id="eng",
+                sequence=0,
+                data={"channel": "stdout", "line": "first"},
+            )
+        )
+        # No sleep, yield, or drain call between publish and poll.
+        events = sched.poll("sync-run")
+        assert len(events) == 1
+        assert events[0].sequence == 0
+        assert events[0].data["line"] == "first"
+
+        await sched.stop()
+        bus.publish(
+            StreamChunk(
+                run_id="sync-run",
+                engine_id="eng",
+                sequence=1,
+                data={"channel": "stdout", "line": "after-stop"},
+            )
+        )
+        assert len(sched.poll("sync-run")) == 1
+
+    asyncio.run(_run())
+
+
+def test_no_events_lost_when_engine_publishes_from_worker_thread() -> None:
+    async def _run() -> None:
+        bus = create_event_bus()
+
+        async def engine(deps) -> None:
+            def worker() -> None:
+                for i in range(200):
+                    deps.event_bus.publish(
+                        StreamChunk(
+                            run_id=deps.run_id,
+                            engine_id="eng",
+                            sequence=0,
+                            data={"channel": "stdout", "index": i},
+                        )
+                    )
+
+            thread = threading.Thread(target=worker)
+            thread.start()
+            while thread.is_alive():
+                await asyncio.sleep(0.001)
+            thread.join()
+
+        sched = create_buffered_scheduler(SchedulerDependencies(event_bus=bus))
+        sched.register("eng", engine)
+        await sched.run(
+            RunRequest(engine_id="eng", targets=["a"], run_id="threaded")
+        )
+        events = sched.poll("threaded")
+        assert len(events) == 202
+        assert [e.sequence for e in events] == list(range(202))
+        chunks = [e for e in events if isinstance(e, StreamChunk)]
+        assert sorted(c.data["index"] for c in chunks) == list(range(200))
+        assert isinstance(events[-1], RunStatus)
+        assert events[-1].is_final is True
+        await sched.stop()
+
+    asyncio.run(_run())
+
+
+def test_failing_bus_listener_does_not_drop_buffered_events() -> None:
+    async def _run() -> None:
+        bus = create_event_bus()
+
+        def broken_listener(_event) -> None:
+            raise RuntimeError("listener failed")
+
+        bad_id = bus.add_listener(broken_listener)
+
+        async def engine(deps) -> None:
+            deps.event_bus.publish(
+                StreamChunk(
+                    run_id=deps.run_id,
+                    engine_id="eng",
+                    sequence=0,
+                    data={"channel": "stdout", "line": "kept"},
+                )
+            )
+
+        sched = create_buffered_scheduler(SchedulerDependencies(event_bus=bus))
+        sched.register("eng", engine)
+        await sched.run(
+            RunRequest(engine_id="eng", targets=["a"], run_id="listener")
+        )
+        events = sched.poll("listener")
+        chunks = [e for e in events if isinstance(e, StreamChunk)]
+        assert len(chunks) == 1
+        assert chunks[0].data["line"] == "kept"
+        assert events[-1].is_final is True
+        assert bus.remove_listener(bad_id) is True
+        assert bus.remove_listener(bad_id) is False
+        await sched.stop()
+
+    asyncio.run(_run())
 
 
 def test_lifecycle_and_engine_sequences_do_not_collide() -> None:

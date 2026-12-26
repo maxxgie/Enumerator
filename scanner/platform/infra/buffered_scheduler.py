@@ -17,7 +17,6 @@ Not in this slice:
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import threading
 from dataclasses import dataclass, field, replace
@@ -92,9 +91,11 @@ class BufferedEventBuffer:
 class BufferedScheduler:
     """Run engines through the event bus with buffered, ordered output.
 
-    The scheduler subscribes to the bus once. Every event published while it
-    runs is copied into :class:`BufferedEventBuffer` keyed by ``run_id`` so
-    consumers can read live output incrementally via :meth:`poll`.
+    The scheduler registers a synchronous listener on the bus. Every event
+    published while it runs is copied directly into
+    :class:`BufferedEventBuffer` keyed by ``run_id`` inside ``publish()``, so
+    consumers can read live output incrementally via :meth:`poll` with no
+    async pump or drain loop.
     """
 
     def __init__(
@@ -113,8 +114,7 @@ class BufferedScheduler:
         self._deps_runs: dict[str, set[str]] = {}
         self._lock = threading.Lock()
         self._started = False
-        self._bus_queue: asyncio.Queue[ExecutionEvent] | None = None
-        self._pump_task: asyncio.Task[None] | None = None
+        self._listener_id: int | None = None
 
     # -- registration -------------------------------------------------------
 
@@ -146,11 +146,10 @@ class BufferedScheduler:
     # -- lifecycle ----------------------------------------------------------
 
     async def start(self) -> None:
-        """Subscribe to the bus and start buffering published events."""
+        """Register the buffer listener and start buffering published events."""
         if self._started:
             return
-        self._bus_queue = self.bus.subscribe(capacity=1024)
-        self._pump_task = asyncio.create_task(self._pump())
+        self._listener_id = self.bus.add_listener(self.buffer.append)
         self._started = True
 
     async def stop(self) -> None:
@@ -158,25 +157,9 @@ class BufferedScheduler:
         if not self._started:
             return
         self._started = False
-        if self._pump_task is not None:
-            self._pump_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._pump_task
-            self._pump_task = None
-        if self._bus_queue is not None:
-            self.bus.unsubscribe(self._bus_queue)
-            self._bus_queue = None
-
-    async def _pump(self) -> None:
-        queue = self._bus_queue
-        if queue is None:
-            return
-        try:
-            while True:
-                event = await queue.get()
-                self.buffer.append(event)
-        except asyncio.CancelledError:
-            return
+        if self._listener_id is not None:
+            self.bus.remove_listener(self._listener_id)
+            self._listener_id = None
 
     # -- polling ------------------------------------------------------------
 
@@ -234,9 +217,6 @@ class BufferedScheduler:
             state.status = "failed"
             state.error = str(exc)
             logger.exception("buffered run %s failed: %s", request.run_id, exc)
-            # Drain engine events first, so the final status is appended
-            # after every buffered event.
-            await self._drain_pump()
             self.bus.publish(
                 RunStatus(
                     run_id=request.run_id,
@@ -251,9 +231,6 @@ class BufferedScheduler:
             )
         else:
             state.status = "completed"
-            # Drain engine events first, so the final status is appended
-            # after every buffered event and gets the highest sequence.
-            await self._drain_pump()
             self.bus.publish(
                 RunStatus(
                     run_id=request.run_id,
@@ -267,19 +244,7 @@ class BufferedScheduler:
                 )
             )
 
-        # Let the pump capture the final status event too.
-        await self._drain_pump()
         return state
-
-    async def _drain_pump(self) -> None:
-        """Wait until the pump has copied all queued events to the buffer."""
-        q = self._bus_queue
-        for _ in range(1000):
-            await asyncio.sleep(0)
-            if q is None or q.empty():
-                await asyncio.sleep(0)
-                if q is None or q.empty():
-                    return
 
     async def run_many(
         self,

@@ -46,8 +46,10 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const [target, setTarget] = useState('')
   const activeProgramId = useAppStore(s => s.activeProgramId)
   const [scopeTargets, setScopeTargets] = useState<string[]>([])
+  const [scopeLoading, setScopeLoading] = useState(false)
   useEffect(() => {
-    if (activeProgramId == null) return
+    if (activeProgramId == null) { setScopeTargets([]); return }
+    setScopeLoading(true)
     fetch(`/api/gui/programs/${activeProgramId}/scope`)
       .then(r => r.json())
       .then(res => {
@@ -56,6 +58,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
         setScopeTargets(Array.from(new Set(vals)))
       })
       .catch(() => setScopeTargets([]))
+      .finally(() => setScopeLoading(false))
   }, [activeProgramId])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('execution')
@@ -344,13 +347,19 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           <div className="panel">
             <div className="panel-h">Target</div>
             <div className="panel-b">
-              {scopeTargets.length > 0 && (
+              {(activeProgramId != null) && (
                 <div style={{ marginBottom: 8 }}>
                   <label style={{ fontSize: 12, color: '#888', display: 'block', marginBottom: 4 }}>Preconfigured targets from project</label>
-                  <select value="" onChange={e => { if (e.target.value) setTarget(e.target.value) }} style={{ width: '100%', padding: 4 }}>
-                    <option value="">Select a configured domain/URL...</option>
-                    {scopeTargets.map((t, i) => <option key={i} value={t}>{t}</option>)}
-                  </select>
+                  {scopeLoading ? (
+                    <div style={{ fontSize: 12, color: '#888' }}>Loading targets...</div>
+                  ) : scopeTargets.length === 0 ? (
+                    <div style={{ fontSize: 12, color: '#888' }}>No preconfigured targets. Enter a target manually.</div>
+                  ) : (
+                    <select value="" onChange={e => { if (e.target.value) setTarget(e.target.value) }} style={{ width: '100%', padding: 4 }}>
+                      <option value="">Select a configured domain/URL...</option>
+                      {scopeTargets.map((t, i) => <option key={i} value={t}>{t}</option>)}
+                    </select>
+                  )}
                 </div>
               )}
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

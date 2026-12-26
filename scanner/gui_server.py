@@ -3870,7 +3870,8 @@ def create_gui_app(
 
     @api_app.get("/gui/automation/workflows/suggest")
     async def gui_auto_workflow_suggest(program_id: int | None = None,
-                                        name: str | None = None):
+                                        name: str | None = None,
+                                        preset: str | None = None):
         """Suggest a workflow definition from recon findings/assets for a
         program. Returns a ready-to-post ``definition`` plus a default name."""
         if program_id is None:
@@ -3891,9 +3892,59 @@ def create_gui_app(
         steps: list[dict] = []
         hints: list[str] = []
 
-        # Always start with recon to refresh the asset picture.
-        steps.append({"name": "recon", "depends_on": []})
-        hints.append("recon: refresh subdomains/hosts")
+        # Optional preset: build a targeted workflow from a named preset.
+        from .cli.catalog import preset as _preset_lookup
+        chosen_preset = _preset_lookup(preset) if preset else None
+        if chosen_preset is not None:
+            for m in chosen_preset.modules:
+                deps = [s["name"] for s in steps] if steps else []
+                steps.append({"name": m, "depends_on": deps[-1:] if deps else []})
+                hints.append(f"{m}: from preset {chosen_preset.name}")
+            # Size: ensure report is last
+            # Keep as-is; fall through to return
+
+        # Default targeted suggestion when no preset.
+        if chosen_preset is None:
+            # Always start with recon to refresh the asset picture.
+            steps.append({"name": "recon", "depends_on": []})
+            hints.append("recon: refresh subdomains/hosts")
+
+            has_http = any(
+                "http" in str(r.get("raw", {})).lower()
+                or "http" in str(r.get("asset_value", "")).lower()
+                for r in recon)
+            has_tls = any(
+                "tls" in str(r.get("raw", {})).lower()
+                or "ssl" in str(r.get("raw", {})).lower()
+                or "https" in str(r.get("asset_value", "")).lower()
+                for r in recon)
+            has_open_ports = any(
+                (r.get("raw") or {}).get("ports") for r in assets)
+            has_xss_findings = any(
+                "xss" in str(f.get("title", "")).lower()
+                or "xss" in str(f.get("class", "")).lower()
+                for f in findings)
+
+            if has_http or not recon:
+                steps.append({"name": "crawl", "depends_on": ["recon"]})
+                hints.append("crawl: map endpoints from discovered hosts")
+            if has_tls:
+                steps.append({"name": "http", "depends_on": ["crawl"]})
+                hints.append("http: probe TLS/HTTPS services")
+            if has_open_ports or has_xss_findings:
+                steps.append({"name": "vuln", "depends_on": ["http"]})
+                hints.append("vuln: run vulnerability checks on live services")
+            if has_xss_findings:
+                steps.append({"name": "validate", "depends_on": ["vuln"]})
+                hints.append("validate: confirm XSS/upload findings")
+            # Size for small programs: ensure at least recon + report produce useful work.
+            if len(findings) == 0 and len(recon) == 0:
+                hints.append("sized: minimal (no findings yet) - recon will populate data")
+            steps.append({"name": "report", "depends_on": [s["name"]
+                                                          for s in steps
+                                                          if s["name"] != "report"]})
+            hints.append("report: aggregate results into findings")
+
 
         has_http = any(
             "http" in str(r.get("raw", {})).lower()
@@ -3927,6 +3978,11 @@ def create_gui_app(
                                                       for s in steps
                                                       if s["name"] != "report"]})
         hints.append("report: aggregate results into findings")
+
+        # Ensure report step present for completeness.
+        if not any(s.get("name") == "report" for s in steps):
+            steps.append({"name": "report", "depends_on": [s["name"] for s in steps]})
+            hints.append("report: aggregate results into findings")
 
         default_name = (name or "").strip() or (
             f"Recon-driven workflow (program {pid})")

@@ -61,6 +61,7 @@ export function WorkflowBuilderScreen({ refreshKey = 0 }: { refreshKey?: number 
   })
   const [suggestion, setSuggestion] = useState<{ name: string; definition: Record<string, unknown>; hints: string[] } | null>(null)
   const [suggestionSource, setSuggestionSource] = useState<{ recon: number; findings: number; assets: number }>({ recon: 0, findings: 0, assets: 0 })
+  const [selectedPreset, setSelectedPreset] = useState<string>('')
 
   const load = useCallback(async () => {
     if (activeProgramId == null) { setWorkflows([]); return }
@@ -81,7 +82,7 @@ export function WorkflowBuilderScreen({ refreshKey = 0 }: { refreshKey?: number 
     if (activeProgramId == null) return
     setSuggestBusy(true)
     try {
-      const res = await suggestWorkflow(activeProgramId)
+      const res = await suggestWorkflow(activeProgramId, undefined, selectedPreset || undefined)
       const body = (res ?? {}) as Record<string, unknown>
       if (body.status === 'ok') {
         setSuggestion({
@@ -267,6 +268,19 @@ export function WorkflowBuilderScreen({ refreshKey = 0 }: { refreshKey?: number 
           <span className="tag">recon results: {suggestionSource.recon}</span>
           <span className="tag">findings: {suggestionSource.findings}</span>
           <span className="tag">assets: {suggestionSource.assets}</span>
+          <select value={selectedPreset} onChange={(e) => setSelectedPreset(e.target.value)} style={{ minWidth: 140 }}>
+            <option value="">auto (from findings)</option>
+            <option value="quick">quick</option>
+            <option value="recon-only">recon-only</option>
+            <option value="assets-only">assets-only</option>
+            <option value="crawl-only">crawl-only</option>
+            <option value="web-app">web-app</option>
+            <option value="api-app">api-app</option>
+            <option value="http-js">http-js</option>
+            <option value="vuln-validate">vuln-validate</option>
+            <option value="report-only">report-only</option>
+            <option value="full">full</option>
+          </select>
           <button className="ghost" onClick={loadSuggestion} disabled={suggestBusy || activeProgramId == null}>
             {suggestBusy ? 'Suggesting…' : 'Suggest Workflow'}
           </button>

@@ -245,9 +245,10 @@ export function useApi() {
     return await response.json()
   }, [])
 
-  const suggestWorkflow = useCallback(async (programId: number, name?: string) => {
+  const suggestWorkflow = useCallback(async (programId: number, name?: string, preset?: string) => {
     const q = new URLSearchParams({ program_id: String(programId) })
     if (name) q.set('name', name)
+    if (preset) q.set('preset', preset)
     const response = await fetch(`${API_BASE}/gui/automation/workflows/suggest?${q}`)
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     return await response.json()

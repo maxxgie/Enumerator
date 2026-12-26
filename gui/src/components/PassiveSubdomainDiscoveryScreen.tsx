@@ -327,74 +327,82 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       {activeTab === 'config' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Target */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 12px 0' }}>Target</h3>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input type="text" placeholder="example.com" value={target} onChange={e => setTarget(e.target.value)} style={{ flex: 1, padding: 4 }} />
-            </div>
-            <div style={{ marginTop: 8, fontSize: 12, color: '#888' }}>
-              Enter a single domain or use the target list file option below for multiple domains.
+          <div className="panel">
+            <div className="panel-h">Target</div>
+            <div className="panel-b">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <input type="text" placeholder="example.com" value={target} onChange={e => setTarget(e.target.value)} style={{ flex: 1, padding: 4 }} />
+              </div>
+              <div style={{ marginTop: 8, fontSize: 12, color: '#888' }}>
+                Enter a single domain or use the target list file option below for multiple domains.
+              </div>
             </div>
           </div>
 
           {/* Engine Settings */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 12px 0' }}>Discovery Settings</h3>
-            <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Settings that control how the discovery engine operates.</p>
-            {engineCategories.map(cat => (
-              <div key={cat} style={{ marginBottom: 16 }}>
-                <h4 style={{ borderBottom: '1px solid #444', paddingBottom: 4, margin: '0 0 8px 0', fontSize: 13, color: '#aaa' }}>{cat}</h4>
-                {engineSettings.filter(s => s.category === cat).map(s => (
-                  <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                    <label style={{ flex: 1, fontSize: 13 }}>{s.display_name}</label>
-                    <div style={{ width: 220 }}>{renderControl(s)}</div>
-                    <span style={{ fontSize: 11, color: '#666', width: 240 }}>{s.description}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-
-          {/* Provider Management */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 12px 0' }}>Provider Management</h3>
-            <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Configure API providers for enhanced discovery. Providers requiring API keys must be configured in the provider config file.</p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
-              {providers.map(p => (
-                <div key={p.id} style={{ border: '1px solid #444', borderRadius: 4, padding: 8, fontSize: 12, background: selectedProviders.includes(p.id) ? '#1a2a3a' : 'transparent' }}>
-                  <div style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
-                    <span>{p.name}</span>
-                    <input type="checkbox" checked={selectedProviders.includes(p.id)} onChange={e => {
-                      const next = e.target.checked
-                        ? [...selectedProviders, p.id]
-                        : selectedProviders.filter(x => x !== p.id)
-                      setSelectedProviders(next)
-                      handleValueChange('sources', next)
-                    }} />
-                  </div>
-                  <div style={{ color: '#888', fontSize: 11 }}>{p.description}</div>
-                  {p.requires_api && <div style={{ color: '#f80', fontSize: 10, marginTop: 2 }}>Requires API key</div>}
+          <div className="panel">
+            <div className="panel-h">Discovery Settings</div>
+            <div className="panel-b">
+              <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Settings that control how the discovery engine operates.</p>
+              {engineCategories.map(cat => (
+                <div key={cat} style={{ marginBottom: 16 }}>
+                  <div className="section-title">{cat}</div>
+                  {engineSettings.filter(s => s.category === cat).map(s => (
+                    <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                      <label style={{ flex: 1, fontSize: 13 }}>{s.display_name}</label>
+                      <div style={{ width: 220 }}>{renderControl(s)}</div>
+                      <span style={{ fontSize: 11, color: '#666', width: 240 }}>{s.description}</span>
+                    </div>
+                  ))}
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Platform Settings */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 12px 0' }}>Platform Settings</h3>
-            <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Settings that control how Enumerator handles results and output.</p>
-            {platformCategories.map(cat => (
-              <div key={cat} style={{ marginBottom: 16 }}>
-                <h4 style={{ borderBottom: '1px solid #444', paddingBottom: 4, margin: '0 0 8px 0', fontSize: 13, color: '#aaa' }}>{cat}</h4>
-                {platformSettings.filter(s => s.category === cat).map(s => (
-                  <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                    <label style={{ flex: 1, fontSize: 13 }}>{s.display_name}</label>
-                    <div style={{ width: 220 }}>{renderControl(s)}</div>
-                    <span style={{ fontSize: 11, color: '#666', width: 240 }}>{s.description}</span>
+          {/* Provider Management */}
+          <div className="panel">
+            <div className="panel-h">Provider Management</div>
+            <div className="panel-b">
+              <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Configure API providers for enhanced discovery. Providers requiring API keys must be configured in the provider config file.</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
+                {providers.map(p => (
+                  <div key={p.id} className="panel" style={{ padding: 8, fontSize: 12, background: selectedProviders.includes(p.id) ? '#1a2a3a' : 'transparent' }}>
+                    <div style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{p.name}</span>
+                      <input type="checkbox" checked={selectedProviders.includes(p.id)} onChange={e => {
+                        const next = e.target.checked
+                          ? [...selectedProviders, p.id]
+                          : selectedProviders.filter(x => x !== p.id)
+                        setSelectedProviders(next)
+                        handleValueChange('sources', next)
+                      }} />
+                    </div>
+                    <div style={{ color: '#888', fontSize: 11 }}>{p.description}</div>
+                    {p.requires_api && <div style={{ color: '#f80', fontSize: 10, marginTop: 2 }}>Requires API key</div>}
                   </div>
                 ))}
               </div>
-            ))}
+            </div>
+          </div>
+
+          {/* Platform Settings */}
+          <div className="panel">
+            <div className="panel-h">Platform Settings</div>
+            <div className="panel-b">
+              <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Settings that control how Enumerator handles results and output.</p>
+              {platformCategories.map(cat => (
+                <div key={cat} style={{ marginBottom: 16 }}>
+                  <div className="section-title">{cat}</div>
+                  {platformSettings.filter(s => s.category === cat).map(s => (
+                    <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                      <label style={{ flex: 1, fontSize: 13 }}>{s.display_name}</label>
+                      <div style={{ width: 220 }}>{renderControl(s)}</div>
+                      <span style={{ fontSize: 11, color: '#666', width: 240 }}>{s.description}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Action Buttons */}
@@ -411,53 +419,59 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       {activeTab === 'execution' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Status Bar */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0 }}>Execution Control</h3>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {status !== 'running' && <button onClick={handleRun} disabled={!target && !values.target_domain && !values.target_list_file} style={{ padding: '4px 12px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Start</button>}
-                {status === 'running' && <>
-                  <button onClick={handleCancel} style={{ padding: '4px 12px', background: '#f44', color: '#fff', border: 'none', borderRadius: 4 }}>Cancel</button>
-                </>}
-              </div>
+          <div className="panel">
+            <div className="panel-h">
+              <span>Execution Control</span>
+              <span style={{ display: 'flex', gap: 8 }}>
+                {status !== 'running' && <button onClick={handleRun} disabled={!target && !values.target_domain && !values.target_list_file} style={{ padding: '2px 10px', fontSize: 11 }}>Start</button>}
+                {status === 'running' && <button onClick={handleCancel} style={{ padding: '2px 10px', fontSize: 11 }}>Cancel</button>}
+              </span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8, fontSize: 12 }}>
-              <div><span style={{ color: '#888' }}>Status:</span> <span style={{ fontWeight: 'bold', color: status === 'running' ? '#0f0' : status === 'failed' ? '#f44' : '#fff' }}>{status}</span></div>
-              <div><span style={{ color: '#888' }}>Target:</span> {target || '-'}</div>
-              <div><span style={{ color: '#888' }}>Found:</span> {findings.length}</div>
-              <div><span style={{ color: '#888' }}>Elapsed:</span> {stats.elapsed}</div>
-              <div><span style={{ color: '#888' }}>Speed:</span> {stats.speed}</div>
+            <div className="panel-b">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8, fontSize: 12 }}>
+                <div><span style={{ color: '#888' }}>Status:</span> <span style={{ fontWeight: 'bold', color: status === 'running' ? '#0f0' : status === 'failed' ? '#f44' : '#fff' }}>{status}</span></div>
+                <div><span style={{ color: '#888' }}>Target:</span> {target || '-'}</div>
+                <div><span style={{ color: '#888' }}>Found:</span> {findings.length}</div>
+                <div><span style={{ color: '#888' }}>Elapsed:</span> {stats.elapsed}</div>
+                <div><span style={{ color: '#888' }}>Speed:</span> {stats.speed}</div>
+              </div>
             </div>
           </div>
 
           {/* Live Output */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 8px 0' }}>Live Output</h3>
-            <div style={{ background: '#0a0a0a', color: '#0f0', fontFamily: 'monospace', fontSize: 12, height: 300, overflow: 'auto', padding: 8, borderRadius: 4, border: '1px solid #222' }}>
-              {logs.length === 0 ? <div style={{ color: '#555' }}>No output yet. Start a scan to see live results.</div> : logs.map((l, i) => <div key={i} style={{ whiteSpace: 'pre-wrap' }}>{l}</div>)}
+          <div className="panel">
+            <div className="panel-h">Live Output</div>
+            <div className="panel-b">
+              <div style={{ background: '#0a0a0a', color: '#0f0', fontFamily: 'monospace', fontSize: 12, height: 200, overflow: 'auto', padding: 8, borderRadius: 4, border: '1px solid #222' }}>
+                {logs.length === 0 ? <div style={{ color: '#555' }}>No output yet. Start a scan to see live results.</div> : logs.map((l, i) => <div key={i} style={{ whiteSpace: 'pre-wrap' }}>{l}</div>)}
+              </div>
             </div>
           </div>
 
           {/* Progress */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 8px 0' }}>Progress</h3>
-            <div style={{ background: '#222', borderRadius: 4, height: 8, overflow: 'hidden' }}>
-              <div style={{ background: '#4a9eff', height: '100%', width: `${stats.total > 0 ? (stats.processed / stats.total) * 100 : 0}%`, transition: 'width 0.3s' }} />
-            </div>
-            <div style={{ fontSize: 11, color: '#888', marginTop: 4 }}>
-              {stats.processed} / {stats.total} processed
+          <div className="panel">
+            <div className="panel-h">Progress</div>
+            <div className="panel-b">
+              <div style={{ background: '#222', borderRadius: 4, height: 8, overflow: 'hidden' }}>
+                <div style={{ background: '#4a9eff', height: '100%', width: `${stats.total > 0 ? (stats.processed / stats.total) * 100 : 0}%`, transition: 'width 0.3s' }} />
+              </div>
+              <div style={{ fontSize: 11, color: '#888', marginTop: 4 }}>
+                {stats.processed} / {stats.total} processed
+              </div>
             </div>
           </div>
 
           {/* Saved artifacts */}
           {(artifacts.raw_output_path || artifacts.export_path || artifacts.surface_updated) && (
-            <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-              <h3 style={{ margin: '0 0 8px 0' }}>Saved Artifacts</h3>
-              <div style={{ fontSize: 12, color: '#ccc', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {artifacts.run_id && <div>Run ID: {artifacts.run_id}</div>}
-                {artifacts.raw_output_path && <div>Raw output: {artifacts.raw_output_path}</div>}
-                {artifacts.export_path && <div>Export: {artifacts.export_path}</div>}
-                {artifacts.surface_updated && <div>Attack surface graph updated.</div>}
+            <div className="panel">
+              <div className="panel-h">Saved Artifacts</div>
+              <div className="panel-b">
+                <div style={{ fontSize: 12, color: '#ccc', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {artifacts.run_id && <div>Run ID: {artifacts.run_id}</div>}
+                  {artifacts.raw_output_path && <div>Raw output: {artifacts.raw_output_path}</div>}
+                  {artifacts.export_path && <div>Export: {artifacts.export_path}</div>}
+                  {artifacts.surface_updated && <div>Attack surface graph updated.</div>}
+                </div>
               </div>
             </div>
           )}
@@ -467,18 +481,18 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       {/* Findings Tab */}
       {activeTab === 'findings' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0 }}>Discovered Subdomains ({findings.length})</h3>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => {
+          <div className="panel">
+            <div className="panel-h">
+              <span>Discovered Subdomains ({findings.length})</span>
+              <span style={{ display: 'flex', gap: 8 }}>
+                <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => {
                   const blob = new Blob([JSON.stringify(findings, null, 2)], { type: 'application/json' })
                   const url = URL.createObjectURL(blob)
                   const a = document.createElement('a')
                   a.href = url; a.download = 'subdomains.json'; a.click()
                   URL.revokeObjectURL(url)
                 }}>Export JSON</button>
-                <button style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => {
+                <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => {
                   const csv = 'subdomain,source,time\n' + findings.map(f => `${f.subdomain},${f.source},${f.time}`).join('\n')
                   const blob = new Blob([csv], { type: 'text/csv' })
                   const url = URL.createObjectURL(blob)
@@ -486,40 +500,43 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                   a.href = url; a.download = 'subdomains.csv'; a.click()
                   URL.revokeObjectURL(url)
                 }}>Export CSV</button>
-                <button style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => {
+                <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => {
                   navigator.clipboard.writeText(findings.map(f => f.subdomain).join('\n'))
                 }}>Copy All</button>
-              </div>
+              </span>
             </div>
-            <div style={{ maxHeight: 500, overflow: 'auto' }}>
-              <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #444', position: 'sticky', top: 0, background: '#1a1a1a' }}>
-                    <th style={{ textAlign: 'left', padding: 6 }}>Subdomain</th>
-                    <th style={{ textAlign: 'left', padding: 6 }}>Source</th>
-                    <th style={{ textAlign: 'left', padding: 6 }}>Time</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {findings.length === 0 ? (
-                    <tr><td colSpan={3} style={{ padding: 12, textAlign: 'center', color: '#555' }}>No findings yet. Run a scan to discover subdomains.</td></tr>
-                  ) : findings.map((f, i) => (
-                    <tr key={i} style={{ borderBottom: '1px solid #222' }}>
-                      <td style={{ padding: 6, fontFamily: 'monospace' }}>{f.subdomain}</td>
-                      <td style={{ padding: 6, color: '#888' }}>{f.source}</td>
-                      <td style={{ padding: 6, color: '#666', fontSize: 11 }}>{f.time}</td>
+            <div className="panel-b">
+              <div style={{ maxHeight: 400, overflow: 'auto' }}>
+                <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #444', position: 'sticky', top: 0, background: '#1a1a1a' }}>
+                      <th style={{ textAlign: 'left', padding: 6 }}>Subdomain</th>
+                      <th style={{ textAlign: 'left', padding: 6 }}>Source</th>
+                      <th style={{ textAlign: 'left', padding: 6 }}>Time</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {findings.length === 0 ? (
+                      <tr><td colSpan={3} style={{ padding: 12, textAlign: 'center', color: '#555' }}>No findings yet. Run a scan to discover subdomains.</td></tr>
+                    ) : findings.map((f, i) => (
+                      <tr key={i} style={{ borderBottom: '1px solid #222' }}>
+                        <td style={{ padding: 6, fontFamily: 'monospace' }}>{f.subdomain}</td>
+                        <td style={{ padding: 6, color: '#888' }}>{f.source}</td>
+                        <td style={{ padding: 6, color: '#666', fontSize: 11 }}>{f.time}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
 
           {/* Feed To */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-            <h3 style={{ margin: '0 0 8px 0' }}>Feed To</h3>
-            <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Pass discovered subdomains to the next capability for further analysis.</p>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="panel">
+            <div className="panel-h">Feed To</div>
+            <div className="panel-b">
+              <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Pass discovered subdomains to the next capability for further analysis.</p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
                 const subs = findings.map(f => f.subdomain)
                 if (onFeedTo) onFeedTo('active-dns-discovery', findings)
@@ -551,14 +568,16 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                 }
               }}>Export to File</button>
             </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* History Tab */}
       {activeTab === 'history' && (
-        <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-          <h3 style={{ margin: '0 0 12px 0' }}>Scan History</h3>
+        <div className="panel">
+          <div className="panel-h">Scan History</div>
+          <div className="panel-b">
           {historyLoading ? (
             <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>
           ) : history.length === 0 ? (
@@ -604,11 +623,12 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
             <div style={{ color: '#f66', fontSize: 12, marginTop: 12 }}>{runDetailsError}</div>
           )}
           {runDetails && (
-            <div style={{ marginTop: 12, border: '1px solid #333', borderRadius: 8, padding: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <h4 style={{ margin: 0, fontSize: 13 }}>Run Details: {runDetails.run_id}</h4>
+            <div className="panel" style={{ marginTop: 12 }}>
+              <div className="panel-h">
+                <span>Run Details: {runDetails.run_id}</span>
                 <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => setRunDetails(null)}>Close</button>
               </div>
+              <div className="panel-b">
               {runDetails.raw_output_path && (
                 <div style={{ fontSize: 11, color: '#888', marginBottom: 8 }}>
                   Raw output: <span style={{ fontFamily: 'monospace' }}>{runDetails.raw_output_path}</span>
@@ -634,7 +654,9 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                 </div>
               </details>
             </div>
+            </div>
           )}
+          </div>
         </div>
       )}
     </div>

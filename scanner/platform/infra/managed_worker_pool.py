@@ -48,6 +48,14 @@ class WorkerState(str, Enum):
 
 _WORKER_TYPE_REGISTRY: Dict[str, Dict[str, Any]] = {}
 
+# Worker id of the thread currently executing a pooled callable.
+_worker_context = threading.local()
+
+
+def current_worker_id() -> Optional[str]:
+    """Return the id of the pool worker running this callable, or None."""
+    return getattr(_worker_context, "worker_id", None)
+
 
 def register_worker_type(name: str, **metadata: Any) -> None:
     """Register a new worker type.
@@ -243,6 +251,7 @@ class ManagedWorker(threading.Thread):
         task.started_at = time.monotonic()
         self._last_started = task.started_at
         start = task.started_at
+        _worker_context.worker_id = self.worker_id
 
         # resource sampling (best-effort)
         try:
@@ -311,6 +320,7 @@ class ManagedWorker(threading.Thread):
             self._set_state(WorkerState.FAILED)
             self._tasks_failed += 1
         finally:
+            _worker_context.worker_id = None
             elapsed = time.monotonic() - start
             task.finished_at = time.monotonic()
             self._total_runtime += elapsed

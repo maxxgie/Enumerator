@@ -63,13 +63,13 @@ export function ReconnaissanceWorkspaceScreen() {
             onClick={() => setActiveCapability(cap.id)}
             title={cap.description}
             style={{
-              padding: '10px 16px',
+              padding: '4px 9px',
               background: activeCapability === cap.id ? '#2a2a2a' : 'transparent',
               border: 'none',
               borderBottom: activeCapability === cap.id ? '2px solid #4a9eff' : '2px solid transparent',
               color: activeCapability === cap.id ? '#fff' : '#888',
               cursor: 'pointer',
-              fontSize: 12,
+              fontSize: 11,
               whiteSpace: 'nowrap',
             }}
           >
@@ -84,7 +84,7 @@ export function ReconnaissanceWorkspaceScreen() {
         {activeCapability === 'passive-subdomain-discovery' ? (
           <PassiveSubdomainDiscoveryScreen onFeedTo={handleFeedTo} />
         ) : fedFindings[activeCapability] ? (
-          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h3 style={{ margin: 0 }}>{CAPABILITIES.find(c => c.id === activeCapability)?.label} — Fed Results</h3>
             <p style={{ color: '#888', fontSize: 12, margin: 0 }}>
               Received {fedFindings[activeCapability].length} subdomains from Passive Subdomain Discovery.

@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from scanner.core.db import Database, User
+from scanner.platform.ops.automation import AutomationEngine
 from scanner.core.db_models import (
     AutoWorkflowRun,
     AutoWorkflowStep,
@@ -22,7 +24,10 @@ from scanner.core.db_models import (
 from scanner.core.execution_store import ExecutionStore
 from scanner.platform.api.api import create_app
 from scanner.platform.auth.auth import Auth
-from scanner.platform.infra.crash_recovery import recover_interrupted_runs
+from scanner.platform.infra.crash_recovery import (
+    recover_interrupted_runs,
+    resume_interrupted_workflows_enabled,
+)
 
 
 def _db():
@@ -107,6 +112,72 @@ def test_recover_marks_interrupted_runs_failed() -> None:
     # Second run changes nothing.
     again = recover_interrupted_runs(db)
     assert again["recovered"] == 0
+    db.close()
+
+
+def test_resume_interrupted_workflow_from_last_completed_step() -> None:
+    db, pid = _db()
+    engine = AutomationEngine.for_program(
+        db, pid, {"workflow": {"retry": 0}})
+    wf = engine.create_workflow(
+        "resume-wf", {"steps": ["recon", "assets", "crawl"]})
+    old_id = db.create_auto_run(wf["id"], "running")
+    db.add_auto_step(old_id, "recon", "done", 1, {"domains": 1})
+    db.add_auto_step(old_id, "assets", "running", 1, {})
+
+    # If recon is called again, the resumed run is not using the saved step.
+    with patch.object(AutomationEngine, "_step_recon",
+                      side_effect=AssertionError("recon must be skipped")):
+        out = recover_interrupted_runs(db, resume_interrupted=True)
+
+    assert out["counts"]["auto_workflow_runs_resumed"] == 1
+    assert out["resumed_runs"][0]["run_id"] == old_id
+    runs = db.list_auto_runs(wf["id"])
+    assert len(runs) == 2
+    new_run = next(r for r in runs if r["id"] != old_id)
+    old_run = next(r for r in runs if r["id"] == old_id)
+    assert new_run["status"] == "done"
+    assert new_run["stats"]["resumed_from_run_id"] == old_id
+    assert new_run["stats"]["steps"]["recon"]["status"] == "skipped"
+    new_steps = {s["step"]: s for s in db.list_auto_steps(new_run["id"])}
+    assert set(new_steps) == {"assets", "crawl"}
+    assert all(s["status"] == "done" for s in new_steps.values())
+    assert old_run["status"] == "resumed"
+    assert old_run["stats"]["resumed_run_id"] == new_run["id"]
+    old_steps = {s["step"]: s for s in db.list_auto_steps(old_id)}
+    assert old_steps["recon"]["status"] == "done"
+    assert old_steps["assets"]["status"] == "failed"
+    db.close()
+
+
+def test_resume_interrupted_env_flag(monkeypatch) -> None:
+    monkeypatch.delenv("ENUMERATOR_RESUME_INTERRUPTED_WORKFLOWS",
+                       raising=False)
+    monkeypatch.delenv("SCANNER_RESUME_INTERRUPTED_WORKFLOWS",
+                       raising=False)
+    assert resume_interrupted_workflows_enabled() is False
+    monkeypatch.setenv("ENUMERATOR_RESUME_INTERRUPTED_WORKFLOWS", "1")
+    assert resume_interrupted_workflows_enabled() is True
+
+
+def test_api_startup_resumes_when_option_enabled() -> None:
+    db, pid = _db()
+    auth = Auth(db)
+    auth.create_user("res", "res@example.com", "Str0ng!Passw0rd",
+                     role="admin")
+    engine = AutomationEngine.for_program(
+        db, pid, {"workflow": {"retry": 0}})
+    wf = engine.create_workflow("api-resume", {"steps": ["recon", "assets"]})
+    old_id = db.create_auto_run(wf["id"], "running")
+    db.add_auto_step(old_id, "recon", "done", 1, {})
+    db.add_auto_step(old_id, "assets", "running", 1, {})
+    app = create_app(db, auth, resume_interrupted_workflows=True)
+    with TestClient(app):
+        pass
+    runs = db.list_auto_runs(wf["id"])
+    new_run = next(r for r in runs if r["id"] != old_id)
+    assert new_run["status"] == "done"
+    assert new_run["stats"]["steps"]["recon"]["status"] == "skipped"
     db.close()
 
 

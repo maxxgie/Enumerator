@@ -195,10 +195,19 @@ def _default_root(database: Database, program_id: int | None) -> str | None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
-    # Mark in-flight runs from a previous process as failed before serving.
+    # Recover in-flight runs from a previous process before serving. The
+    # opt-in resume option resumes automation workflows instead of failing them.
     try:
-        from .platform.infra.crash_recovery import recover_interrupted_runs
-        await asyncio.to_thread(recover_interrupted_runs, app.state.database)
+        from .platform.infra.crash_recovery import (
+            recover_interrupted_runs,
+            resume_interrupted_workflows_enabled,
+        )
+        _resume = getattr(app.state, "resume_interrupted_workflows", None)
+        if _resume is None:
+            _resume = resume_interrupted_workflows_enabled()
+        await asyncio.to_thread(
+            recover_interrupted_runs, app.state.database,
+            resume_interrupted=bool(_resume))
     except Exception as exc:
         logger.warning("crash recovery failed: %s", exc)
     # Handlers registered by platform modules (findings bridge etc.) are added
@@ -941,6 +950,7 @@ def create_gui_app(
     db_path: str | None = None,
     config_path: str | None = None,
     dist_dir: str | None = None,
+    resume_interrupted_workflows: bool | None = None,
 ) -> FastAPI:
     """Create the FastAPI app with GUI static files and WebSocket support."""
     db_path = db_path or str(default_db_path())
@@ -981,7 +991,10 @@ def create_gui_app(
         return _default_program_id(database)
 
     # Create the base API app
-    api_app = create_app(database, auth, audit, cfg=cfg)
+    api_app = create_app(
+        database, auth, audit, cfg=cfg,
+        resume_interrupted_workflows=resume_interrupted_workflows,
+    )
 
     # --- Real session auth (cookie + RBAC), shared with the platform Auth ----
     def _current_user(request: Request) -> dict | None:
@@ -4834,6 +4847,7 @@ def create_gui_app(
     app.state.cfg = cfg
     app.state.cfg_getter = current_cfg
     app.state.queue_state = queue_state
+    app.state.resume_interrupted_workflows = resume_interrupted_workflows
 
     # Mount the API under /api
     app.mount("/api", api_app)

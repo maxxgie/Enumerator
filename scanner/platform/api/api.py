@@ -1233,14 +1233,22 @@ class API:
 
 def create_app(db: Database, auth, audit=None,
                rate_limit: int = 120, rate_window: float = 60.0,
-               telemetry=None, sso=None, cfg=None) -> FastAPI:
+               telemetry=None, sso=None, cfg=None,
+               resume_interrupted_workflows: bool | None = None) -> FastAPI:
     from contextlib import asynccontextmanager
 
     @asynccontextmanager
     async def _api_lifespan(_app):
         try:
-            from ..infra.crash_recovery import recover_interrupted_runs
-            recover_interrupted_runs(db)
+            from ..infra.crash_recovery import (
+                recover_interrupted_runs,
+                resume_interrupted_workflows_enabled,
+            )
+            resume = resume_interrupted_workflows
+            if resume is None:
+                resume = resume_interrupted_workflows_enabled()
+            recover_interrupted_runs(
+                db, resume_interrupted=bool(resume))
         except Exception:
             pass
         yield

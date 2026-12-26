@@ -3,13 +3,18 @@
 SQLite/PostgreSQL rows in ``running`` or ``pending`` state cannot belong to
 the new process. Startup calls :func:`recover_interrupted_runs` to mark those
 records failed with an explicit error, so dashboards do not show ghost runs.
-Durable tasks and jobs are handled separately by the GUI worker reclaim step,
-which requeues them so they resume.
+With ``resume_interrupted=True`` (or the opt-in
+``ENUMERATOR_RESUME_INTERRUPTED_WORKFLOWS=1`` environment variable), active
+automation workflow runs are resumed from their last completed step through
+``AutomationEngine.run(resume_from_run_id=...)`` instead. Durable tasks and
+jobs are handled separately by the GUI worker reclaim step, which requeues
+them so they resume.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -28,6 +33,10 @@ from ...core.db_models import (
 )
 
 INTERRUPTED_ERROR = "interrupted by process exit"
+RESUME_ENV_VARS = (
+    "ENUMERATOR_RESUME_INTERRUPTED_WORKFLOWS",
+    "SCANNER_RESUME_INTERRUPTED_WORKFLOWS",
+)
 
 
 def _now() -> str:
@@ -46,12 +55,39 @@ def _dumps(value: dict) -> str:
     return json.dumps(value, default=str)
 
 
+def resume_interrupted_workflows_enabled() -> bool:
+    """True when startup resume is opted in through the environment."""
+    for name in RESUME_ENV_VARS:
+        raw = os.environ.get(name, "").strip().lower()
+        if raw in ("1", "true", "yes", "on"):
+            return True
+    return False
+
+
+def _set_auto_run(db, run_id: int, status: str, stats: dict,
+                  finished_at: str) -> None:
+    with db.session() as s:
+        row = s.get(AutoWorkflowRun, int(run_id))
+        if row is not None:
+            row.status = status
+            row.stats = _dumps(stats)
+            row.finished_at = finished_at
+            s.commit()
+
+
 def recover_interrupted_runs(db, *, now: str | None = None,
-                             error: str = INTERRUPTED_ERROR) -> dict:
-    """Mark active in-flight runs failed. Returns per-table counts."""
+                             error: str = INTERRUPTED_ERROR,
+                             resume_interrupted: bool = False,
+                             cfg: dict | None = None) -> dict:
+    """Mark active in-flight runs failed, or resume active workflows.
+
+    Returns per-table counts, including ``auto_workflow_runs_resumed`` and a
+    ``resumed_runs`` list when resume mode is enabled.
+    """
     finished_at = now or _now()
     counts = {
         "auto_workflow_runs": 0,
+        "auto_workflow_runs_resumed": 0,
         "auto_workflow_steps": 0,
         "auto_schedule_runs": 0,
         "security_check_runs": 0,
@@ -61,17 +97,16 @@ def recover_interrupted_runs(db, *, now: str | None = None,
         "execution_nodes": 0,
         "task_runs": 0,
     }
+    to_resume: list[dict] = []
     with db.session() as s:
         # Automation workflow runs and their running steps.
         rows = s.execute(select(AutoWorkflowRun).where(
-            AutoWorkflowRun.status.in_(("pending", "running")))).scalars().all()
+            AutoWorkflowRun.status.in_(("pending", "running")))
+            .order_by(AutoWorkflowRun.id)).scalars().all()
         for row in rows:
             stats = _loads(row.stats)
-            stats["error"] = error
             stats["interrupted"] = True
-            row.status = "failed"
             row.finished_at = finished_at
-            row.stats = _dumps(stats)
             counts["auto_workflow_runs"] += 1
             steps = s.execute(select(AutoWorkflowStep).where(
                 AutoWorkflowStep.run_id == row.id,
@@ -82,6 +117,19 @@ def recover_interrupted_runs(db, *, now: str | None = None,
                 step.status = "failed"
                 step.output = _dumps(output)
                 counts["auto_workflow_steps"] += 1
+            if resume_interrupted:
+                stats["resumed"] = True
+                row.status = "resumed"
+                row.stats = _dumps(stats)
+                to_resume.append({
+                    "run_id": row.id,
+                    "workflow_id": row.workflow_id,
+                    "stats": stats,
+                })
+            else:
+                stats["error"] = error
+                row.status = "failed"
+                row.stats = _dumps(stats)
 
         # Scheduled automation history rows.
         rows = s.execute(select(AutoScheduleRun).where(
@@ -158,8 +206,56 @@ def recover_interrupted_runs(db, *, now: str | None = None,
             counts["task_runs"] += 1
 
         s.commit()
-    return {"recovered": sum(counts.values()), "counts": counts,
-            "error": error}
+
+    resumed_runs: list[dict] = []
+    if to_resume:
+        from ..ops.automation import AutomationEngine
+
+        for item in to_resume:
+            old_id = int(item["run_id"])
+            workflow_id = int(item["workflow_id"])
+            stats = dict(item["stats"])
+            wf = db.get_auto_workflow(workflow_id)
+            if wf is None:
+                stats["error"] = f"workflow {workflow_id} not found"
+                _set_auto_run(db, old_id, "failed", stats, finished_at)
+                resumed_runs.append({
+                    "run_id": old_id, "workflow_id": workflow_id,
+                    "status": "failed", "error": stats["error"],
+                })
+                continue
+            try:
+                engine = AutomationEngine.for_program(
+                    db, int(wf["program_id"]), cfg or {})
+                out = engine.run(workflow_id, resume=True,
+                                 resume_from_run_id=old_id)
+                new_run_id = out.get("run_id")
+                stats["resumed_run_id"] = new_run_id
+                stats["resume_status"] = out.get("status")
+                _set_auto_run(db, old_id, "resumed", stats, finished_at)
+                counts["auto_workflow_runs_resumed"] += 1
+                resumed_runs.append({
+                    "run_id": old_id, "workflow_id": workflow_id,
+                    "new_run_id": new_run_id,
+                    "status": out.get("status"),
+                })
+            except Exception as exc:  # noqa: BLE001
+                stats["error"] = f"resume failed: {exc}"
+                _set_auto_run(db, old_id, "failed", stats, finished_at)
+                resumed_runs.append({
+                    "run_id": old_id, "workflow_id": workflow_id,
+                    "status": "failed", "error": str(exc),
+                })
+
+    return {"recovered": sum(
+                value for key, value in counts.items()
+                if key != "auto_workflow_runs_resumed"),
+            "counts": counts, "error": error,
+            "resumed_runs": resumed_runs}
 
 
-__all__ = ["INTERRUPTED_ERROR", "recover_interrupted_runs"]
+__all__ = [
+    "INTERRUPTED_ERROR",
+    "recover_interrupted_runs",
+    "resume_interrupted_workflows_enabled",
+]

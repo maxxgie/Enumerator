@@ -17,10 +17,11 @@ Not in this slice:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, Iterable
 
@@ -112,6 +113,13 @@ class BufferedEventBuffer:
             return len(self._events.get(run_id, []))
 
 
+@dataclass
+class _Waiter:
+    loop: asyncio.AbstractEventLoop
+    event: asyncio.Event
+    granted: bool = False
+
+
 class BufferedScheduler:
     """Run engines through the event bus with buffered, ordered output.
 
@@ -120,6 +128,10 @@ class BufferedScheduler:
     :class:`BufferedEventBuffer` keyed by ``run_id`` inside ``publish()``, so
     consumers can read live output incrementally via :meth:`poll` with no
     async pump or drain loop.
+
+    Runs wait in a fair per-engine queue when the global concurrency limit or
+    an engine's ``per_engine_limits`` entry is full. Queued runs do not emit
+    events until they are admitted.
     """
 
     def __init__(
@@ -139,6 +151,138 @@ class BufferedScheduler:
         self._lock = threading.Lock()
         self._started = False
         self._listener_id: int | None = None
+
+        # Admission control for per-engine and global run concurrency.
+        base_limit = max(1, int(self.deps.concurrency_limit or 1))
+        self._per_engine_limits = {
+            str(k): max(1, int(v))
+            for k, v in (self.deps.per_engine_limits or {}).items()
+        }
+        # Explicit per-engine limits can raise the overall ceiling; old
+        # callers with only concurrency_limit keep the same global cap.
+        self._global_limit = max(
+            base_limit,
+            max(self._per_engine_limits.values(), default=0),
+        )
+        self._admit_lock = threading.Lock()
+        self._active_total = 0
+        self._active_by_engine: dict[str, int] = {}
+        self._waiters: dict[str, deque[_Waiter]] = {}
+        self._engine_ring: deque[str] = deque()
+
+    # -- admission control --------------------------------------------------
+
+    def _engine_limit(self, engine_id: str) -> int:
+        return self._per_engine_limits.get(engine_id, self._global_limit)
+
+    def _can_admit_locked(self, engine_id: str) -> bool:
+        if self._active_total >= self._global_limit:
+            return False
+        return self._active_by_engine.get(engine_id, 0) < self._engine_limit(
+            engine_id)
+
+    def _reserve_locked(self, engine_id: str) -> None:
+        self._active_total += 1
+        self._active_by_engine[engine_id] = (
+            self._active_by_engine.get(engine_id, 0) + 1)
+
+    def _release_locked(self, engine_id: str) -> None:
+        self._active_total = max(0, self._active_total - 1)
+        count = self._active_by_engine.get(engine_id, 0) - 1
+        if count <= 0:
+            self._active_by_engine.pop(engine_id, None)
+        else:
+            self._active_by_engine[engine_id] = count
+
+    def _dispatch_locked(self) -> None:
+        while self._active_total < self._global_limit and self._engine_ring:
+            picked: tuple[str, _Waiter] | None = None
+            for _ in range(len(self._engine_ring)):
+                engine_id = self._engine_ring[0]
+                bucket = self._waiters.get(engine_id)
+                if not bucket:
+                    self._engine_ring.popleft()
+                    self._waiters.pop(engine_id, None)
+                    continue
+                # Round-robin: rotate to the back before checking capacity.
+                self._engine_ring.rotate(-1)
+                if not self._can_admit_locked(engine_id):
+                    continue
+                waiter = bucket.popleft()
+                if not bucket:
+                    self._waiters.pop(engine_id, None)
+                    with contextlib.suppress(ValueError):
+                        self._engine_ring.remove(engine_id)
+                picked = (engine_id, waiter)
+                break
+            if picked is None:
+                break
+            engine_id, waiter = picked
+            waiter.granted = True
+            self._reserve_locked(engine_id)
+            try:
+                waiter.loop.call_soon_threadsafe(waiter.event.set)
+            except RuntimeError:
+                # Waiting loop closed before its wakeup ran.
+                waiter.granted = False
+                self._release_locked(engine_id)
+                continue
+
+    async def _acquire(self, engine_id: str) -> None:
+        with self._admit_lock:
+            if self._can_admit_locked(engine_id):
+                self._reserve_locked(engine_id)
+                return
+            waiter = _Waiter(
+                loop=asyncio.get_running_loop(),
+                event=asyncio.Event(),
+            )
+            bucket = self._waiters.setdefault(engine_id, deque())
+            if not bucket:
+                self._engine_ring.append(engine_id)
+            bucket.append(waiter)
+        try:
+            await waiter.event.wait()
+        except BaseException:
+            with self._admit_lock:
+                if waiter.granted:
+                    waiter.granted = False
+                    self._release_locked(engine_id)
+                    self._dispatch_locked()
+                else:
+                    bucket = self._waiters.get(engine_id)
+                    if bucket is not None and waiter in bucket:
+                        bucket.remove(waiter)
+                        if not bucket:
+                            self._waiters.pop(engine_id, None)
+                            with contextlib.suppress(ValueError):
+                                self._engine_ring.remove(engine_id)
+            raise
+
+    def _release(self, engine_id: str) -> None:
+        with self._admit_lock:
+            self._release_locked(engine_id)
+            # Give other engines a turn first, then same-engine waiters.
+            if engine_id in self._engine_ring:
+                with contextlib.suppress(ValueError):
+                    self._engine_ring.remove(engine_id)
+                if self._waiters.get(engine_id):
+                    self._engine_ring.append(engine_id)
+            self._dispatch_locked()
+
+    def queued_count(self, engine_id: str | None = None) -> int:
+        """Number of runs waiting for admission (all or one engine)."""
+        with self._admit_lock:
+            if engine_id is not None:
+                return len(self._waiters.get(engine_id, ()))
+            return sum(len(bucket) for bucket in self._waiters.values())
+
+    def active_count(self, engine_id: str | None = None) -> int:
+        """Number of admitted running executions (all or one engine)."""
+        with self._admit_lock:
+            if engine_id is not None:
+                return self._active_by_engine.get(engine_id, 0)
+            return self._active_total
 
     # -- registration -------------------------------------------------------
 
@@ -208,70 +352,80 @@ class BufferedScheduler:
             raise ValueError(
                 f"no handler registered for engine {request.engine_id!r}"
             )
-        state = RunState(request=request, status="running")
+        state = RunState(request=request, status="queued")
         self._runs[request.run_id] = state
-
-        deps = EngineDependencies(
-            event_bus=self.bus,
-            run_id=request.run_id,
-            engine_id=request.engine_id,
-            program_id=request.program_id,
-            targets=list(request.targets),
-            metadata=dict(request.metadata),
-        )
-
-        # The buffer assigns canonical sequence numbers in arrival order.
-        # The placeholder sequence here is never used by buffered consumers.
-        self.bus.publish(
-            RunStatus(
-                run_id=request.run_id,
-                engine_id=request.engine_id,
-                sequence=0,
-                data={"lifecycle": "started", "status": "running"},
-            )
-        )
+        try:
+            await self._acquire(request.engine_id)
+        except BaseException:
+            state.status = "cancelled"
+            raise
 
         try:
-            result = handler(deps)
-            if hasattr(result, "__aiter__"):
-                items = []
-                async for item in result:
-                    items.append(item)
-                state.result = items
-            elif inspect.isawaitable(result):
-                state.result = await result
+            state.status = "running"
+            deps = EngineDependencies(
+                event_bus=self.bus,
+                run_id=request.run_id,
+                engine_id=request.engine_id,
+                program_id=request.program_id,
+                targets=list(request.targets),
+                metadata=dict(request.metadata),
+            )
+
+            # The buffer assigns canonical sequence numbers in arrival order.
+            # The placeholder sequence here is never used by buffered consumers.
+            self.bus.publish(
+                RunStatus(
+                    run_id=request.run_id,
+                    engine_id=request.engine_id,
+                    sequence=0,
+                    data={"lifecycle": "started", "status": "running"},
+                )
+            )
+
+            try:
+                result = handler(deps)
+                if hasattr(result, "__aiter__"):
+                    items = []
+                    async for item in result:
+                        items.append(item)
+                    state.result = items
+                elif inspect.isawaitable(result):
+                    state.result = await result
+                else:
+                    state.result = result
+            except Exception as exc:  # noqa: BLE001
+                state.status = "failed"
+                state.error = str(exc)
+                logger.exception("buffered run %s failed: %s",
+                                 request.run_id, exc)
+                self.bus.publish(
+                    RunStatus(
+                        run_id=request.run_id,
+                        engine_id=request.engine_id,
+                        sequence=0,
+                        data={
+                            "lifecycle": "failed",
+                            "final": True,
+                            "error": str(exc),
+                        },
+                    )
+                )
             else:
-                state.result = result
-        except Exception as exc:  # noqa: BLE001
-            state.status = "failed"
-            state.error = str(exc)
-            logger.exception("buffered run %s failed: %s", request.run_id, exc)
-            self.bus.publish(
-                RunStatus(
-                    run_id=request.run_id,
-                    engine_id=request.engine_id,
-                    sequence=0,
-                    data={
-                        "lifecycle": "failed",
-                        "final": True,
-                        "error": str(exc),
-                    },
+                state.status = "completed"
+                self.bus.publish(
+                    RunStatus(
+                        run_id=request.run_id,
+                        engine_id=request.engine_id,
+                        sequence=0,
+                        data={
+                            "lifecycle": "completed",
+                            "final": True,
+                            "targets_scanned": len(request.targets),
+                        },
+                    )
                 )
-            )
-        else:
-            state.status = "completed"
-            self.bus.publish(
-                RunStatus(
-                    run_id=request.run_id,
-                    engine_id=request.engine_id,
-                    sequence=0,
-                    data={
-                        "lifecycle": "completed",
-                        "final": True,
-                        "targets_scanned": len(request.targets),
-                    },
-                )
-            )
+        finally:
+            self._release(request.engine_id)
 
         return state
 
@@ -302,13 +456,10 @@ class BufferedScheduler:
                         f"run {rid!r} depends on unknown run id {dep!r}"
                     )
 
-        limit = max(1, int(self.deps.concurrency_limit or 1))
-        sem = asyncio.Semaphore(limit)
         states: dict[str, RunState] = {}
 
         async def _one(req: RunRequest) -> None:
-            async with sem:
-                states[req.run_id] = await self.run(req)
+            states[req.run_id] = await self.run(req)
 
         pending = {r.run_id: r for r in req_list}
         while pending:

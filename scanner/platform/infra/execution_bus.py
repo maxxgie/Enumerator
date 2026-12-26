@@ -387,6 +387,7 @@ class SchedulerDependencies:
     persistence: Any = None
     concurrency_limit: int = 1
     max_buffered_events_per_run: int = 4096
+    per_engine_limits: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

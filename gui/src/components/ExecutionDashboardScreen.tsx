@@ -12,6 +12,13 @@ interface EngineStat {
 
 interface ExecStats {
   global_limit?: number
+  metrics?: {
+    avg_queue_wait_seconds?: number
+    queue_wait_samples?: number
+    active_runs?: number
+    queue_depth?: number
+    duplicates_dropped?: number
+  }
   per_engine?: Record<string, EngineStat>
   dedup_drops?: Record<string, number>
   buffer_evictions?: number
@@ -98,6 +105,16 @@ export function ExecutionDashboardScreen({ refreshKey = 0 }: { refreshKey?: numb
           data={engineRows}
           loading={loading}
         />
+      </Panel>
+
+      <Panel title="Metrics">
+        <div className="rowfoot" style={{ gap: 16, flexWrap: 'wrap' }}>
+          <span className="tag">Avg queue wait: {Number(stats.metrics?.avg_queue_wait_seconds ?? 0).toFixed(3)}s</span>
+          <span className="tag">Queue wait samples: {stats.metrics?.queue_wait_samples ?? 0}</span>
+          <span className="tag">Active runs: {stats.metrics?.active_runs ?? 0}</span>
+          <span className="tag">Queue depth: {stats.metrics?.queue_depth ?? 0}</span>
+          <span className="tag">Duplicates dropped: {stats.metrics?.duplicates_dropped ?? 0}</span>
+        </div>
       </Panel>
 
       <Panel title="Dedup Drops" subtitle="Duplicate events ignored per run">

@@ -506,10 +506,20 @@ async def lifespan(app: FastAPI):
         from .gui.execution_bridge import ExecutionBusWebSocketBridge as _EBW
 
         app.state.execution_bus = _ceb()
+        _conc = 1
+        _per_eng = {}
+        try:
+            _s = current_cfg().settings
+            _conc = int(getattr(_s, 'concurrency_limit', 1) or 1)
+            _per_eng = dict(getattr(_s, 'per_engine_limits', {}) or {})
+        except Exception:
+            pass
         _exec_scheduler = create_buffered_scheduler(
             SchedulerDependencies(
                 event_bus=app.state.execution_bus,
                 persistence=app.state.database,
+                concurrency_limit=_conc,
+                per_engine_limits=_per_eng,
             )
         )
         await _exec_scheduler.start()
@@ -5111,7 +5121,17 @@ def create_gui_app(
         global_limit = 0
         dropped: dict[str, int] = {}
         evictions = 0
+        metrics: dict[str, Any] = {}
         if sched is not None:
+            # Sync limits from current settings
+            try:
+                _s = current_cfg().settings
+                sched.update_limits(
+                    concurrency_limit=int(getattr(_s, 'concurrency_limit', 1) or 1),
+                    per_engine_limits=dict(getattr(_s, 'per_engine_limits', {}) or {}),
+                )
+            except Exception:
+                pass
             try:
                 global_limit = int(getattr(sched, "_global_limit", 0) or 0)
             except Exception:
@@ -5150,9 +5170,8 @@ def create_gui_app(
                             pass
                 except Exception:
                     pass
-                # Buffer eviction count is not tracked; report current sizes.
                 try:
-                    evictions = 0
+                    evictions = int(buf.evictions())
                 except Exception:
                     evictions = 0
         workers = await asyncio.to_thread(database.list_workers)
@@ -5173,9 +5192,15 @@ def create_gui_app(
                 stale.append({"worker_id": w.get("worker_id"),
                               "last_heartbeat": hb,
                               "status": w.get("status")})
+        if sched is not None:
+            try:
+                metrics = sched.metrics()
+            except Exception:
+                metrics = {}
         return {
             "status": "ok",
             "global_limit": global_limit,
+            "metrics": metrics,
             "per_engine": {
                 eng: {
                     "queued": queued.get(eng, 0),

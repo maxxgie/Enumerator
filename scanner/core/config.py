@@ -178,6 +178,9 @@ class Settings(BaseModel):
     execution_max_parallel_browser: int = Field(2, ge=1, le=100)
     execution_max_parallel_cpu: int = Field(4, ge=1, le=1000)
     execution_lease_seconds: int = Field(120, ge=10)
+    # Concurrency limits (configurable)
+    concurrency_limit: int = Field(1, ge=1, le=1000)
+    per_engine_limits: dict[str, int] = Field(default_factory=dict)
     reasoning_mode: str = "observe"  # observe | approve | auto
     reasoning_min_confidence: float = Field(0.7, ge=0.0, le=1.0)
     reasoning_daily_active_probe_budget: int = Field(0, ge=0)

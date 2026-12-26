@@ -15,6 +15,7 @@ Not in this slice:
 """
 
 from __future__ import annotations
+import time
 
 import asyncio
 import contextlib
@@ -73,6 +74,7 @@ class BufferedEventBuffer:
         self._seen: dict[str, OrderedDict[tuple, None]] = {}
         self._canonical: dict[str, OrderedDict[tuple, ExecutionEvent]] = {}
         self._dropped: dict[str, int] = {}
+        self._evictions: int = 0
         self._max_seen = max(4096, self.max_events_per_run)
 
     def append(self, event: ExecutionEvent) -> ExecutionEvent | None:
@@ -101,7 +103,9 @@ class BufferedEventBuffer:
             events = self._events.setdefault(event.run_id, [])
             events.append(canonical)
             if len(events) > self.max_events_per_run:
-                del events[: len(events) - self.max_events_per_run]
+                evicted = len(events) - self.max_events_per_run
+                del events[: evicted]
+                self._evictions += evicted
             sink = self._event_sink
         if sink is not None:
             try:
@@ -123,6 +127,11 @@ class BufferedEventBuffer:
         """Number of duplicate events ignored for a run."""
         with self._lock:
             return self._dropped.get(run_id, 0)
+
+    def evictions(self) -> int:
+        """Total number of buffered events evicted due to per-run cap."""
+        with self._lock:
+            return self._evictions
 
     def poll(self, run_id: str, since_sequence: int = -1) -> list[ExecutionEvent]:
         """Return buffered events for a run with sequence > since_sequence."""
@@ -198,6 +207,10 @@ class BufferedScheduler:
         self._active_by_engine: dict[str, int] = {}
         self._waiters: dict[str, deque[_Waiter]] = {}
         self._engine_ring: deque[str] = deque()
+        # Metrics
+        self._queue_wait_total: float = 0.0
+        self._queue_wait_count: int = 0
+        self._queue_wait_recent: deque[float] = deque(maxlen=1000)
 
     # -- admission control --------------------------------------------------
 
@@ -258,9 +271,14 @@ class BufferedScheduler:
                 continue
 
     async def _acquire(self, engine_id: str) -> None:
+        start_ts = time.monotonic()
         with self._admit_lock:
             if self._can_admit_locked(engine_id):
                 self._reserve_locked(engine_id)
+                elapsed = time.monotonic() - start_ts
+                self._queue_wait_total += elapsed
+                self._queue_wait_count += 1
+                self._queue_wait_recent.append(elapsed)
                 return
             waiter = _Waiter(
                 loop=asyncio.get_running_loop(),
@@ -272,6 +290,12 @@ class BufferedScheduler:
             bucket.append(waiter)
         try:
             await waiter.event.wait()
+            if waiter.granted:
+                elapsed = time.monotonic() - start_ts
+                with self._admit_lock:
+                    self._queue_wait_total += elapsed
+                    self._queue_wait_count += 1
+                    self._queue_wait_recent.append(elapsed)
         except BaseException:
             with self._admit_lock:
                 if waiter.granted:
@@ -298,6 +322,45 @@ class BufferedScheduler:
                 if self._waiters.get(engine_id):
                     self._engine_ring.append(engine_id)
             self._dispatch_locked()
+
+    def update_limits(self, concurrency_limit: int | None = None,
+                      per_engine_limits: dict[str, int] | None = None) -> None:
+        """Update concurrency limits at runtime."""
+        with self._admit_lock:
+            if concurrency_limit is not None:
+                self.deps = replace(self.deps, concurrency_limit=concurrency_limit)
+            if per_engine_limits is not None:
+                self.deps = replace(self.deps, per_engine_limits=dict(per_engine_limits))
+            base_limit = max(1, int(self.deps.concurrency_limit or 1))
+            self._per_engine_limits = {
+                str(k): max(1, int(v))
+                for k, v in (self.deps.per_engine_limits or {}).items()
+            }
+            self._global_limit = max(
+                base_limit,
+                max(self._per_engine_limits.values(), default=0),
+            )
+
+    def metrics(self) -> dict:
+        """Return observable metrics: queue wait time, active runs, queue depth, duplicates dropped."""
+        with self._admit_lock:
+            avg_wait = (self._queue_wait_total / self._queue_wait_count
+                        if self._queue_wait_count else 0.0)
+            queue_depth = sum(len(b) for b in self._waiters.values())
+            active_runs = self._active_total
+        dup_dropped = 0
+        try:
+            with self.buffer._lock:
+                dup_dropped = sum(self.buffer._dropped.values())
+        except Exception:
+            pass
+        return {
+            "avg_queue_wait_seconds": avg_wait,
+            "queue_wait_samples": self._queue_wait_count,
+            "active_runs": active_runs,
+            "queue_depth": queue_depth,
+            "duplicates_dropped": dup_dropped,
+        }
 
     def queued_count(self, engine_id: str | None = None) -> int:
         """Number of runs waiting for admission (all or one engine)."""

@@ -54,7 +54,10 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       .then(r => r.json())
       .then(res => {
         const rules = res?.rules ?? res?.result?.rules ?? []
-        const vals = (Array.isArray(rules) ? rules : []).map((r: any) => r.value).filter(Boolean)
+        const vals = (Array.isArray(rules) ? rules : [])
+          .filter((r: any) => String(r?.kind || 'allow').toLowerCase() === 'allow')
+          .filter((r: any) => { const t = String(r?.target_type || 'domain').toLowerCase(); return t === 'domain' || t === '' })
+          .map((r: any) => r.value).filter(Boolean)
         setScopeTargets(Array.from(new Set(vals)))
       })
       .catch(() => setScopeTargets([]))
@@ -63,6 +66,9 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('execution')
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({})
+  const [savingSettings, setSavingSettings] = useState(false)
+  const [saveStatus, setSaveStatus] = useState('')
   const [history, setHistory] = useState<any[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [runDetails, setRunDetails] = useState<any>(null)
@@ -118,7 +124,11 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
         for (const s of (res.settings || [])) {
           defaults[s.id] = s.default_value
         }
-        setValues(defaults)
+        const saved = res.saved_values || {}
+        setValues({ ...defaults, ...saved })
+        if (saved.provider_config_file) {
+          setValues(prev => ({ ...prev, provider_config_file: saved.provider_config_file }))
+        }
       } catch (e) {
         console.error('Failed to load settings', e)
       } finally {
@@ -129,6 +139,32 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
 
   const handleValueChange = (id: string, value: any) => {
     setValues(prev => ({ ...prev, [id]: value }))
+  }
+
+  const handleSaveSettings = async () => {
+    setSavingSettings(true)
+    setSaveStatus('')
+    try {
+      const res = await fetch('/api/gui/recon/passive-subdomain/settings/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: values, provider_keys: providerKeys }),
+      })
+      const data = await res.json()
+      if (data.status === 'ok') {
+        setSaveStatus('Settings saved.')
+        if (data.provider_config_file) {
+          setValues(prev => ({ ...prev, provider_config_file: data.provider_config_file }))
+        }
+        setProviderKeys({})
+      } else {
+        setSaveStatus(data.error || 'Save failed')
+      }
+    } catch (e: any) {
+      setSaveStatus(e?.message || 'Save failed')
+    } finally {
+      setSavingSettings(false)
+    }
   }
 
   const addLog = useCallback((line: string) => {
@@ -410,7 +446,17 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                       }} />
                     </div>
                     <div style={{ color: '#888', fontSize: 11 }}>{p.description}</div>
-                    {p.requires_api && <div style={{ color: '#f80', fontSize: 10, marginTop: 2 }}>Requires API key</div>}
+                    {p.requires_api && (
+                      <div style={{ marginTop: 4 }}>
+                        <input
+                          type="password"
+                          placeholder="API key"
+                          value={providerKeys[p.id] || ''}
+                          onChange={e => setProviderKeys(prev => ({ ...prev, [p.id]: e.target.value }))}
+                          style={{ width: '100%', padding: 2, fontSize: 11 }}
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -440,9 +486,10 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button onClick={() => { setValues({}); const d: Record<string, any> = {}; settings.forEach(s => { d[s.id] = s.default_value }); setValues(d) }} style={{ padding: '4px 12px' }}>Reset to Defaults</button>
-            <button onClick={handleRun} disabled={status === 'running' || (!target && !values.target_domain && !values.target_list_file)} style={{ padding: '4px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
-              Start Scan
+            <button onClick={handleSaveSettings} disabled={savingSettings} style={{ padding: '4px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
+              {savingSettings ? 'Saving...' : 'Save Settings'}
             </button>
+            {saveStatus && <span style={{ fontSize: 11, color: '#888', alignSelf: 'center' }}>{saveStatus}</span>}
           </div>
         </div>
       )}

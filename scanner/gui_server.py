@@ -159,6 +159,66 @@ def _default_program_id(database: Database) -> int | None:
     return None
 
 
+def _passive_settings_store_path() -> Path:
+    base = Path("reports") / "passive_subdomain"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "user_settings.json"
+
+
+def _load_passive_subdomain_user_settings(user: dict | None) -> dict:
+    """Load per-user saved passive discovery settings from disk."""
+    uid = str((user or {}).get("id") or (user or {}).get("sub") or "anonymous")
+    try:
+        path = _passive_settings_store_path()
+        if not path.is_file():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {}
+        entry = data.get(uid)
+        return entry if isinstance(entry, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_passive_subdomain_user_settings(user: dict | None, settings: dict, provider_keys: dict) -> str:
+    """Persist per-user settings and generate a provider config file. Returns its path."""
+    uid = str((user or {}).get("id") or (user or {}).get("sub") or "anonymous")
+    path = _passive_settings_store_path()
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:
+        existing = {}
+    if not isinstance(existing, dict):
+        existing = {}
+    # Generate provider config YAML for subfinder (-pc).
+    pc_path = ""
+    try:
+        import yaml as _yaml
+        pc_dir = Path("reports") / "passive_subdomain"
+        pc_dir.mkdir(parents=True, exist_ok=True)
+        pc_file = pc_dir / f"provider_config_{uid}.yaml"
+        pc_data = {}
+        for k, v in (provider_keys or {}).items():
+            if v:
+                pc_data[k] = [v]
+        pc_file.write_text(_yaml.safe_dump(pc_data, default_flow_style=False), encoding="utf-8")
+        pc_path = str(pc_file)
+    except Exception:
+        pc_path = ""
+    entry = {
+        "settings": settings or {},
+        "provider_keys": provider_keys or {},
+        "provider_config_file": pc_path,
+    }
+    existing[uid] = entry
+    try:
+        path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return pc_path
+
+
 def _default_root(database: Database, program_id: int | None) -> str | None:
     """Derive a target root from the program's first allow-scope domain.
 
@@ -5416,12 +5476,53 @@ def create_gui_app(
     @api_app.get("/gui/recon/passive-subdomain/settings")
     async def get_passive_subdomain_settings(request: Request):
         """Return capability settings for Passive Subdomain Discovery."""
-        _require(request, "scan:read")
+        user = _require(request, "scan:read")
         from .platform.recon.passive_subdomain_capability import get_capability_settings, get_provider_list
+        saved = _load_passive_subdomain_user_settings(user)
+        masked_keys = {}
+        for k, v in (saved.get("provider_keys") or {}).items():
+            masked_keys[k] = "***" if v else ""
         return {
             "capability": "Passive Subdomain Discovery",
             "settings": get_capability_settings(),
             "providers": get_provider_list(),
+            "saved_values": saved.get("settings") or {},
+            "provider_keys": masked_keys,
+            "provider_config_file": saved.get("provider_config_file") or "",
+        }
+
+    @api_app.post("/gui/recon/passive-subdomain/settings/save")
+    async def save_passive_subdomain_settings(request: Request):
+        """Persist per-user passive discovery settings and provider API keys."""
+        user = _require(request, "config:write")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        settings = body.get("settings") or {}
+        provider_keys = body.get("provider_keys") or {}
+        if not isinstance(settings, dict):
+            settings = {}
+        if not isinstance(provider_keys, dict):
+            provider_keys = {}
+        # Merge with previously stored keys (only overwrite provided non-empty).
+        prev = _load_passive_subdomain_user_settings(user)
+        merged_keys = dict(prev.get("provider_keys") or {})
+        for k, v in provider_keys.items():
+            if v and v != "***":
+                merged_keys[k] = v
+        provider_keys = merged_keys
+        pc_path = _save_passive_subdomain_user_settings(user, settings, provider_keys)
+        # Auto-fill provider_config_file setting if generated.
+        if pc_path:
+            settings = dict(settings)
+            settings["provider_config_file"] = pc_path
+            _save_passive_subdomain_user_settings(user, settings, provider_keys)
+        return {
+            "status": "ok",
+            "provider_config_file": pc_path,
         }
 
     @api_app.post("/gui/recon/passive-subdomain/translate")

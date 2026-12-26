@@ -509,17 +509,17 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
               <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
                 const subs = findings.map(f => f.subdomain)
                 if (onFeedTo) onFeedTo('active-dns-discovery', findings)
-                else { sessionStorage.setItem('fedSubdomains:active-dns-discovery', JSON.stringify(findings)); navigate('/recon/recon?feed=active-dns-discovery') }
+                else { sessionStorage.setItem('fedSubdomains:active-dns-discovery', JSON.stringify(findings)); navigate('/recon?feed=active-dns-discovery') }
                 addLog(`[${new Date().toISOString()}] Fed ${subs.length} subdomains to Active DNS Discovery.`)
               }}>Active DNS Discovery</button>
               <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
                 if (onFeedTo) onFeedTo('dns-validation', findings)
-                else { sessionStorage.setItem('fedSubdomains:dns-validation', JSON.stringify(findings)); navigate('/recon/recon?feed=dns-validation') }
+                else { sessionStorage.setItem('fedSubdomains:dns-validation', JSON.stringify(findings)); navigate('/recon?feed=dns-validation') }
                 addLog(`[${new Date().toISOString()}] Fed ${findings.length} subdomains to DNS Validation.`)
               }}>DNS Validation</button>
               <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => {
                 if (onFeedTo) onFeedTo('http-discovery', findings)
-                else { sessionStorage.setItem('fedSubdomains:http-discovery', JSON.stringify(findings)); navigate('/recon/recon?feed=http-discovery') }
+                else { sessionStorage.setItem('fedSubdomains:http-discovery', JSON.stringify(findings)); navigate('/recon?feed=http-discovery') }
                 addLog(`[${new Date().toISOString()}] Fed ${findings.length} subdomains to HTTP Service Discovery.`)
               }}>HTTP Service Discovery</button>
               <button style={{ padding: '6px 12px', fontSize: 12 }} onClick={async () => {

@@ -365,7 +365,7 @@ function App() {
 
   // Global screens do not need an active program; self-service account and
   // operator tools must stay reachable before/without project selection.
-  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'engines', 'apiexplorer', 'audit', 'health', 'providers'].includes(moduleId)
+  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'engines', 'apiexplorer', 'audit', 'health', 'providers', 'recon', 'passive-subdomain-discovery'].includes(moduleId)
 
   if ((showProjectSelect || activeProgramId == null) && !programFree) {
     return (

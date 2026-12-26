@@ -12,15 +12,17 @@ Later slices (not in this file):
 - buffered scheduler
 - GUI dashboard redesign
 - database persistence model
-- crash recovery, deduplication, concurrency limits
+- crash recovery, concurrency limits (deduplication is handled in publish)
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, AsyncIterator, Callable, cast as typing_cast
@@ -96,6 +98,21 @@ StreamFilter = Callable[[StreamChunk], bool]
 """Stream-specific filter for the live panel path."""
 
 
+def event_fingerprint(event: ExecutionEvent) -> tuple:
+    """Stable identity for one event, used to ignore duplicate publishes.
+
+    Timestamps are excluded so two separately built events with the same run,
+    engine, sequence, kind, and data count as the same event.
+    """
+    try:
+        payload = json.dumps(event.data, sort_keys=True, default=str,
+                             separators=(",", ":"))
+    except (TypeError, ValueError):
+        payload = repr(event.data)
+    return (event.run_id, event.engine_id, event.sequence, event.kind,
+            payload)
+
+
 def run_filter(run_id: str) -> EventFilter:
     """Keep only events for one run."""
 
@@ -131,7 +148,8 @@ class ExecutionEventBus:
     dedup) subscribe to it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, dedup: bool = True,
+                 max_dedup_events_per_run: int = 4096) -> None:
         self._subs: list[asyncio.Queue[ExecutionEvent]] = []
         self._filtered: list[tuple[EventFilter, asyncio.Queue[ExecutionEvent]]] = []
         self._listeners: dict[int, Callable[[ExecutionEvent], None]] = {}
@@ -139,27 +157,46 @@ class ExecutionEventBus:
         self._lock = threading.Lock()
         self._latest: dict[str, ExecutionEvent] = {}
         self._sequence: dict[str, int] = {}
+        self._dedup = bool(dedup)
+        self._max_dedup_per_run = max(1, int(max_dedup_events_per_run))
+        self._seen: dict[str, OrderedDict[tuple, None]] = {}
+        self._dropped_duplicates = 0
 
         # Async forwarder helpers use a small per-bus loop-running flag so
         # publish() can be called safely from sync engine code while still
         # pushing into async subscriber queues created by the event loop.
         self._loop: asyncio.AbstractEventLoop | None = None
 
+    @property
+    def dropped_duplicates(self) -> int:
+        """Number of repeated events ignored by publish()."""
+        with self._lock:
+            return self._dropped_duplicates
+
     # -- publish --------------------------------------------------------
 
-    def publish(self, event: ExecutionEvent) -> None:
+    def publish(self, event: ExecutionEvent) -> bool:
         """Publish an event to all current subscribers.
 
-        Dispatch is serialized so subscriber queues are notified in a
-        predictable order and per-run diagnostics stay consistent.
+        Repeated publishes of the same event (same run, engine, sequence,
+        kind, and data) are ignored. Returns True when delivered and False
+        when dropped as a duplicate.
         """
-        # Track latest and monotonic sequence per run for diagnostics.
-        self._sequence[event.run_id] = max(
-            self._sequence.get(event.run_id, -1), event.sequence
-        )
-        self._latest[event.run_id] = event
-
         with self._lock:
+            if self._dedup:
+                seen = self._seen.setdefault(event.run_id, OrderedDict())
+                signature = event_fingerprint(event)
+                if signature in seen:
+                    self._dropped_duplicates += 1
+                    return False
+                seen[signature] = None
+                while len(seen) > self._max_dedup_per_run:
+                    seen.popitem(last=False)
+            # Track latest and monotonic sequence per run for diagnostics.
+            self._sequence[event.run_id] = max(
+                self._sequence.get(event.run_id, -1), event.sequence
+            )
+            self._latest[event.run_id] = event
             subs = list(self._subs)
             filtered = list(self._filtered)
             listeners = list(self._listeners.values())
@@ -201,6 +238,7 @@ class ExecutionEventBus:
                 listener(event)
             except Exception:  # noqa: BLE001
                 logger.exception("execution bus listener failed")
+        return True
 
     # -- synchronous listeners -------------------------------------------
 
@@ -367,6 +405,11 @@ class RunRequest:
 # Small convenience factories
 # ---------------------------------------------------------------------------
 
-def create_event_bus() -> ExecutionEventBus:
+def create_event_bus(*, dedup: bool = True,
+                     max_dedup_events_per_run: int = 4096
+                     ) -> ExecutionEventBus:
     """Create a fresh in-process execution event bus."""
-    return ExecutionEventBus()
+    return ExecutionEventBus(
+        dedup=dedup,
+        max_dedup_events_per_run=max_dedup_events_per_run,
+    )

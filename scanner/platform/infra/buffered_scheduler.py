@@ -5,13 +5,13 @@ This is the second slice of the execution refactor.
 Scope:
 - queue run requests and execute them with a small concurrency limit
 - honour engine dependency declarations (RunRequest.depends_on)
-- buffer every bus event per run in sequence order
+- buffer every unique bus event per run in sequence order (duplicates dropped)
 - let consumers poll buffered events incrementally (since_sequence)
 - emit a final RunStatus on completion or failure
 
 Not in this slice:
 - database persistence model
-- crash recovery, deduplication, GUI dashboard redesign
+- crash recovery, GUI dashboard redesign
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import asyncio
 import inspect
 import logging
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, Iterable
 
@@ -28,6 +29,7 @@ from .execution_bus import (
     ExecutionEvent,
     ExecutionEventBus,
     RunRequest,
+    event_fingerprint,
     RunStatus,
     SchedulerDependencies,
     StreamChunk,
@@ -64,10 +66,25 @@ class BufferedEventBuffer:
         self._lock = threading.Lock()
         self._events: dict[str, list[ExecutionEvent]] = {}
         self._next_sequence: dict[str, int] = {}
+        self._seen: dict[str, OrderedDict[tuple, None]] = {}
+        self._dropped: dict[str, int] = {}
+        self._max_seen = max(4096, self.max_events_per_run)
 
-    def append(self, event: ExecutionEvent) -> ExecutionEvent:
-        """Append an event and return its buffered copy with canonical sequence."""
+    def append(self, event: ExecutionEvent) -> ExecutionEvent | None:
+        """Append an event and return its buffered copy with canonical sequence.
+
+        Repeated copies of the same event are ignored and return None.
+        """
         with self._lock:
+            seen = self._seen.setdefault(event.run_id, OrderedDict())
+            signature = event_fingerprint(event)
+            if signature in seen:
+                self._dropped[event.run_id] = self._dropped.get(
+                    event.run_id, 0) + 1
+                return None
+            seen[signature] = None
+            while len(seen) > self._max_seen:
+                seen.popitem(last=False)
             sequence = self._next_sequence.get(event.run_id, 0)
             self._next_sequence[event.run_id] = sequence + 1
             canonical = replace(event, sequence=sequence)
@@ -76,6 +93,11 @@ class BufferedEventBuffer:
             if len(events) > self.max_events_per_run:
                 del events[: len(events) - self.max_events_per_run]
             return canonical
+
+    def dropped(self, run_id: str) -> int:
+        """Number of duplicate events ignored for a run."""
+        with self._lock:
+            return self._dropped.get(run_id, 0)
 
     def poll(self, run_id: str, since_sequence: int = -1) -> list[ExecutionEvent]:
         """Return buffered events for a run with sequence > since_sequence."""

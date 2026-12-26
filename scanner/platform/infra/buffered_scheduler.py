@@ -20,7 +20,7 @@ import asyncio
 import contextlib
 import logging
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Awaitable, Callable, Iterable
 
 from .execution_bus import (
@@ -47,28 +47,34 @@ class RunState:
     status: str = "queued"  # queued | running | completed | failed
     events: list[ExecutionEvent] = field(default_factory=list)
     error: str | None = None
-    sequence: int = 0
-
-    def next_sequence(self) -> int:
-        seq = self.sequence
-        self.sequence += 1
-        return seq
 
 
 class BufferedEventBuffer:
-    """Thread-safe per-run event buffer ordered by sequence."""
+    """Thread-safe per-run event buffer with its own sequence counter.
+
+    The buffer ignores the sequence number on incoming events. It assigns
+    one monotonic sequence per run, in append order, under a lock. Lifecycle
+    events and engine-emitted events share this single counter, so their
+    sequence numbers cannot collide.
+    """
 
     def __init__(self, max_events_per_run: int = 4096) -> None:
         self.max_events_per_run = max(1, int(max_events_per_run))
         self._lock = threading.Lock()
         self._events: dict[str, list[ExecutionEvent]] = {}
+        self._next_sequence: dict[str, int] = {}
 
-    def append(self, event: ExecutionEvent) -> None:
+    def append(self, event: ExecutionEvent) -> ExecutionEvent:
+        """Append an event and return its buffered copy with canonical sequence."""
         with self._lock:
+            sequence = self._next_sequence.get(event.run_id, 0)
+            self._next_sequence[event.run_id] = sequence + 1
+            canonical = replace(event, sequence=sequence)
             events = self._events.setdefault(event.run_id, [])
-            events.append(event)
+            events.append(canonical)
             if len(events) > self.max_events_per_run:
                 del events[: len(events) - self.max_events_per_run]
+            return canonical
 
     def poll(self, run_id: str, since_sequence: int = -1) -> list[ExecutionEvent]:
         """Return buffered events for a run with sequence > since_sequence."""
@@ -188,11 +194,13 @@ class BufferedScheduler:
             metadata=dict(request.metadata),
         )
 
+        # The buffer assigns canonical sequence numbers in arrival order.
+        # The placeholder sequence here is never used by buffered consumers.
         self.bus.publish(
             RunStatus(
                 run_id=request.run_id,
                 engine_id=request.engine_id,
-                sequence=state.next_sequence(),
+                sequence=0,
                 data={"lifecycle": "started", "status": "running"},
             )
         )
@@ -208,13 +216,14 @@ class BufferedScheduler:
             state.status = "failed"
             state.error = str(exc)
             logger.exception("buffered run %s failed: %s", request.run_id, exc)
+            # Drain engine events first, so the final status is appended
+            # after every buffered event.
             await self._drain_pump()
-            self._advance_sequence_past_buffered(state, request.run_id)
             self.bus.publish(
                 RunStatus(
                     run_id=request.run_id,
                     engine_id=request.engine_id,
-                    sequence=state.next_sequence(),
+                    sequence=0,
                     data={
                         "lifecycle": "failed",
                         "final": True,
@@ -224,13 +233,14 @@ class BufferedScheduler:
             )
         else:
             state.status = "completed"
+            # Drain engine events first, so the final status is appended
+            # after every buffered event and gets the highest sequence.
             await self._drain_pump()
-            self._advance_sequence_past_buffered(state, request.run_id)
             self.bus.publish(
                 RunStatus(
                     run_id=request.run_id,
                     engine_id=request.engine_id,
-                    sequence=state.next_sequence(),
+                    sequence=0,
                     data={
                         "lifecycle": "completed",
                         "final": True,
@@ -239,17 +249,9 @@ class BufferedScheduler:
                 )
             )
 
-        # Let the pump drain the events published during this run.
+        # Let the pump capture the final status event too.
         await self._drain_pump()
         return state
-
-    def _advance_sequence_past_buffered(self, state: RunState, run_id: str) -> None:
-        """Make the final status sequence higher than all buffered events."""
-        highest = state.sequence - 1
-        for event in self.buffer.poll(run_id):
-            if event.sequence > highest:
-                highest = event.sequence
-        state.sequence = highest + 1
 
     async def _drain_pump(self) -> None:
         """Wait until the pump has copied all queued events to the buffer."""

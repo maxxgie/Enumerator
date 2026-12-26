@@ -57,10 +57,13 @@ def test_buffered_scheduler_buffers_events_in_order() -> None:
         events = sched.poll("r1")
         chunks = [e for e in events if isinstance(e, StreamChunk)]
         assert [c.data["target"] for c in chunks] == ["a", "b", "c"]
-        assert [c.sequence for c in chunks] == [0, 1, 2]
+        # Canonical buffer sequence: start lifecycle, three chunks, final.
+        assert [e.sequence for e in events] == [0, 1, 2, 3, 4]
+        assert events[0].data["lifecycle"] == "started"
         final = events[-1]
         assert isinstance(final, RunStatus)
         assert final.is_final is True
+        assert final.sequence == 4
         assert sched.status("r1") == "completed"
         await sched.stop()
 
@@ -165,7 +168,7 @@ def test_failed_engine_marks_run_failed_and_emits_final_status() -> None:
     asyncio.run(_run())
 
 
-def test_buffer_caps_and_orders_events() -> None:
+def test_buffer_caps_and_assigns_canonical_sequence() -> None:
     buf = BufferedEventBuffer(max_events_per_run=2)
     for seq in (3, 1, 2):
         buf.append(
@@ -175,4 +178,41 @@ def test_buffer_caps_and_orders_events() -> None:
         )
     events = buf.poll("x")
     assert [e.sequence for e in events] == [1, 2]
+    assert [e.data["seq"] for e in events] == [1, 2]
     assert buf.count("x") == 2
+
+
+def test_lifecycle_and_engine_sequences_do_not_collide() -> None:
+    async def _run() -> None:
+        bus = create_event_bus()
+
+        async def engine(deps) -> None:
+            # Handler uses its own sequence numbers starting at 0, which
+            # would collide with lifecycle sequences without the buffer.
+            for i in range(3):
+                deps.event_bus.publish(
+                    StreamChunk(
+                        run_id=deps.run_id,
+                        engine_id="eng",
+                        sequence=0,
+                        data={"channel": "stdout", "index": i},
+                    )
+                )
+            await asyncio.sleep(0)
+
+        sched = create_buffered_scheduler(SchedulerDependencies(event_bus=bus))
+        sched.register("eng", engine)
+        await sched.run(
+            RunRequest(engine_id="eng", targets=["a"], run_id="collide")
+        )
+        events = sched.poll("collide")
+        sequences = [e.sequence for e in events]
+        assert sequences == [0, 1, 2, 3, 4]
+        assert len(set(sequences)) == len(sequences)
+        assert isinstance(events[-1], RunStatus)
+        assert events[-1].is_final is True
+        assert events[-1].sequence == max(sequences)
+        assert [e.data["index"] for e in events[1:4]] == [0, 1, 2]
+        await sched.stop()
+
+    asyncio.run(_run())

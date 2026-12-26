@@ -43,7 +43,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const [stats, setStats] = useState({ elapsed: '0s', speed: '0/s', total: 0, processed: 0 })
   const [target, setTarget] = useState('')
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('config')
+  const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('execution')
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
   const [history, setHistory] = useState<any[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -267,7 +267,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
         )
       case 'multiselect':
         return (
-          <select multiple value={val || []} onChange={e => handleValueChange(s.id, Array.from(e.target.selectedOptions, o => o.value))} style={{ minHeight: 80, width: '100%' }}>
+          <select multiple value={val || []} onChange={e => handleValueChange(s.id, Array.from(e.target.selectedOptions, o => o.value))} style={{ minHeight: 60, width: '100%' }}>
             {providers.map(p => <option key={p.id} value={p.id}>{p.name}{p.requires_api ? ' (API)' : ''}</option>)}
           </select>
         )
@@ -288,7 +288,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
     }
   }
 
-  if (loading) return <div style={{ padding: 20 }}>Loading capability settings...</div>
+  if (loading) return <div style={{ padding: 12 }}>Loading capability settings...</div>
 
   const engineSettings = settings.filter(s => s.group === 'engine')
   const platformSettings = settings.filter(s => s.group === 'platform')
@@ -297,7 +297,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const platformCategories = [...new Set(platformSettings.map(s => s.category))]
 
   return (
-    <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
@@ -311,12 +311,12 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
 
       {/* Tab navigation */}
       <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #333', paddingBottom: 0 }}>
-        {(['config', 'execution', 'findings', 'history'] as const).map(tab => (
+        {(['execution', 'findings', 'history'] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
             style={{
-              padding: '8px 16px',
+              padding: '4px 12px',
               background: activeTab === tab ? '#2a2a2a' : 'transparent',
               border: 'none',
               borderBottom: activeTab === tab ? '2px solid #4a9eff' : '2px solid transparent',
@@ -334,10 +334,10 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       {activeTab === 'config' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Target */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 12px 0' }}>Target</h3>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input type="text" placeholder="example.com" value={target} onChange={e => setTarget(e.target.value)} style={{ flex: 1, padding: 8 }} />
+              <input type="text" placeholder="example.com" value={target} onChange={e => setTarget(e.target.value)} style={{ flex: 1, padding: 4 }} />
             </div>
             <div style={{ marginTop: 8, fontSize: 12, color: '#888' }}>
               Enter a single domain or use the target list file option below for multiple domains.
@@ -345,7 +345,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           </div>
 
           {/* Engine Settings */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 12px 0' }}>Discovery Settings</h3>
             <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Settings that control how the discovery engine operates.</p>
             {engineCategories.map(cat => (
@@ -363,7 +363,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           </div>
 
           {/* Provider Management */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 12px 0' }}>Provider Management</h3>
             <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Configure API providers for enhanced discovery. Providers requiring API keys must be configured in the provider config file.</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
@@ -387,7 +387,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           </div>
 
           {/* Platform Settings */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 12px 0' }}>Platform Settings</h3>
             <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Settings that control how Enumerator handles results and output.</p>
             {platformCategories.map(cat => (
@@ -406,8 +406,8 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
 
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-            <button onClick={() => { setValues({}); const d: Record<string, any> = {}; settings.forEach(s => { d[s.id] = s.default_value }); setValues(d) }} style={{ padding: '8px 16px' }}>Reset to Defaults</button>
-            <button onClick={handleRun} disabled={status === 'running' || (!target && !values.target_domain && !values.target_list_file)} style={{ padding: '8px 24px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
+            <button onClick={() => { setValues({}); const d: Record<string, any> = {}; settings.forEach(s => { d[s.id] = s.default_value }); setValues(d) }} style={{ padding: '4px 12px' }}>Reset to Defaults</button>
+            <button onClick={handleRun} disabled={status === 'running' || (!target && !values.target_domain && !values.target_list_file)} style={{ padding: '4px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}>
               Start Scan
             </button>
           </div>
@@ -418,13 +418,13 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       {activeTab === 'execution' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Status Bar */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>Execution Control</h3>
               <div style={{ display: 'flex', gap: 8 }}>
-                {status !== 'running' && <button onClick={handleRun} disabled={!target && !values.target_domain && !values.target_list_file} style={{ padding: '6px 16px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Start</button>}
+                {status !== 'running' && <button onClick={handleRun} disabled={!target && !values.target_domain && !values.target_list_file} style={{ padding: '4px 12px', background: '#4a9eff', color: '#fff', border: 'none', borderRadius: 4 }}>Start</button>}
                 {status === 'running' && <>
-                  <button onClick={handleCancel} style={{ padding: '6px 16px', background: '#f44', color: '#fff', border: 'none', borderRadius: 4 }}>Cancel</button>
+                  <button onClick={handleCancel} style={{ padding: '4px 12px', background: '#f44', color: '#fff', border: 'none', borderRadius: 4 }}>Cancel</button>
                 </>}
               </div>
             </div>
@@ -438,7 +438,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           </div>
 
           {/* Live Output */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 8px 0' }}>Live Output</h3>
             <div style={{ background: '#0a0a0a', color: '#0f0', fontFamily: 'monospace', fontSize: 12, height: 300, overflow: 'auto', padding: 8, borderRadius: 4, border: '1px solid #222' }}>
               {logs.length === 0 ? <div style={{ color: '#555' }}>No output yet. Start a scan to see live results.</div> : logs.map((l, i) => <div key={i} style={{ whiteSpace: 'pre-wrap' }}>{l}</div>)}
@@ -446,7 +446,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           </div>
 
           {/* Progress */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 8px 0' }}>Progress</h3>
             <div style={{ background: '#222', borderRadius: 4, height: 8, overflow: 'hidden' }}>
               <div style={{ background: '#4a9eff', height: '100%', width: `${stats.total > 0 ? (stats.processed / stats.total) * 100 : 0}%`, transition: 'width 0.3s' }} />
@@ -458,7 +458,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
 
           {/* Saved artifacts */}
           {(artifacts.raw_output_path || artifacts.export_path || artifacts.surface_updated) && (
-            <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+            <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
               <h3 style={{ margin: '0 0 8px 0' }}>Saved Artifacts</h3>
               <div style={{ fontSize: 12, color: '#ccc', display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {artifacts.run_id && <div>Run ID: {artifacts.run_id}</div>}
@@ -474,7 +474,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       {/* Findings Tab */}
       {activeTab === 'findings' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>Discovered Subdomains ({findings.length})</h3>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -509,7 +509,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                 </thead>
                 <tbody>
                   {findings.length === 0 ? (
-                    <tr><td colSpan={3} style={{ padding: 20, textAlign: 'center', color: '#555' }}>No findings yet. Run a scan to discover subdomains.</td></tr>
+                    <tr><td colSpan={3} style={{ padding: 12, textAlign: 'center', color: '#555' }}>No findings yet. Run a scan to discover subdomains.</td></tr>
                   ) : findings.map((f, i) => (
                     <tr key={i} style={{ borderBottom: '1px solid #222' }}>
                       <td style={{ padding: 6, fontFamily: 'monospace' }}>{f.subdomain}</td>
@@ -523,7 +523,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
           </div>
 
           {/* Feed To */}
-          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+          <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
             <h3 style={{ margin: '0 0 8px 0' }}>Feed To</h3>
             <p style={{ color: '#888', fontSize: 12, margin: '0 0 12px 0' }}>Pass discovered subdomains to the next capability for further analysis.</p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -564,7 +564,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
 
       {/* History Tab */}
       {activeTab === 'history' && (
-        <div style={{ border: '1px solid #333', borderRadius: 8, padding: 16 }}>
+        <div style={{ border: '1px solid #333', borderRadius: 8, padding: 12 }}>
           <h3 style={{ margin: '0 0 12px 0' }}>Scan History</h3>
           {historyLoading ? (
             <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>

@@ -276,9 +276,7 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
             </React.Fragment>
           )
         })}
-        {ids.length === 0 && region !== 'center' && (
-          <div className="dock-region-empty">Drop here</div>
-        )}
+        {ids.length === 0 && region !== 'center' && null}
       </div>
     )
   }
@@ -290,46 +288,47 @@ export function DockLayout({ panels, centerContent }: DockLayoutProps) {
       gridTemplateColumns: `${leftPct}% 1fr ${rightPct}%`,
       gridTemplateRows: `${topPct}% 1fr ${bottomPct}%`,
       width: '100%',
-      height: '100%',
+      flex: 1,
+      minHeight: 0,
       overflow: 'hidden',
     }}>
-      {sideExists(leftPct) && (
+      {sideExists(leftPct) && layout.regions.left.panels.length > 0 && (
         <div
           className="dock-boundary-handle horizontal"
           title="Resize left"
-          style={{ left: `calc(${leftPct}% - 4px)`, height: '100%', cursor: 'col-resize', zIndex: 5 }}
+          style={{ left: `calc(${leftPct}% - 2px)`, height: '100%', cursor: 'col-resize', zIndex: 5 }}
           onMouseDown={startResizeHandle('left')}
         />
       )}
-      {sideExists(rightPct) && (
+      {sideExists(rightPct) && layout.regions.right.panels.length > 0 && (
         <div
           className="dock-boundary-handle horizontal"
           title="Resize right"
-          style={{ right: `calc(${rightPct}% - 4px)`, height: '100%', cursor: 'col-resize', zIndex: 5 }}
+          style={{ right: `calc(${rightPct}% - 2px)`, height: '100%', cursor: 'col-resize', zIndex: 5 }}
           onMouseDown={startResizeHandle('right')}
         />
       )}
-      {sideExists(topPct) && (
+      {sideExists(topPct) && layout.regions.top.panels.length > 0 && (
         <div
           className="dock-boundary-handle vertical"
           title="Resize top"
-          style={{ top: `calc(${topPct}% - 4px)`, width: '100%', cursor: 'row-resize', zIndex: 5 }}
+          style={{ top: `calc(${topPct}% - 2px)`, width: '100%', cursor: 'row-resize', zIndex: 5 }}
           onMouseDown={startResizeHandle('top')}
         />
       )}
-      {sideExists(bottomPct) && (
+      {sideExists(bottomPct) && layout.regions.bottom.panels.length > 0 && (
         <div
           className="dock-boundary-handle vertical"
           title="Resize bottom"
-          style={{ bottom: `calc(${bottomPct}% - 4px)`, width: '100%', cursor: 'row-resize', zIndex: 5 }}
+          style={{ bottom: `calc(${bottomPct}% - 2px)`, width: '100%', cursor: 'row-resize', zIndex: 5 }}
           onMouseDown={startResizeHandle('bottom')}
         />
       )}
-      <div className="dock-top">{renderRegion('top')}</div>
-      <div className="dock-left">{renderRegion('left')}</div>
+      {layout.regions.top.panels.length > 0 && <div className="dock-top">{renderRegion('top')}</div>}
+      {layout.regions.left.panels.length > 0 && <div className="dock-left">{renderRegion('left')}</div>}
       <div className="dock-center">{renderRegion('center')}</div>
-      <div className="dock-right">{renderRegion('right')}</div>
-      <div className="dock-bottom">{renderRegion('bottom')}</div>
+      {layout.regions.right.panels.length > 0 && <div className="dock-right">{renderRegion('right')}</div>}
+      {layout.regions.bottom.panels.length > 0 && <div className="dock-bottom">{renderRegion('bottom')}</div>}
     </div>
   )
 }

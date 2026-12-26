@@ -16,12 +16,12 @@ const STORAGE_KEY = 'dock.layout.v1'
 const DEFAULT_LAYOUT: DockLayout = {
   regions: {
     top: { panels: [], sizes: [] },
-    left: { panels: ['rail'], sizes: [100] },
+    left: { panels: [], sizes: [] },
     center: { panels: ['content'], sizes: [100] },
     right: { panels: [], sizes: [] },
     bottom: { panels: ['livetasks', 'logdock'], sizes: [50, 50] },
   },
-  boundaries: { left: 18, right: 0, top: 0, bottom: 28 },
+  boundaries: { left: 0, right: 0, top: 0, bottom: 28 },
 }
 
 function clamp(n: number, lo: number, hi: number): number {
@@ -41,7 +41,7 @@ function readStored(): DockLayout | null {
           const src = parsed.regions[r]
           if (src) {
             out.regions[r] = {
-              panels: Array.isArray(src.panels) ? src.panels.filter((x: unknown) => typeof x === 'string') : [],
+              panels: Array.isArray(src.panels) ? src.panels.filter((x: unknown) => typeof x === 'string' && x !== 'rail') : [],
               sizes: Array.isArray(src.sizes) ? src.sizes.map((n: unknown) => Number(n)).filter((n: number) => !isNaN(n)) : [],
             }
           } else {
@@ -53,7 +53,7 @@ function readStored(): DockLayout | null {
         for (const r of regions) {
           const src = parsed[r]
           if (src && Array.isArray(src.panels)) {
-            out.regions[r] = { panels: src.panels, sizes: src.sizes ?? [] }
+            out.regions[r] = { panels: src.panels.filter((x: unknown) => x !== 'rail'), sizes: src.sizes ?? [] }
           } else if (Array.isArray(src)) {
             out.regions[r] = { panels: src, sizes: [] }
           } else {

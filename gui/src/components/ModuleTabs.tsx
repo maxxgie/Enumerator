@@ -8,6 +8,17 @@ interface ModuleTabsProps {
   onModuleChange: (moduleId: string) => void
 }
 
+const chipStyle = (active: boolean): React.CSSProperties => ({
+  padding: '2px 8px',
+  fontSize: '11px',
+  border: '1px solid var(--line, #444)',
+  borderRadius: 3,
+  background: active ? 'var(--chrome-3, #3a3a3a)' : 'transparent',
+  color: active ? '#fff' : 'var(--muted, #aaa)',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+})
+
 export function ModuleTabs({ mainTabId, activeModule, onModuleChange }: ModuleTabsProps) {
   const modules = getModulesForNav(mainTabId)
   const role = useAppStore((s) => s.user?.role)
@@ -16,81 +27,95 @@ export function ModuleTabs({ mainTabId, activeModule, onModuleChange }: ModuleTa
 
   const nav = navigation.find((n) => n.id === mainTabId)
 
-  // Build grouped option list when groups exist.
   if (nav?.groups?.length) {
     const byId = new Map(modules.map((m) => [m.id, m]))
     const groupedIds = new Set(nav.groups.flatMap((g) => g.modules))
     const ungrouped = modules.filter((m) => !groupedIds.has(m.id))
 
-    const groups = nav.groups.map((group) => {
-      const mods = group.modules.flatMap((id) => {
-        const mod = byId.get(id)
-        return mod ? [mod] : []
-      })
-      const accessible = mods.filter((m) => canAccess(role, mainTabId, m.id))
-      return { ...group, mods, accessible }
-    }).filter((g) => g.mods.length > 0)
-
     return (
-      <div className="tabs modtabs" style={{ padding: '4px 6px', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} aria-label="Module navigation">
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)' }}>
-          <span style={{ textTransform: 'uppercase', letterSpacing: '.4px', fontSize: 10 }}>Module</span>
-          <select
-            value={activeModule}
-            aria-label="Module selector"
-            onChange={(e) => onModuleChange(e.target.value)}
-            style={{ minWidth: 220 }}
-          >
-            {groups.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.mods.map((mod) => {
-                  const allowed = canAccess(role, mainTabId, mod.id)
-                  return (
-                    <option key={mod.id} value={mod.id} disabled={!allowed}>
-                      {mod.label}
-                    </option>
-                  )
-                })}
-              </optgroup>
-            ))}
-            {ungrouped.length > 0 && (
-              <optgroup label="Other">
-                {ungrouped.map((mod) => {
-                  const allowed = canAccess(role, mainTabId, mod.id)
-                  return (
-                    <option key={mod.id} value={mod.id} disabled={!allowed}>
-                      {mod.label}
-                    </option>
-                  )
-                })}
-              </optgroup>
-            )}
-          </select>
-        </label>
+      <div
+        className="modtabs"
+        role="tablist"
+        aria-label="Module navigation"
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: '2px 4px', alignItems: 'center' }}
+      >
+        {nav.groups.map((group) => {
+          const mods = group.modules.flatMap((id) => {
+            const mod = byId.get(id)
+            return mod ? [mod] : []
+          })
+          if (mods.length === 0) return null
+          return (
+            <span key={group.label} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+              <span style={{ fontSize: 9, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.4px' }}>
+                {group.label}
+              </span>
+              {mods.map((mod) => {
+                const allowed = canAccess(role, mainTabId, mod.id)
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeModule === mod.id}
+                    disabled={!allowed}
+                    style={chipStyle(activeModule === mod.id)}
+                    onClick={() => allowed && onModuleChange(mod.id)}
+                  >
+                    {mod.label}
+                  </button>
+                )
+              })}
+            </span>
+          )
+        })}
+        {ungrouped.length > 0 && (
+          <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            {ungrouped.map((mod) => {
+              const allowed = canAccess(role, mainTabId, mod.id)
+              return (
+                <button
+                  key={mod.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeModule === mod.id}
+                  disabled={!allowed}
+                  style={chipStyle(activeModule === mod.id)}
+                  onClick={() => allowed && onModuleChange(mod.id)}
+                >
+                  {mod.label}
+                </button>
+              )
+            })}
+          </span>
+        )}
       </div>
     )
   }
 
   return (
-    <div className="tabs modtabs" style={{ padding: '4px 6px' }} aria-label="Module navigation">
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)' }}>
-        <span style={{ textTransform: 'uppercase', letterSpacing: '.4px', fontSize: 10 }}>Module</span>
-        <select
-          value={activeModule}
-          aria-label="Module selector"
-          onChange={(e) => onModuleChange(e.target.value)}
-          style={{ minWidth: 220 }}
-        >
-          {modules.map((mod) => {
-            const allowed = canAccess(role, mainTabId, mod.id)
-            return (
-              <option key={mod.id} value={mod.id} disabled={!allowed}>
-                {mod.label}
-              </option>
-            )
-          })}
-        </select>
-      </label>
+    <div
+      className="modtabs"
+      role="tablist"
+      aria-label="Module navigation"
+      style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: '2px 4px', alignItems: 'center' }}
+    >
+      {modules.map((mod) => {
+        const allowed = canAccess(role, mainTabId, mod.id)
+        return (
+          <button
+            key={mod.id}
+            type="button"
+            role="tab"
+            aria-selected={activeModule === mod.id}
+            disabled={!allowed}
+            style={chipStyle(activeModule === mod.id)}
+            onClick={() => allowed && onModuleChange(mod.id)}
+          >
+            {mod.label}
+          </button>
+        )
+      })}
     </div>
   )
 }

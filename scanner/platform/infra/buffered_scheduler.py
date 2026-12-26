@@ -62,8 +62,11 @@ class BufferedEventBuffer:
     sequence numbers cannot collide.
     """
 
-    def __init__(self, max_events_per_run: int = 4096) -> None:
+    def __init__(self, max_events_per_run: int = 4096,
+                 event_sink: Callable[[ExecutionEvent], None] | None = None
+                 ) -> None:
         self.max_events_per_run = max(1, int(max_events_per_run))
+        self._event_sink = event_sink
         self._lock = threading.Lock()
         self._events: dict[str, list[ExecutionEvent]] = {}
         self._next_sequence: dict[str, int] = {}
@@ -99,7 +102,14 @@ class BufferedEventBuffer:
             events.append(canonical)
             if len(events) > self.max_events_per_run:
                 del events[: len(events) - self.max_events_per_run]
-            return canonical
+            sink = self._event_sink
+        if sink is not None:
+            try:
+                sink(canonical)
+            except Exception:  # noqa: BLE001
+                logger.exception("execution event persistence failed for %s",
+                                 event.run_id)
+        return canonical
 
     def canonical_for(self, event: ExecutionEvent) -> ExecutionEvent | None:
         """Return the buffered canonical copy for a raw published event."""
@@ -156,9 +166,14 @@ class BufferedScheduler:
     ) -> None:
         self.deps = deps or SchedulerDependencies(event_bus=ExecutionEventBus())
         self.bus: ExecutionEventBus = self.deps.event_bus
-        self.buffer = buffer or BufferedEventBuffer(
-            max_events_per_run=self.deps.max_buffered_events_per_run
-        )
+        if buffer is None:
+            persistence = self.deps.persistence
+            sink = getattr(persistence, "save_execution_event", None)
+            buffer = BufferedEventBuffer(
+                max_events_per_run=self.deps.max_buffered_events_per_run,
+                event_sink=sink if callable(sink) else None,
+            )
+        self.buffer = buffer
         self._handlers: dict[str, EngineHandler] = {}
         self._runs: dict[str, RunState] = {}
         self._deps_runs: dict[str, set[str]] = {}

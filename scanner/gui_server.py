@@ -507,7 +507,10 @@ async def lifespan(app: FastAPI):
 
         app.state.execution_bus = _ceb()
         _exec_scheduler = create_buffered_scheduler(
-            SchedulerDependencies(event_bus=app.state.execution_bus)
+            SchedulerDependencies(
+                event_bus=app.state.execution_bus,
+                persistence=app.state.database,
+            )
         )
         await _exec_scheduler.start()
         app.state.execution_scheduler = _exec_scheduler
@@ -5060,6 +5063,20 @@ def create_gui_app(
         target = "/audit/security" if security else "/audit"
         return await _gui_proxy("GET", f"{target}?limit={cap}")
 
+    @api_app.get("/gui/execution/events")
+    async def gui_execution_events(run_id: str | None = None,
+                                   since_sequence: int = -1,
+                                   limit: int = 300):
+        if run_id:
+            events = await asyncio.to_thread(
+                database.list_execution_events, run_id, since_sequence,
+                limit)
+        else:
+            events = await asyncio.to_thread(
+                database.list_recent_execution_events,
+                limit_runs=10, limit_events=limit)
+        return {"status": "ok", "events": events}
+
     @api_app.get("/gui/health")
     async def gui_health_bridge(request: Request):
         _require(request, "scan:read")
@@ -5181,6 +5198,18 @@ def create_gui_app(
                 "type": "connected",
                 "message": "WebSocket connected to Takeover Scanner"
             })
+            # Replay persisted execution events after reconnect or restart.
+            try:
+                replay = await asyncio.to_thread(
+                    database.list_recent_execution_events,
+                    limit_runs=10, limit_events=300)
+                for record in replay:
+                    await ws_manager.send_personal(websocket, {
+                        "type": "execution_event",
+                        "data": record,
+                    })
+            except Exception as exc:
+                logger.debug("execution event replay failed: %s", exc)
             # Keep connection alive
             while True:
                 try:

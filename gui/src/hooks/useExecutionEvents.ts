@@ -29,6 +29,10 @@ export function useExecutionEvents(maxEvents = 300) {
         return
       }
       setEvents((prev) => {
+        // Replay after reconnect can repeat events already seen; keep one copy.
+        if (prev.some((e) => e.run_id === event.run_id && e.sequence === event.sequence)) {
+          return prev
+        }
         const next = [...prev, event]
         return next.length > maxEvents ? next.slice(-maxEvents) : next
       })

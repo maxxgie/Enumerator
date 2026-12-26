@@ -90,6 +90,7 @@ from .db_models import (  # noqa: F401  (re-exported facade surface)
     EvidenceLink,
     EvidenceRecord,
     Execution,
+    ExecutionEventRecord,
     ExecutionNode,
     FaviconFingerprint,
     Finding,
@@ -5554,6 +5555,120 @@ class Database:
             return [{"id": r.id, "finding_id": r.finding_id, "channel": r.channel,
                      "payload": r.payload, "created_at": r.created_at}
                     for r in rows]
+
+    # ---- Buffered execution event persistence ----
+    def save_execution_event(self, event: Any) -> bool:
+        """Persist one canonical execution event. Returns False on duplicate."""
+        import json as _json
+        from sqlalchemy.exc import IntegrityError
+
+        def _field(name: str, default: Any = None) -> Any:
+            if isinstance(event, dict):
+                return event.get(name, default)
+            return getattr(event, name, default)
+
+        run_id = str(_field("run_id", "") or "")
+        if not run_id:
+            return False
+        try:
+            sequence = int(_field("sequence", 0))
+        except (TypeError, ValueError):
+            return False
+        payload = _field("data", {})
+        if not isinstance(payload, dict):
+            payload = {"value": payload}
+        try:
+            data_json = _json.dumps(
+                payload, default=lambda o: list(o) if isinstance(o, set)
+                else str(o), sort_keys=True)
+        except (TypeError, ValueError):
+            data_json = _json.dumps({"value": str(payload)})
+        timestamp = _field("timestamp", None)
+        if hasattr(timestamp, "isoformat"):
+            timestamp = timestamp.isoformat()
+        with self.session() as s:
+            existing = s.execute(select(ExecutionEventRecord.id).where(
+                ExecutionEventRecord.run_id == run_id,
+                ExecutionEventRecord.sequence == sequence)).scalar_one_or_none()
+            if existing is not None:
+                return False
+            row = ExecutionEventRecord(
+                run_id=run_id,
+                engine_id=str(_field("engine_id", "") or ""),
+                sequence=sequence,
+                kind=str(_field("kind", "status") or "status"),
+                timestamp=str(timestamp or _now()),
+                data=data_json,
+            )
+            s.add(row)
+            try:
+                s.commit()
+            except IntegrityError:
+                s.rollback()
+                return False
+            return True
+
+    @staticmethod
+    def _execution_event_dict(row: ExecutionEventRecord) -> dict:
+        import json as _json
+        try:
+            payload = _json.loads(row.data or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        return {
+            "run_id": row.run_id,
+            "engine_id": row.engine_id,
+            "sequence": int(row.sequence),
+            "timestamp": row.timestamp,
+            "kind": row.kind,
+            "data": payload if isinstance(payload, dict) else
+            {"value": payload},
+        }
+
+    def list_execution_events(self, run_id: str | None = None,
+                              since_sequence: int = -1,
+                              limit: int = 1000) -> list[dict]:
+        """List persisted events ordered by canonical sequence per run."""
+        cap = max(1, min(int(limit), 10000))
+        with self.session() as s:
+            if run_id is not None:
+                rows = s.execute(select(ExecutionEventRecord).where(
+                    ExecutionEventRecord.run_id == str(run_id),
+                    ExecutionEventRecord.sequence > int(since_sequence),
+                ).order_by(ExecutionEventRecord.sequence.asc())
+                    .limit(cap)).scalars().all()
+                return [self._execution_event_dict(r) for r in rows]
+            rows = s.execute(select(ExecutionEventRecord)
+                             .order_by(ExecutionEventRecord.id.desc())
+                             .limit(cap)).scalars().all()
+            records = [self._execution_event_dict(r) for r in reversed(rows)]
+            records.sort(key=lambda r: (r["run_id"], r["sequence"]))
+            return records
+
+    def list_recent_execution_events(self, limit_runs: int = 10,
+                                     limit_events: int = 500) -> list[dict]:
+        """Return recent runs' events in run order and canonical sequence."""
+        cap_events = max(1, min(int(limit_events), 10000))
+        cap_runs = max(1, min(int(limit_runs), 100))
+        with self.session() as s:
+            run_rows = s.execute(
+                select(ExecutionEventRecord.run_id).group_by(
+                    ExecutionEventRecord.run_id).order_by(
+                    func.max(ExecutionEventRecord.id).desc())
+                .limit(cap_runs)).scalars().all()
+            ordered_runs = list(reversed(run_rows))
+            out: list[dict] = []
+            for rid in ordered_runs:
+                rows = s.execute(select(ExecutionEventRecord).where(
+                    ExecutionEventRecord.run_id == rid).order_by(
+                    ExecutionEventRecord.sequence.asc())).scalars().all()
+                records = [self._execution_event_dict(r) for r in rows]
+                if len(records) > cap_events:
+                    records = records[-cap_events:]
+                out.extend(records)
+            if len(out) > cap_events:
+                out = out[-cap_events:]
+            return out
 
     def list_tasks(self, limit: int = 100, status: str | None = None) -> list[dict]:
         with self.session() as s:

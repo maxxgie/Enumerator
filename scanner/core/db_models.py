@@ -528,6 +528,24 @@ class AutoWorkflowStep(Base):
     created_at: Mapped[str] = mapped_column(String, default=_now)
 
 
+class ExecutionEventRecord(Base):
+    """Persisted buffered execution event with its canonical sequence."""
+    __tablename__ = "execution_events"
+    __table_args__ = (
+        UniqueConstraint("run_id", "sequence",
+                         name="uq_execution_event_run_seq"),
+        Index("ix_execution_event_run_seq", "run_id", "sequence"),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    run_id: Mapped[str] = mapped_column(String, nullable=False)
+    engine_id: Mapped[str] = mapped_column(String, default="")
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String, default="status")
+    timestamp: Mapped[str] = mapped_column(String, default=_now)
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
 class AutoSchedule(Base):
     __tablename__ = "auto_schedules"
     __table_args__ = (Index("ix_autosched_workflow", "workflow_id"),)

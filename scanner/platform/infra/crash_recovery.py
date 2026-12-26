@@ -17,7 +17,7 @@ import json
 import os
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ...core.db_models import (
     AutoScheduleRun,
@@ -26,6 +26,7 @@ from ...core.db_models import (
     BrowserRun,
     CrawlJob,
     Execution,
+    ExecutionEventRecord,
     ExecutionNode,
     SecurityCheckRun,
     Task,
@@ -95,6 +96,7 @@ def recover_interrupted_runs(db, *, now: str | None = None,
         "crawl_jobs": 0,
         "executions": 0,
         "execution_nodes": 0,
+        "execution_event_runs": 0,
         "task_runs": 0,
     }
     to_resume: list[dict] = []
@@ -206,6 +208,32 @@ def recover_interrupted_runs(db, *, now: str | None = None,
             counts["task_runs"] += 1
 
         s.commit()
+
+    # Persisted buffered runs with no final event get a synthetic failed event
+    # so replayed live panels show them as interrupted, not still running.
+    with db.session() as s:
+        latest_ids = s.execute(select(func.max(ExecutionEventRecord.id))
+                               .group_by(ExecutionEventRecord.run_id)).scalars().all()
+        if latest_ids:
+            latest = s.execute(select(ExecutionEventRecord).where(
+                ExecutionEventRecord.id.in_(latest_ids))).scalars().all()
+            for record in latest:
+                payload = _loads(record.data)
+                if record.kind == "status" and payload.get("final") is True:
+                    continue
+                s.add(ExecutionEventRecord(
+                    run_id=record.run_id,
+                    engine_id=record.engine_id,
+                    sequence=int(record.sequence) + 1,
+                    kind="status",
+                    timestamp=finished_at,
+                    data=_dumps({
+                        "lifecycle": "failed", "final": True,
+                        "error": error, "interrupted": True,
+                    }),
+                ))
+                counts["execution_event_runs"] += 1
+            s.commit()
 
     resumed_runs: list[dict] = []
     if to_resume:

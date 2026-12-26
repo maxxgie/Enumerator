@@ -89,6 +89,7 @@ class SubfinderEngineConfig:
     subfinder_output: str | None = None
     subfinder_proxy: str | None = None
     record_to_db: bool = True
+    deduplicate: bool = True
     confidence: float = 0.75
 
     @classmethod
@@ -148,6 +149,7 @@ class SubfinderEngineConfig:
             subfinder_output=values.get("subfinder_output") or None,
             subfinder_proxy=values.get("subfinder_proxy") or None,
             record_to_db=bool(values.get("record_to_db", True)),
+            deduplicate=bool(values.get("deduplicate", True)),
             confidence=confidence_val,
         )
 
@@ -247,7 +249,7 @@ class SubfinderEngine(Engine):
             self._health.mark_unhealthy(str(exc), errors=[str(exc)])
         return self._health
 
-    async def stop(self, timeout_seconds: int = 30) -> None:
+    async def stop(self, timeout_seconds: int = 3) -> None:
         """Stop any in-flight Subfinder process."""
         if self._process is not None:
             try:
@@ -591,6 +593,7 @@ class SubfinderEngine(Engine):
 
         self._process = proc
         count = 0
+        seen_hosts: set[str] = set()
         try:
             async for raw_line in proc.stdout:
                 line = raw_line.decode("utf-8", errors="replace").strip()
@@ -606,39 +609,52 @@ class SubfinderEngine(Engine):
                 if not result:
                     continue
 
-                # Persist to database as the finding arrives.
-                if db is not None and program_id is not None and source_id is not None:
+                host = result.get("target", "") or result.get("host", "")
+                host = str(host).strip().lower().rstrip(".") if host else ""
+                if not host:
+                    continue
+
+                # Deduplicate within this scan.
+                if self._config.deduplicate and host in seen_hosts:
+                    continue
+                seen_hosts.add(host)
+
+                # Persist to database as the finding arrives (if enabled).
+                if (
+                    self._config.record_to_db
+                    and db is not None
+                    and program_id is not None
+                    and source_id is not None
+                ):
                     try:
-                        host = result.get("target", "") or result.get("host", "")
-                        if host:
-                            raw = {
-                                "source": result.get("subdomain_source", "subfinder"),
-                                "timestamp": result.get("timestamp", ""),
-                                "discovery_method": result.get("discovery_method", "passive_recon"),
-                                "raw_subfinder_entry": result.get("raw_subfinder_entry", {}),
-                            }
-                            asset_id = db.upsert_target(
-                                program_id, host, "subdomain"
-                            )
-                            db.record_recon_result(
-                                source_id=source_id,
-                                asset_value=host,
-                                confidence=self._config.confidence,
-                                raw=raw,
-                                asset_id=asset_id,
-                            )
-                            db.record_intel(
-                                program_id=program_id,
-                                asset_value=host,
-                                kind="recon",
-                                source="subfinder",
-                                confidence=int(self._config.confidence * 100),
-                                data=raw,
-                            )
-                            count += 1
+                        raw = {
+                            "source": result.get("subdomain_source", "subfinder"),
+                            "timestamp": result.get("timestamp", ""),
+                            "discovery_method": result.get("discovery_method", "passive_recon"),
+                            "raw_subfinder_entry": result.get("raw_subfinder_entry", {}),
+                        }
+                        asset_id = db.upsert_target(
+                            program_id, host, "subdomain"
+                        )
+                        db.record_recon_result(
+                            source_id=source_id,
+                            asset_value=host,
+                            confidence=self._config.confidence,
+                            raw=raw,
+                            asset_id=asset_id,
+                        )
+                        db.record_intel(
+                            program_id=program_id,
+                            asset_value=host,
+                            kind="recon",
+                            source="subfinder",
+                            confidence=int(self._config.confidence * 100),
+                            data=raw,
+                        )
                     except Exception as exc:
                         logger.warning("failed to persist finding: %s", exc)
 
+                count += 1
                 yield result
         finally:
             self._process = None

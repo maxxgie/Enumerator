@@ -5469,6 +5469,8 @@ def create_gui_app(
 
                 count = 0
                 async for finding in engine.discover_stream(target):
+                    if await request.is_disconnected():
+                        break
                     count += 1
                     subdomain = finding.get("target", "")
                     source = finding.get("subdomain_source", "passive")

@@ -172,6 +172,10 @@ class Settings(BaseModel):
     ai_api_key: str | None = None
     ai_model: str = "gpt-4o-mini"
     ai_endpoint: str | None = None
+    # Automation schedule retries
+    auto_schedule_max_retries: int = Field(0, ge=0, le=10)
+    auto_schedule_retry_backoff_seconds: float = Field(5.0, ge=0.0)
+    auto_schedule_notify_on_failure: bool = False
     # Assessment Execution Kernel (AEK)
     execution_kernel: bool = True
     execution_max_parallel_network: int = Field(32, ge=1, le=1000)

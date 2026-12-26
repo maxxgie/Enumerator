@@ -1,0 +1,15 @@
+{
+  "name": "tlsx",
+  "vendor": "ProjectDiscovery",
+  "type": "recon",
+  "version": "1.5.0",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\tlsx\\tlsx.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-25T15:31:25.791200+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/projectdiscovery/tlsx/releases/download/v1.5.0/tlsx_1.5.0_windows_amd64.zip",
+  "latest_version": "1.5.0"
+}

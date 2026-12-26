@@ -1,0 +1,13 @@
+{
+  "name": "dnsgen",
+  "vendor": "ProjectAnte",
+  "type": "recon",
+  "version": "Usage: dnsgen.EXE [OPTIONS] FILENAME\n\nOptions:\n  -l, --wordlen INTEGER RANGE  Min length of custom words extracted from\n                               domains.  [1<=x<=100]\n  -w, --wordlist PATH          Path to custom wordlist.\n  -f, --fast                   Fast generation.\n  --help                       Show this message and exit.",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\venv\\Scripts\\dnsgen.EXE",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-25T19:15:17.034828+00:00",
+  "last_error": ""
+}

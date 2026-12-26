@@ -61,7 +61,6 @@ engines/**/*.tgz
 engines/**/*.dll
 engines/**/*.jar
 engines/**/*.class
-
 # Downloaded engine payloads (third-party distributions, fetched at install
 # time). Only the small metadata.json / version.txt bookkeeping is tracked.
 engines/nmap/**

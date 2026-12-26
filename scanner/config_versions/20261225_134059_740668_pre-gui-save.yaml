@@ -1,0 +1,624 @@
+settings:
+  concurrency: 50
+  per_request_delay: 0.0
+  http_timeout: 10.0
+  dns_timeout: 5.0
+  dns_retries: 2
+  retry_backoff_base: 0.5
+  max_retry_after: 120.0
+  resume: true
+  passive_only: false
+  verify_ssl: true
+  user_agent: enumerator/1.0.1
+  wordlist_file: scanner/wordlist.txt
+  report_dir: reports
+  audit_log: reports/audit.jsonl
+  speed: fast
+  proxy: null
+  checkpoint_every: 25
+  max_retries_per_host: 3
+  enable_tls: true
+  enable_risk: true
+  enable_assets: true
+  enable_monitor: false
+  enable_notify: false
+  recursive: false
+  enable_screenshots: false
+  enable_dns_deep: false
+  enable_san_promotion: true
+  verify_paths:
+  - /
+  verify_http_fallback: true
+  verify_max_body: 65536
+  enable_accuracy: true
+  accuracy_second_pass: false
+  enable_bulk_persist: true
+  enable_wal: true
+  rate_limit_global: 20.0
+  rate_limit_per_host: 5.0
+  circuit_threshold: 5
+  circuit_cooldown: 30.0
+  proxies: []
+  egress_guard: true
+  allow_private: false
+  network_enabled: true
+  network_timeout: 3.0
+  network_max_hosts: 5
+  network_max_ports: 50
+  network_ports:
+  - 21
+  - 22
+  - 23
+  - 25
+  - 53
+  - 80
+  - 110
+  - 143
+  - 443
+  - 445
+  - 993
+  - 995
+  - 1433
+  - 1521
+  - 3306
+  - 3389
+  - 5432
+  - 5900
+  - 6379
+  - 8080
+  - 8443
+  udp_enabled: true
+  network_udp_ports:
+  - 53
+  - 123
+  - 161
+  email_enabled: true
+  email_timeout: 5.0
+  email_dns_timeout: 3.0
+  email_dkim_selectors:
+  - google
+  - selector1
+  - selector2
+  - facebook
+  - default
+  email_collect_subdomains: false
+  email_max_domains: 50
+  email_concurrency: 8
+  web_intel_enabled: true
+  web_intel_timeout: 10.0
+  web_intel_max_sitemap_urls: 500
+  web_intel_fetch_favicon: true
+  crawl_enabled: true
+  crawl_max_pages: 100
+  crawl_max_depth: 3
+  crawl_max_hosts: 10
+  crawl_concurrency: 10
+  crawl_timeout: 15.0
+  crawl_respect_robots: true
+  crawl_render_js: false
+  crawl_queue: crawler
+  crawl_retention_days: null
+  crawl_max_pending: 1000
+  js_max_file_bytes: 2097152
+  js_follow_source_maps: true
+  js_encrypted_blob: false
+  recon_port_scan: false
+  recon_mode: passive
+  recon_rate: 10.0
+  recon_top_ports: 20
+  recon_enrich: true
+  recon_disabled_sources: []
+  recon_enabled_sources: []
+  require_authorization: true
+  enable_validation: true
+  validation_repeats: 2
+  shard_count: 1
+  shard_index: 0
+  require_api_key: true
+  per_scan_dirs: true
+  auto_claim: false
+  progress_step: 1.0
+  host_limit: null
+  retention_days: null
+  auto_register: false
+  notify:
+    slack_webhook: null
+    discord_webhook: null
+    smtp_host: null
+    smtp_port: 587
+    smtp_user: null
+    smtp_pass: null
+    email_to: null
+    webhook_url: null
+  enable_permutations: true
+  permutation_tech:
+  - altdns
+  - dnsgen
+  permutation_wordlist: null
+  permutation_max_perms: 50000
+  securitytrails_key: null
+  censys_id: null
+  censys_secret: null
+  farsight_key: null
+  dnsdb_key: null
+  virustotal_key: null
+  passivetotal_key: null
+  passivetotal_user: null
+  passive_dns_enabled_sources: null
+  passive_dns_disabled_sources: null
+  passive_dns_rate_limit: 10.0
+  passive_dns_timeout: 30.0
+  passive_dns_max_results: 5000
+  ssl_ct_logs: null
+  ssl_enabled_sources: null
+  ssl_disabled_sources: null
+  ssl_timeout: 30.0
+  ssl_max_certificates: 10000
+  ssl_verify_merkle: true
+  ssl_include_expired: true
+  ssl_include_precursors: true
+  ssl_rate_limit: 20.0
+  aws_access_key: null
+  aws_secret_key: null
+  aws_region: us-east-1
+  gcp_project: null
+  gcp_credentials: null
+  azure_subscription_id: null
+  azure_tenant_id: null
+  azure_client_id: null
+  azure_client_secret: null
+  cloud_enabled_providers: null
+  cloud_disabled_providers: null
+  cloud_timeout: 30.0
+  cloud_rate_limit: 10.0
+  cloud_max_buckets: 5000
+  cloud_check_permissions: true
+  cloud_wordlist: null
+  urlscan_api_key: null
+  ai_enabled: true
+  ai_api_key: null
+  ai_model: gpt-4o-mini
+  ai_endpoint: null
+  execution_kernel: true
+  execution_max_parallel_network: 32
+  execution_max_parallel_browser: 2
+  execution_max_parallel_cpu: 4
+  execution_lease_seconds: 120
+  reasoning_mode: observe
+  reasoning_min_confidence: 0.7
+  reasoning_daily_active_probe_budget: 0
+  reasoning_max_cycle_nodes: 50
+  canonical_graph_sync: true
+scope:
+  allow: []
+  exclude: []
+authorization:
+  program: unconfigured
+  roots: []
+  actions:
+  - scan
+  expires: null
+  max_depth: 5
+api:
+  max_requests: 20
+  allow_destructive: false
+  request_delay: 0.05
+  graphql_introspection: false
+  max_body: 65536
+access:
+  require_two_profiles: true
+  request_delay: 0.05
+  max_requests: 20
+  max_body: 65536
+auth_security:
+  max_flows: 20
+  jwt_verify_signature: true
+  request_delay: 0.05
+  max_body: 65536
+vuln:
+  payload_level: safe
+  max_requests: 20
+  request_delay: 0.05
+  allow_private: false
+  collaborator_domain: ''
+  max_body: 65536
+browser:
+  headless: true
+  timeout_ms: 30000
+  slow_mo: 0
+  allow_private: false
+  secret_dir: ''
+  screenshot_dir: reports/browser
+validation:
+  max_attempts: 3
+  require_negative_control: true
+  threshold: 60.0
+  request_delay: 0.05
+  allow_private: false
+  max_body: 65536
+evidence:
+  max_bytes: 104857600
+  encrypt: true
+  dir: reports/evidence
+report:
+  default_format: md
+  include_evidence: true
+  include_vrt: true
+  dir: reports/findings
+  template: bugcrowd
+tech:
+  strict_version: false
+  min_confidence: 30
+kb:
+  encrypt: true
+  dir: reports/kb
+dashboard:
+  page_size: 50
+  criticality_weight: 5
+  exposure_weight: 8
+  severity_weight:
+    critical: 40
+    high: 25
+    medium: 10
+    low: 3
+    informational: 0
+update:
+  enabled: true
+  auto_check: false
+  provider: github
+  channel: stable
+  repository: maxxgie/Enumerator
+  manifest_url: null
+  manifest_public_key: null
+  timeout_seconds: 30.0
+  retries: 2
+  allow_downgrade: false
+  require_signature: true
+fingerprints:
+- service: AWS S3
+  cname_pattern: s3.amazonaws.com
+  fingerprint: NoSuchBucket
+  http_status: 404
+  confidence: high
+- service: AWS CloudFront
+  cname_pattern: cloudfront.net
+  fingerprint: The request could not be satisfied
+  http_status: 403
+  confidence: medium
+- service: Azure App Service
+  cname_pattern: azurewebsites.net
+  fingerprint: 404 Web Site not found
+  http_status: 404
+  confidence: high
+- service: Azure Blob Storage
+  cname_pattern: blob.core.windows.net
+  fingerprint: The specified container does not exist
+  http_status: 404
+  confidence: high
+- service: Google Cloud Storage
+  cname_pattern: storage.googleapis.com
+  fingerprint: NoSuchBucket
+  http_status: 404
+  confidence: high
+- service: GitHub Pages
+  cname_pattern: github.io
+  fingerprint: There isn't a GitHub Pages site here
+  http_status: 404
+  confidence: high
+- service: GitLab Pages
+  cname_pattern: gitlab.io
+  fingerprint: The page you're looking for could not be found
+  http_status: 404
+  confidence: medium
+- service: Heroku
+  cname_pattern: herokuapp.com
+  fingerprint: No such app
+  http_status: 404
+  confidence: medium
+- service: Netlify
+  cname_pattern: netlify.app
+  fingerprint: Not Found - Request ID
+  http_status: 404
+  confidence: medium
+- service: Firebase Hosting
+  cname_pattern: firebaseapp.com
+  fingerprint: Site Not Found
+  http_status: 404
+  confidence: high
+- service: Fastly
+  cname_pattern: fastly.net
+  fingerprint: 'Fastly error: unknown domain'
+  http_status: 500
+  confidence: medium
+- service: Pantheon
+  cname_pattern: pantheonsite.io
+  fingerprint: The gods are wise, but do not know of the site which you seek
+  http_status: 404
+  confidence: high
+- service: Shopify
+  cname_pattern: myshopify.com
+  fingerprint: Sorry, this shop is currently unavailable
+  http_status: 404
+  confidence: high
+- service: Zendesk
+  cname_pattern: zendesk.com
+  fingerprint: Help Center Closed
+  http_status: 404
+  confidence: medium
+- service: Salesforce
+  cname_pattern: salesforce.com
+  fingerprint: The page you were looking for doesn't exist
+  http_status: 404
+  confidence: low
+- service: HelpScout
+  cname_pattern: helpscoutdocs.com
+  fingerprint: No settings were found for this company
+  http_status: 404
+  confidence: high
+- service: Statuspage
+  cname_pattern: statuspage.io
+  fingerprint: You are being redirected
+  http_status: 404
+  confidence: low
+- service: Intercom
+  cname_pattern: custom.intercom.help
+  fingerprint: This Intercom page is unavailable
+  http_status: 404
+  confidence: medium
+- service: Ghost
+  cname_pattern: ghost.io
+  fingerprint: The thing you were looking for is no longer here
+  http_status: 404
+  confidence: high
+- service: Tumblr
+  cname_pattern: domains.tumblr.com
+  fingerprint: Whatever you were looking for doesn't currently exist at this address
+  http_status: 404
+  confidence: high
+- service: WordPress
+  cname_pattern: wordpress.com
+  fingerprint: Do you want to register
+  http_status: 200
+  confidence: medium
+- service: Bitbucket
+  cname_pattern: bitbucket.io
+  fingerprint: Repository not found
+  http_status: 404
+  confidence: high
+- service: Surge.sh
+  cname_pattern: surge.sh
+  fingerprint: project not found
+  http_status: 404
+  confidence: high
+- service: Readthedocs
+  cname_pattern: readthedocs.io
+  fingerprint: unknown to Read the Docs
+  http_status: 404
+  confidence: high
+- service: Webflow
+  cname_pattern: proxy-ssl.webflow.com
+  fingerprint: The page you are looking for doesn't exist or has been moved
+  http_status: 404
+  confidence: medium
+- service: Kinsta
+  cname_pattern: kinsta.cloud
+  fingerprint: No Site For Domain
+  http_status: 404
+  confidence: high
+- service: Cargo
+  cname_pattern: cargocollective.com
+  fingerprint: 404 Not Found
+  http_status: 404
+  confidence: low
+- service: Uptimerobot
+  cname_pattern: stats.uptimerobot.com
+  fingerprint: page not found
+  http_status: 404
+  confidence: low
+- service: Acquia
+  cname_pattern: acquia-sites.com
+  fingerprint: If you are seeing this page, it is because the site you are looking
+    for is not currently available
+  http_status: 404
+  confidence: high
+- service: Tilda
+  cname_pattern: tilda.ws
+  fingerprint: Domain has been assigned
+  http_status: 404
+  confidence: medium
+- service: Unbounce
+  cname_pattern: unbouncepages.com
+  fingerprint: The requested URL was not found on this server
+  http_status: 404
+  confidence: medium
+- service: Helpjuice
+  cname_pattern: helpjuice.com
+  fingerprint: We could not find what you're looking for
+  http_status: 404
+  confidence: high
+- service: Desk
+  cname_pattern: desk.com
+  fingerprint: Please try again or try Desk.com free for 30 days
+  http_status: 404
+  confidence: medium
+- service: HatenaBlog
+  cname_pattern: hatenablog.com
+  fingerprint: 404 Blog is not found
+  http_status: 404
+  confidence: high
+- service: Github Pages (custom domain)
+  cname_pattern: github.io
+  fingerprint: For root URLs (like http://example.com/) you must provide an index.html
+    file
+  http_status: 200
+  confidence: medium
+- service: Heroku
+  cname_pattern: herokudns.com
+  fingerprint: No such app
+  http_status: 404
+  confidence: high
+- service: Netlify
+  cname_pattern: netlify.app
+  fingerprint: Not Found - Request ID
+  http_status: 404
+  confidence: medium
+- service: Vercel
+  cname_pattern: vercel.app
+  fingerprint: The deployment could not be found
+  http_status: 404
+  confidence: high
+- service: Webflow
+  cname_pattern: webflow.io
+  fingerprint: The page you are looking for doesn't exist
+  http_status: 404
+  confidence: high
+- service: Pantheon
+  cname_pattern: pantheonsite.io
+  fingerprint: The gods are wise
+  http_status: 404
+  confidence: high
+- service: Acquia
+  cname_pattern: acquia-sites.com
+  fingerprint: If you are the site owner, click here to login
+  http_status: 404
+  confidence: medium
+- service: Zendesk
+  cname_pattern: zendesk.com
+  fingerprint: Help Center Closed
+  http_status: 404
+  confidence: medium
+- service: Freshdesk
+  cname_pattern: freshdesk.com
+  fingerprint: This page is not available
+  http_status: 404
+  confidence: medium
+- service: Helpjuice
+  cname_pattern: helpjuice.com
+  fingerprint: We could not find that page
+  http_status: 404
+  confidence: high
+- service: Tilda
+  cname_pattern: tilda.ws
+  fingerprint: Domain has been assigned
+  http_status: 404
+  confidence: medium
+- service: Unbounce
+  cname_pattern: unbouncepages.com
+  fingerprint: The requested URL was not found
+  http_status: 404
+  confidence: medium
+- service: Fastly
+  cname_pattern: fastly.net
+  fingerprint: 'Fastly error: unknown domain'
+  http_status: 404
+  confidence: high
+- service: Shopify
+  cname_pattern: myshopify.com
+  fingerprint: Sorry, this shop is currently unavailable
+  http_status: 404
+  confidence: high
+- service: Azure Web Apps
+  cname_pattern: azurewebsites.net
+  fingerprint: 404 Web Site not found
+  http_status: 404
+  confidence: high
+- service: Readme
+  cname_pattern: readme.io
+  fingerprint: Project doesnt exist... yet
+  http_status: 404
+  confidence: high
+- service: GitHub Pages
+  cname_pattern: github.io
+  fingerprint: There isn't a GitHub Pages site here
+  http_status: 404
+  confidence: high
+- service: Ghost
+  cname_pattern: ghost.io
+  fingerprint: The thing you were looking for is no longer here
+  http_status: 404
+  confidence: high
+- service: Tumblr
+  cname_pattern: domains.tumblr.com
+  fingerprint: Whatever you were looking for doesn't currently exist at this address
+  http_status: 404
+  confidence: high
+- service: WordPress
+  cname_pattern: wordpress.com
+  fingerprint: Do you want to register
+  http_status: 404
+  confidence: high
+- service: Tumblr Custom
+  cname_pattern: tumblr.com
+  fingerprint: This page is unavailable
+  http_status: 404
+  confidence: medium
+- service: Bitbucket
+  cname_pattern: bitbucket.io
+  fingerprint: Repository not found
+  http_status: 404
+  confidence: high
+- service: Intercom
+  cname_pattern: custom.intercom.help
+  fingerprint: This page is reserved for dogs
+  http_status: 404
+  confidence: high
+- service: Help Scout
+  cname_pattern: helpscoutdocs.com
+  fingerprint: No settings were found for this company
+  http_status: 404
+  confidence: high
+- service: Cargocollective
+  cname_pattern: cargocollective.com
+  fingerprint: 404 Not Found
+  http_status: 404
+  confidence: medium
+- service: Statuspage
+  cname_pattern: statuspage.io
+  fingerprint: You are being redirected
+  http_status: 404
+  confidence: medium
+- service: Unbounce
+  cname_pattern: unbouncepages.com
+  fingerprint: The requested URL was not found on this server
+  http_status: 404
+  confidence: medium
+- service: Kinsta
+  cname_pattern: kinsta.cloud
+  fingerprint: No site here, but maybe you're looking for one?
+  http_status: 404
+  confidence: high
+- service: Better Uptime
+  cname_pattern: betteruptime.com
+  fingerprint: Page not found
+  http_status: 404
+  confidence: medium
+- service: Acquia
+  cname_pattern: acquia-sites.com
+  fingerprint: The site you are looking for could not be found
+  http_status: 404
+  confidence: high
+- service: Zendesk
+  cname_pattern: zendesk.com
+  fingerprint: Help Center Closed
+  http_status: 404
+  confidence: medium
+gui:
+  default_scan_profile: comprehensive
+  integrations_config:
+    items: []
+zap:
+  enabled: true
+  binary: null
+  host: 127.0.0.1
+  port: 8080
+  api_key: null
+  start_timeout_seconds: 60
+  scan_timeout_seconds: 600
+  http_timeout_seconds: 10
+  enable_spider: true
+  enable_ajax_spider: false
+  enable_active_scan: true
+  scan_policy_name: Default Policy
+  max_spider_children: 10
+  context_name: ''
+  record_to_db: true

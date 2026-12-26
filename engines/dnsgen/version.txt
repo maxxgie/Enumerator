@@ -1,0 +1,8 @@
+Usage: dnsgen.EXE [OPTIONS] FILENAME
+
+Options:
+  -l, --wordlen INTEGER RANGE  Min length of custom words extracted from
+                               domains.  [1<=x<=100]
+  -w, --wordlist PATH          Path to custom wordlist.
+  -f, --fast                   Fast generation.
+  --help                       Show this message and exit.

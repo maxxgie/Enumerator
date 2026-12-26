@@ -5593,6 +5593,7 @@ def create_gui_app(
                             kind="subfinder",
                             query="subfinder " + ", ".join(targets),
                             status="running",
+                            run_id=run_id,
                         )
                     except Exception as exc:
                         logger.warning("failed to create recon source: %s", exc)
@@ -5774,6 +5775,50 @@ def create_gui_app(
             sources = []
         runs = [s for s in sources if s.get("kind") == "subfinder"]
         return {"status": "ok", "runs": runs}
+
+    @api_app.get("/gui/recon/passive-subdomain/run-details")
+    async def passive_subdomain_run_details(request: Request,
+                                           run_id: str = ""):
+        """Return saved engine logs and raw output for a passive subdomain run."""
+        _require(request, "scan:read")
+        run_id = (run_id or "").strip()
+        if not run_id:
+            return {"status": "error", "error": "run_id required"}
+        try:
+            events = await asyncio.to_thread(
+                database.list_execution_events, run_id, -1, 10000
+            )
+        except Exception as exc:
+            logger.warning("failed to list execution events: %s", exc)
+            events = []
+        logs: list[str] = []
+        raw_output_path = ""
+        for ev in events or []:
+            data = ev.get("data") or {}
+            kind = ev.get("kind")
+            if kind == "log":
+                line = data.get("line")
+                if line is not None:
+                    logs.append(str(line))
+            elif kind == "artifact" and data.get("type") == "raw_output":
+                raw_output_path = str(data.get("path") or "")
+            elif kind == "artifact" and data.get("type") == "export":
+                pass
+        raw_output = ""
+        if raw_output_path:
+            try:
+                p = Path(raw_output_path)
+                if p.exists() and p.is_file():
+                    raw_output = p.read_text(encoding="utf-8", errors="replace")
+            except Exception as exc:
+                logger.warning("failed to read raw output: %s", exc)
+        return {
+            "status": "ok",
+            "run_id": run_id,
+            "logs": logs,
+            "raw_output_path": raw_output_path,
+            "raw_output": raw_output,
+        }
 
     @api_app.post("/gui/recon/passive-subdomain/export")
     async def passive_subdomain_export(request: Request):

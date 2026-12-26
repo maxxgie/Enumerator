@@ -310,6 +310,7 @@ class Database:
             ("jobs", "program_id", "INTEGER"),
             ("tasks", "program_id", "INTEGER"),
             ("auto_schedules", "next_run", "TEXT"),
+            ("recon_sources", "run_id", "TEXT DEFAULT ''"),
         ]
         with self.engine.begin() as conn:
             for table, column, ddl in additions:
@@ -3573,10 +3574,11 @@ class Database:
                     for r in rows]
 
     def create_recon_source(self, program_id: int, kind: str, query: str,
-                            status: str = "running") -> int:
+                            status: str = "running",
+                            run_id: str = "") -> int:
         with self.session() as s:
             row = ReconSource(program_id=program_id, kind=kind, query=query,
-                              status=status)
+                              status=status, run_id=run_id)
             s.add(row)
             s.commit()
             return row.id
@@ -3615,7 +3617,8 @@ class Database:
             return [{"id": r.id, "program_id": r.program_id, "kind": r.kind,
                      "query": r.query, "result_count": r.result_count,
                      "status": r.status, "started_at": r.started_at,
-                     "finished_at": r.finished_at, "error": r.error}
+                     "finished_at": r.finished_at, "error": r.error,
+                     "run_id": getattr(r, "run_id", "") or ""}
                     for r in rows]
 
     def list_recon_results(self, program_id: int,

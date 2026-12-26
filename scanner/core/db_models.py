@@ -1857,6 +1857,7 @@ class ReconSource(Base):
     started_at: Mapped[str] = mapped_column(String, default=_now)
     finished_at: Mapped[str | None] = mapped_column(String, nullable=True)
     error: Mapped[str] = mapped_column(Text, default="")
+    run_id: Mapped[str] = mapped_column(String, default="")
 
 
 class ReconResult(Base):

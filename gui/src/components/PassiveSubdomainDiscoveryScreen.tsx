@@ -47,6 +47,9 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
   const [history, setHistory] = useState<any[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
+  const [runDetails, setRunDetails] = useState<any>(null)
+  const [runDetailsLoading, setRunDetailsLoading] = useState(false)
+  const [runDetailsError, setRunDetailsError] = useState('')
   const [artifacts, setArtifacts] = useState<{ raw_output_path?: string; export_path?: string; surface_updated?: boolean; run_id?: string }>({})
 
   const abortRef = useRef<AbortController | null>(null)
@@ -61,6 +64,24 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       .catch(() => setHistory([]))
       .finally(() => setHistoryLoading(false))
   }, [activeTab])
+
+  const fetchRunDetails = async (runId: string) => {
+    setRunDetailsLoading(true)
+    setRunDetailsError('')
+    try {
+      const res = await fetch(`/api/gui/recon/passive-subdomain/run-details?run_id=${encodeURIComponent(runId)}`)
+      const data = await res.json()
+      if (data.status === "ok") {
+        setRunDetails(data)
+      } else {
+        setRunDetailsError(data.error || "failed to load run details")
+      }
+    } catch (e: any) {
+      setRunDetailsError(e.message || "network error")
+    } finally {
+      setRunDetailsLoading(false)
+    }
+  }
   const startTimeRef = useRef<number>(0)
   const processedRef = useRef<number>(0)
 
@@ -558,6 +579,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                   <th style={{ textAlign: 'left', padding: 6 }}>Status</th>
                   <th style={{ textAlign: 'left', padding: 6 }}>Found</th>
                   <th style={{ textAlign: 'left', padding: 6 }}>Started</th>
+                  <th style={{ textAlign: 'left', padding: 6 }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -568,10 +590,57 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                     <td style={{ padding: 6 }}>{r.status}</td>
                     <td style={{ padding: 6 }}>{r.result_count}</td>
                     <td style={{ padding: 6, color: '#666', fontSize: 11 }}>{r.started_at}</td>
+                    <td style={{ padding: 6 }}>
+                      {r.run_id ? (
+                        <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => fetchRunDetails(r.run_id)}>
+                          View Logs
+                        </button>
+                      ) : (
+                        <span style={{ color: '#555', fontSize: 11 }}>no logs</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+          {runDetailsLoading && (
+            <div style={{ color: '#888', fontSize: 12, marginTop: 12 }}>Loading run details...</div>
+          )}
+          {runDetailsError && (
+            <div style={{ color: '#f66', fontSize: 12, marginTop: 12 }}>{runDetailsError}</div>
+          )}
+          {runDetails && (
+            <div style={{ marginTop: 12, border: '1px solid #333', borderRadius: 8, padding: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <h4 style={{ margin: 0, fontSize: 13 }}>Run Details: {runDetails.run_id}</h4>
+                <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={() => setRunDetails(null)}>Close</button>
+              </div>
+              {runDetails.raw_output_path && (
+                <div style={{ fontSize: 11, color: '#888', marginBottom: 8 }}>
+                  Raw output: <span style={{ fontFamily: 'monospace' }}>{runDetails.raw_output_path}</span>
+                </div>
+              )}
+              {runDetails.raw_output && (
+                <details style={{ marginBottom: 8 }}>
+                  <summary style={{ cursor: 'pointer', fontSize: 12, color: '#4a9eff' }}>Raw Output ({runDetails.raw_output.split('\n').length} lines)</summary>
+                  <pre style={{ maxHeight: 200, overflow: 'auto', background: '#111', padding: 8, fontSize: 10, borderRadius: 4, marginTop: 4 }}>
+                    {runDetails.raw_output}
+                  </pre>
+                </details>
+              )}
+              <details open>
+                <summary style={{ cursor: 'pointer', fontSize: 12, color: '#4a9eff' }}>Engine Logs ({runDetails.logs?.length || 0})</summary>
+                <div style={{ maxHeight: 200, overflow: 'auto', background: '#111', padding: 8, borderRadius: 4, marginTop: 4, fontFamily: 'monospace', fontSize: 10 }}>
+                  {(runDetails.logs || []).map((l: string, i: number) => (
+                    <div key={i}>{l}</div>
+                  ))}
+                  {(runDetails.logs || []).length === 0 && (
+                    <div style={{ color: '#555' }}>No engine logs saved for this run.</div>
+                  )}
+                </div>
+              </details>
+            </div>
           )}
         </div>
       )}

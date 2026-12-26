@@ -5412,6 +5412,25 @@ def create_gui_app(
         body = await request.json()
         return {"status": "saved", "sections": list(body.keys())}
 
+    @api_app.get("/gui/recon/passive-subdomain/settings")
+    async def get_passive_subdomain_settings(request: Request):
+        """Return capability settings for Passive Subdomain Discovery."""
+        _require(request, "scan:read")
+        from .platform.recon.passive_subdomain_capability import get_capability_settings, get_provider_list
+        return {
+            "capability": "Passive Subdomain Discovery",
+            "settings": get_capability_settings(),
+            "providers": get_provider_list(),
+        }
+
+    @api_app.post("/gui/recon/passive-subdomain/translate")
+    async def translate_passive_subdomain(request: Request):
+        """Translate UI settings to engine configuration."""
+        _require(request, "scan:read")
+        body = await request.json()
+        from .platform.recon.passive_subdomain_capability import translate_to_engine_config
+        return {"engine_config": translate_to_engine_config(body.get("settings", {}))}
+
     @api_app.post("/settings/export")
     async def export_settings(request: Request):
         """Export settings as YAML."""

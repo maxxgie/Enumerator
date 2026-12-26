@@ -16,6 +16,7 @@ import SettingsScreen from './components/SettingsScreen'
 import { ReportsScreen } from './components/ReportsScreen'
 import { TasksScreen } from './components/TasksScreen'
 import { ExecutionDashboardScreen } from './components/ExecutionDashboardScreen'
+import { PassiveSubdomainDiscoveryScreen } from './components/PassiveSubdomainDiscoveryScreen'
 import { ScheduleScreen } from './components/ScheduleScreen'
 import { IntegrationsScreen } from './components/IntegrationsScreen'
 import { ApiKeysScreen } from './components/ApiKeysScreen'
@@ -474,6 +475,8 @@ function App() {
             <TasksScreen refreshKey={refreshKey} />
           ) : moduleId === 'execution-dashboard' ? (
             <ExecutionDashboardScreen refreshKey={refreshKey} />
+          ) : moduleId === 'passive-subdomain-discovery' ? (
+            <PassiveSubdomainDiscoveryScreen />
           ) : moduleId === 'findings' ? (
             <FindingsScreen refreshKey={refreshKey} />
           ) : moduleId === 'workflows' ? (

@@ -193,15 +193,19 @@ def _execute_impl(db, program_id: int, module_id: str, root: str, cfg: Any,
                 def _on_recon_event(ev):
                     if emit is not None:
                         try:
-                            stage = getattr(ev, "type", None) or getattr(ev, "stage", "")
+                            stage = str(getattr(ev, "type", None)
+                                        or getattr(ev, "stage", ""))
                             engine = getattr(ev, "engine", None)
+                            event_engine = engine or module_id
                             line = f"recon: {stage}"
                             if engine:
                                 line += f" ({engine})"
-                            emit("status", {"status": "running",
-                                            "stage": str(stage),
+                            emit("status", {"_engine_id": event_engine,
+                                            "status": "running",
+                                            "stage": stage,
                                             "engine": engine})
-                            emit("log", {"stream": "stdout", "line": line})
+                            emit("log", {"_engine_id": event_engine,
+                                        "stream": "stdout", "line": line})
                         except Exception:
                             pass
                     if _gui_broadcast is None:
@@ -238,12 +242,21 @@ def _execute_impl(db, program_id: int, module_id: str, root: str, cfg: Any,
                 if emit is not None:
                     try:
                         for summary in pipeline_result.engines:
+                            emit("status", {
+                                "_engine_id": summary.engine_id,
+                                "status": summary.status,
+                                "count": summary.count,
+                                "errors": list(summary.errors or []),
+                            })
                             emit("log", {
+                                "_engine_id": summary.engine_id,
                                 "stream": "stdout",
                                 "line": f"{summary.engine_id}: {summary.status} ({summary.count})",
                             })
                         for err in pipeline_result.errors:
-                            emit("log", {"stream": "stderr", "line": str(err)})
+                            emit("log", {"_engine_id": module_id,
+                                        "stream": "stderr",
+                                        "line": str(err)})
                     except Exception:
                         pass
                 intel = IntelligenceEngine(db, pid)

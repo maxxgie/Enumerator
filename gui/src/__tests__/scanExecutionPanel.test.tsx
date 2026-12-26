@@ -65,10 +65,10 @@ describe('ScanMiniPlayer live execution events', () => {
     })
 
     expect(screen.getByTestId('live-scan-panel')).toBeTruthy()
-    expect(screen.getByText(/testssl: started/)).toBeTruthy()
+    expect(screen.getByTestId('live-engine-statuses').textContent).toContain('testssl: started')
     expect(screen.getByText(/● live/)).toBeTruthy()
     const log = screen.getByRole('log', { name: /live scan output/i })
-    expect(log.textContent).toContain('[stdout] VULNERABLE: TLS 1.0 supported')
+    expect(log.textContent).toContain('[testssl] [stdout] VULNERABLE: TLS 1.0 supported')
   })
 
   it('marks the run complete when a final status arrives', async () => {
@@ -98,6 +98,6 @@ describe('ScanMiniPlayer live execution events', () => {
         },
       })
     })
-    expect(screen.getByText(/testssl: completed/)).toBeTruthy()
+    expect(screen.getByTestId('live-engine-statuses').textContent).toContain('testssl: completed')
   })
 })

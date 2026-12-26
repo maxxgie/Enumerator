@@ -504,9 +504,11 @@ async def lifespan(app: FastAPI):
 
             def _on_recon_event(ev):
                 try:
-                    stage = getattr(ev, "type", str(ev))
+                    stage = str(getattr(ev, "type", None) or
+                                getattr(ev, "stage", str(ev)))
                     task_id = getattr(ev, "task_id", None)
                     engine = getattr(ev, "engine", None)
+                    event_engine = str(engine or deps.engine_id)
                     event_data = {
                         "stage": stage,
                         "task": task_id,
@@ -519,10 +521,22 @@ async def lifespan(app: FastAPI):
                     line = f"recon: {stage}" + (
                         f" ({engine})" if engine else ""
                     )
-                    emit("status", {"status": "running",
-                                    "stage": str(stage),
-                                    "engine": engine})
-                    emit("log", {"stream": "stdout", "line": line})
+                    status_map = {
+                        "task.started": "running",
+                        "task.completed": "completed",
+                        "task.failed": "failed",
+                        "task.retry": "retrying",
+                        "task.submitted": "queued",
+                        "task.blocked": "blocked",
+                    }
+                    _exec_rt.emit_engine_event(
+                        deps.event_bus, deps.run_id, event_engine, "status",
+                        {"status": status_map.get(stage, "running"),
+                         "stage": stage, "engine": engine,
+                         "task": task_id})
+                    _exec_rt.emit_engine_event(
+                        deps.event_bus, deps.run_id, event_engine, "log",
+                        {"stream": "stdout", "line": line})
                 except Exception:
                     pass
                 try:
@@ -548,12 +562,18 @@ async def lifespan(app: FastAPI):
             finally:
                 pipeline_state.pop("current_pipeline", None)
             for summary in pipeline_result.engines:
-                emit("log", {
-                    "stream": "stdout",
-                    "line": f"{summary.engine_id}: {summary.status} ({summary.count})",
-                })
+                _exec_rt.emit_engine_event(
+                    deps.event_bus, deps.run_id, summary.engine_id, "status",
+                    {"status": summary.status, "count": summary.count,
+                     "errors": list(summary.errors or [])})
+                _exec_rt.emit_engine_event(
+                    deps.event_bus, deps.run_id, summary.engine_id, "log",
+                    {"stream": "stdout",
+                     "line": f"{summary.engine_id}: {summary.status} ({summary.count})"})
             for err in pipeline_result.errors:
-                emit("log", {"stream": "stderr", "line": str(err)})
+                _exec_rt.emit_engine_event(
+                    deps.event_bus, deps.run_id, deps.engine_id, "log",
+                    {"stream": "stderr", "line": str(err)})
             return {
                 "total": pipeline_result.total,
                 "engines": [

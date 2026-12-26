@@ -91,21 +91,29 @@ export function ScanMiniPlayer() {
   const latestRunId = executionEvents.length > 0 ? executionEvents[executionEvents.length - 1].run_id : null
   const runEvents = latestRunId ? executionEvents.filter((e) => e.run_id === latestRunId) : []
   const lastStatus = [...runEvents].reverse().find((e) => e.kind === 'status')
+  const liveLifecycle = lastStatus?.data?.lifecycle
   const liveStatusText = lastStatus
-    ? String(lastStatus.data?.lifecycle ?? lastStatus.data?.status ?? 'running')
+    ? String(liveLifecycle ?? lastStatus.data?.status ?? 'running')
     : null
-  const liveFinal = lastStatus?.data?.final === true || liveStatusText === 'completed' || liveStatusText === 'failed'
+  const liveFinal = lastStatus?.data?.final === true || liveLifecycle === 'completed' || liveLifecycle === 'failed'
   const liveRunning = runEvents.length > 0 && liveStatusText != null && !liveFinal
+  const engineStatuses = new Map<string, string>()
+  for (const e of runEvents) {
+    if (e.kind !== 'status' || !e.engine_id) continue
+    const value = e.data?.lifecycle ?? e.data?.status
+    if (value != null && value !== '') engineStatuses.set(e.engine_id, String(value))
+  }
   const liveLines = runEvents.flatMap((e) => {
     const d = e.data || {}
+    const prefix = e.engine_id ? `[${e.engine_id}] ` : ''
     if (e.kind === 'stream') {
-      if (typeof d.line === 'string') return [`[${String(d.channel || 'stdout')}] ${d.line}`]
+      if (typeof d.line === 'string') return [`${prefix}[${String(d.channel || 'stdout')}] ${d.line}`]
       if (d.finding != null) {
         const finding = typeof d.finding === 'string' ? d.finding : JSON.stringify(d.finding)
-        return [`[finding] ${finding}`]
+        return [`${prefix}[finding] ${finding}`]
       }
     }
-    if (e.kind === 'log' && d.error != null) return [`[log] ${String(d.error)}`]
+    if (e.kind === 'log' && d.error != null) return [`${prefix}[log] ${String(d.error)}`]
     return []
   })
 
@@ -207,6 +215,14 @@ export function ScanMiniPlayer() {
                 <span>{lastStatus?.engine_id || 'engine'}: {liveStatusText || 'running'}</span>
                 <span title={liveConnected ? 'Connected to execution bus' : 'Offline'}>{liveConnected ? '● live' : '○ offline'}</span>
               </div>
+              {engineStatuses.size > 0 && (
+                <div
+                  data-testid="live-engine-statuses"
+                  style={{ fontSize: 10, color: 'rgba(255,255,255,0.65)', marginBottom: 4 }}
+                >
+                  {Array.from(engineStatuses.entries()).map(([id, st]) => `${id}: ${st}`).join(' · ')}
+                </div>
+              )}
               <pre
                 role="log"
                 aria-label="Live scan output"

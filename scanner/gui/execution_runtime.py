@@ -53,7 +53,9 @@ def make_emit(
 
     def emit(kind: str, data: dict[str, Any] | None = None) -> None:
         try:
-            emit_engine_event(bus, run_id, engine_id, kind, data)
+            payload = dict(data or {})
+            target_engine = str(payload.pop("_engine_id", "") or engine_id)
+            emit_engine_event(bus, run_id, target_engine, kind, payload)
         except Exception:  # noqa: BLE001
             logger.debug("execution event emit failed", exc_info=True)
 

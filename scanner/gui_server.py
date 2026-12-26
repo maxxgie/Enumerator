@@ -429,15 +429,150 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("platform module wiring failed: %s", exc)
 
-    # Execution event bus for the buffered scheduler, bridged to the GUI
-    # WebSocket so live scan panels receive status and output in real time.
+    # Execution event bus + buffered scheduler for real GUI scans and module
+    # runs, bridged to the GUI WebSocket so live scan panels receive status
+    # and output in real time.
     try:
-        from .platform.infra.execution_bus import create_event_bus as _ceb
+        from .platform.infra.execution_bus import (
+            RunRequest,
+            SchedulerDependencies,
+            create_event_bus as _ceb,
+        )
+        from .platform.infra.buffered_scheduler import (
+            create_buffered_scheduler,
+        )
+        from .gui import execution_runtime as _exec_rt
         from .gui.execution_bridge import ExecutionBusWebSocketBridge as _EBW
 
         app.state.execution_bus = _ceb()
         app.state.execution_bridge = _EBW(app.state.execution_bus, _broadcast)
         app.state.execution_bridge.start()
+
+        _exec_scheduler = create_buffered_scheduler(
+            SchedulerDependencies(event_bus=app.state.execution_bus)
+        )
+        await _exec_scheduler.start()
+        app.state.execution_scheduler = _exec_scheduler
+        _exec_loop = asyncio.get_running_loop()
+        _exec_cfg = getattr(app.state, "cfg_getter", None) or (
+            lambda: getattr(app.state, "cfg", None)
+        )
+        gui_module_runner.register_scheduler_handlers(
+            _exec_scheduler,
+            app.state.database,
+            _exec_cfg,
+            getattr(app.state, "queue_state", None),
+            _exec_loop,
+        )
+
+        async def _gui_scan_handler(deps):
+            """Run a real GUI scan job through the buffered scheduler."""
+            from .engine_ecosystem.recon_pipeline import ReconPipeline
+
+            meta = dict(getattr(deps, "metadata", None) or {})
+            root = str(meta.get("root") or
+                       (deps.targets[0] if deps.targets else ""))
+            pipeline_cfg = meta.get("pipeline_cfg") or {}
+            if not isinstance(pipeline_cfg, dict):
+                pipeline_cfg = {}
+            recon_pid = int(deps.program_id or meta.get("program_id") or 0)
+            job_id = meta.get("job_id")
+            emit = _exec_rt.make_emit(
+                deps.event_bus, deps.run_id, deps.engine_id
+            )
+            loop = asyncio.get_running_loop()
+
+            def _on_recon_event(ev):
+                try:
+                    stage = getattr(ev, "type", str(ev))
+                    task_id = getattr(ev, "task_id", None)
+                    engine = getattr(ev, "engine", None)
+                    event_data = {
+                        "stage": stage,
+                        "task": task_id,
+                        "engine": engine,
+                        "job_id": job_id,
+                    }
+                    asyncio.run_coroutine_threadsafe(
+                        _broadcast({"type": "recon_progress",
+                                    "data": event_data}), loop)
+                    line = f"recon: {stage}" + (
+                        f" ({engine})" if engine else ""
+                    )
+                    emit("status", {"status": "running",
+                                    "stage": str(stage),
+                                    "engine": engine})
+                    emit("log", {"stream": "stdout", "line": line})
+                except Exception:
+                    pass
+                try:
+                    _bus = getattr(getattr(app, "state", None),
+                                   "event_bus", None)
+                    if _bus is None:
+                        _bus = globals().get("_PLATFORM_EVENT_BUS")
+                    if _bus is not None and hasattr(_bus, "publish"):
+                        _bus.publish("recon.progress", int(recon_pid or 0),
+                                     **event_data)
+                except Exception:
+                    pass
+
+            pipeline = ReconPipeline(
+                app.state.database, recon_pid, pipeline_cfg,
+                on_event=_on_recon_event,
+            )
+            pipeline_state = (getattr(app.state, "queue_state", None)
+                              or _DEFAULT_QUEUE_STATE)
+            pipeline_state["current_pipeline"] = pipeline
+            try:
+                pipeline_result = await pipeline.run([root], "passive")
+            finally:
+                pipeline_state.pop("current_pipeline", None)
+            for summary in pipeline_result.engines:
+                emit("log", {
+                    "stream": "stdout",
+                    "line": f"{summary.engine_id}: {summary.status} ({summary.count})",
+                })
+            for err in pipeline_result.errors:
+                emit("log", {"stream": "stderr", "line": str(err)})
+            return {
+                "total": pipeline_result.total,
+                "engines": [
+                    {"engine_id": s.engine_id, "status": s.status,
+                     "count": s.count, "errors": list(s.errors or [])}
+                    for s in pipeline_result.engines
+                ],
+                "errors": list(pipeline_result.errors or []),
+                "metrics": {
+                    "engines": len(pipeline_result.engines),
+                    "results": sum(s.count for s in pipeline_result.engines),
+                },
+            }
+
+        _exec_scheduler.register("gui.scan", _gui_scan_handler)
+
+        async def _gui_workflow_handler(deps):
+            """Run a real GUI workflow job through the buffered scheduler."""
+            from .platform.vuln import WorkflowEngine
+
+            meta = dict(getattr(deps, "metadata", None) or {})
+            wf_pid = int(deps.program_id or meta.get("program_id") or 0)
+            emit = _exec_rt.make_emit(
+                deps.event_bus, deps.run_id, deps.engine_id
+            )
+            emit("status", {"status": "running", "workflow": wf_pid})
+            engine = WorkflowEngine.for_program(app.state.database, wf_pid)
+            result = await engine.run()
+            stages = result.get("stages", {}) or {}
+            for name, stage in stages.items():
+                state_text = (stage.get("status") if isinstance(stage, dict)
+                              else str(stage))
+                emit("log", {
+                    "stream": "stdout",
+                    "line": f"workflow {name}: {state_text}",
+                })
+            return {"total": len(stages), "result": result}
+
+        _exec_scheduler.register("gui.workflow", _gui_workflow_handler)
     except Exception as exc:
         logger.warning("execution event bridge wiring failed: %s", exc)
     yield
@@ -517,7 +652,12 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     cfg_get = cfg if callable(cfg) else (lambda _c=cfg: _c)
     state = queue_state if queue_state is not None else _DEFAULT_QUEUE_STATE
     _loop = asyncio.get_event_loop()
-    handlers = (gui_module_runner.build_handlers(database, cfg_get, state, _loop)
+    _exec_scheduler = (getattr(getattr(app, "state", None),
+                               "execution_scheduler", None)
+                       if app is not None else None)
+    handlers = (gui_module_runner.build_handlers(
+                    database, cfg_get, state, _loop,
+                    scheduler=_exec_scheduler)
                 if cfg is not None else {})
     if extra_handlers:
         handlers.update(extra_handlers)
@@ -600,10 +740,28 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             if isinstance(root, str) and root.startswith("workflow:"):
                 from .platform.vuln import WorkflowEngine
                 wf_pid = int(root.split(":", 1)[1])
-                engine = WorkflowEngine.for_program(database, wf_pid)
-                result = await engine.run()
-                summary = {"total": len(result.get("stages", {}) or {}),
-                           "result": result}
+                if _exec_scheduler is not None:
+                    from .platform.infra.execution_bus import RunRequest
+                    from .gui import execution_runtime as _exec_rt
+
+                    run_state = await _exec_scheduler.run(RunRequest(
+                        engine_id="gui.workflow",
+                        targets=[root],
+                        run_id=_exec_rt.new_run_id(f"workflow-{job['id']}"),
+                        program_id=wf_pid,
+                        metadata={"program_id": wf_pid,
+                                  "job_id": job["id"],
+                                  "root": root},
+                    ))
+                    if run_state.status == "failed":
+                        raise RuntimeError(run_state.error or "workflow failed")
+                    summary = run_state.result or {
+                        "total": 0, "result": {}}
+                else:
+                    engine = WorkflowEngine.for_program(database, wf_pid)
+                    result = await engine.run()
+                    summary = {"total": len(result.get("stages", {}) or {}),
+                               "result": result}
                 await asyncio.to_thread(database.finish_job, job["id"], "done",
                                         summary)
                 await _broadcast({"type": "job", "data": {"id": job["id"],
@@ -639,57 +797,74 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             pipeline_cfg = gui_module_runner.cfg_dict(cfg_get())
             if not isinstance(pipeline_cfg, dict):
                 pipeline_cfg = {}
-            _loop = asyncio.get_event_loop()
+            if _exec_scheduler is not None:
+                from .platform.infra.execution_bus import RunRequest
+                from .gui import execution_runtime as _exec_rt
 
-            def _on_recon_event(ev):
-                try:
-                    stage = getattr(ev, "type", str(ev))
-                    task_id = getattr(ev, "task_id", None)
-                    engine = getattr(ev, "engine", None)
-                    event_data = {
-                        "stage": stage,
-                        "task": task_id,
-                        "engine": engine,
-                        "job_id": job["id"],
-                    }
-                    asyncio.run_coroutine_threadsafe(
-                        _broadcast({"type": "recon_progress", "data": event_data}), _loop)
-                except Exception:
-                    pass
-                # Publish to the platform event bus so data_intelligence and
-                # other subscribers receive recon progress.
-                try:
-                    _app = app
-                    _bus = getattr(getattr(_app, "state", None), "event_bus", None) if _app is not None else None
-                    if _bus is None:
-                        # Fall back to a module-level reference if app not passed.
-                        _bus = globals().get("_PLATFORM_EVENT_BUS")
-                    if _bus is not None and hasattr(_bus, "publish"):
-                        _bus.publish("recon.progress", int(job_pid or 0),
-                                    **event_data)
-                except Exception:
-                    pass
+                run_state = await _exec_scheduler.run(RunRequest(
+                    engine_id="gui.scan",
+                    targets=[root],
+                    run_id=_exec_rt.new_run_id(f"scan-{job['id']}"),
+                    program_id=recon_pid,
+                    metadata={"job_id": job["id"], "root": root,
+                              "program_id": recon_pid,
+                              "pipeline_cfg": pipeline_cfg},
+                ))
+                if run_state.status == "failed":
+                    raise RuntimeError(run_state.error or "scan failed")
+                summary = run_state.result or {}
+            else:
+                _loop = asyncio.get_event_loop()
 
-            pipeline = ReconPipeline(database, recon_pid, pipeline_cfg,
-                                    on_event=_on_recon_event)
-            state["current_pipeline"] = pipeline
-            try:
-                pipeline_result = await pipeline.run([root], "passive")
-            finally:
-                state.pop("current_pipeline", None)
-            summary = {
-                "total": pipeline_result.total,
-                "engines": [
-                    {"engine_id": s.engine_id, "status": s.status,
-                     "count": s.count, "errors": list(s.errors or [])}
-                    for s in pipeline_result.engines
-                ],
-                "errors": list(pipeline_result.errors or []),
-                "metrics": {
-                    "engines": len(pipeline_result.engines),
-                    "results": sum(s.count for s in pipeline_result.engines),
-                },
-            }
+                def _on_recon_event(ev):
+                    try:
+                        stage = getattr(ev, "type", str(ev))
+                        task_id = getattr(ev, "task_id", None)
+                        engine = getattr(ev, "engine", None)
+                        event_data = {
+                            "stage": stage,
+                            "task": task_id,
+                            "engine": engine,
+                            "job_id": job["id"],
+                        }
+                        asyncio.run_coroutine_threadsafe(
+                            _broadcast({"type": "recon_progress", "data": event_data}), _loop)
+                    except Exception:
+                        pass
+                    # Publish to the platform event bus so data_intelligence and
+                    # other subscribers receive recon progress.
+                    try:
+                        _app = app
+                        _bus = getattr(getattr(_app, "state", None), "event_bus", None) if _app is not None else None
+                        if _bus is None:
+                            # Fall back to a module-level reference if app not passed.
+                            _bus = globals().get("_PLATFORM_EVENT_BUS")
+                        if _bus is not None and hasattr(_bus, "publish"):
+                            _bus.publish("recon.progress", int(job_pid or 0),
+                                        **event_data)
+                    except Exception:
+                        pass
+
+                pipeline = ReconPipeline(database, recon_pid, pipeline_cfg,
+                                        on_event=_on_recon_event)
+                state["current_pipeline"] = pipeline
+                try:
+                    pipeline_result = await pipeline.run([root], "passive")
+                finally:
+                    state.pop("current_pipeline", None)
+                summary = {
+                    "total": pipeline_result.total,
+                    "engines": [
+                        {"engine_id": s.engine_id, "status": s.status,
+                         "count": s.count, "errors": list(s.errors or [])}
+                        for s in pipeline_result.engines
+                    ],
+                    "errors": list(pipeline_result.errors or []),
+                    "metrics": {
+                        "engines": len(pipeline_result.engines),
+                        "results": sum(s.count for s in pipeline_result.engines),
+                    },
+                }
             await asyncio.to_thread(database.finish_job, job["id"], "done",
                                     summary)
             await _broadcast({"type": "job", "data": {"id": job["id"],

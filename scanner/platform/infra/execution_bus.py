@@ -319,6 +319,9 @@ class EngineDependencies:
     # Unique run identifier this engine instance should tag all events with.
     run_id: str
 
+    # Engine id for this execution (matches RunRequest.engine_id).
+    engine_id: str = ""
+
     # Optional database handle for persistence. May be None during a purely
     # live/demonstration run.
     db: Any = None

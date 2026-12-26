@@ -17,6 +17,7 @@ Not in this slice:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import threading
 from dataclasses import dataclass, field, replace
@@ -46,6 +47,7 @@ class RunState:
     status: str = "queued"  # queued | running | completed | failed
     events: list[ExecutionEvent] = field(default_factory=list)
     error: str | None = None
+    result: Any = None
 
 
 class BufferedEventBuffer:
@@ -190,6 +192,7 @@ class BufferedScheduler:
         deps = EngineDependencies(
             event_bus=self.bus,
             run_id=request.run_id,
+            engine_id=request.engine_id,
             program_id=request.program_id,
             targets=list(request.targets),
             metadata=dict(request.metadata),
@@ -209,10 +212,14 @@ class BufferedScheduler:
         try:
             result = handler(deps)
             if hasattr(result, "__aiter__"):
-                async for _item in result:
-                    pass
-            elif asyncio.iscoroutine(result):
-                await result
+                items = []
+                async for item in result:
+                    items.append(item)
+                state.result = items
+            elif inspect.isawaitable(result):
+                state.result = await result
+            else:
+                state.result = result
         except Exception as exc:  # noqa: BLE001
             state.status = "failed"
             state.error = str(exc)

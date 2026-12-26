@@ -99,9 +99,10 @@ def _scope_roots(db, pid: int) -> list[str]:
     return roots
 
 
-def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
-            mode: str | None = None, all_roots: bool = False,
-            state: Any = None, loop: Any = None) -> dict:
+def _execute_impl(db, program_id: int, module_id: str, root: str, cfg: Any,
+                  mode: str | None = None, all_roots: bool = False,
+                  state: Any = None, loop: Any = None,
+                  emit: Any = None) -> dict:
     """Run one module synchronously and return its result envelope.
 
     ``mode`` optionally overrides the reconnaissance mode (passive/active/full)
@@ -135,7 +136,7 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
             try:
                 runs.append({"root": one_root, "status": "completed",
                              "result": execute(db, pid, module_id, one_root, cfg,
-                                               mode=mode)})
+                                               mode=mode, emit=emit)})
             except Exception as exc:
                 runs.append({"root": one_root, "status": "failed",
                              "error": str(exc)})
@@ -162,14 +163,16 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
                                 "reason": "not runnable"})
                 continue
             try:
-                stage_result = execute(db, pid, stage, root, cfg)
+                stage_result = execute(db, pid, stage, root, cfg,
+                                       emit=emit)
                 results.append({"stage": stage, "status": "completed",
                                 "result": stage_result})
             except Exception as exc:
                 results.append({"stage": stage, "status": "failed",
                                 "error": str(exc)})
         try:
-            report_result = execute(db, pid, "reports", root, cfg)
+            report_result = execute(db, pid, "reports", root, cfg,
+                                    emit=emit)
             results.append({"stage": "report", "status": "completed",
                             "result": report_result})
         except Exception as exc:
@@ -188,6 +191,19 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
                     _gui_broadcast = None
 
                 def _on_recon_event(ev):
+                    if emit is not None:
+                        try:
+                            stage = getattr(ev, "type", None) or getattr(ev, "stage", "")
+                            engine = getattr(ev, "engine", None)
+                            line = f"recon: {stage}"
+                            if engine:
+                                line += f" ({engine})"
+                            emit("status", {"status": "running",
+                                            "stage": str(stage),
+                                            "engine": engine})
+                            emit("log", {"stream": "stdout", "line": line})
+                        except Exception:
+                            pass
                     if _gui_broadcast is None:
                         return
                     payload = {"type": "recon_progress", "data": {
@@ -219,6 +235,17 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
                 finally:
                     if state is not None:
                         state.pop("current_pipeline", None)
+                if emit is not None:
+                    try:
+                        for summary in pipeline_result.engines:
+                            emit("log", {
+                                "stream": "stdout",
+                                "line": f"{summary.engine_id}: {summary.status} ({summary.count})",
+                            })
+                        for err in pipeline_result.errors:
+                            emit("log", {"stream": "stderr", "line": str(err)})
+                    except Exception:
+                        pass
                 intel = IntelligenceEngine(db, pid)
                 targets = [
                     t for t in db.list_targets(pid)
@@ -349,6 +376,63 @@ def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
     raise ValueError(f"module {module_id!r} has no runnable action")
 
 
+def execute(db, program_id: int, module_id: str, root: str, cfg: Any,
+            mode: str | None = None, all_roots: bool = False,
+            state: Any = None, loop: Any = None, emit: Any = None) -> dict:
+    """Run one module and emit status/output events when ``emit`` is set."""
+    def _safe(kind: str, data: dict) -> None:
+        if emit is None:
+            return
+        try:
+            emit(kind, data)
+        except Exception:
+            pass
+
+    _safe("status", {"status": "running", "module": module_id,
+                     "root": root, "program_id": program_id})
+    try:
+        result = _execute_impl(db, program_id, module_id, root, cfg, mode,
+                               all_roots, state, loop, emit)
+    except Exception as exc:
+        _safe("log", {"stream": "stderr",
+                      "line": f"{module_id}: {type(exc).__name__}: {exc}"})
+        _safe("status", {"status": "failed", "module": module_id,
+                         "root": root, "error": str(exc)})
+        raise
+    _safe("log", {"stream": "stdout", "line": f"{module_id}: completed"})
+    _safe("status", {"status": "completed", "module": module_id,
+                     "root": root})
+    return result
+
+
+def register_scheduler_handlers(scheduler: Any, db: Any, cfg: Any,
+                                state: Any = None, loop: Any = None) -> None:
+    """Register one BufferedScheduler engine handler per runnable module."""
+    from .execution_runtime import make_emit
+
+    for module_id, spec in workspace.MODULE_BY_ID.items():
+        if not spec.get("start"):
+            continue
+
+        def _make(mid: str):
+            async def _handler(deps: Any) -> Any:
+                meta = dict(getattr(deps, "metadata", None) or {})
+                live = cfg() if callable(cfg) else cfg
+                root = str(meta.get("root") or
+                           (deps.targets[0] if deps.targets else ""))
+                pid = int(deps.program_id or meta.get("program_id") or 0)
+                emit = make_emit(deps.event_bus, deps.run_id, deps.engine_id)
+                return await asyncio.to_thread(
+                    execute, db, pid, mid, root, live,
+                    meta.get("mode"), bool(meta.get("all_roots")),
+                    state, loop, emit,
+                )
+
+            return _handler
+
+        scheduler.register(module_id, _make(module_id))
+
+
 def submit(db, program_id: int, module_id: str, root: str, cfg: Any,
            mode: str | None = None, all_roots: bool = False) -> int:
     """Queue a module run on the task queue and return its task id.
@@ -375,7 +459,7 @@ def submit(db, program_id: int, module_id: str, root: str, cfg: Any,
 
 
 def build_handlers(db, cfg: Any, state: Any = None,
-                      loop: Any = None) -> dict:
+                   loop: Any = None, scheduler: Any = None) -> dict:
     """Handler map for the GUI worker: one entry per runnable module.
 
     ``cfg`` may be a Config/dict or a zero-argument callable returning the
@@ -389,10 +473,36 @@ def build_handlers(db, cfg: Any, state: Any = None,
         name = f"gui.module.{module_id}"
 
         def handler(payload: dict, _mid=module_id, _cfg=cfg, _state=state,
-                    _loop=loop) -> dict:
+                    _loop=loop, _scheduler=scheduler) -> dict:
             live = _cfg() if callable(_cfg) else _cfg
-            return execute(db, int(payload["program_id"]), _mid,
-                           str(payload.get("root", "")), live,
+            pid = int(payload["program_id"])
+            root = str(payload.get("root", ""))
+            if _scheduler is not None:
+                from ..platform.infra.execution_bus import RunRequest
+                from .execution_runtime import new_run_id
+
+                run_id = new_run_id(f"module-{_mid}")
+                request = RunRequest(
+                    engine_id=_mid,
+                    targets=[root],
+                    run_id=run_id,
+                    program_id=pid,
+                    metadata={
+                        "root": root,
+                        "mode": payload.get("mode"),
+                        "all_roots": bool(payload.get("all_roots")),
+                    },
+                )
+                if _loop is not None:
+                    run_state = asyncio.run_coroutine_threadsafe(
+                        _scheduler.run(request), _loop).result()
+                else:
+                    run_state = asyncio.run(_scheduler.run(request))
+                if run_state.status == "failed":
+                    raise RuntimeError(
+                        run_state.error or f"module {_mid} failed")
+                return run_state.result if run_state.result is not None else {}
+            return execute(db, pid, _mid, root, live,
                            mode=payload.get("mode"),
                            all_roots=bool(payload.get("all_roots")),
                            state=_state, loop=_loop)

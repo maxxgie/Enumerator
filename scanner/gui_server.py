@@ -815,6 +815,30 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
     active_leases: dict[int, tuple[str, str]] = {}
     leases_lock = threading.Lock()
     pool_reclaimed = False
+    # Background lease renewal: keep renewing active pool-task leases even
+    # when the main GUI worker loop is busy running a recon or workflow job.
+    lease_renew_stop = threading.Event()
+
+    def _renew_leases_loop() -> None:
+        while not lease_renew_stop.wait(0.25):
+            with leases_lock:
+                snapshot = list(active_leases.items())
+            for lease_task_id, (lease_worker, _name) in snapshot:
+                with contextlib.suppress(Exception):
+                    database.heartbeat_task(lease_task_id, lease_worker)
+
+    lease_renew_thread = threading.Thread(
+        target=_renew_leases_loop, daemon=True,
+        name="gui-lease-renew")
+    lease_renew_thread.start()
+    if app is not None:
+        app.state.lease_renew_stop = lease_renew_stop
+        app.state.lease_renew_thread = lease_renew_thread
+        async def _on_shutdown() -> None:
+            lease_renew_stop.set()
+            lease_renew_thread.join(timeout=5.0)
+        with contextlib.suppress(Exception):
+            app.add_event_handler("shutdown", _on_shutdown)
 
     def _notify(message: dict[str, Any]) -> None:
         with contextlib.suppress(Exception):
@@ -916,12 +940,6 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                     _reclaim_orphaned_runs, database, worker_id, task_queue,
                     set(pool.list_workers()))
             pool_reclaimed = True
-        with leases_lock:
-            lease_snapshot = list(active_leases.items())
-        for lease_task_id, (lease_worker, _name) in lease_snapshot:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(
-                    database.heartbeat_task, lease_task_id, lease_worker)
         if pool is not None:
             try:
                 queued_gui = int(

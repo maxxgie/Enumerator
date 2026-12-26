@@ -907,69 +907,11 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
             with leases_lock:
                 active_leases.pop(handle.id, None)
 
-    while True:
-        # Cancel is honoured in every state (including paused): "Stop" from the
-        # toolbar must always be able to clear the queue and lift a pause.
-        if state.get("cancelled"):
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(database.cancel_queued_jobs)
-                await asyncio.to_thread(database.cancel_running_jobs)
-                for status in ("queued", "paused"):
-                    pending = await asyncio.to_thread(database.list_tasks,
-                                                      500, status)
-                    for task in pending:
-                        with contextlib.suppress(Exception):
-                            await asyncio.to_thread(task_queue.set_status,
-                                                    int(task["id"]),
-                                                    "cancelled")
-                await _broadcast({"type": "queue", "data": {
-                    "paused": bool(state.get("paused")),
-                    "cancelled": True}})
-            state["cancelled"] = False
-            state["paused"] = False
-        if state.get("paused"):
-            await asyncio.sleep(0.5)
-            continue
-        # 1) Module runs: pool workers claim from the durable "gui" queue,
-        #    each with its own worker id and task lease. Renew active leases.
-        pool = (getattr(getattr(app, "state", None), "worker_pool", None)
-                if app is not None else None)
-        if pool is not None and not pool_reclaimed:
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(
-                    _reclaim_orphaned_runs, database, worker_id, task_queue,
-                    set(pool.list_workers()))
-            pool_reclaimed = True
-        if pool is not None:
-            try:
-                queued_gui = int(
-                    (await asyncio.to_thread(database.task_stats))
-                    .get("queued", 0) or 0)
-            except Exception:
-                queued_gui = 0
-            if queued_gui > 0:
-                try:
-                    idle = int(pool.pool_stats().get("idle_workers", 0) or 0)
-                except Exception:
-                    idle = 0
-                for _ in range(min(idle, queued_gui)):
-                    try:
-                        pool.submit(_run_pool_task, worker_type="generic",
-                                    engine="gui.task")
-                    except Exception:
-                        break
-        # 2) Recon / workflow jobs.
-        try:
-            job = await asyncio.to_thread(database.claim_job, worker_id)
-        except Exception:
-            job = None
-        if not job:
-            await asyncio.sleep(poll_interval)
-            continue
+    async def _process_job_async(job, worker_id):
+        """Process a single recon/workflow job. Shared by gui-worker and pool workers."""
         root = (job or {}).get("root")
         job_pid = (job or {}).get("program_id")
-        await _heartbeat("running", f"job:{job['id']}",
-                         str(root) if root is not None else None)
+        pass  # heartbeat skipped for pool workers
         await _broadcast({"type": "job", "data": {"id": job["id"],
                                                   "status": "running",
                                                   "root": root}})
@@ -1003,13 +945,13 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                                         summary)
                 worker_state["tasks_completed"] = int(
                     worker_state.get("tasks_completed", 0)) + 1
-                await _heartbeat("idle", None, None)
+                pass  # heartbeat skipped for pool workers
                 await _broadcast({"type": "job", "data": {"id": job["id"],
                                                           "status": "done",
                                                           "root": root}})
-                continue
+                return
             if not isinstance(root, str):
-                continue
+                return
             # Use the job's own program_id first so a scan is always
             # attributed to the program that enqueued it â€” never a stale
             # default or the first program in the database. Fail closed
@@ -1109,7 +1051,7 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                                     summary)
             worker_state["tasks_completed"] = int(
                 worker_state.get("tasks_completed", 0)) + 1
-            await _heartbeat("idle", None, None)
+            pass  # heartbeat skipped for pool workers
             await _broadcast({"type": "job", "data": {"id": job["id"],
                                                       "status": "done",
                                                       "root": root}})
@@ -1119,12 +1061,123 @@ async def _gui_job_worker(database: Database, default_program_id: int | None,
                                         "failed", {"error": str(exc)})
             worker_state["tasks_failed"] = int(
                 worker_state.get("tasks_failed", 0)) + 1
-            await _heartbeat("idle", None, None)
+            pass  # heartbeat skipped for pool workers
             await _broadcast({"type": "job", "data": {"id": job["id"],
                                                       "status": "failed",
                                                       "root": root,
                                                       "error": str(exc)}})
+    def _run_pool_job():
+        """Claim and run one recon/workflow job on a pool worker."""
+        from .platform.infra.managed_worker_pool import current_worker_id
+        import threading
 
+        pool_worker = current_worker_id() or "pool-job-worker"
+        try:
+            job = database.claim_job(pool_worker)
+        except Exception:
+            job = None
+        if job is None:
+            return
+        root = (job or {}).get("root")
+        _notify({"type": "job", "data": {"id": job["id"], "status": "running",
+                                         "root": root}})
+        try:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                loop.run_until_complete(_process_job_async(job, pool_worker))
+            finally:
+                loop.close()
+        except Exception as exc:
+            with contextlib.suppress(Exception):
+                database.finish_job(job["id"], "failed",
+                                   {"error": str(exc)})
+            _notify({"type": "job", "data": {"id": job["id"],
+                                             "status": "failed",
+                                             "root": root,
+                                             "error": str(exc)}})
+
+    while True:
+        # Cancel is honoured in every state (including paused): "Stop" from the
+        # toolbar must always be able to clear the queue and lift a pause.
+        if state.get("cancelled"):
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(database.cancel_queued_jobs)
+                await asyncio.to_thread(database.cancel_running_jobs)
+                for status in ("queued", "paused"):
+                    pending = await asyncio.to_thread(database.list_tasks,
+                                                      500, status)
+                    for task in pending:
+                        with contextlib.suppress(Exception):
+                            await asyncio.to_thread(task_queue.set_status,
+                                                    int(task["id"]),
+                                                    "cancelled")
+                await _broadcast({"type": "queue", "data": {
+                    "paused": bool(state.get("paused")),
+                    "cancelled": True}})
+            state["cancelled"] = False
+            state["paused"] = False
+        if state.get("paused"):
+            await asyncio.sleep(0.5)
+            continue
+        # 1) Module runs: pool workers claim from the durable "gui" queue,
+        #    each with its own worker id and task lease. Renew active leases.
+        pool = (getattr(getattr(app, "state", None), "worker_pool", None)
+                if app is not None else None)
+        if pool is not None and not pool_reclaimed:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(
+                    _reclaim_orphaned_runs, database, worker_id, task_queue,
+                    set(pool.list_workers()))
+            pool_reclaimed = True
+        if pool is not None:
+            try:
+                queued_gui = int(
+                    (await asyncio.to_thread(database.task_stats))
+                    .get("queued", 0) or 0)
+            except Exception:
+                queued_gui = 0
+            if queued_gui > 0:
+                try:
+                    idle = int(pool.pool_stats().get("idle_workers", 0) or 0)
+                except Exception:
+                    idle = 0
+                for _ in range(min(idle, queued_gui)):
+                    try:
+                        pool.submit(_run_pool_task, worker_type="generic",
+                                    engine="gui.task")
+                    except Exception:
+                        break
+        # Submit pool workers to claim and run recon/workflow jobs too, so
+        # gui-worker is not the only consumer. Atomic claim_job prevents
+        # double-claiming between gui-worker and pool workers.
+        if pool is not None:
+            try:
+                queued_jobs = int(
+                    (await asyncio.to_thread(database.job_stats))
+                    .get("queued", 0) or 0)
+            except Exception:
+                queued_jobs = 0
+            if queued_jobs > 0:
+                try:
+                    idle = int(pool.pool_stats().get("idle_workers", 0) or 0)
+                except Exception:
+                    idle = 0
+                for _ in range(min(idle, queued_jobs)):
+                    try:
+                        pool.submit(_run_pool_job, worker_type="generic",
+                                    engine="gui.job")
+                    except Exception:
+                        break
+        # 2) Recon / workflow jobs.
+        try:
+            job = await asyncio.to_thread(database.claim_job, worker_id)
+        except Exception:
+            job = None
+        if not job:
+            await asyncio.sleep(poll_interval)
+            continue
+        await _process_job_async(job, worker_id)
 
 def create_gui_app(
     db_path: str | None = None,

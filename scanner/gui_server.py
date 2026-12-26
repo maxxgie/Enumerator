@@ -195,6 +195,12 @@ def _default_root(database: Database, program_id: int | None) -> str | None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler."""
+    # Mark in-flight runs from a previous process as failed before serving.
+    try:
+        from .platform.infra.crash_recovery import recover_interrupted_runs
+        await asyncio.to_thread(recover_interrupted_runs, app.state.database)
+    except Exception as exc:
+        logger.warning("crash recovery failed: %s", exc)
     # Handlers registered by platform modules (findings bridge etc.) are added
     # to this dict during wiring below; the worker merges it when it starts.
     platform_task_handlers: dict[str, Any] = {}

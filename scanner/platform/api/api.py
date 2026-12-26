@@ -1234,8 +1234,20 @@ class API:
 def create_app(db: Database, auth, audit=None,
                rate_limit: int = 120, rate_window: float = 60.0,
                telemetry=None, sso=None, cfg=None) -> FastAPI:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _api_lifespan(_app):
+        try:
+            from ..infra.crash_recovery import recover_interrupted_runs
+            recover_interrupted_runs(db)
+        except Exception:
+            pass
+        yield
+
     app = FastAPI(title="Subdomain Takeover Scanner API", version=VERSION,
-                  description="Professional subdomain takeover platform API")
+                  description="Professional subdomain takeover platform API",
+                  lifespan=_api_lifespan)
 
     cfg = cfg.model_dump() if hasattr(cfg, "model_dump") else cfg
     api = API(db, auth, audit, RateLimiter(rate_limit, rate_window), cfg=cfg)

@@ -778,7 +778,19 @@ class Recorder:
                 return None
             if type_ in ("domain", "subdomain") and not valid_hostname(value):
                 return None
-            return self.db.upsert_target(self.program_id, value, type_)
+            result = self.db.upsert_target(self.program_id, value, type_)
+            # Relate every subdomain to its parent domain (safety net for the
+            # correlation graph even when a runner forgets to do it explicitly).
+            if type_ == "subdomain" and "." in value and not _is_ip(value):
+                parent = _base_domain(value)
+                norm = value.lower().rstrip(".")
+                if parent and parent != norm:
+                    try:
+                        self.db.upsert_target(self.program_id, parent, "domain")
+                    except Exception:
+                        pass
+                    self.relate("subdomain", value, "domain", parent, "child_of")
+            return result
         except Exception:
             return None
 
@@ -2196,6 +2208,7 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
                                 auth = bool(op.get("security") is not None or spec.get("security"))
                                 endpoint = base.rstrip("/") + str(ep_path)
                                 rec.relate("api_spec", url, "api_endpoint", endpoint, "defines")
+                                rec.relate("domain", host, "api_endpoint", endpoint, "has_api")
                                 details = {"endpoint": endpoint, "method": str(method).upper(),
                                            "parameters": params,
                                            "authentication": "required" if auth else "unknown",
@@ -2225,6 +2238,7 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
                                    "authentication": "required" if resp.status_code in (401, 403) else "unknown",
                                    "response_types": ["json"], "api_type": "graphql",
                                    "schema_types": types_count}
+                        rec.relate("domain", host, "api_endpoint", url, "has_api")
                         yield {"event": "finding", "data": rec.finding(
                             url, kind="graphql", target=host, source=rec.cap_id,
                             confidence=0.85, details=details,
@@ -2235,6 +2249,7 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
                         details = {"endpoint": url, "method": "GET",
                                    "parameters": [], "authentication": "unknown",
                                    "response_types": ["websocket"], "api_type": "websocket"}
+                        rec.relate("domain", host, "api_endpoint", url, "has_api")
                         yield {"event": "finding", "data": rec.finding(
                             url, kind="websocket", target=host, source=rec.cap_id,
                             confidence=0.8, details=details,
@@ -2246,6 +2261,7 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
                                    "parameters": [], "authentication": "unknown",
                                    "response_types": ["html"], "api_type": "swagger",
                                    "status": resp.status_code}
+                        rec.relate("domain", host, "api_endpoint", url, "has_api")
                         yield {"event": "finding", "data": rec.finding(
                             url, kind="swagger", target=host, source=rec.cap_id,
                             confidence=0.85, details=details,
@@ -2257,6 +2273,7 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
                                    "parameters": [], "authentication": "required" if resp.status_code in (401, 403) else "unknown",
                                    "response_types": ["json"], "api_type": "rest_api",
                                    "status": resp.status_code}
+                        rec.relate("domain", host, "api_endpoint", url, "has_api")
                         yield {"event": "finding", "data": rec.finding(
                             url, kind="rest_api", target=host, source=rec.cap_id,
                             confidence=0.7, details=details,
@@ -3234,6 +3251,7 @@ async def _run_tls_analysis(rec: Recorder, targets: list[str], settings: dict) -
         rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
         engine_count = 0
         if engine_id == "testssl" and engine_bin:
+            rec.relate("domain", host, "certificate", host, "has_certificate")
             out_file = Path(tempfile.gettempdir()) / f"testssl-{rec.run_id}-{uuid.uuid4().hex[:6]}.json"
             yield rec.log_event(f"Running testssl.sh on {host}:{port}")
             rows, note = await rb.run_testssl(

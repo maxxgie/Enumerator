@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from scanner.platform.recon.recon_capabilities import build_relationships
+from scanner.platform.recon.recon_capabilities import Recorder, build_relationships
 
 
 def test_build_relationships_fallback_synthesis(fresh_db, program_id) -> None:
@@ -20,6 +20,18 @@ def test_build_relationships_fallback_synthesis(fresh_db, program_id) -> None:
     nodes = {n["value"] for n in result["nodes"]}
     assert "app.example.com" in nodes
     assert "example.com" in nodes
+
+
+def test_recorder_upsert_subdomain_relates_parent(fresh_db, program_id) -> None:
+    rec = Recorder(fresh_db, program_id, "dns-enumeration", "run-1", "example.com")
+    rec.upsert_target("app.example.com", "subdomain")
+
+    rels = fresh_db.list_relations(program_id)
+    child = [r for r in rels if r["relation"] == "child_of"]
+    assert any(
+        r["src_value"] == "app.example.com" and r["dst_value"] == "example.com"
+        for r in child
+    ), rels
 
 
 def test_build_relationships_asset_filter(fresh_db, program_id) -> None:

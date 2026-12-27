@@ -195,13 +195,15 @@ def _save_passive_subdomain_user_settings(user: dict | None, settings: dict, pro
     pc_path = ""
     try:
         import yaml as _yaml
+        from .platform.recon.passive_subdomain_capability import SOURCE_ID_ALIASES
         pc_dir = Path("reports") / "passive_subdomain"
         pc_dir.mkdir(parents=True, exist_ok=True)
         pc_file = pc_dir / f"provider_config_{uid}.yaml"
         pc_data = {}
         for k, v in (provider_keys or {}).items():
             if v:
-                pc_data[k] = [v]
+                key = SOURCE_ID_ALIASES.get(k, k)
+                pc_data[key] = [v]
         pc_file.write_text(_yaml.safe_dump(pc_data, default_flow_style=False), encoding="utf-8")
         pc_path = str(pc_file)
     except Exception:
@@ -217,6 +219,43 @@ def _save_passive_subdomain_user_settings(user: dict | None, settings: dict, pro
     except Exception:
         pass
     return pc_path
+
+
+def _recon_workspace_store_path() -> Path:
+    base = Path("reports") / "recon_workspace"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "user_settings.json"
+
+
+def _load_recon_workspace_settings(user: dict | None) -> dict:
+    uid = str((user or {}).get("id") or (user or {}).get("sub") or "anonymous")
+    try:
+        path = _recon_workspace_store_path()
+        if not path.is_file():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {}
+        entry = data.get(uid)
+        return entry if isinstance(entry, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_recon_workspace_settings(user: dict | None, settings: dict) -> None:
+    uid = str((user or {}).get("id") or (user or {}).get("sub") or "anonymous")
+    path = _recon_workspace_store_path()
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:
+        existing = {}
+    if not isinstance(existing, dict):
+        existing = {}
+    existing[uid] = settings or {}
+    try:
+        path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _default_root(database: Database, program_id: int | None) -> str | None:
@@ -5477,16 +5516,28 @@ def create_gui_app(
     async def get_passive_subdomain_settings(request: Request):
         """Return capability settings for Passive Subdomain Discovery."""
         user = _require(request, "scan:read")
-        from .platform.recon.passive_subdomain_capability import get_capability_settings, get_provider_list
+        from .platform.recon.passive_subdomain_capability import (
+            SOURCE_ID_ALIASES,
+            _sanitize_source_ids,
+            get_capability_settings,
+            get_provider_list,
+        )
         saved = _load_passive_subdomain_user_settings(user)
+        saved_values = dict(saved.get("settings") or {})
+        # Normalize legacy provider IDs (e.g. zoomeye -> zoomeyeapi) so the UI
+        # shows selections under their current source names.
+        for key in ("sources", "exclude_sources"):
+            if key in saved_values:
+                saved_values[key] = _sanitize_source_ids(saved_values[key])
         masked_keys = {}
         for k, v in (saved.get("provider_keys") or {}).items():
-            masked_keys[k] = "***" if v else ""
+            normalized = SOURCE_ID_ALIASES.get(k, k)
+            masked_keys[normalized] = "***" if v else ""
         return {
             "capability": "Passive Subdomain Discovery",
             "settings": get_capability_settings(),
             "providers": get_provider_list(),
-            "saved_values": saved.get("settings") or {},
+            "saved_values": saved_values,
             "provider_keys": masked_keys,
             "provider_config_file": saved.get("provider_config_file") or "",
         }
@@ -5682,6 +5733,10 @@ def create_gui_app(
                     return
                 await engine.configure(config)
                 await engine.start()
+                logger.info(
+                    "Passive subdomain engine config: %s",
+                    json.dumps(engine_config_dict, default=str),
+                )
 
                 seen_hosts_global: set[str] = set()
 
@@ -5704,6 +5759,19 @@ def create_gui_app(
                     if await request.is_disconnected():
                         cancelled = True
                         break
+                    try:
+                        cmd_line = " ".join(engine._build_command(tgt))
+                    except Exception as exc:
+                        cmd_line = ""
+                        logger.warning("failed to build Subfinder command: %s", exc)
+                    if cmd_line:
+                        logger.info(
+                            "Passive subdomain Subfinder command for %s: %s",
+                            tgt, cmd_line,
+                        )
+                        yield "event: log\ndata: " + json.dumps(
+                            {"line": f"Subfinder command: {cmd_line}"}
+                        ) + "\n\n"
                     yield "event: log\ndata: " + json.dumps({"line": f"Starting scan for {tgt}"}) + "\n\n"
                     async for finding in engine.discover_stream(
                         tgt, seen_hosts=seen_hosts_global,
@@ -5974,6 +6042,533 @@ def create_gui_app(
         except Exception:
             pass
         return {"status": "ok", "path": str(out_path), "format": fmt}
+
+    # ------------------------------------------------------------------
+    # Recon workspace capabilities (generic capability framework)
+    # ------------------------------------------------------------------
+    def _recon_program_id(raw: Any) -> int:
+        try:
+            pid = int(raw)
+            if pid > 0:
+                return pid
+        except (TypeError, ValueError):
+            pass
+        return int(_resolve_default_program_id() or 0)
+
+    def _recon_sse(ev: dict) -> str:
+        kind = str(ev.get("event") or "message")
+        if kind == "log":
+            data: Any = {"line": ev.get("line", "")}
+        elif kind == "error":
+            data = {"error": ev.get("error", "")}
+        else:
+            data = ev.get("data")
+        return f"event: {kind}\ndata: {json.dumps(data, default=str)}\n\n"
+
+    def _decorate_run(source: dict) -> dict:
+        out = dict(source)
+        try:
+            started = datetime.fromisoformat(str(source.get("started_at") or "").replace("Z", "+00:00"))
+            finished_raw = source.get("finished_at")
+            if finished_raw:
+                finished = datetime.fromisoformat(str(finished_raw).replace("Z", "+00:00"))
+                out["duration_seconds"] = round((finished - started).total_seconds(), 2)
+            else:
+                out["duration_seconds"] = None
+        except Exception:
+            out["duration_seconds"] = None
+        return out
+
+    @api_app.get("/gui/recon/capabilities")
+    async def recon_capabilities(request: Request):
+        _require(request, "scan:read")
+        from .platform.recon.recon_capabilities import list_capabilities
+        user = _current_user(request) or {}
+        return {
+            "capabilities": list_capabilities(),
+            "saved_values": _load_recon_workspace_settings(user),
+        }
+
+    @api_app.post("/gui/recon/capabilities/settings/save")
+    async def recon_capability_settings_save(request: Request):
+        _require(request, "config:write")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        cap_id = str(body.get("capability") or "").strip()
+        settings = body.get("settings") or {}
+        if not isinstance(settings, dict):
+            settings = {}
+        user = _current_user(request) or {}
+        saved = dict(_load_recon_workspace_settings(user))
+        if cap_id:
+            saved[cap_id] = settings
+            _save_recon_workspace_settings(user, saved)
+        return {"status": "ok"}
+
+    @api_app.post("/gui/recon/capabilities/{cap_id}/stream")
+    async def recon_capability_stream(cap_id: str, request: Request):
+        _require(request, "scan:run")
+        from .platform.recon.recon_capabilities import get_capability, stream_capability
+        from fastapi.responses import StreamingResponse
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        defn = get_capability(cap_id)
+        if defn is None or defn.get("kind") != "scan":
+            raise HTTPException(status_code=404, detail=f"unknown capability: {cap_id}")
+        targets = body.get("targets") or []
+        if isinstance(targets, str):
+            targets = [t.strip() for t in targets.replace(",", "\n").splitlines() if t.strip()]
+        targets = [str(t).strip() for t in targets if str(t).strip()]
+        settings = body.get("settings") or {}
+        if not isinstance(settings, dict):
+            settings = {}
+        program_id = _recon_program_id(body.get("program_id"))
+        run_id = f"recon-{cap_id}-{uuid.uuid4().hex[:12]}"
+
+        async def event_stream():
+            seq = 0
+
+            def _persist(kind: str, data: dict) -> None:
+                nonlocal seq
+                seq += 1
+                try:
+                    database.save_execution_event({
+                        "run_id": run_id, "engine_id": cap_id, "sequence": seq,
+                        "kind": kind, "timestamp": datetime.now(UTC).isoformat(),
+                        "data": data,
+                    })
+                except Exception:
+                    pass
+
+            try:
+                async for ev in stream_capability(cap_id, targets, settings, database, program_id, run_id):
+                    kind = str(ev.get("event") or "message")
+                    if kind == "log":
+                        line = str(ev.get("line") or "")
+                        _persist("log", {"line": line})
+                        yield _recon_sse({"event": "log", "line": line})
+                    elif kind == "finding":
+                        data = ev.get("data") or {}
+                        _persist("finding", data if isinstance(data, dict) else {"value": data})
+                        yield _recon_sse({"event": "finding", "data": data})
+                    elif kind == "run":
+                        yield _recon_sse({"event": "run", "data": ev.get("data") or {}})
+                    elif kind == "error":
+                        err = str(ev.get("error") or "")
+                        _persist("error", {"error": err})
+                        yield _recon_sse({"event": "error", "error": err})
+                    else:
+                        payload = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+                        _persist(kind, payload)
+                        yield _recon_sse(ev)
+            except Exception as exc:
+                logger.exception("Recon capability stream failed: %s", cap_id)
+                yield _recon_sse({"event": "error", "error": str(exc)})
+
+        return StreamingResponse(
+            event_stream(), media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+        )
+
+    @api_app.get("/gui/recon/capabilities/{cap_id}/history")
+    async def recon_capability_history(cap_id: str, request: Request, program_id: int | None = None):
+        _require(request, "scan:read")
+        pid = _recon_program_id(program_id)
+        runs = []
+        try:
+            for s in database.list_recon_sources(pid, limit=100):
+                if s.get("kind") != cap_id:
+                    continue
+                runs.append(_decorate_run(s))
+        except Exception:
+            runs = []
+        return {"status": "ok", "runs": runs}
+
+    @api_app.get("/gui/recon/history")
+    async def recon_history(request: Request, program_id: int | None = None, capability: str = ""):
+        _require(request, "scan:read")
+        from .platform.recon.recon_capabilities import capability_ids, list_capabilities
+        pid = _recon_program_id(program_id)
+        valid = set(capability_ids())
+        runs = []
+        try:
+            for s in database.list_recon_sources(pid, limit=200):
+                kind = s.get("kind") or ""
+                if kind not in valid:
+                    continue
+                if capability and kind != capability:
+                    continue
+                runs.append(_decorate_run(s))
+        except Exception:
+            runs = []
+        caps = [{"id": c["id"], "label": c["label"]} for c in list_capabilities() if c.get("kind") == "scan"]
+        return {"status": "ok", "runs": runs, "capabilities": caps}
+
+    @api_app.get("/gui/recon/runs/details")
+    async def recon_run_details(request: Request, run_id: str = "", program_id: int | None = None):
+        _require(request, "scan:read")
+        run_id = (run_id or "").strip()
+        if not run_id:
+            return {"status": "error", "error": "run_id required"}
+        pid = _recon_program_id(program_id)
+        source = None
+        try:
+            for s in database.list_recon_sources(pid, limit=300):
+                if s.get("run_id") == run_id:
+                    source = s
+                    break
+        except Exception:
+            source = None
+        findings = []
+        if source is not None:
+            try:
+                for row in database.list_recon_results(pid, source_id=source.get("id"), limit=5000):
+                    raw = row.get("raw") or {}
+                    if isinstance(raw, dict) and raw:
+                        findings.append(raw)
+                    else:
+                        findings.append({"value": row.get("asset_value", ""), "confidence": row.get("confidence", 0)})
+            except Exception:
+                findings = []
+        logs: list[str] = []
+        try:
+            events = await asyncio.to_thread(database.list_execution_events, run_id, -1, 10000)
+        except Exception:
+            events = []
+        for ev in events or []:
+            if ev.get("kind") == "log":
+                line = (ev.get("data") or {}).get("line")
+                if line is not None:
+                    logs.append(str(line))
+        return {"status": "ok", "run_id": run_id,
+                "source": _decorate_run(source) if source else None,
+                "findings": findings, "logs": logs}
+
+    @api_app.delete("/gui/recon/history/{source_id}")
+    async def recon_history_delete(source_id: int, request: Request):
+        _require(request, "config:write")
+        ok = await asyncio.to_thread(database.delete_recon_source, source_id)
+        return {"status": "ok" if ok else "error", "deleted": bool(ok)}
+
+    @api_app.post("/gui/recon/history/compare")
+    async def recon_history_compare(request: Request):
+        _require(request, "scan:read")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        pid = _recon_program_id(body.get("program_id"))
+        ids = [int(x) for x in (body.get("source_ids") or []) if str(x).isdigit()]
+        sets: dict[int, set[str]] = {}
+        try:
+            for sid in ids[:2]:
+                rows = database.list_recon_results(pid, source_id=sid, limit=5000)
+                sets[sid] = {str(r.get("asset_value") or "") for r in rows if r.get("asset_value")}
+        except Exception:
+            sets = {}
+        if len(sets) < 2:
+            return {"status": "error", "error": "two runs required"}
+        a_id, b_id = list(sets.keys())[:2]
+        a, b = sets[a_id], sets[b_id]
+        return {"status": "ok", "run_a": a_id, "run_b": b_id,
+                "added": sorted(b - a), "removed": sorted(a - b),
+                "common": sorted(a & b),
+                "counts": {"a": len(a), "b": len(b), "added": len(b - a),
+                           "removed": len(a - b), "common": len(a & b)}}
+
+    @api_app.post("/gui/recon/export")
+    async def recon_export(request: Request):
+        _require(request, "scan:run")
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        items = body.get("findings") or body.get("items") or []
+        if not isinstance(items, list):
+            items = []
+        cap = str(body.get("capability") or "recon").strip()
+        safe_cap = "".join(ch for ch in cap if ch.isalnum() or ch in "-_") or "recon"
+        fmt = str(body.get("format") or "json").lower()
+        if fmt not in ("json", "csv", "txt"):
+            fmt = "json"
+        out_dir = Path("reports") / "exports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+        out_path = out_dir / f"{safe_cap}-{stamp}.{fmt}"
+        if fmt == "json":
+            out_path.write_text(json.dumps(items, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        elif fmt == "csv":
+            keys: list[str] = []
+            for it in items:
+                if isinstance(it, dict):
+                    for k in it.keys():
+                        if k not in keys:
+                            keys.append(k)
+            if not keys:
+                keys = ["value"]
+            lines = [",".join(keys)]
+            for it in items:
+                if not isinstance(it, dict):
+                    it = {"value": it}
+                row = []
+                for k in keys:
+                    v = it.get(k, "")
+                    if isinstance(v, (dict, list)):
+                        v = json.dumps(v, default=str)
+                    sval = str(v).replace('"', '""').replace("\n", " ")
+                    row.append(f'"{sval}"')
+                lines.append(",".join(row))
+            out_path.write_text("\n".join(lines), encoding="utf-8")
+        else:
+            lines = []
+            for it in items:
+                if isinstance(it, dict):
+                    lines.append(str(it.get("value") or it.get("subdomain") or it.get("url") or json.dumps(it, default=str)))
+                else:
+                    lines.append(str(it))
+            out_path.write_text("\n".join(lines), encoding="utf-8")
+        try:
+            database.add_report_meta(str(out_path), fmt)
+        except Exception:
+            pass
+        return {"status": "ok", "path": str(out_path), "format": fmt, "count": len(items)}
+
+    @api_app.get("/gui/recon/targets")
+    async def recon_targets_list(request: Request, program_id: int | None = None, type: str = "", q: str = ""):
+        _require(request, "scan:read")
+        from .platform.recon.recon_capabilities import validate_scope
+        pid = _recon_program_id(program_id)
+        rows = []
+        try:
+            for t in database.list_targets(pid, limit=2000):
+                meta = t.get("metadata") or {}
+                if type and (t.get("type") or "").lower() != type.lower():
+                    continue
+                if q and q.lower() not in (str(t.get("value") or "") + " " + json.dumps(meta)).lower():
+                    continue
+                out = dict(t)
+                out["notes"] = meta.get("notes", "")
+                out["authorization_notes"] = meta.get("authorization_notes", "")
+                out["excluded"] = bool(meta.get("excluded"))
+                out["source"] = meta.get("source", "manual")
+                out["in_scope"] = validate_scope(database, pid, str(t.get("value") or ""))
+                rows.append(out)
+        except Exception:
+            rows = []
+        recent = []
+        try:
+            for s in database.list_recon_sources(pid, limit=15):
+                recent.append(_decorate_run(s))
+        except Exception:
+            recent = []
+        return {"status": "ok", "targets": rows, "recent_scans": recent,
+                "stats": {"total": len(rows),
+                          "active": sum(1 for r in rows if (r.get("status") or "active") == "active"),
+                          "excluded": sum(1 for r in rows if r.get("excluded")),
+                          "out_of_scope": sum(1 for r in rows if not r.get("in_scope"))}}
+
+    @api_app.post("/gui/recon/targets")
+    async def recon_targets_add(request: Request):
+        _require(request, "config:write")
+        from .platform.recon.recon_capabilities import detect_target_type, validate_scope
+        from .core.hostname import valid_hostname
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        raw_value = str(body.get("value") or "").strip()
+        if not raw_value:
+            raise HTTPException(status_code=400, detail="target value is required")
+        pid = _recon_program_id(body.get("program_id"))
+        requested = str(body.get("type") or "auto").strip().lower()
+        detected_type, valid = detect_target_type(raw_value)
+        if not valid:
+            raise HTTPException(status_code=400, detail=f"invalid target: {raw_value}")
+        ttype = detected_type if requested in ("", "auto") else requested
+        if ttype in ("domain", "subdomain") and not valid_hostname(raw_value):
+            raise HTTPException(status_code=400, detail=f"invalid {ttype}: {raw_value}")
+        value = raw_value.lower().rstrip(".") if ttype in ("domain", "subdomain", "wildcard", "ip") else raw_value
+        meta = {
+            "notes": str(body.get("notes") or ""),
+            "authorization_notes": str(body.get("authorization_notes") or ""),
+            "excluded": bool(body.get("excluded", False)),
+            "source": "target_management",
+        }
+        try:
+            database.upsert_target(pid, value, ttype, owner=str(body.get("owner") or ""),
+                                   criticality=int(body.get("criticality") or 0), metadata=meta)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if body.get("add_to_scope"):
+            try:
+                scope_type = "cidr" if ttype == "cidr" else ("ip" if ttype == "ip" else "domain")
+                kind = "deny" if body.get("excluded") else "allow"
+                database.add_scope_rule(pid, kind, scope_type, value, source="target_management")
+            except Exception:
+                pass
+        return {"status": "ok", "target": database.get_target(pid, value), "type": ttype,
+                "in_scope": validate_scope(database, pid, value)}
+
+    @api_app.post("/gui/recon/targets/import")
+    async def recon_targets_import(request: Request):
+        _require(request, "config:write")
+        import re as _re
+        from .platform.recon.recon_capabilities import detect_target_type
+        from .core.hostname import valid_hostname
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        pid = _recon_program_id(body.get("program_id"))
+        content = str(body.get("content") or "")
+        add_scope = bool(body.get("add_to_scope", False))
+        added = 0
+        updated = 0
+        invalid: list[str] = []
+        items: list[str] = []
+        for line in content.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            if detect_target_type(s)[1]:
+                items.append(s)
+            else:
+                for part in _re.split(r"[,\s]+", s):
+                    if part.strip():
+                        items.append(part.strip())
+        for item in items[:5000]:
+            base = item
+            notes = ""
+            ttype_req = "auto"
+            if ";" in item:
+                bits = [b.strip() for b in item.split(";")]
+                base = bits[0]
+                ttype_req = bits[1] if len(bits) > 1 and bits[1] else "auto"
+                notes = bits[2] if len(bits) > 2 else ""
+            dtype, valid = detect_target_type(base)
+            if not valid:
+                invalid.append(base)
+                continue
+            ttype = dtype if ttype_req in ("", "auto") else ttype_req
+            if ttype in ("domain", "subdomain") and not valid_hostname(base):
+                invalid.append(base)
+                continue
+            value = base.lower().rstrip(".") if ttype in ("domain", "subdomain", "wildcard", "ip") else base
+            existed = database.get_target(pid, value) is not None
+            try:
+                database.upsert_target(pid, value, ttype, metadata={
+                    "notes": notes, "authorization_notes": "", "excluded": False, "source": "import",
+                })
+                if existed:
+                    updated += 1
+                else:
+                    added += 1
+                if add_scope:
+                    st = "cidr" if ttype == "cidr" else ("ip" if ttype == "ip" else "domain")
+                    database.add_scope_rule(pid, "allow", st, value, source="import")
+            except Exception:
+                invalid.append(base)
+        return {"status": "ok", "added": added, "updated": updated,
+                "invalid": invalid[:100], "count": added + updated}
+
+    @api_app.patch("/gui/recon/targets/{target_id}")
+    async def recon_target_update(target_id: int, request: Request):
+        _require(request, "config:write")
+        from .platform.recon.recon_capabilities import validate_scope
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        pid = _recon_program_id(body.get("program_id"))
+        t = database.get_target_by_id(pid, target_id)
+        if t is None:
+            raise HTTPException(status_code=404, detail="target not found")
+        meta = dict(t.get("metadata") or {})
+        for key in ("notes", "authorization_notes"):
+            if key in body:
+                meta[key] = str(body.get(key) or "")
+        if "excluded" in body:
+            meta["excluded"] = bool(body.get("excluded"))
+        meta["source"] = meta.get("source") or "target_management"
+        try:
+            database.update_target(
+                pid, t["value"],
+                owner=(str(body.get("owner")) if "owner" in body else None),
+                criticality=(int(body["criticality"]) if "criticality" in body else None),
+                status=(str(body["status"]) if "status" in body else None),
+                details=meta, event="target_updated",
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"status": "ok", "target": database.get_target_by_id(pid, target_id),
+                "in_scope": validate_scope(database, pid, t["value"])}
+
+    @api_app.delete("/gui/recon/targets/{target_id}")
+    async def recon_target_delete(target_id: int, request: Request, program_id: int | None = None):
+        _require(request, "config:write")
+        pid = _recon_program_id(program_id)
+        ok = await asyncio.to_thread(database.delete_target, pid, target_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="target not found")
+        return {"status": "ok", "deleted": True}
+
+    @api_app.get("/gui/recon/inventory")
+    async def recon_inventory(request: Request, program_id: int | None = None,
+                              q: str = "", type: str = "", limit: int = 2000):
+        _require(request, "scan:read")
+        from .platform.recon.recon_capabilities import build_inventory
+        pid = _recon_program_id(program_id)
+        try:
+            data = await asyncio.to_thread(build_inventory, database, pid, q, type, limit)
+        except Exception as exc:
+            logger.warning("recon inventory failed: %s", exc)
+            data = {"items": [], "total": 0, "all_total": 0,
+                    "stats": {"total": 0, "by_type": {}, "by_source": {}}}
+        return {"status": "ok", **data}
+
+    @api_app.get("/gui/recon/relationships")
+    async def recon_relationships(request: Request, program_id: int | None = None,
+                                  asset: str = "", limit: int = 2000):
+        _require(request, "scan:read")
+        from .platform.recon.recon_capabilities import build_relationships
+        pid = _recon_program_id(program_id)
+        try:
+            data = await asyncio.to_thread(build_relationships, database, pid, asset, limit)
+        except Exception as exc:
+            logger.warning("recon relationships failed: %s", exc)
+            data = {"nodes": [], "edges": [], "related": [], "asset": asset, "metadata": {}}
+        return {"status": "ok", **data}
+
+    @api_app.get("/gui/recon/stats")
+    async def recon_stats(request: Request, program_id: int | None = None):
+        _require(request, "scan:read")
+        from .platform.recon.recon_capabilities import build_stats, list_capabilities
+        pid = _recon_program_id(program_id)
+        try:
+            stats = await asyncio.to_thread(build_stats, database, pid)
+        except Exception as exc:
+            logger.warning("recon stats failed: %s", exc)
+            stats = {}
+        return {"status": "ok", "stats": stats,
+                "capabilities": [{"id": c["id"], "label": c["label"], "kind": c["kind"]} for c in list_capabilities()]}
 
     @api_app.post("/settings/export")
     async def export_settings(request: Request):

@@ -400,6 +400,48 @@ def get_capability_settings() -> list[dict[str, Any]]:
     return result
 
 
+# Valid source IDs reported by `subfinder -list-sources` (v2.17.0).
+VALID_SUBFINDER_SOURCES: frozenset[str] = frozenset({
+    "alienvault", "anubis", "bevigil", "bufferover", "builtwith", "c99",
+    "censys", "certspotter", "chaos", "chinaz", "commoncrawl", "crtname",
+    "crtsh", "digitalyama", "digitorus", "dnsdb", "dnsdumpster", "dnsrepo",
+    "domainsproject", "driftnet", "fofa", "fullhunt", "github",
+    "hackertarget", "hudsonrock", "intelx", "leakix", "merklemap",
+    "netlas", "onyphe", "profundis", "pugrecon", "quake", "rapiddns",
+    "reconeer", "redhuntlabs", "robtex", "rsecloud", "scanmalware",
+    "securitytrails", "shodan", "shodanct", "sitedossier",
+    "subdomaincenter", "submd", "thc", "threatbook", "threatcrowd",
+    "urlscan", "virustotal", "waybackarchive", "whoisxmlapi", "windvane",
+    "zoomeyeapi",
+})
+
+# Legacy provider IDs that map to a current Subfinder source name.
+SOURCE_ID_ALIASES: dict[str, str] = {
+    "zoomeye": "zoomeyeapi",
+}
+
+
+def _sanitize_source_ids(value: Any) -> Any:
+    """Normalize provider IDs to valid Subfinder source names.
+
+    Accepts a list/tuple of IDs or a comma-separated string. Legacy IDs are
+    mapped to their current names; unknown IDs are dropped so an invalid
+    selection cannot make Subfinder fail with "No sources selected".
+    """
+    if isinstance(value, str):
+        items = [x.strip() for x in value.split(",") if x.strip()]
+    elif isinstance(value, (list, tuple)):
+        items = [str(x).strip() for x in value if str(x).strip()]
+    else:
+        return value
+    cleaned: list[str] = []
+    for item in items:
+        mapped = SOURCE_ID_ALIASES.get(item, item)
+        if mapped in VALID_SUBFINDER_SOURCES and mapped not in cleaned:
+            cleaned.append(mapped)
+    return cleaned
+
+
 def translate_to_engine_config(settings: dict[str, Any]) -> dict[str, Any]:
     """Translate UI capability settings into engine configuration values."""
     config: dict[str, Any] = {}
@@ -408,34 +450,39 @@ def translate_to_engine_config(settings: dict[str, Any]) -> dict[str, Any]:
         if key in id_to_setting:
             setting = id_to_setting[key]
             if setting.cli_translation:
+                if setting.id in ("sources", "exclude_sources"):
+                    value = _sanitize_source_ids(value)
                 config[setting.cli_translation] = value
     return config
 
 
 def get_provider_list() -> list[dict[str, Any]]:
-    """Return list of passive discovery providers/sources."""
+    """Return list of passive discovery providers/sources.
+
+    Provider IDs must match `subfinder -list-sources` names so the selected
+    IDs are passed to Subfinder via `-sources`. API-key requirement flags
+    follow Subfinder's `*` markers.
+    """
     sources = [
-        {"id": "alienvault", "name": "AlienVault OTX", "description": "Open Threat Exchange", "requires_api": False},
+        {"id": "alienvault", "name": "AlienVault OTX", "description": "Open Threat Exchange", "requires_api": True},
         {"id": "anubis", "name": "Anubis", "description": "Anubis subdomain database", "requires_api": False},
-        {"id": "binaryedge", "name": "BinaryEdge", "description": "BinaryEdge search engine", "requires_api": True},
-        {"id": "bufferover", "name": "BufferOver", "description": "BufferOver DNS data", "requires_api": False},
+        {"id": "bufferover", "name": "BufferOver", "description": "BufferOver DNS data", "requires_api": True},
         {"id": "c99", "name": "C99", "description": "C99 subdomain finder", "requires_api": True},
-        {"id": "certspotter", "name": "CertSpotter", "description": "Certificate transparency", "requires_api": False},
+        {"id": "certspotter", "name": "CertSpotter", "description": "Certificate transparency", "requires_api": True},
         {"id": "chaos", "name": "Chaos", "description": "ProjectDiscovery Chaos", "requires_api": True},
         {"id": "commoncrawl", "name": "CommonCrawl", "description": "Common Crawl dataset", "requires_api": False},
         {"id": "crtsh", "name": "CRT.sh", "description": "Certificate Transparency logs", "requires_api": False},
-        {"id": "dnsdumpster", "name": "DNSDumpster", "description": "DNS Dumpster", "requires_api": False},
+        {"id": "dnsdumpster", "name": "DNSDumpster", "description": "DNS Dumpster", "requires_api": True},
         {"id": "fullhunt", "name": "FullHunt", "description": "FullHunt reconnaissance", "requires_api": True},
         {"id": "github", "name": "GitHub", "description": "GitHub code search", "requires_api": True},
         {"id": "hackertarget", "name": "HackerTarget", "description": "HackerTarget API", "requires_api": False},
         {"id": "intelx", "name": "IntelX", "description": "Intelligence X", "requires_api": True},
-        {"id": "passivetotal", "name": "PassiveTotal", "description": "RiskIQ PassiveTotal", "requires_api": True},
         {"id": "rapiddns", "name": "RapidDNS", "description": "RapidDNS database", "requires_api": False},
         {"id": "securitytrails", "name": "SecurityTrails", "description": "SecurityTrails API", "requires_api": True},
         {"id": "shodan", "name": "Shodan", "description": "Shodan search", "requires_api": True},
         {"id": "threatbook", "name": "ThreatBook", "description": "ThreatBook intelligence", "requires_api": True},
         {"id": "virustotal", "name": "VirusTotal", "description": "VirusTotal API", "requires_api": True},
         {"id": "waybackarchive", "name": "Wayback Archive", "description": "Internet Archive Wayback Machine", "requires_api": False},
-        {"id": "zoomeye", "name": "ZoomEye", "description": "ZoomEye search", "requires_api": True},
+        {"id": "zoomeyeapi", "name": "ZoomEye", "description": "ZoomEye search", "requires_api": True},
     ]
     return sources

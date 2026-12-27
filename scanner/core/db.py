@@ -2824,6 +2824,16 @@ class Database:
             s.commit()
             return t.id
 
+    def delete_target(self, program_id: int, target_id: int) -> bool:
+        """Delete one target row from a program target inventory."""
+        with self.session() as s:
+            t = s.get(Target, target_id)
+            if t is None or t.program_id != program_id:
+                return False
+            s.delete(t)
+            s.commit()
+            return True
+
     def add_asset_tag(self, program_id: int, asset_value: str, tag: str,
                       source: str = "manual") -> int:
         asset_value = asset_value.strip().lower().rstrip(".")
@@ -3582,6 +3592,19 @@ class Database:
             s.add(row)
             s.commit()
             return row.id
+
+    def delete_recon_source(self, source_id: int) -> bool:
+        """Delete a recon source and its stored recon results."""
+        with self.session() as s:
+            row = s.get(ReconSource, source_id)
+            if row is None:
+                return False
+            for res in s.execute(select(ReconResult).where(
+                    ReconResult.source_id == source_id)).scalars().all():
+                s.delete(res)
+            s.delete(row)
+            s.commit()
+            return True
 
     def finish_recon_source(self, source_id: int, status: str,
                             result_count: int, error: str = "") -> None:

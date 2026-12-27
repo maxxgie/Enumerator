@@ -172,7 +172,8 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   }, [])
 
   const handleRun = useCallback(async () => {
-    if (!target && !values.target_domain && !values.target_list_file) return
+    const effectiveTarget = target || values.target_domain || ''
+    if (!effectiveTarget && !values.target_list_file) return
     setStatus('running')
     setFindings([])
     setLogs([])
@@ -182,22 +183,47 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
     startTimeRef.current = Date.now()
 
     const ts = new Date().toISOString()
-    addLog(`[${ts}] Starting Passive Subdomain Discovery for ${target}`)
+    addLog(`[${ts}] Starting Passive Subdomain Discovery for ${effectiveTarget || 'target list file'}`)
 
     const abort = new AbortController()
     abortRef.current = abort
 
     try {
+      // Auto-save settings so provider selections and keys are persisted
+      // before the scan runs, without requiring a separate Save click.
+      let savedValues = { ...values }
+      try {
+        const saveRes = await fetch('/api/gui/recon/passive-subdomain/settings/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ settings: values, provider_keys: providerKeys }),
+        })
+        const saveData = await saveRes.json()
+        if (saveData.status === 'ok') {
+          if (saveData.provider_config_file) {
+            savedValues = { ...values, provider_config_file: saveData.provider_config_file }
+            setValues(savedValues)
+          }
+          setProviderKeys({})
+          addLog(`[${new Date().toISOString()}] Settings auto-saved.`)
+        } else {
+          addLog(`[${new Date().toISOString()}] Settings save warning: ${saveData.error || 'unknown'}`)
+        }
+      } catch (e: any) {
+        addLog(`[${new Date().toISOString()}] Settings auto-save failed: ${e?.message || e}`)
+      }
+
       const response = await fetch('/api/gui/recon/passive-subdomain/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target, settings: values }),
+        body: JSON.stringify({ target: effectiveTarget, settings: savedValues }),
         signal: abort.signal,
       })
 
       if (!response.ok) {
-        const err = await response.text()
-        addLog(`[${new Date().toISOString()}] Error: ${err}`)
+        let errText = ''
+        try { errText = await response.text() } catch { errText = `HTTP ${response.status}` }
+        addLog(`[${new Date().toISOString()}] Error: ${errText || `HTTP ${response.status}`}`)
         setStatus('failed')
         return
       }
@@ -238,7 +264,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                   time: data.time || now,
                 }
                 findingsBufferRef.current.push(finding)
-                if (values.stream_findings !== false) {
+                if (savedValues.stream_findings !== false) {
                   setFindings(prev => [...prev, finding])
                 }
                 processedRef.current += 1
@@ -253,7 +279,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
               } else if (currentEvent === 'log') {
                 addLog(`[${now}] ${data.line || data.message || ''}`)
               } else if (currentEvent === 'completed') {
-                if (values.stream_findings === false) {
+                if (savedValues.stream_findings === false) {
                   setFindings(findingsBufferRef.current)
                 }
                 addLog(`[${now}] Scan completed. Found ${data.count ?? processedRef.current} subdomains.`)
@@ -292,7 +318,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
     } finally {
       abortRef.current = null
     }
-  }, [target, values, addLog])
+  }, [target, values, providerKeys, addLog])
 
   const handleCancel = () => {
     abortRef.current?.abort()
@@ -503,6 +529,7 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
               <span>Execution Control</span>
               <span style={{ display: 'flex', gap: 8 }}>
                 {status !== 'running' && <button onClick={handleRun} disabled={!target && !values.target_domain && !values.target_list_file} style={{ padding: '2px 10px', fontSize: 11 }}>Start</button>}
+              {status === 'failed' && <span style={{ fontSize: 11, color: '#f66', marginLeft: 8 }}>Scan failed — see Live Output below.</span>}
                 {status === 'running' && <button onClick={handleCancel} style={{ padding: '2px 10px', fontSize: 11 }}>Cancel</button>}
               </span>
             </div>

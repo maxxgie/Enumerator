@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../store/appStore'
 import { PageHeader } from './PageHeader'
-import { DetailsBlock } from './ReconUi'
 
 interface Setting {
   id: string
@@ -81,6 +80,7 @@ export function PassiveSubdomainDiscoveryScreen({
   const [runDetailsLoading, setRunDetailsLoading] = useState(false)
   const [runDetailsError, setRunDetailsError] = useState('')
   const [artifacts, setArtifacts] = useState<{ raw_output_path?: string; export_path?: string; surface_updated?: boolean; run_id?: string }>({})
+  const [activeTab, setActiveTab] = useState<'configuration' | 'execution' | 'findings' | 'history'>('execution')
 
   const abortRef = useRef<AbortController | null>(null)
   const findingsBufferRef = useRef<Finding[]>([])
@@ -402,8 +402,15 @@ export function PassiveSubdomainDiscoveryScreen({
       {!embedded && (
         <PageHeader title="Passive Subdomain Discovery" description="Discover subdomains using passive sources. No active probing is performed. Powered by passive intelligence gathering." />
       )}
-      <div className="recon-accordion">
-      <DetailsBlock title="Configuration" defaultOpen={false}>
+
+      <div className="recon-tabs" style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+        <button type="button" className={activeTab === 'configuration' ? 'active' : ''} onClick={() => setActiveTab('configuration')}>Configuration</button>
+        <button type="button" className={activeTab === 'execution' ? 'active' : ''} onClick={() => setActiveTab('execution')}>Execution</button>
+        <button type="button" className={activeTab === 'findings' ? 'active' : ''} onClick={() => setActiveTab('findings')}>Findings ({findings.length})</button>
+        <button type="button" className={activeTab === 'history' ? 'active' : ''} onClick={() => setActiveTab('history')}>Scan History</button>
+      </div>
+      <div className="recon-tab-panel">
+      {activeTab === 'configuration' && (<>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Target */}
           <div className="panel">
@@ -518,10 +525,9 @@ export function PassiveSubdomainDiscoveryScreen({
             {saveStatus && <span style={{ fontSize: 11, color: '#888', alignSelf: 'center' }}>{saveStatus}</span>}
           </div>
         </div>
-      </DetailsBlock>
+      </>)}
 
-      <DetailsBlock title="Execution" defaultOpen
-        actions={<span className={`recon-badge ${status === 'running' ? 'medium' : status === 'failed' ? 'failed' : status === 'completed' ? 'ok' : ''}`}>{status}</span>}>
+      {activeTab === 'execution' && (<>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Status Bar */}
           <div className="panel">
@@ -582,9 +588,9 @@ export function PassiveSubdomainDiscoveryScreen({
             </div>
           )}
         </div>
-      </DetailsBlock>
+      </>)}
 
-      <DetailsBlock title={`Findings (${findings.length})`} defaultOpen>
+      {activeTab === 'findings' && (<>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="panel">
             <div className="panel-h">
@@ -676,10 +682,13 @@ export function PassiveSubdomainDiscoveryScreen({
             </div>
           </div>
         </div>
-      </DetailsBlock>
+      </>)}
 
-      <DetailsBlock title="Scan History" count={history.length} onOpen={loadHistory}
-        actions={<button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>}>
+      {activeTab === 'history' && (<>
+        <div>
+          <div style={{ marginBottom: 8 }}>
+            <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>
+          </div>
 
           {historyLoading ? (
             <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>
@@ -759,7 +768,8 @@ export function PassiveSubdomainDiscoveryScreen({
             </div>
             </div>
           )}
-      </DetailsBlock>
+        </div>
+      </>)}
       </div>
     </div>
   )

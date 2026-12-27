@@ -287,10 +287,10 @@ function App() {
   const pathParts = location.pathname.split('/').filter(Boolean)
   const mainTabId = pathParts[0] || 'overview'
   const rawModuleId = pathParts[1] || navigation.find(n => n.id === mainTabId)?.modules[0]?.id || 'dashboard'
-  // All reconnaissance is one unified workspace. Old Recon deep links such as
-  // /recon/dns or /recon/historical resolve to the single Recon module.
-  const moduleId = mainTabId === 'recon' && rawModuleId !== 'recon' ? 'recon' : rawModuleId
-  const subtabId = moduleId === 'recon' ? undefined : pathParts[2]
+  // Recon now has one page per section; keep the route id as the page id.
+  // The generic "Scan & Execute" page/route is removed; capability tabs open the runner.
+  const moduleId = (mainTabId === 'recon' && rawModuleId === 'scan') ? 'recon' : rawModuleId
+  const subtabId = mainTabId === 'recon' ? undefined : pathParts[2]
 
 
   const mainTab = navigation.find(n => n.id === mainTabId)
@@ -368,7 +368,7 @@ function App() {
 
   // Global screens do not need an active program; self-service account and
   // operator tools must stay reachable before/without project selection.
-  const programFree = ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'engines', 'apiexplorer', 'audit', 'health', 'providers', 'recon', 'passive-subdomain-discovery'].includes(moduleId)
+  const programFree = mainTabId === 'recon' || ['account', 'updater', 'tools', 'reference', 'screenshots', 'jobs', 'catalog', 'backup', 'engines', 'apiexplorer', 'audit', 'health', 'providers', 'recon', 'passive-subdomain-discovery'].includes(moduleId)
 
   if ((showProjectSelect || activeProgramId == null) && !programFree) {
     return (
@@ -436,8 +436,8 @@ function App() {
             <TasksScreen refreshKey={refreshKey} />
           ) : moduleId === 'execution-dashboard' ? (
             <ExecutionDashboardScreen refreshKey={refreshKey} />
-          ) : moduleId === 'recon' ? (
-            <ReconnaissanceWorkspaceScreen />
+          ) : mainTabId === 'recon' ? (
+            <ReconnaissanceWorkspaceScreen key="recon" focus={moduleId === 'recon' ? 'all' : moduleId} />
           ) : moduleId === 'passive-subdomain-discovery' ? (
             <PassiveSubdomainDiscoveryScreen />
           ) : moduleId === 'findings' ? (

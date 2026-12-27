@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../store/appStore'
-import { DetailsBlock } from './ReconUi'
 import type { ReconCapability, ReconFinding } from './reconWorkspaceModel'
 export type { ReconCapability, ReconEngineInfo, ReconFinding, ReconSetting } from './reconWorkspaceModel'
 
@@ -71,6 +70,7 @@ export function ReconCapabilityScreen({
   const [compareIds, setCompareIds] = useState<number[]>([])
   const [compareResult, setCompareResult] = useState<any>(null)
   const [artifacts, setArtifacts] = useState<any>(null)
+  const [activeTab, setActiveTab] = useState<'configuration' | 'execution' | 'findings' | 'history'>('execution')
 
   const abortRef = useRef<AbortController | null>(null)
   const startTimeRef = useRef(0)
@@ -409,8 +409,14 @@ export function ReconCapabilityScreen({
           <span className={`recon-badge ${status === 'running' ? 'medium' : status === 'failed' ? 'failed' : status === 'completed' ? 'ok' : ''}`}>{status}</span>
         </div>
       </div>
-      <div className="recon-accordion">
-      <DetailsBlock title="Configuration" count={capability.settings.length} defaultOpen={false}>
+      <div className="recon-tabs" style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+        <button type="button" className={activeTab === 'configuration' ? 'active' : ''} onClick={() => setActiveTab('configuration')}>Configuration</button>
+        <button type="button" className={activeTab === 'execution' ? 'active' : ''} onClick={() => setActiveTab('execution')}>Execution</button>
+        <button type="button" className={activeTab === 'findings' ? 'active' : ''} onClick={() => setActiveTab('findings')}>Findings ({findings.length})</button>
+        <button type="button" className={activeTab === 'history' ? 'active' : ''} onClick={() => setActiveTab('history')}>Execution History</button>
+      </div>
+      <div className="recon-tab-panel">
+      {activeTab === 'configuration' && (<> 
           <div className="panel">
             <div className="panel-h">Target / Input Selection</div>
             <div className="panel-b">
@@ -481,9 +487,9 @@ export function ReconCapabilityScreen({
               {saving ? 'Saving...' : 'Save Settings'}
             </button>
           </div>
-      </DetailsBlock>
+      </>)}
 
-      <DetailsBlock title="Execution" defaultOpen>
+      {activeTab === 'execution' && (<> 
           <div className="panel">
             <div className="panel-h">
               <span>Target / Input</span>
@@ -535,9 +541,9 @@ export function ReconCapabilityScreen({
               </div>
             </div>
           )}
-      </DetailsBlock>
+      </>)}
 
-      <DetailsBlock title={`Findings (${findings.length})`} defaultOpen>
+      {activeTab === 'findings' && (<> 
           <div className="panel">
             <div className="panel-h">
               <span>Findings ({filteredFindings.length} / {findings.length})</span>
@@ -620,14 +626,14 @@ export function ReconCapabilityScreen({
               </div>
             </div>
           </div>
-      </DetailsBlock>
+      </>)}
 
-      <DetailsBlock title="Execution History" count={history.length} onOpen={loadHistory}
-        actions={<span style={{ display: 'flex', gap: 8 }}>
-          <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>
-          <button style={{ padding: '2px 8px', fontSize: 11 }} disabled={compareIds.length < 2} onClick={compareRuns}>Compare Selected ({compareIds.length})</button>
-        </span>}>
+      {activeTab === 'history' && (<> 
         <div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>
+            <button style={{ padding: '2px 8px', fontSize: 11 }} disabled={compareIds.length < 2} onClick={compareRuns}>Compare Selected ({compareIds.length})</button>
+          </div>
             {historyLoading ? (
               <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>
             ) : history.length === 0 ? (
@@ -722,7 +728,7 @@ export function ReconCapabilityScreen({
               </div>
             )}
         </div>
-      </DetailsBlock>
+      </>)}
       </div>
     </div>
   )

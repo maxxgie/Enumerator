@@ -96,6 +96,7 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(0)
   const navProgramRef = useRef<number | null>(null)
   const coldRestoreDoneRef = useRef(false)
+  const reconFocusRef = useRef<string>('all')
   const contentRef = useRef<HTMLElement>(null)
   useScrollRestore(contentRef)
 
@@ -290,6 +291,7 @@ function App() {
   // Recon now has one page per section; keep the route id as the page id.
   // The generic "Scan & Execute" page/route is removed; capability tabs open the runner.
   const moduleId = (mainTabId === 'recon' && rawModuleId === 'scan') ? 'recon' : rawModuleId
+  if (mainTabId === 'recon') reconFocusRef.current = moduleId === 'recon' ? 'all' : moduleId
   const subtabId = mainTabId === 'recon' ? undefined : pathParts[2]
 
 
@@ -413,6 +415,11 @@ function App() {
         }}
         centerContent={
         <main className="content" role="main" ref={contentRef}>
+          <div style={{ display: mainTabId === 'recon' ? 'block' : 'none' }}>
+            <ReconnaissanceWorkspaceScreen key="recon" focus={reconFocusRef.current} />
+          </div>
+          {mainTabId !== 'recon' && (
+            <>
           <ModuleTabs
             mainTabId={mainTabId}
             activeModule={moduleId}
@@ -436,8 +443,6 @@ function App() {
             <TasksScreen refreshKey={refreshKey} />
           ) : moduleId === 'execution-dashboard' ? (
             <ExecutionDashboardScreen refreshKey={refreshKey} />
-          ) : mainTabId === 'recon' ? (
-            <ReconnaissanceWorkspaceScreen key="recon" focus={moduleId === 'recon' ? 'all' : moduleId} />
           ) : moduleId === 'passive-subdomain-discovery' ? (
             <PassiveSubdomainDiscoveryScreen />
           ) : moduleId === 'findings' ? (
@@ -524,6 +529,8 @@ function App() {
                 refreshKey={refreshKey}
               />
             </ErrorBoundary>
+          )}
+            </>
           )}
         </main>
         }

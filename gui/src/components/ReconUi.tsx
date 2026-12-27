@@ -191,12 +191,10 @@ export function ReconSection({
   id?: string
 }) {
   return (
-    <section id={id} className={`recon-section open ${className}`}>
+    <section id={id} className={`recon-page-block ${className}`}>
       <div className="recon-section-head static">
-        <span className="recon-section-heading">
-          <span className="recon-section-title">{title}</span>
-          {subtitle && <span className="recon-section-subtitle">{subtitle}</span>}
-        </span>
+        <span className="recon-section-title">{title}</span>
+        {subtitle && <span className="recon-section-subtitle">{subtitle}</span>}
         {count != null && <span className="recon-count">{formatCount(count)}</span>}
         {actions && <span className="recon-section-actions">{actions}</span>}
       </div>

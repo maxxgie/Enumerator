@@ -1345,11 +1345,15 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
   const reconPagesRaw = [
 
+    { id: 'overview', title: 'Overview', subtitle: 'Attack surface overview, live distribution charts and discovery trends.' },
+
     ...capabilityPages,
 
     ...sectionGroups.map(g => ({ id: g.sections[0].id, title: g.title, subtitle: g.sections.map(s => s.title).join(' · '), sections: g.sections })),
 
     { id: 'correlation', title: 'Correlation', subtitle: 'Interactive graph linking domains, IPs, certificates, technologies and more.' },
+
+    { id: 'analytics', title: 'Analytics', subtitle: 'Asset growth, technology, cloud, port and service distribution, scan coverage, engine contribution and discovery heatmap.' },
 
     { id: 'timeline', title: 'Timeline', subtitle: 'When assets were first and last seen, changes and scan history.' },
 
@@ -1749,7 +1753,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {visibleWorkspaceSections.map(def => {
+      {!isCapabilityPage && visibleWorkspaceSections.map(def => {
 
         const items = sectionFiltered[def.id] || []
 

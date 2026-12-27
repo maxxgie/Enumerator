@@ -1101,6 +1101,8 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
     for (const cap of runCaps) {
 
+      if (cap.category === 'Network') continue
+
       const key = cap.id === PASSIVE_CAP.id ? 'DNS' : (cap.category || 'Other')
 
       const list = map.get(key) || []
@@ -1126,6 +1128,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   const sectionGroups = useMemo(() => {
     const themes = [
       { title: 'Discovery', ids: ['asset-discovery', 'network-discovery', 'dns-intelligence', 'web-discovery'] },
+      { title: 'Network', ids: ['net-ip-discovery', 'net-live-hosts', 'net-port-discovery', 'net-service-discovery', 'net-banner-grabbing', 'net-protocol-analysis', 'net-infrastructure', 'net-tls', 'net-topology', 'net-response-analysis', 'net-virtual-hosts', 'net-fingerprints', 'net-screenshots', 'net-historical', 'net-statistics'] },
       { title: 'Intelligence', ids: ['technology-intelligence', 'fingerprinting', 'infrastructure-intelligence', 'certificate-intelligence', 'email-intelligence', 'domain-metadata', 'historical-intelligence', 'cloud-intelligence', 'source-code-intelligence', 'osint-intelligence', 'external-intelligence'] },
       { title: 'Attack Surface', ids: ['attack-surface', 'visual-recon'] },
     ]
@@ -1142,13 +1145,15 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
     setActiveCapability(target)
 
+    navigate(`/recon/${target}`)
+
     window.setTimeout(() => {
 
       document.getElementById('recon-scan-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
     }, 80)
 
-  }, [])
+  }, [navigate])
 
 
 
@@ -1427,9 +1432,12 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
             const focusSectionGroup = sectionGroups.find(g => g.sections.some(s => s.id === focus))
 
             let activeTabId = focus || 'all'
-            if (focus === 'overview' || focus === 'analytics') activeTabId = 'all'
 
-            if (focusIsCapability) activeTabId = focusCapGroup ? focusCapGroup[1][0].id : focusCapId
+            const focusSectionGroupForCap = focusIsCapability
+              ? sectionGroups.find(g => g.sections.some(s => (s.capabilityIds || []).includes(String(focusCapId))))
+              : null
+
+            if (focusIsCapability) activeTabId = focusCapGroup ? focusCapGroup[1][0].id : (focusSectionGroupForCap ? focusSectionGroupForCap.sections[0].id : focusCapId)
 
             else if (focusIsSection) activeTabId = focusSectionGroup ? focusSectionGroup.sections[0].id : focus
 

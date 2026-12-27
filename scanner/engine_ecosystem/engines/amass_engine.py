@@ -31,6 +31,7 @@ class AmassEngine(ExternalCliEngine):
             domain,
             "-timeout",
             str(timeout),
+            "-nocolor",
         ]
         if self._bool("amass_passive", True):
             cmd.append("-passive")
@@ -106,6 +107,7 @@ class AmassEngine(ExternalCliEngine):
             if not domain:
                 continue
             scanned += 1
+            # Amass v5 stores results in its OAM database; run enum then collect via subs.
             cmd = self._build_command(domain)
             try:
                 rc, out, err = await self._run_command(
@@ -116,8 +118,17 @@ class AmassEngine(ExternalCliEngine):
                         f"{domain}: amass exited with code {rc}: "
                         f"{(err or '').strip()[:300]}"
                     )
-                    continue
-                parsed = self._parse_output(out or "", domain)
+                # Collect discovered names from the OAM database.
+                rc2, out2, err2 = await self._run_command(
+                    [str(self._binary_path), "subs", "-d", domain, "-names", "-nocolor"],
+                    timeout=60.0,
+                )
+                if rc2 not in (0, None) and not (out2 or "").strip():
+                    errors.append(
+                        f"{domain}: amass subs exited with code {rc2}: "
+                        f"{(err2 or '').strip()[:300]}"
+                    )
+                parsed = self._parse_output(out2 or "", domain)
                 results.extend(parsed)
                 if (err or "").strip():
                     self._log(f"amass stderr for {domain}: {err[:300]}")

@@ -283,26 +283,35 @@ async def run_puredns(binary: str, hosts: list[str], resolvers: str,
 async def run_amass(binary: str, domain: str, *, active: bool = True,
                     timeout_seconds: int = 60) -> tuple[list[str], str]:
     minutes = max(1, int(round(timeout_seconds / 60)))
-    args = ["enum", "-d", domain, "-timeout", str(minutes), "-silent"]
+    args = ["enum", "-d", domain, "-timeout", str(minutes), "-silent", "-nocolor"]
     if active:
         args.append("-active")
     budget = min(float(timeout_seconds) + 15.0, 300.0)
     rc, out, err = await run_engine_command("amass", binary, args, timeout=budget)
+    rc2, out2, err2 = await run_engine_command(
+        "amass", binary, ["subs", "-d", domain, "-names", "-nocolor"],
+        timeout=60.0,
+    )
     hosts: list[str] = []
     seen: set[str] = set()
-    for line in (out or "").splitlines():
-        line = line.strip()
-        if not line or line.startswith("["):
+    root = domain.strip().lower().rstrip(".")
+    for line in (out2 or "").splitlines():
+        token = line.strip().lower().rstrip(".")
+        if not token or " " in token or token.startswith("["):
             continue
-        token = line.split()[0].strip("(),")
-        token = token.lower().rstrip(".")
-        if not token or " " in token:
+        if token == root:
             continue
-        if token.endswith("." + domain) or token == domain:
-            if token not in seen:
-                seen.add(token)
-                hosts.append(token)
-    note = "" if rc in (0, None) else f"amass exited with code {rc}: {(err or out).strip()[:300]}"
+        if not (token == root or token.endswith("." + root)):
+            continue
+        if token in seen:
+            continue
+        seen.add(token)
+        hosts.append(token)
+    note = ""
+    if rc not in (0, None):
+        note = f"amass exited with code {rc}: {(err or out).strip()[:300]}"
+    elif rc2 not in (0, None):
+        note = f"amass subs exited with code {rc2}: {(err2 or out2).strip()[:300]}"
     return hosts, note
 
 

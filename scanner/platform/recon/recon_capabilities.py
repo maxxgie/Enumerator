@@ -912,6 +912,9 @@ async def _run_domain_intelligence(rec: Recorder, targets: list[str], settings: 
                 continue
             domain = _base_domain(host)
             rec.upsert_target(domain, "domain")
+            if host and host != domain and not _is_ip(host):
+                rec.upsert_target(host, "subdomain")
+                rec.relate("subdomain", host, "domain", domain, "child_of")
             yield rec.log_event(f"Looking up RDAP registration data for {domain}")
             rdap: dict = {}
             try:
@@ -1073,6 +1076,10 @@ async def _run_certificate_intelligence(rec: Recorder, targets: list[str], setti
         if not host:
             continue
         rec.upsert_target(host, "subdomain" if host.count(".") > 1 else "domain")
+        if host.count(".") > 1:
+            _base = _base_domain(host)
+            rec.upsert_target(_base, "domain")
+            rec.relate("subdomain", host, "domain", _base, "child_of")
         yield rec.log_event(f"Fetching TLS certificate from {host}:{port}")
         try:
             der, chain_len = await _peer_certificate(host, port, timeout)
@@ -2149,6 +2156,7 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
                         continue
                     if resp.status_code in (404, 410) or resp.status_code >= 500:
                         continue
+                    rec.relate("domain", host, "url", url, "has_api")
                     ctype = resp.headers.get("content-type", "").lower()
                     body = resp.text[:200000]
                     spec = None
@@ -2909,6 +2917,7 @@ async def _run_technology_detection(rec: Recorder, targets: list[str], settings:
                     rec.db.record_tech_hit(rec.program_id, host, name, "", source="httpx", confidence=0.8)
                 except Exception:
                     pass
+                rec.relate("domain", host, "url", url, "has_url")
                 rec.relate("url", url, "technology", name, "uses")
                 rec.relate("domain", host, "technology", name, "uses")
                 yield {"event": "finding", "data": rec.finding(
@@ -2952,6 +2961,7 @@ async def _run_technology_detection(rec: Recorder, targets: list[str], settings:
                     )
                 except Exception:
                     pass
+                rec.relate("domain", host, "url", str(resp.url), "has_url")
                 rec.relate("url", str(resp.url), "technology", name, "uses")
                 rec.relate("domain", host, "technology", name, "uses")
                 yield {"event": "finding", "data": rec.finding(
@@ -3093,6 +3103,7 @@ async def _run_javascript_discovery(rec: Recorder, targets: list[str], settings:
                     rec.db.add_web_url(rec.program_id, ep, method="GET", source=rec.cap_id)
                 except Exception:
                     pass
+                rec.relate("domain", host, "url", ep, "has_page")
                 yield {"event": "finding", "data": rec.finding(
                     ep, kind="endpoint", target=host, source="katana",
                     confidence=0.65,
@@ -3147,6 +3158,7 @@ async def _run_screenshot_collection(rec: Recorder, targets: list[str], settings
             }
             if filename:
                 rec.relate("domain", host, "screenshot", filename, "has_screenshot")
+            rec.relate("domain", host, "url", url, "has_page")
             yield {"event": "finding", "data": rec.finding(
                 url, kind="screenshot", target=host, source="gowitness",
                 confidence=0.85, details=details,
@@ -3259,6 +3271,7 @@ async def _run_tls_analysis(rec: Recorder, targets: list[str], settings: dict) -
             )
             for obj in rb._json_lines(out):
                 engine_count += 1
+                rec.relate("domain", host, "certificate", host, "has_certificate")
                 details = {"host": host, "port": port, "engine": "tlsx", **obj}
                 yield {"event": "finding", "data": rec.finding(
                     host, kind="tls_certificate", target=host, source="tlsx",

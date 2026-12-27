@@ -73,123 +73,8 @@ class NmapEngine(ExternalCliEngine):
         self, output: str, targets: list[str]
     ) -> list[dict[str, Any]]:
         confidence = self._float("confidence", 0.9)
-        text = (output or "").strip()
-        if not text:
-            return []
-        start = text.find("<?xml")
-        if start == -1:
-            start = text.find("<nmaprun")
-        if start == -1:
-            return []
-        from ..parsers import XmlParser
-        root = XmlParser().element_tree(text[start:])
-        if root is None:
-            return []
-        results: list[dict[str, Any]] = []
-        for host_el in root.findall(".//host"):
-            status_el = host_el.find("status")
-            if status_el is not None and status_el.get("state") not in (
-                None, "up"
-            ):
-                continue
-            addresses = host_el.findall("address")
-            ip = ""
-            for addr in addresses:
-                if addr.get("addrtype") in ("ipv4", "ipv6"):
-                    ip = str(addr.get("addr") or "")
-                    break
-            if not ip:
-                for addr in addresses:
-                    if addr.get("addr"):
-                        ip = str(addr.get("addr"))
-                        break
-            hostnames = [
-                str(h.get("name")).strip().lower()
-                for h in host_el.findall(".//hostnames/hostname")
-                if h.get("name")
-            ]
-            os_matches: list[str] = []
-            for os_el in host_el.findall(".//os/osmatch"):
-                name = str(os_el.get("name") or "").strip()
-                if name:
-                    os_matches.append(name)
-            name = hostnames[0] if hostnames else ip
-            if not name:
-                continue
-            ports: list[int] = []
-            services: list[str] = []
-            details: list[dict[str, Any]] = []
-            for port_el in host_el.findall(".//ports/port"):
-                state_el = port_el.find("state")
-                state = state_el.get("state") if state_el is not None else ""
-                if state != "open":
-                    continue
-                try:
-                    port = int(port_el.get("portid") or 0)
-                except (TypeError, ValueError):
-                    continue
-                if port <= 0:
-                    continue
-                svc = port_el.find("service")
-                service = str(svc.get("name") or "") if svc is not None else ""
-                product = str(svc.get("product") or "") if svc is not None else ""
-                version = str(svc.get("version") or "") if svc is not None else ""
-                extrainfo = (
-                    str(svc.get("extrainfo") or "") if svc is not None else ""
-                )
-                tunnel = (
-                    str(svc.get("tunnel") or "") if svc is not None else ""
-                )
-                ports.append(port)
-                if service:
-                    services.append(service)
-                details.append(
-                    {
-                        "port": port,
-                        "protocol": str(port_el.get("protocol") or "tcp"),
-                        "state": "open",
-                        "service": service,
-                        "product": product,
-                        "version": version,
-                        "extrainfo": extrainfo,
-                        "tunnel": tunnel,
-                    }
-                )
-            if not ports:
-                continue
-            item = self._base_result(
-                title=f"Nmap scan: {name}",
-                description=(
-                    f"nmap found {len(ports)} open port(s) on {name} ({ip})"
-                ),
-                target=name,
-                endpoint=name,
-                asset_type="host",
-                scope_host=name,
-                confidence_label="high",
-            )
-            item.update(
-                {
-                    "confidence_score": confidence,
-                    "source_engine": "nmap",
-                    "discovery_method": "port_scan",
-                    "ip": ip,
-                    "hostnames": hostnames,
-                    "open_ports": ports,
-                    "ports": ports,
-                    "port_details": details,
-                    "services": services,
-                    "os_matches": os_matches,
-                    "raw_nmap_host": {
-                        "ip": ip,
-                        "hostnames": hostnames,
-                        "ports": details,
-                        "os_matches": os_matches,
-                    },
-                }
-            )
-            results.append(item)
-        return results
+        return parse_nmap_output(output, confidence=confidence)
+
 
     async def _collect(self, targets, context):
         cleaned: list[str] = []
@@ -425,3 +310,125 @@ class NmapEngine(ExternalCliEngine):
             f"<NmapEngine {self.engine_id} binary={self._binary_path} "
             f"status={self.status.value}>"
         )
+
+def parse_nmap_output(output: str, *, confidence: float = 0.9) -> list[dict[str, Any]]:
+        text = (output or "").strip()
+        if not text:
+            return []
+        start = text.find("<?xml")
+        if start == -1:
+            start = text.find("<nmaprun")
+        if start == -1:
+            return []
+        from ..parsers import XmlParser
+        root = XmlParser().element_tree(text[start:])
+        if root is None:
+            return []
+        results: list[dict[str, Any]] = []
+        for host_el in root.findall(".//host"):
+            status_el = host_el.find("status")
+            if status_el is not None and status_el.get("state") not in (
+                None, "up"
+            ):
+                continue
+            addresses = host_el.findall("address")
+            ip = ""
+            for addr in addresses:
+                if addr.get("addrtype") in ("ipv4", "ipv6"):
+                    ip = str(addr.get("addr") or "")
+                    break
+            if not ip:
+                for addr in addresses:
+                    if addr.get("addr"):
+                        ip = str(addr.get("addr"))
+                        break
+            hostnames = [
+                str(h.get("name")).strip().lower()
+                for h in host_el.findall(".//hostnames/hostname")
+                if h.get("name")
+            ]
+            os_matches: list[str] = []
+            for os_el in host_el.findall(".//os/osmatch"):
+                name = str(os_el.get("name") or "").strip()
+                if name:
+                    os_matches.append(name)
+            name = hostnames[0] if hostnames else ip
+            if not name:
+                continue
+            ports: list[int] = []
+            services: list[str] = []
+            details: list[dict[str, Any]] = []
+            for port_el in host_el.findall(".//ports/port"):
+                state_el = port_el.find("state")
+                state = state_el.get("state") if state_el is not None else ""
+                if state != "open":
+                    continue
+                try:
+                    port = int(port_el.get("portid") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if port <= 0:
+                    continue
+                svc = port_el.find("service")
+                service = str(svc.get("name") or "") if svc is not None else ""
+                product = str(svc.get("product") or "") if svc is not None else ""
+                version = str(svc.get("version") or "") if svc is not None else ""
+                extrainfo = (
+                    str(svc.get("extrainfo") or "") if svc is not None else ""
+                )
+                tunnel = (
+                    str(svc.get("tunnel") or "") if svc is not None else ""
+                )
+                ports.append(port)
+                if service:
+                    services.append(service)
+                details.append(
+                    {
+                        "port": port,
+                        "protocol": str(port_el.get("protocol") or "tcp"),
+                        "state": "open",
+                        "service": service,
+                        "product": product,
+                        "version": version,
+                        "extrainfo": extrainfo,
+                        "tunnel": tunnel,
+                    }
+                )
+            if not ports:
+                continue
+            import uuid as _uuid
+            item = {
+                "result_id": str(_uuid.uuid4()),
+                "title": f"Nmap scan: {name}",
+                "description": f"nmap found {len(ports)} open port(s) on {name} ({ip})",
+                "target": name,
+                "endpoint": name,
+                "scope_host": name,
+                "asset": {"asset_type": "host", "value": name},
+                "severity": "info",
+                "confidence": "high",
+                "confidence_score": confidence,
+                "source_engine": "nmap",
+                "timestamp": __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat(),
+            }
+            item.update(
+                {
+                    "discovery_method": "port_scan",
+                    "ip": ip,
+                    "hostnames": hostnames,
+                    "open_ports": ports,
+                    "ports": ports,
+                    "port_details": details,
+                    "services": services,
+                    "os_matches": os_matches,
+                    "raw_nmap_host": {
+                        "ip": ip,
+                        "hostnames": hostnames,
+                        "ports": details,
+                        "os_matches": os_matches,
+                    },
+                }
+            )
+            results.append(item)
+        return results
+

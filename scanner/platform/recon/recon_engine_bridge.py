@@ -27,6 +27,7 @@ from ...engine_ecosystem.installer import EngineInstaller
 # Recommended engine order for each recon capability. The first installed
 # engine is used in "auto" mode.
 CAPABILITY_ENGINES: dict[str, list[str]] = {
+    "network-discovery": ["nmap"],
     "passive-subdomain-discovery": ["subfinder", "amass"],
     "active-subdomain-discovery": ["amass", "shuffledns"],
     "dns-resolution": ["dnsx", "puredns"],
@@ -815,3 +816,21 @@ async def run_waybackurls(binary: str, domain: str, *, timeout: float = 45.0) ->
             urls.append(line)
     note = "" if rc in (0, None) else f"waybackurls exited with code {rc}: {(err or out).strip()[:300]}"
     return urls, note
+
+
+async def run_nmap(binary: str, targets: list[str], *, timeout: float = 300.0,
+                    top_ports: int = 1000, service_detection: bool = True,
+                    scripts: str = "") -> tuple[list[dict[str, Any]], str]:
+    args = ["-T4", "-oX", "-"]
+    if top_ports and top_ports > 0:
+        args.extend(["--top-ports", str(top_ports)])
+    if service_detection:
+        args.append("-sV")
+    if scripts:
+        args.extend(["--script", str(scripts)])
+    args.extend(targets)
+    rc, out, err = await run_engine_command("nmap", binary, args, timeout=timeout + 30.0)
+    from ...engine_ecosystem.engines.nmap_engine import parse_nmap_output
+    rows = parse_nmap_output(out or "")
+    note = "" if rc in (0, None) else f"nmap exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note

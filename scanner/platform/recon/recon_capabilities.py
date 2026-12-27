@@ -243,6 +243,9 @@ CAPABILITIES: list[dict[str, Any]] = [
         "description": "Host and port discovery with service identification and banners.",
         "category": "Network", "kind": "scan",
         "settings": [
+            _s("top_ports", "Top ports (nmap)", "Number of top nmap ports to scan when nmap is selected.", "number", 1000, "Discovery"),
+            _s("service_detection", "Service/version detection (nmap)", "Run nmap -sV service and version detection.", "checkbox", True, "Discovery"),
+            _s("scripts", "NSE scripts (nmap)", "Optional nmap script names or categories, e.g. default,safe.", "text", "", "Discovery"),
             _s("ports", "Ports", "Comma-separated TCP ports to probe.", "textarea", DEFAULT_PORTS, "Discovery"),
             _s("timeout", "Connect timeout", "TCP connect timeout per port in seconds.", "number", 1.5, "Performance", validation_rules={"min": 0.2, "max": 30}),
             _s("concurrency", "Concurrency", "Maximum parallel port connections.", "number", 64, "Performance"),
@@ -1412,6 +1415,93 @@ async def _probe_port(ip: str, port: int, timeout: float, banner_grab: bool) -> 
 
 
 async def _run_network_discovery(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("network-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id == "nmap" and engine_bin:
+        timeout = float(settings.get("timeout") or 12)
+        try:
+            top_ports = int(settings.get("top_ports") or 1000)
+        except (TypeError, ValueError):
+            top_ports = 1000
+        service_detection = bool(settings.get("service_detection", True))
+        scripts = settings.get("scripts") or settings.get("nmap_scripts") or ""
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        yield rec.log_event(f"Scanning {len(targets)} target(s) with nmap")
+        rows, note = await rb.run_nmap(
+            engine_bin, targets, timeout=timeout,
+            top_ports=top_ports, service_detection=service_detection,
+            scripts=scripts if isinstance(scripts, str) else ",".join(str(s) for s in scripts),
+        )
+        if note:
+            yield rec.log_event(note)
+        count = 0
+        for row in rows:
+            name = str(row.get("target") or "").strip().lower()
+            if not name:
+                continue
+            ip = str(row.get("ip") or "")
+            ports = [int(p) for p in (row.get("open_ports") or [])]
+            services = [str(s) for s in (row.get("services") or [])]
+            details_list = row.get("port_details") or []
+            rec.upsert_target(name, "ip" if _is_ip(name) else ("subdomain" if name.count(".") > 1 else "domain"))
+            if ip and ip != name:
+                rec.upsert_target(ip, "ip")
+                rec.relate("domain", name, "ip", ip, "resolves_to")
+            for detail in details_list:
+                try:
+                    port = int(detail.get("port") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if port <= 0:
+                    continue
+                protocol = str(detail.get("protocol") or "tcp")
+                service = str(detail.get("service") or "")
+                product = str(detail.get("product") or "")
+                version = str(detail.get("version") or "")
+                extrainfo = str(detail.get("extrainfo") or "")
+                full_version = " ".join(x for x in (product, version, extrainfo) if x).strip()
+                rec.relate("ip", ip or name, "service", f"{ip or name}:{port}", "has_service")
+                try:
+                    rec.db.record_port_observation(
+                        rec.program_id, name, ip or name, port, protocol=protocol,
+                        service=service, banner=full_version, version=full_version,
+                        source=rec.cap_id, raw_data=detail,
+                    )
+                    rec.db.record_network_service(
+                        rec.program_id, name, ip or name, port, protocol=protocol,
+                        service=service, version=full_version, confidence=90,
+                        source=rec.cap_id,
+                    )
+                except Exception:
+                    pass
+                yield {"event": "finding", "data": rec.finding(
+                    f"{ip or name}:{port}", kind="port", target=name, source="nmap",
+                    confidence=0.9, details={
+                        "host": name, "ip": ip, "port": port, "protocol": protocol,
+                        "service": service, "version": full_version, "status": "open",
+                        "engine": "nmap",
+                    }, summary=f"{name} {ip or name}:{port} open ({service}) (nmap)",
+                )}
+            try:
+                rec.db.record_ip_asset(
+                    rec.program_id, ip or name, ports=ports,
+                    services=services, source=rec.cap_id,
+                )
+            except Exception:
+                pass
+            count += 1
+        if count:
+            yield rec.log_event(f"nmap returned {count} host(s).")
+        else:
+            yield rec.log_event("nmap returned no results; falling back to built-in scanner.")
+            # fall through to built-in
+        if count:
+            return
     ports: list[int] = []
     for item in _split_list(settings.get("ports"), DEFAULT_PORTS):
         try:

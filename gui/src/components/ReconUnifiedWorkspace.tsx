@@ -1064,6 +1064,15 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
 
   const activeDef = runCaps.find(c => c.id === activeCapability) || PASSIVE_CAP
 
+  // Keep runners for in-flight scans mounted (hidden) so navigating tabs does
+  // not abort them; restore the active one when returning to its page.
+  const mountedRunnerIds = useMemo(() => {
+    const ids = new Set<string>()
+    if (activeDef.id === PASSIVE_CAP.id || activeDef.kind === 'scan') ids.add(activeDef.id)
+    for (const id of runningCaps) ids.add(id)
+    return Array.from(ids)
+  }, [activeDef, runningCaps])
+
   useEffect(() => {
     if (!unifiedItems.length) return
     if (activeDef.id === PASSIVE_CAP.id) return
@@ -1701,57 +1710,42 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
           </div>
         </div>
       )}
-      {isCapabilityPage && (
+      {(isCapabilityPage || runningCaps.length > 0) && (
 
-        <div className="recon-runner-wrap">
+        <div className="recon-runner-wrap" style={isCapabilityPage ? undefined : { display: 'none' }}>
 
-          {activeDef.id === PASSIVE_CAP.id ? (
-
-            <PassiveSubdomainDiscoveryScreen
-
-              embedded
-
-              onFeedTo={handleFeedTo}
-
-              onFinding={addLiveFinding}
-
-              onStatusChange={status => setCapStatus(PASSIVE_CAP.id, status)}
-
-              onRefresh={refreshWorkspace}
-
-            />
-
-          ) : (
-
-            <ReconCapabilityScreen
-
-              key={activeDef.id}
-
-              embedded
-
-              capability={activeDef}
-
-              savedValues={savedValues[activeDef.id] || {}}
-
-              fedTargets={fedValues[activeDef.id] || []}
-
-              feedNonce={feedNonce}
-
-              capabilities={capabilities}
-
-              onFeedTo={handleFeedTo}
-
-              onSettingsSaved={handleSettingsSaved}
-
-              onFinding={addLiveFinding}
-
-              onStatusChange={status => setCapStatus(activeDef.id, status)}
-
-              onRefresh={refreshWorkspace}
-
-            />
-
-          )}
+          {mountedRunnerIds.map(id => {
+            const cap = id === PASSIVE_CAP.id ? PASSIVE_CAP : (capabilities.find(c => c.id === id) || activeDef)
+            const show = isCapabilityPage && activeDef.id === id
+            return (
+              <div key={id} style={show ? undefined : { display: 'none' }}>
+                {id === PASSIVE_CAP.id ? (
+                  <PassiveSubdomainDiscoveryScreen
+                    embedded
+                    onFeedTo={handleFeedTo}
+                    onFinding={addLiveFinding}
+                    onStatusChange={status => setCapStatus(PASSIVE_CAP.id, status)}
+                    onRefresh={refreshWorkspace}
+                  />
+                ) : (
+                  <ReconCapabilityScreen
+                    key={id}
+                    embedded
+                    capability={cap}
+                    savedValues={savedValues[id] || {}}
+                    fedTargets={fedValues[id] || []}
+                    feedNonce={feedNonce}
+                    capabilities={capabilities}
+                    onFeedTo={handleFeedTo}
+                    onSettingsSaved={handleSettingsSaved}
+                    onFinding={addLiveFinding}
+                    onStatusChange={status => setCapStatus(id, status)}
+                    onRefresh={refreshWorkspace}
+                  />
+                )}
+              </div>
+            )
+          })}
 
         </div>
 

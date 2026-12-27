@@ -415,6 +415,14 @@ CAPABILITIES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "routing-traceroute", "label": "Routing / Traceroute",
+        "description": "Trace network paths and record intermediate hops with traceroute/tracert.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("timeout", "Request timeout", "Traceroute timeout in seconds.", "number", 60, "Performance"),
+        ],
+    },
+    {
         "id": "asset-relationships", "label": "Asset Relationships",
         "description": "Interactive relationship view between domains, subdomains, IPs, services, technologies, URLs, APIs and certificates.",
         "category": "Workspace", "kind": "relationships", "settings": [],
@@ -3673,6 +3681,48 @@ async def _run_historical_data(rec: Recorder, targets: list[str], settings: dict
         yield rec.log_event(f"Collected {count} historical URL(s) for {domain}.")
 
 
+async def _run_routing_traceroute(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("routing-traceroute", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    timeout = float(settings.get("timeout") or 60)
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+    if engine_id == "traceroute" and engine_bin:
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            yield rec.log_event(f"Tracing route to {host}")
+            rows, note = await rb.run_traceroute(engine_bin, host, timeout=timeout)
+            if note:
+                yield rec.log_event(note)
+            count = 0
+            for row in rows:
+                hop = int(row.get("hop") or 0)
+                ip = str(row.get("ip") or "")
+                rtt = int(row.get("rtt_ms") or 0)
+                if ip:
+                    rec.upsert_target(ip, "ip")
+                rec.intel(host, "route_hop", {"hop": hop, "ip": ip, "rtt_ms": rtt}, 70)
+                yield {"event": "finding", "data": rec.finding(
+                    f"hop {hop}: {ip}", kind="route_hop", target=host, source="traceroute",
+                    confidence=0.8, details={"host": host, "hop": hop, "ip": ip,
+                                            "rtt_ms": rtt, "engine": "traceroute"},
+                    summary=f"{host} hop {hop} {ip} {rtt}ms (traceroute)",
+                )}
+                count += 1
+            if count:
+                yield rec.log_event(f"traceroute returned {count} hop(s) for {host}.")
+            else:
+                yield rec.log_event(f"traceroute returned no hops for {host}.")
+        return
+    yield rec.log_event("No traceroute binary installed; using built-in (unavailable).")
+
+
 RUNNERS = {
     "domain-intelligence": _run_domain_intelligence,
     "certificate-intelligence": _run_certificate_intelligence,
@@ -3694,6 +3744,7 @@ RUNNERS = {
     "tls-analysis": _run_tls_analysis,
     "email-intelligence": _run_email_intelligence,
     "historical-data": _run_historical_data,
+    "routing-traceroute": _run_routing_traceroute,
 }
 
 

@@ -914,3 +914,27 @@ async def run_naabu(binary: str, targets: list[str], *, top_ports: int = 100,
         })
     note = "" if rc in (0, None) else f"naabu exited with code {rc}: {(err or out).strip()[:300]}"
     return rows, note
+
+
+async def run_traceroute(binary: str, target: str, *, timeout: float = 60.0) -> tuple[list[dict[str, Any]], str]:
+    args = [target]
+    rc, out, err = await run_engine_command("traceroute", binary, args, timeout=timeout + 15.0)
+    rows: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for line in (out or "").splitlines():
+        m = re.match(r"^\s*(\d+)\s+(.*)$", line)
+        if not m:
+            continue
+        hop = int(m.group(1))
+        rest = m.group(2)
+        # extract first IP-like token
+        ip_m = re.search(r"(\d{1,3}(?:\.\d{1,3}){3})", rest)
+        ip = ip_m.group(1) if ip_m else ""
+        rtt_m = re.search(r"(\d+)\s*ms", rest)
+        rtt = int(rtt_m.group(1)) if rtt_m else 0
+        if hop in seen:
+            continue
+        seen.add(hop)
+        rows.append({"hop": hop, "ip": ip, "rtt_ms": rtt, "raw": rest.strip()})
+    note = "" if rc in (0, None) else f"traceroute exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note

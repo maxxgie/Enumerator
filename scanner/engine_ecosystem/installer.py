@@ -12,6 +12,7 @@ directories such as ``C:\\Windows`` or ``C:\\Program Files``.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -60,6 +62,7 @@ _PD_REPOS: dict[str, str] = {
     "httpx": "projectdiscovery/httpx",
     "katana": "projectdiscovery/katana",
     "naabu": "projectdiscovery/naabu",
+    "shuffledns": "projectdiscovery/shuffledns",
 }
 _MANAGED_BINARIES = tuple(_PD_REPOS)
 
@@ -81,7 +84,8 @@ def _asset_score(name: str, os_name: str, arch_name: str) -> int:
         return -1
     if any(bad in low for bad in (".sha256", ".sig", "checksums", ".md5", ".bom", ".spdx", ".pem", ".deb", ".rpm")):
         return -1
-    tokens = [t for t in re.split(r"[^a-z0-9]+", low) if t]
+    norm = low.replace("x86_64", "x64").replace("x86-64", "x64")
+    tokens = [t for t in re.split(r"[^a-z0-9]+", norm) if t]
     os_tokens = {"windows": {"windows", "win", "win32", "win64"},
                  "darwin": {"darwin", "macos", "mac", "osx"},
                  "linux": {"linux"}}
@@ -210,6 +214,20 @@ class EngineInstaller:
             for sub in sorted(edir.rglob("*")):
                 if sub.is_file() and sub.name.lower() in lower:
                     return str(sub)
+        # Python console scripts installed by pip live next to the interpreter.
+        scripts_dir = Path(sys.executable).resolve().parent / "Scripts"
+        for name in names:
+            for cand in (scripts_dir / name, scripts_dir / f"{name}.exe"):
+                if cand.is_file():
+                    return str(cand)
+        if engine_id == "linkfinder":
+            # LinkFinder installs as an importable python module (no console script).
+            try:
+                spec = importlib.util.find_spec("linkfinder")
+                if spec and spec.origin and Path(spec.origin).is_file():
+                    return str(spec.origin)
+            except Exception:
+                pass
         if engine_id in _MANAGED_BINARIES:
             for name in names:
                 found = shutil.which(name)
@@ -366,8 +384,17 @@ class EngineInstaller:
                     or catalog_entry(engine_id) is not None:
                 entry = catalog_entry(engine_id)
                 args = list(entry.version_args) if entry else ["-version"]
+                src_path = Path(binary_path)
+                cmd = [binary_path, *args]
+                suffix = src_path.suffix.lower()
+                if suffix == ".py":
+                    cmd = [sys.executable, str(src_path), *args]
+                elif suffix == ".sh":
+                    bash = shutil.which("bash")
+                    if bash:
+                        cmd = [bash, str(src_path), *args]
                 res = subprocess.run(
-                    [binary_path, *args],
+                    cmd,
                     capture_output=True,
                     text=True,
                     timeout=_VERSION_TIMEOUT,
@@ -447,8 +474,17 @@ class EngineInstaller:
                     timeout = 60
                 elif engine_id == "amass":
                     timeout = 120
+                val_path = Path(binary_path)
+                val_cmd = [binary_path, *args]
+                val_suffix = val_path.suffix.lower()
+                if val_suffix == ".py":
+                    val_cmd = [sys.executable, str(val_path), *args]
+                elif val_suffix == ".sh":
+                    bash = shutil.which("bash")
+                    if bash:
+                        val_cmd = [bash, str(val_path), *args]
                 res = subprocess.run(
-                    [binary_path, *args],
+                    val_cmd,
                     capture_output=True,
                     text=True,
                     timeout=timeout,
@@ -826,10 +862,17 @@ class EngineInstaller:
         archive = tmp_root / (url.rsplit("/", 1)[-1] or f"{engine_id}.zip")
         self._step(f"Downloading {url}")
         self._download_file(url, archive)
-        extract_dir = tmp_root / "extract"
-        self._step(f"Extracting {archive.name}")
-        self._extract_archive(archive, extract_dir)
-        found = self._find_binary_in(extract_dir, names)
+        if archive.suffix.lower() in (".exe", ".bin") or not archive.name.lower().endswith((".zip", ".tar.gz", ".tgz", ".tar")):
+            # Release asset is a direct executable (e.g. gowitness ships a raw .exe).
+            extract_dir = tmp_root / "extract"
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            found = extract_dir / names[0]
+            shutil.copy2(archive, found)
+        else:
+            extract_dir = tmp_root / "extract"
+            self._step(f"Extracting {archive.name}")
+            self._extract_archive(archive, extract_dir)
+            found = self._find_binary_in(extract_dir, names)
         if found is None:
             lower = ", ".join(names[:4])
             raise RuntimeError(
@@ -872,6 +915,39 @@ class EngineInstaller:
                 except Exception:
                     pass
             return False, validation, target, str(exc)
+
+    def _install_via_pip(self, engine_id: str, entry: Any, *, force: bool = False) -> bool:
+        """Install a Python-based engine through pip (package name or VCS URL)."""
+        spec = entry.pip_spec or entry.repo or engine_id
+        self._step(f"Installing {entry.name} with pip ({spec})")
+        try:
+            res = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--upgrade", spec],
+                capture_output=True, text=True, timeout=600,
+            )
+            if res.returncode != 0:
+                self._fail(f"{engine_id}: pip install failed: {(res.stderr or res.stdout or '')[-400:]}")
+                return False
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"{engine_id}: pip install error: {exc}")
+            return False
+        importlib.invalidate_caches()
+        binary = self.locate_binary(engine_id)
+        if not binary:
+            self._fail(f"{engine_id}: installed but no executable found")
+            return False
+        if not binary:
+            return False
+        os_name, arch_name = self._detect_platform()
+        validation = self.validate_installation(engine_id, binary)
+        if not validation.get("valid"):
+            self._fail(f"{engine_id}: validation failed: {validation.get('error')}")
+            return False
+        self._write_meta(engine_id, target=Path(binary), validation=validation,
+                         installed=True, os_name=os_name, arch_name=arch_name,
+                         latest_version=validation.get("version", ""))
+        self._step(f"{engine_id} v{validation.get('version')} installed with pip")
+        return True
 
     def _install_via_go(self, engine_id: str, os_name: str, names: list[str]) -> bool:
         """Fallback: build with ``go install`` when a Go toolchain is present."""
@@ -1180,6 +1256,8 @@ class EngineInstaller:
             if self._install_nmap_windows():
                 return True
             # fall through to generic methods (winget / PATH)
+        if method == "pip" and entry.pip_spec:
+            return self._install_via_pip(engine_id, entry, force=False)
         if method in ("projectdiscovery", "github_release"):
             return self._install_github(engine_id, force=False)
         if method == "go_install":
@@ -1234,6 +1312,8 @@ class EngineInstaller:
         if entry.install_method == "winget":
             if self._install_via_winget(engine_id):
                 return True
+        if entry.install_method == "pip" and entry.pip_spec:
+            return self._install_via_pip(engine_id, entry, force=True)
         if entry.repo:
             return self._install_github(engine_id, force=True)
         return self.install_engine(engine_id)

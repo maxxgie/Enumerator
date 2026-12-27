@@ -12,6 +12,19 @@ export interface ReconSetting {
   unit: string | null
 }
 
+export interface ReconEngineInfo {
+  id: string
+  name: string
+  vendor?: string
+  description?: string
+  installed: boolean
+  path?: string
+  install_method?: string
+  install_hint?: string
+  docs_url?: string
+  builtin?: boolean
+}
+
 export interface ReconCapability {
   id: string
   label: string
@@ -19,6 +32,7 @@ export interface ReconCapability {
   category: string
   kind: string
   settings: ReconSetting[]
+  engines?: ReconEngineInfo[]
 }
 
 export interface ReconFinding {
@@ -458,6 +472,26 @@ export function ReconCapabilityScreen({
               />
             </div>
           </div>
+          {capability.engines && capability.engines.length > 0 && (
+            <div className="panel">
+              <div className="panel-h">Engines</div>
+              <div className="panel-b" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11 }}>
+                {capability.engines.map(e => (
+                  <span
+                    key={e.id}
+                    title={e.installed ? (e.path || 'Installed') : (e.install_hint || 'Not installed - configure it in Engine Management')}
+                    style={{
+                      padding: '2px 8px', borderRadius: 10, border: '1px solid #333',
+                      background: e.installed ? '#183a1e' : '#3a1e1e',
+                      color: e.installed ? '#8f8' : '#f99',
+                    }}
+                  >
+                    {e.name}: {e.installed ? (e.builtin ? 'built-in' : 'installed') : 'not installed'}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {settingCategories.map(cat => (
             <div className="panel" key={cat}>
               <div className="panel-h">{cat}</div>
@@ -472,6 +506,14 @@ export function ReconCapabilityScreen({
                         <input type="number" value={values[s.id] ?? ''} onChange={e => handleValueChange(s.id, Number(e.target.value))} style={{ width: 120, padding: 4 }} />
                       ) : s.control_type === 'textarea' ? (
                         <textarea value={values[s.id] ?? ''} onChange={e => handleValueChange(s.id, e.target.value)} style={{ width: '100%', minHeight: 60, fontSize: 11, padding: 4 }} />
+                      ) : s.control_type === 'select' ? (
+                        <select value={values[s.id] ?? ''} onChange={e => handleValueChange(s.id, e.target.value)} style={{ width: '100%', padding: 4 }}>
+                          {(Array.isArray(s.validation_rules?.options) ? s.validation_rules.options : []).map((opt: any) => {
+                            const val = typeof opt === 'object' && opt !== null ? String(opt.value ?? opt.id ?? '') : String(opt)
+                            const label = typeof opt === 'object' && opt !== null ? String(opt.label ?? val) : val
+                            return <option key={val} value={val}>{label}</option>
+                          })}
+                        </select>
                       ) : (
                         <input type="text" value={values[s.id] ?? ''} onChange={e => handleValueChange(s.id, e.target.value)} style={{ width: '100%', padding: 4 }} />
                       )}

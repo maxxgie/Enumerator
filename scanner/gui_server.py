@@ -5727,9 +5727,98 @@ def create_gui_app(
             all_logs: list[str] = []
             cancelled = False
             try:
-                ok = await engine.install_check()
-                if not ok:
-                    yield "event: error\ndata: {\"error\": \"Subfinder binary not found\"}\n\n"
+                passive_engine = str(settings.get("discovery_engine") or "subfinder").strip().lower()
+                ok = False if passive_engine == "amass" else await engine.install_check()
+                if passive_engine == "amass" or not ok:
+                    from .platform.recon import recon_engine_bridge as _rb
+                    amass_path = _rb.engine_path("amass")
+                    if not amass_path:
+                        err = ("Amass binary not found" if passive_engine == "amass"
+                               else "Subfinder binary not found and Amass is not installed")
+                        yield "event: error\ndata: " + json.dumps({"error": err}) + "\n\n"
+                        return
+                    yield "event: log\ndata: " + json.dumps(
+                        {"line": f"Using Amass passive engine for {len(targets)} target(s)."}
+                    ) + "\n\n"
+                    amass_source_id = None
+                    if record_to_db and prog_id is not None:
+                        try:
+                            amass_source_id = database.create_recon_source(
+                                program_id=prog_id,
+                                kind="amass",
+                                query="amass " + ", ".join(targets),
+                                status="running",
+                                run_id=run_id,
+                            )
+                        except Exception as exc:
+                            logger.warning("failed to create amass recon source: %s", exc)
+                            amass_source_id = None
+                    amass_count = 0
+                    amass_seen: set[str] = set()
+                    for tgt in targets:
+                        if await request.is_disconnected():
+                            if amass_source_id is not None:
+                                try:
+                                    database.finish_recon_source(
+                                        source_id=amass_source_id, status="cancelled",
+                                        result_count=amass_count,
+                                    )
+                                except Exception:
+                                    pass
+                            yield "event: completed\ndata: " + json.dumps(
+                                {"status": "cancelled", "count": amass_count}
+                            ) + "\n\n"
+                            return
+                        yield "event: log\ndata: " + json.dumps(
+                            {"line": f"Running Amass passive enumeration for {tgt}"}
+                        ) + "\n\n"
+                        hosts, note = await _rb.run_amass(
+                            amass_path, tgt, active=False, timeout_seconds=240,
+                        )
+                        if note:
+                            yield "event: log\ndata: " + json.dumps({"line": note}) + "\n\n"
+                        for host in hosts:
+                            low = host.lower()
+                            if deduplicate and low in amass_seen:
+                                continue
+                            amass_seen.add(low)
+                            amass_count += 1
+                            ts = datetime.now(UTC).isoformat()
+                            finding = {
+                                "subdomain": host, "target": host, "source": "amass",
+                                "subdomain_source": "amass", "timestamp": ts,
+                                "confidence": 0.75, "discovery_method": "passive_dns",
+                            }
+                            if record_to_db and prog_id is not None:
+                                try:
+                                    if amass_source_id is not None:
+                                        database.record_recon_result(
+                                            amass_source_id, host, 0.75, raw=finding,
+                                        )
+                                    database.record_intel(
+                                        prog_id, host, "subdomain", "amass", 75,
+                                        {"domain": tgt, "source": "amass"},
+                                    )
+                                    database.add_timeline(
+                                        prog_id, host, "subdomain_discovered", source="amass",
+                                    )
+                                except Exception as exc:
+                                    logger.warning("failed to persist amass finding: %s", exc)
+                            payload = json.dumps({
+                                "subdomain": host, "source": "amass", "time": ts,
+                            })
+                            yield f"event: finding\ndata: {payload}\n\n"
+                    if amass_source_id is not None:
+                        try:
+                            database.finish_recon_source(
+                                source_id=amass_source_id, status="completed",
+                                result_count=amass_count,
+                            )
+                        except Exception:
+                            pass
+                    yield "event: completed\ndata: " + json.dumps(
+                        {"status": "completed", "count": amass_count}
+                    ) + "\n\n"
                     return
                 await engine.configure(config)
                 await engine.start()
@@ -5942,7 +6031,7 @@ def create_gui_app(
         except Exception as exc:
             logger.warning("failed to list recon sources: %s", exc)
             sources = []
-        runs = [s for s in sources if s.get("kind") == "subfinder"]
+        runs = [s for s in sources if s.get("kind") in ("subfinder", "amass")]
         return {"status": "ok", "runs": runs}
 
     @api_app.get("/gui/recon/passive-subdomain/run-details")

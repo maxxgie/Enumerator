@@ -20,9 +20,11 @@ import json
 import re
 import socket
 import ssl
+import tempfile
 import time
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, AsyncIterator
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
@@ -32,6 +34,7 @@ from ...core.db import Database
 from ...core.hostname import valid_hostname
 from ...core.scope import ProgramScope
 from ...version import USER_AGENT
+from . import recon_engine_bridge as rb
 
 
 def _now() -> str:
@@ -88,6 +91,26 @@ API_PATHS = (
     "/api\n/api/v1\n/api/v2\n/v1\n/v2\n/graphql\n/swagger.json\n"
     "/openapi.json\n/swagger-ui.html\n/swagger/v1/swagger.json\n"
     "/v3/api-docs\n/.well-known/openapi.json\n/ws\n/socket.io/"
+)
+
+PARAM_WORDS = (
+    "id\npage\nq\nsearch\nquery\nname\nuser\nusername\nemail\npassword\npass\n"
+    "token\nkey\napi_key\napikey\naccess_token\nfile\nfilename\npath\nurl\nuri\n"
+    "redirect\nnext\nreturn\nreturnUrl\ncallback\nref\nlang\nlocale\ntype\nformat\n"
+    "sort\norder\ndir\nlimit\noffset\nstart\ncount\nfilter\nstatus\nrole\nadmin\ndebug\n"
+    "test\nmode\nview\naction\ncmd\ncommand\ncode\nvalue\nitem\ndata\njson\nxml\n"
+    "template\ninclude\nload\npage_id\npost_id\ncategory\ncat\ntag\nslug\nversion\n"
+)
+
+SUBDOMAIN_WORDS = (
+    "www\nmail\nremote\nblog\nwebmail\nserver\nns1\nns2\nsmtp\nsecure\n"
+    "vpn\nadmin\nportal\napi\napp\ndev\nstaging\nstage\ntest\nuat\nqa\nbeta\n"
+    "demo\nprod\nproduction\ninternal\nintranet\nmssql\nftp\ncpanel\nwhm\n"
+    "autodiscover\nautoconfig\nlocalhost\nwebdisk\nmobile\nassets\nstatic\nmedia\n"
+    "cdn\nimg\nimages\nupload\nuploads\nfiles\ndocs\nhelp\nsupport\nsso\n"
+    "auth\nlogin\nos\nstatus\nmonitor\ngit\ngitlab\njira\nconfluence\nwiki\n"
+    "slack\nmeet\nci\njenkins\nregistry\ndocker\nk8s\nkubernetes\nbackup\n"
+    "db\ndatabase\nredis\ncache\ngateway\nproxy\nedge\nservices\nws\nsocket\n"
 )
 
 CLOUD_HINTS = {
@@ -174,6 +197,7 @@ CAPABILITIES: list[dict[str, Any]] = [
         "settings": [
             _s("timeout", "Request timeout", "Timeout per RDAP/HTTP request in seconds.", "number", 10, "Performance"),
             _s("include_asn", "Include ASN lookup", "Resolve the domain and look up ASN and organization.", "checkbox", True, "Discovery"),
+            _s("include_whois", "Include WHOIS fallback", "Query port 43 WHOIS when RDAP does not return registrar or date fields.", "checkbox", True, "Discovery"),
         ],
     },
     {
@@ -184,6 +208,7 @@ CAPABILITIES: list[dict[str, Any]] = [
             _s("port", "TLS port", "Port used for the TLS handshake.", "number", 443, "Discovery"),
             _s("timeout", "Request timeout", "Timeout per TLS connection in seconds.", "number", 8, "Performance"),
             _s("follow_san", "Extract SAN hostnames", "Add subject alternative names to the target inventory.", "checkbox", True, "Discovery"),
+            _s("include_crtsh", "Query crt.sh certificates", "Query certificate transparency logs through crt.sh and subfinder CT sources.", "checkbox", True, "Discovery"),
             _s("max_names", "Maximum SAN names", "Upper limit of SAN hostnames to process per certificate.", "number", 200, "Performance"),
         ],
     },
@@ -275,6 +300,7 @@ CAPABILITIES: list[dict[str, Any]] = [
             _s("include_json", "Include JSON fields", "Record JSON field names from API responses.", "checkbox", True, "Discovery"),
             _s("include_cookies", "Include cookies", "Record cookie names as parameters.", "checkbox", True, "Discovery"),
             _s("include_headers", "Include headers", "Record custom response headers as parameters.", "checkbox", True, "Discovery"),
+            _s("wordlist", "Parameter wordlist", "One parameter name per line or comma-separated (used by Arjun for hidden parameter checks).", "textarea", PARAM_WORDS, "Discovery"),
             _s("timeout", "Request timeout", "HTTP request timeout in seconds.", "number", 8, "Performance"),
         ],
     },
@@ -308,6 +334,79 @@ CAPABILITIES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "active-subdomain-discovery", "label": "Active Subdomain Discovery",
+        "description": "Active subdomain enumeration and permutations with Amass, ShuffleDNS or built-in wordlist resolution.",
+        "category": "DNS", "kind": "scan",
+        "settings": [
+            _s("wordlist", "Subdomain wordlist", "One subdomain prefix per line or comma-separated.", "textarea", SUBDOMAIN_WORDS, "Discovery"),
+            _s("resolvers", "Resolvers", "Comma-separated DNS resolver IP addresses.", "text", "1.1.1.1,8.8.8.8", "Network"),
+            _s("timeout", "DNS timeout", "Timeout per DNS query in seconds. External engines get a longer time budget.", "number", 5, "Performance"),
+            _s("concurrency", "Concurrency", "Maximum parallel DNS lookups in built-in mode.", "number", 32, "Performance"),
+        ],
+    },
+    {
+        "id": "technology-detection", "label": "Technology Detection",
+        "description": "Detect frameworks, servers, CMS and libraries with httpx and Wappalyzer fingerprints.",
+        "category": "Web", "kind": "scan",
+        "settings": [
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("timeout", "Request timeout", "HTTP request timeout in seconds.", "number", 8, "Performance"),
+            _s("technologies", "Detect technologies", "Run technology fingerprint detection.", "checkbox", True, "Discovery"),
+        ],
+    },
+    {
+        "id": "javascript-discovery", "label": "JavaScript Discovery",
+        "description": "Discover JavaScript files and extract endpoints with Katana and LinkFinder.",
+        "category": "Web", "kind": "scan",
+        "settings": [
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("depth", "Crawl depth", "Crawl depth for Katana JavaScript discovery.", "number", 2, "Discovery"),
+            _s("timeout", "Request timeout", "HTTP request timeout in seconds.", "number", 8, "Performance"),
+            _s("max_js", "Maximum JS files", "Upper limit of JavaScript files to analyze per run.", "number", 40, "Performance"),
+            _s("extract_endpoints", "Extract endpoints", "Extract endpoint paths from JavaScript files.", "checkbox", True, "Discovery"),
+        ],
+    },
+    {
+        "id": "screenshot-collection", "label": "Screenshot Collection",
+        "description": "Capture page screenshots and titles with Gowitness, with a built-in HTTP probe fallback.",
+        "category": "Web", "kind": "scan",
+        "settings": [
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("timeout", "Page timeout", "Page load timeout in seconds.", "number", 20, "Performance"),
+            _s("full_page", "Full page screenshots", "Capture the full page instead of the viewport only.", "checkbox", False, "Discovery"),
+        ],
+    },
+    {
+        "id": "tls-analysis", "label": "TLS Analysis",
+        "description": "Analyze TLS certificates, protocols, cipher suites and known issues with testssl.sh or built-in TLS analysis.",
+        "category": "Intelligence", "kind": "scan",
+        "settings": [
+            _s("port", "TLS port", "Port used for the TLS connection.", "number", 443, "Discovery"),
+            _s("timeout", "Request timeout", "Timeout per TLS connection in seconds.", "number", 12, "Performance"),
+            _s("include_weak", "Include protocol and cipher checks", "Report protocol version and cipher details.", "checkbox", True, "Discovery"),
+        ],
+    },
+    {
+        "id": "email-intelligence", "label": "Email Intelligence",
+        "description": "Gather publicly exposed email addresses with theHarvester or built-in page and DNS collection.",
+        "category": "Intelligence", "kind": "scan",
+        "settings": [
+            _s("sources", "Harvester sources", "Comma-separated theHarvester sources.", "text", "bing,duckduckgo", "Discovery"),
+            _s("timeout", "Request timeout", "HTTP request timeout in seconds.", "number", 10, "Performance"),
+            _s("max_emails", "Maximum emails", "Upper limit of email addresses to collect per domain.", "number", 100, "Performance"),
+        ],
+    },
+    {
+        "id": "historical-data", "label": "Historical Data",
+        "description": "Collect historical URLs from archives with gau, waybackurls or the built-in Wayback CDX lookup.",
+        "category": "Intelligence", "kind": "scan",
+        "settings": [
+            _s("include_subdomains", "Include subdomains", "Include historical URLs for subdomains.", "checkbox", True, "Discovery"),
+            _s("max_urls", "Maximum URLs", "Upper limit of historical URLs per run.", "number", 1000, "Performance"),
+            _s("timeout", "Request timeout", "Archive request timeout in seconds.", "number", 30, "Performance"),
+        ],
+    },
+    {
         "id": "asset-relationships", "label": "Asset Relationships",
         "description": "Interactive relationship view between domains, subdomains, IPs, services, technologies, URLs, APIs and certificates.",
         "category": "Workspace", "kind": "relationships", "settings": [],
@@ -333,7 +432,25 @@ _CAP_BY_ID = {c["id"]: c for c in CAPABILITIES}
 
 
 def list_capabilities() -> list[dict[str, Any]]:
-    return CAPABILITIES
+    """Return capability definitions with engine options and availability."""
+    out: list[dict[str, Any]] = []
+    for cap in CAPABILITIES:
+        item = dict(cap)
+        engines = rb.capability_engine_info(cap["id"])
+        engine_ids = rb.CAPABILITY_ENGINES.get(cap["id"], [])
+        if engine_ids:
+            settings = list(cap.get("settings") or [])
+            if not any(s.get("id") == "engine" for s in settings):
+                settings.insert(0, _s(
+                    "engine", "Engine",
+                    "Engine for this capability. Auto uses the first installed recommended engine and falls back to the built-in implementation.",
+                    "select", "auto", "Engine",
+                    validation_rules={"options": ["auto", *engine_ids, "builtin"]},
+                ))
+            item["settings"] = settings
+        item["engines"] = engines
+        out.append(item)
+    return out
 
 
 def get_capability(cap_id: str) -> dict[str, Any] | None:
@@ -398,6 +515,27 @@ def _base_domain(host: str) -> str:
     if ".".join(parts[-2:]) in SECOND_LEVEL_TLDS and len(parts) >= 3:
         return ".".join(parts[-3:])
     return ".".join(parts[-2:])
+
+
+def _scope_roots(targets: list[str]) -> set[str]:
+    roots: set[str] = set()
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        roots.add(host)
+        if not _is_ip(host) and host.count(".") > 1:
+            roots.add(_base_domain(host))
+    return roots
+
+
+def _in_scope(url: str, roots: set[str]) -> bool:
+    host = _host_of(url)
+    if not host:
+        return False
+    if not roots or host in roots:
+        return True
+    return any(host.endswith("." + root) for root in roots)
 
 
 def _redact_headers(headers: Any) -> dict:
@@ -693,11 +831,74 @@ class Recorder:
 # Runners
 # ---------------------------------------------------------------------------
 
+def _whois_lookup(domain: str, timeout: float = 5.0) -> dict[str, Any]:
+    """Minimal port 43 WHOIS lookup used as a fallback when RDAP is incomplete."""
+    def query(server: str, q: str) -> str:
+        sock = socket.create_connection((server, 43), timeout=timeout)
+        try:
+            sock.sendall((q + "\r\n").encode("ascii", "ignore"))
+            chunks: list[bytes] = []
+            while True:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                chunks.append(data)
+            return b"".join(chunks).decode("utf-8", "replace")
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    result: dict[str, Any] = {}
+    try:
+        first = query("whois.iana.org", domain)
+        match = re.search(r"(?im)^whois:\s*(\S+)", first)
+        server = match.group(1).strip() if match else "whois.verisign-grs.com"
+        text = query(server, ("domain " if server != "whois.verisign-grs.com" else "=") + domain)
+        nameservers: list[str] = []
+        statuses: list[str] = []
+        for line in text.splitlines():
+            if ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            key = key.strip().lower()
+            value = value.strip()
+            if not value:
+                continue
+            if key in ("registrar", "sponsoring registrar"):
+                result.setdefault("registrar", value)
+            elif key in ("creation date", "created", "registered on", "registration time"):
+                result.setdefault("registration_date", value)
+            elif key in ("registry expiry date", "expiry date", "expiration date", "expiration time", "paid-till"):
+                result.setdefault("expiration_date", value)
+            elif key in ("updated date", "last updated", "last-modified", "changed"):
+                result.setdefault("last_changed", value)
+            elif key in ("name server", "nserver", "nameservers"):
+                ns = value.split()[0].rstrip(".")
+                if ns and ns not in nameservers:
+                    nameservers.append(ns)
+            elif key == "domain status":
+                st = value.split()[0]
+                if st and st not in statuses:
+                    statuses.append(st)
+            elif key in ("registrant organization", "org", "organization", "registrant org"):
+                result.setdefault("organization", value)
+        if nameservers:
+            result["nameservers"] = nameservers
+        if statuses:
+            result["domain_status"] = statuses
+    except Exception:
+        return {}
+    return result
+
+
 async def _run_domain_intelligence(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
     from .domain_intel import parse_rdap
 
     timeout = float(settings.get("timeout") or 10)
     include_asn = bool(settings.get("include_asn", True))
+    include_whois = bool(settings.get("include_whois", True))
     async with httpx.AsyncClient(timeout=timeout, headers={"User-Agent": USER_AGENT}) as client:
         for tgt in targets:
             host = _host_of(tgt)
@@ -726,8 +927,26 @@ async def _run_domain_intelligence(rec: Recorder, targets: list[str], settings: 
             registered = dates.get("registration") or dates.get("registered") or ""
             expires = dates.get("expiration") or dates.get("expiry") or ""
             changed = dates.get("last changed") or dates.get("last update of rdap database") or ""
-            nameservers = rdap.get("nameservers") or []
-            statuses = rdap.get("statuses") or []
+            nameservers = list(rdap.get("nameservers") or [])
+            statuses = list(rdap.get("statuses") or [])
+            whois_data: dict[str, Any] = {}
+            if include_whois and not _is_ip(domain) and (
+                not rdap.get("registrar") or not registered or not expires or not nameservers
+            ):
+                whois_data = await asyncio.to_thread(_whois_lookup, domain, min(timeout, 6.0))
+                if whois_data:
+                    yield rec.log_event(f"WHOIS returned fallback metadata for {domain}")
+                    registered = registered or str(whois_data.get("registration_date") or "")
+                    expires = expires or str(whois_data.get("expiration_date") or "")
+                    changed = changed or str(whois_data.get("last_changed") or "")
+                    if not nameservers:
+                        nameservers = list(whois_data.get("nameservers") or [])
+                    if not statuses:
+                        statuses = list(whois_data.get("domain_status") or [])
+                    if not rdap.get("registrar") and whois_data.get("registrar"):
+                        rdap["registrar"] = whois_data["registrar"]
+                    if not rdap.get("registrant_org") and whois_data.get("organization"):
+                        rdap["registrant_org"] = whois_data["organization"]
             ips = await _resolve_ips(host, timeout=timeout)
             asn = ""
             org = str(rdap.get("registrant_org") or "")
@@ -770,6 +989,7 @@ async def _run_domain_intelligence(rec: Recorder, targets: list[str], settings: 
                 "as_org": org,
                 "ips": ips,
                 "abuse_email": rdap.get("abuse_email", ""),
+                "whois_fallback": bool(whois_data),
             }
             rec.timeline(domain, "whois_collected")
             yield {"event": "finding", "data": rec.finding(
@@ -784,7 +1004,65 @@ async def _run_certificate_intelligence(rec: Recorder, targets: list[str], setti
     timeout = float(settings.get("timeout") or 8)
     follow_san = bool(settings.get("follow_san", True))
     max_names = int(settings.get("max_names") or 200)
+    include_crtsh = bool(settings.get("include_crtsh", True))
     seen_san: set[str] = set()
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("certificate-intelligence", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if include_crtsh:
+        ct_seen: dict[str, str] = {}
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host or _is_ip(host):
+                continue
+            domain = _base_domain(host) if host.count(".") > 1 else host
+            ct_names: list[tuple[str, str]] = []
+            yield rec.log_event(f"Querying crt.sh certificate transparency logs for {domain}")
+            try:
+                async with httpx.AsyncClient(timeout=min(max(timeout, 6.0), 15.0), headers={"User-Agent": USER_AGENT}) as client:
+                    res = await client.get("https://crt.sh/", params={"q": f"%.{domain}", "output": "json"})
+                    if res.status_code == 200:
+                        entries = res.json()
+                        if isinstance(entries, list):
+                            for entry in entries:
+                                if not isinstance(entry, dict):
+                                    continue
+                                blob = str(entry.get("name_value") or "") + "\n" + str(entry.get("common_name") or "")
+                                for raw_name in blob.splitlines():
+                                    nm = raw_name.strip().lower().rstrip(".")
+                                    if nm and "*" not in nm and valid_hostname(nm):
+                                        ct_names.append((nm, "crtsh"))
+                    else:
+                        yield rec.log_event(f"crt.sh returned HTTP {res.status_code} for {domain}")
+            except Exception as exc:
+                rec.errors.append(f"crt.sh {domain}: {exc}")
+                yield rec.log_event(f"crt.sh query failed for {domain}: {exc}")
+            if engine_id == "subfinder" and engine_bin:
+                yield rec.log_event(f"Querying CT sources with subfinder for {domain}")
+                hosts, note = await rb.run_subfinder(
+                    engine_bin, domain, sources="crtsh",
+                    timeout=min(60.0, max(20.0, timeout * 4)),
+                )
+                if note:
+                    yield rec.log_event(note)
+                for nm in hosts:
+                    if nm != domain and nm.endswith("." + domain):
+                        ct_names.append((nm, "subfinder_ct"))
+            added = 0
+            for nm, src in ct_names:
+                if nm in ct_seen:
+                    continue
+                ct_seen[nm] = src
+                added += 1
+                rec.upsert_target(nm, "subdomain" if nm.count(".") > 1 else "domain")
+                rec.relate("domain", domain, "subdomain", nm, "certificate_transparency")
+                yield {"event": "finding", "data": rec.finding(
+                    nm, kind="san_hostname", target=domain, source=src, confidence=0.8,
+                    details={"host": nm, "san": nm, "related_domain": domain,
+                             "source": "crt.sh" if src == "crtsh" else "subfinder_ct"},
+                    summary=f"CT log hostname: {nm}",
+                )}
+            yield rec.log_event(f"Certificate transparency returned {added} hostname(s) for {domain}")
     for tgt in targets:
         host = _host_of(tgt)
         if not host:
@@ -862,6 +1140,70 @@ async def _run_dns_enumeration(rec: Recorder, targets: list[str], settings: dict
     rtypes = [t.upper() for t in _split_list(settings.get("record_types"), "A,AAAA,MX,TXT,NS,SOA,CNAME,PTR")]
     if not rtypes:
         rtypes = ["A"]
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("dns-enumeration", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id == "dnsx" and engine_bin:
+        hosts: list[str] = []
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            hosts.append(host)
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        if hosts:
+            yield rec.log_event(f"Running dnsx for {len(hosts)} host(s) with {','.join(rtypes)}")
+            rows, note = await rb.run_dnsx(
+                engine_bin, hosts, rtypes,
+                resolvers=str(settings.get("resolvers") or ""),
+                timeout=float(settings.get("timeout") or 5),
+            )
+            if note:
+                yield rec.log_event(note)
+            batch = f"batch_{uuid.uuid4().hex}"
+            count = 0
+            for row in rows:
+                host = str(row.get("host") or "")
+                rtype = str(row.get("record_type") or "A").upper()
+                value = str(row.get("value") or "")
+                try:
+                    ttl = int(row.get("ttl") or 0)
+                except Exception:
+                    ttl = 0
+                if not host or not value:
+                    continue
+                count += 1
+                try:
+                    rec.db.record_dns(host, rtype, host, value, ttl, source=rec.cap_id, batch=batch)
+                except Exception:
+                    pass
+                if rtype in ("A", "AAAA") and _is_ip(value):
+                    rec.upsert_target(value, "ip")
+                    rec.relate("domain", host, "ip", value, "resolves_to")
+                elif rtype == "CNAME":
+                    nxt = value.rstrip(".")
+                    rec.upsert_target(nxt, "subdomain" if nxt.count(".") > 1 else "domain")
+                    rec.relate("domain", host, "subdomain", nxt, "cname_to")
+                elif rtype in ("NS", "MX"):
+                    nxt = value.split()[-1].rstrip(".")
+                    if valid_hostname(nxt):
+                        rec.upsert_target(nxt, "subdomain" if nxt.count(".") > 1 else "domain")
+                        rec.relate("domain", host, "nameserver" if rtype == "NS" else "mailserver", nxt,
+                                   "uses_nameserver" if rtype == "NS" else "uses_mx")
+                details = {
+                    "host": host, "record_type": rtype, "name": host,
+                    "value": value, "ttl": ttl, "status": "resolved", "response": value,
+                    "engine": engine_id,
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    value, kind="dns_record", target=host, source=engine_id,
+                    confidence=0.9, details=details,
+                    summary=f"{rtype} {host} {value} (TTL {ttl}, {engine_id})",
+                )}
+            if count:
+                yield rec.log_event(f"dnsx returned {count} DNS record(s).")
+                return
+            yield rec.log_event("dnsx returned no records; using built-in DNS resolver.")
     for tgt in targets:
         host = _host_of(tgt)
         if not host:
@@ -919,6 +1261,77 @@ async def _run_dns_resolution(rec: Recorder, targets: list[str], settings: dict)
     include_v4 = bool(settings.get("ipv4", True))
     include_v6 = bool(settings.get("ipv6", True))
     types = [t for t, on in (("A", include_v4), ("AAAA", include_v6)) if on] or ["A"]
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("dns-resolution", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id in ("dnsx", "puredns") and engine_bin:
+        hosts: list[str] = []
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            hosts.append(host)
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        if hosts:
+            yield rec.log_event(f"Resolving {len(hosts)} host(s) with {engine_id}")
+            t0 = time.perf_counter()
+            if engine_id == "dnsx":
+                rows, note = await rb.run_dnsx(
+                    engine_bin, hosts, types,
+                    resolvers=str(settings.get("resolvers") or ""),
+                    timeout=float(settings.get("timeout") or 3),
+                )
+            else:
+                rows, note = await rb.run_puredns(
+                    engine_bin, hosts,
+                    str(settings.get("resolvers") or "1.1.1.1,8.8.8.8"),
+                    timeout=max(30.0, len(hosts) * 2.0),
+                )
+            if note:
+                yield rec.log_event(note)
+            per_host: dict[str, list[dict]] = {}
+            for row in rows:
+                h = str(row.get("host") or "")
+                v = str(row.get("value") or "")
+                rt = str(row.get("record_type") or "A").upper()
+                if not h or not v or not _is_ip(v):
+                    continue
+                try:
+                    ttl = int(row.get("ttl") or 0)
+                except Exception:
+                    ttl = 0
+                per_host.setdefault(h, []).append({
+                    "ip": v, "family": "ipv6" if ":" in v else "ipv4",
+                    "ttl": ttl, "record_type": rt,
+                })
+                try:
+                    rec.db.record_dns(h, rt, h, v, ttl, source=rec.cap_id)
+                except Exception:
+                    pass
+                rec.upsert_target(v, "ip")
+                rec.relate("domain", h, "ip", v, "resolves_to")
+            elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+            resolved = 0
+            for host in hosts:
+                found = per_host.get(host, [])
+                status = "resolved" if found else "unresolved"
+                if found:
+                    resolved += 1
+                details = {
+                    "host": host, "ips": [f["ip"] for f in found],
+                    "addresses": found, "status": status,
+                    "response_time_ms": elapsed_ms if found else None,
+                    "engine": engine_id,
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    host, kind="dns_resolution", target=host, source=engine_id,
+                    confidence=0.9 if found else 0.2, details=details,
+                    summary=f"{host} -> {', '.join(details['ips']) or 'no answer'} ({engine_id})",
+                )}
+            if resolved:
+                yield rec.log_event(f"{engine_id} resolved {resolved}/{len(hosts)} host(s).")
+                return
+            yield rec.log_event(f"{engine_id} resolved no hosts; using built-in DNS resolver.")
     for tgt in targets:
         host = _host_of(tgt)
         if not host:
@@ -1070,6 +1483,77 @@ async def _run_service_discovery(rec: Recorder, targets: list[str], settings: di
     timeout = float(settings.get("timeout") or 8)
     follow = bool(settings.get("follow_redirects", True))
     verify = bool(settings.get("verify_tls", False))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("service-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id == "httpx" and engine_bin:
+        yield rec.log_event(f"Probing {len(targets)} target(s) with httpx")
+        rows, note = await rb.run_httpx(
+            engine_bin, targets, timeout=timeout,
+            follow_redirects=follow, tech=True,
+        )
+        if note:
+            yield rec.log_event(note)
+        count = 0
+        for row in rows:
+            url = row.get("url") or ""
+            final_url = row.get("final_url") or url
+            host = row.get("host") or _host_of(final_url)
+            if not host:
+                continue
+            count += 1
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            headers = _redact_headers(row.get("headers") or {})
+            cookies = _parse_set_cookie(str(row.get("cookies") or ""))
+            techs = list(row.get("technologies") or [])
+            for tech in _detect_technologies(headers, ""):
+                if tech["name"] not in techs:
+                    techs.append(tech["name"])
+            redirects = []
+            for ch in row.get("chain") or []:
+                if isinstance(ch, dict):
+                    redirects.append({
+                        "from": str(ch.get("url") or ch.get("request_url") or ch.get("from") or ""),
+                        "to": str(ch.get("location") or ch.get("redirect_location") or ch.get("to") or ""),
+                        "status": ch.get("status_code") or ch.get("status"),
+                    })
+            try:
+                rec.db.add_web_url(
+                    rec.program_id, final_url, method="GET",
+                    status=row.get("status") or 0,
+                    content_type=row.get("content_type") or "", depth=0,
+                    headers=headers, body="", source=rec.cap_id,
+                )
+            except Exception:
+                pass
+            for name in techs:
+                try:
+                    rec.db.record_tech_hit(rec.program_id, host, name, "", source=rec.cap_id, confidence=0.75)
+                except Exception:
+                    pass
+                rec.relate("url", final_url, "technology", name, "uses")
+            rec.relate("domain", host, "url", final_url, "has_service")
+            details = {
+                "url": url, "final_url": final_url, "host": host,
+                "status": row.get("status"), "status_code": row.get("status"),
+                "server": row.get("server") or headers.get("server", ""),
+                "title": row.get("title") or "",
+                "content_type": row.get("content_type") or headers.get("content-type", ""),
+                "content_length": row.get("content_length") or 0,
+                "redirects": redirects, "headers": headers, "cookies": cookies,
+                "technologies": techs, "cdn": row.get("cdn") or "",
+                "host_ip": row.get("host_ip") or "", "time_ms": row.get("time_ms") or "",
+                "engine": "httpx",
+            }
+            yield {"event": "finding", "data": rec.finding(
+                final_url, kind="service", target=host, source="httpx",
+                confidence=0.9, details=details,
+                summary=f"{row.get('status')} {final_url} | {details['server'] or details['content_type']} (httpx)",
+            )}
+        if count:
+            yield rec.log_event(f"httpx returned {count} service(s).")
+            return
+        yield rec.log_event("httpx returned no services; using built-in HTTP client.")
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=follow, verify=verify,
                                  headers={"User-Agent": USER_AGENT}) as client:
         for tgt in targets:
@@ -1146,6 +1630,70 @@ async def _run_content_discovery(rec: Recorder, targets: list[str], settings: di
         int(x) for x in _split_list(settings.get("interesting_status") or "200,204,301,302,307,401,403,405,500")
         if x.isdigit()
     } or {200, 204, 301, 302, 307, 401, 403, 405, 500}
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("content-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id in ("feroxbuster", "ffuf") and engine_bin:
+        status_codes = ",".join(str(x) for x in sorted(interesting))
+        engine_count = 0
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            for base in _scheme_urls(tgt, schemes):
+                yield rec.log_event(f"Content discovery on {base} with {engine_id} ({len(paths)} paths)")
+                if engine_id == "ffuf":
+                    results, note = await rb.run_ffuf(
+                        engine_bin, base, paths, status_codes,
+                        timeout=timeout, threads=concurrency,
+                    )
+                else:
+                    results, note = await rb.run_feroxbuster(
+                        engine_bin, base, paths, status_codes,
+                        timeout=timeout, threads=concurrency,
+                    )
+                if note:
+                    yield rec.log_event(note)
+                for item in results:
+                    url = str(item.get("url") or "")
+                    if not url:
+                        inp = item.get("input") or {}
+                        pv = inp.get("FUZZ") if isinstance(inp, dict) else ""
+                        if pv:
+                            url = base.rstrip("/") + "/" + str(pv).lstrip("/")
+                    if not url:
+                        continue
+                    status_val = item.get("status")
+                    length = item.get("length") or 0
+                    ctype = str(item.get("content_type") or "")
+                    if not ctype and (urlsplit(url).path or "").lower().endswith((".php", ".js", ".css", ".txt", ".json", ".xml")):
+                        ctype = ""
+                    path_val = urlsplit(url).path or "/"
+                    engine_count += 1
+                    try:
+                        rec.db.add_web_url(
+                            rec.program_id, url, method="GET",
+                            status=int(status_val) if str(status_val).isdigit() else None,
+                            content_type=ctype, depth=0, source=rec.cap_id,
+                        )
+                    except Exception:
+                        pass
+                    rec.relate("domain", host, "url", url, "has_content")
+                    details = {
+                        "url": url, "path": path_val, "status": status_val,
+                        "content_length": length, "content_type": ctype,
+                        "source": engine_id, "discovery_source": engine_id,
+                    }
+                    yield {"event": "finding", "data": rec.finding(
+                        url, kind="content", target=host, source=engine_id,
+                        confidence=0.75, details=details,
+                        summary=f"{status_val} {url} ({length} bytes, {engine_id})",
+                    )}
+        if engine_count:
+            yield rec.log_event(f"{engine_id} discovered {engine_count} content path(s).")
+            return
+        yield rec.log_event(f"{engine_id} returned no content paths; using built-in content discovery.")
     sem = asyncio.Semaphore(concurrency)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=follow, verify=False,
                                  headers={"User-Agent": USER_AGENT}) as client:
@@ -1236,6 +1784,94 @@ async def _run_application_mapping(rec: Recorder, targets: list[str], settings: 
     timeout = float(settings.get("timeout") or 8)
     max_pages = max(1, int(settings.get("max_pages") or 20))
     max_depth = max(0, int(settings.get("depth") or 1))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("application-mapping", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id == "katana" and engine_bin:
+        crawl_urls: list[str] = []
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            crawl_urls.extend(_scheme_urls(tgt, schemes))
+        if crawl_urls:
+            yield rec.log_event(f"Crawling {len(crawl_urls)} URL(s) with katana (depth {max(1, max_depth)})")
+            rows, note = await rb.run_katana(
+                engine_bin, crawl_urls, depth=max(1, max_depth), timeout=timeout,
+                js_crawl=True, forms=True, max_timeout=120.0,
+            )
+            if note:
+                yield rec.log_event(note)
+            count = 0
+            seen: set[str] = set()
+            roots = _scope_roots(targets)
+            for row in rows:
+                endpoint = str(row.get("endpoint") or "")
+                if not endpoint or endpoint in seen or not _in_scope(endpoint, roots):
+                    continue
+                seen.add(endpoint)
+                host = _host_of(endpoint)
+                if not host:
+                    continue
+                count += 1
+                sp = urlsplit(endpoint)
+                path_l = (sp.path or "").lower()
+                ctype = str(row.get("content_type") or "")
+                status_val = row.get("status")
+                length = row.get("content_length") or 0
+                method = str(row.get("method") or "GET").upper()
+                try:
+                    rec.db.add_web_url(
+                        rec.program_id, endpoint, method=method,
+                        status=int(status_val) if str(status_val).isdigit() else None,
+                        content_type=ctype, depth=max_depth, source=rec.cap_id,
+                    )
+                except Exception:
+                    pass
+                for pname in parse_qs(sp.query).keys():
+                    try:
+                        rec.db.record_web_parameter(
+                            rec.program_id, host, endpoint, method, pname,
+                            location="query", source=rec.cap_id,
+                        )
+                    except Exception:
+                        pass
+                    yield {"event": "finding", "data": rec.finding(
+                        pname, kind="parameter", target=host, source="katana",
+                        confidence=0.6,
+                        details={"name": pname, "location": "query", "url": endpoint,
+                                 "method": method, "source": "katana"},
+                    )}
+                if path_l.endswith(DOWNLOAD_EXT):
+                    kind, conf = "download", 0.7
+                elif path_l.endswith(".js") or "javascript" in ctype.lower():
+                    kind, conf = "endpoint", 0.75
+                    rec.relate("domain", host, "javascript", endpoint, "loads")
+                elif "application/json" in ctype.lower() or method != "GET":
+                    kind, conf = "endpoint", 0.7
+                    rec.relate("domain", host, "endpoint", endpoint, "has_endpoint")
+                elif "html" in ctype.lower() or (sp.path or "/") == "/":
+                    kind, conf = "page", 0.8
+                    rec.relate("domain", host, "url", endpoint, "has_page")
+                else:
+                    kind, conf = "route", 0.7
+                    rec.relate("domain", host, "route", endpoint, "links_to")
+                details = {
+                    "url": endpoint, "status": status_val, "content_type": ctype,
+                    "content_length": length, "method": method, "depth": max_depth,
+                    "discovery": "katana", "engine": "katana",
+                    "tag": row.get("tag") or "",
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    endpoint, kind=kind, target=host, source="katana",
+                    confidence=conf, details=details,
+                    summary=f"{kind.title()} {endpoint} [{status_val}] (katana)",
+                )}
+            if count:
+                yield rec.log_event(f"katana mapped {count} application resource(s).")
+                return
+            yield rec.log_event("katana returned no resources; using built-in application mapping.")
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
                                  headers={"User-Agent": USER_AGENT}) as client:
         for tgt in targets:
@@ -1415,6 +2051,79 @@ async def _run_api_discovery(rec: Recorder, targets: list[str], settings: dict) 
     schemes = _split_list(settings.get("schemes"), "https,http") or ["https"]
     timeout = float(settings.get("timeout") or 8)
     detect_graphql = bool(settings.get("detect_graphql", True))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("api-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id == "katana" and engine_bin:
+        api_urls: list[str] = []
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            api_urls.extend(_scheme_urls(tgt, schemes))
+        if api_urls:
+            yield rec.log_event(f"Crawling {len(api_urls)} target URL(s) with katana for API endpoints")
+            rows, note = await rb.run_katana(
+                engine_bin, api_urls, depth=2, timeout=timeout,
+                js_crawl=True, forms=False, max_timeout=90.0,
+            )
+            if note:
+                yield rec.log_event(note)
+            seen_api: set[str] = set()
+            api_count = 0
+            roots = _scope_roots(targets)
+            for row in rows:
+                endpoint = str(row.get("endpoint") or "")
+                if not endpoint or endpoint in seen_api or not _in_scope(endpoint, roots):
+                    continue
+                sp = urlsplit(endpoint)
+                path_l = (sp.path or "").lower()
+                full_l = endpoint.lower()
+                ctype = str(row.get("content_type") or "").lower()
+                api_type = ""
+                kind = ""
+                if "graphql" in path_l or "graphql" in full_l:
+                    api_type, kind = "graphql", "graphql"
+                elif "swagger" in path_l or "openapi" in path_l or "/api-docs" in path_l:
+                    api_type, kind = "swagger", "swagger"
+                elif "socket.io" in path_l or path_l.endswith("/ws") or "/websocket" in path_l:
+                    api_type, kind = "websocket", "websocket"
+                elif ("/api/" in path_l or path_l.startswith("/api") or path_l.startswith("/v1")
+                      or path_l.startswith("/v2") or "json" in ctype or "rest" in path_l):
+                    api_type, kind = "rest_api", "rest_api"
+                if not api_type:
+                    continue
+                seen_api.add(endpoint)
+                api_count += 1
+                host = _host_of(endpoint) or _host_of(api_urls[0])
+                method = str(row.get("method") or "GET").upper()
+                status_val = row.get("status")
+                params = [{"name": k, "in": "query"} for k in parse_qs(sp.query).keys()]
+                auth = "required" if status_val in (401, 403) else "unknown"
+                details = {
+                    "endpoint": endpoint, "url": endpoint, "method": method,
+                    "parameters": params, "authentication": auth,
+                    "response_types": [ctype.split(";")[0] if ctype else "unknown"],
+                    "api_type": api_type, "status": status_val,
+                    "discovery": "katana", "engine": "katana",
+                }
+                try:
+                    rec.db.add_web_url(
+                        rec.program_id, endpoint, method=method,
+                        status=int(status_val) if str(status_val).isdigit() else None,
+                        content_type=ctype, depth=2, source=rec.cap_id,
+                    )
+                except Exception:
+                    pass
+                rec.relate("domain", host, "api_endpoint", endpoint, "has_api")
+                yield {"event": "finding", "data": rec.finding(
+                    endpoint, kind=kind, target=host, source="katana",
+                    confidence=0.75, details=details,
+                    summary=f"{method} {endpoint} ({api_type}, katana)",
+                )}
+            if api_count:
+                yield rec.log_event(f"katana discovered {api_count} API endpoint(s).")
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
                                  headers={"User-Agent": USER_AGENT}) as client:
         for tgt in targets:
@@ -1584,6 +2293,41 @@ async def _run_parameter_discovery(rec: Recorder, targets: list[str], settings: 
             pass
         return freq[key]
 
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("parameter-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    if engine_id == "arjun" and engine_bin:
+        arjun_urls = [u for u in urls if "://" in u][:10]
+        if arjun_urls:
+            yield rec.log_event(f"Running arjun on {len(arjun_urls)} URL(s) for hidden GET/POST parameters")
+            rows, note = await rb.run_arjun(
+                engine_bin, arjun_urls,
+                timeout=min(120.0, max(45.0, timeout * 8)),
+                threads=max(1, int(settings.get("concurrency") or 10)),
+                words=_split_list(settings.get("wordlist"), PARAM_WORDS)[:150],
+            )
+            if note:
+                yield rec.log_event(note)
+            arjun_count = 0
+            for row in rows:
+                url = str(row.get("url") or "")
+                host = _host_of(url)
+                name = str(row.get("name") or "")
+                method = str(row.get("method") or "GET").upper()
+                if not url or not host or not name:
+                    continue
+                arjun_count += 1
+                location = "query" if method == "GET" else "body"
+                f = record(host, url, method, name, location, "hidden")
+                yield {"event": "finding", "data": rec.finding(
+                    name, kind="parameter", target=host, source="arjun",
+                    confidence=0.8,
+                    details={"name": name, "location": location, "url": url,
+                             "method": method, "frequency": f,
+                             "parameter_type": "hidden", "source": "arjun"},
+                    summary=f"{method} parameter '{name}' discovered by arjun on {url}",
+                )}
+            yield rec.log_event(f"arjun discovered {arjun_count} hidden parameter(s).")
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
                                  headers={"User-Agent": USER_AGENT}) as client:
         for url in urls:
@@ -2048,6 +2792,693 @@ async def _run_cloud_infrastructure(rec: Recorder, targets: list[str], settings:
                 yield rec.log_event(f"No cloud/CDN indicators found for {host}")
 
 
+async def _run_active_subdomain_discovery(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    words = _split_list(settings.get("wordlist"), SUBDOMAIN_WORDS)
+    if not words:
+        words = _split_list(SUBDOMAIN_WORDS)
+    words = [str(w).strip().strip(".") for w in words if str(w).strip()][:500]
+    resolvers = str(settings.get("resolvers") or "1.1.1.1,8.8.8.8")
+    timeout = float(settings.get("timeout") or 5)
+    concurrency = max(1, int(settings.get("concurrency") or 32))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("active-subdomain-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host or _is_ip(host):
+            continue
+        base = _base_domain(host) if host.count(".") > 1 else host
+        rec.upsert_target(base, "domain")
+        found: dict[str, str] = {}
+        if engine_id == "shuffledns" and engine_bin:
+            yield rec.log_event(f"Running shuffledns on {base} with {len(words)} word(s)")
+            hosts, note = await rb.run_shuffledns(engine_bin, base, words, resolvers)
+            if note:
+                yield rec.log_event(note)
+            for name in hosts:
+                found[name] = "shuffledns"
+        elif engine_id == "amass" and engine_bin:
+            yield rec.log_event(f"Running amass active enumeration on {base}")
+            hosts, note = await rb.run_amass(
+                engine_bin, base, active=True,
+                timeout_seconds=max(45.0, timeout * 12),
+            )
+            if note:
+                yield rec.log_event(note)
+            for name in hosts:
+                found[name] = "amass"
+        if not found:
+            if engine_id:
+                yield rec.log_event("External engine returned no hostnames; using built-in wordlist resolution.")
+            yield rec.log_event(f"Resolving {len(words)} subdomain candidate(s) for {base}")
+            sem = asyncio.Semaphore(concurrency)
+
+            async def one(word: str, base: str = base) -> tuple[str, bool]:
+                cand = f"{word}.{base}"
+                async with sem:
+                    recs, _err = await asyncio.to_thread(_dns_query, cand, "A", settings)
+                return cand, bool(recs)
+
+            tasks = [asyncio.create_task(one(w)) for w in words]
+            for fut in asyncio.as_completed(tasks):
+                cand, ok = await fut
+                if ok:
+                    found[cand] = "builtin"
+        for name, src in sorted(found.items()):
+            if name == base or not valid_hostname(name):
+                continue
+            rec.upsert_target(name, "subdomain")
+            rec.relate("domain", base, "subdomain", name, "has_subdomain")
+            yield {"event": "finding", "data": rec.finding(
+                name, kind="subdomain", target=base, source=src,
+                confidence=0.85 if src != "builtin" else 0.75,
+                details={"host": name, "domain": base, "engine": src},
+                summary=f"Subdomain {name} discovered by {src}",
+            )}
+        if not found:
+            yield rec.log_event(f"No subdomains found for {base}.")
+
+
+async def _run_technology_detection(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    schemes = _split_list(settings.get("schemes"), "https,http") or ["https"]
+    timeout = float(settings.get("timeout") or 8)
+    detect_tech = bool(settings.get("technologies", True))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("technology-detection", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    url_targets: list[str] = []
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        if "://" in tgt:
+            url_targets.append(tgt.strip())
+        else:
+            url_targets.extend(_scheme_urls(tgt, schemes))
+    if engine_id == "httpx" and engine_bin:
+        yield rec.log_event(f"Detecting technologies with httpx on {len(url_targets)} URL(s)")
+        rows, note = await rb.run_httpx(engine_bin, url_targets, timeout=timeout, tech=detect_tech)
+        if note:
+            yield rec.log_event(note)
+        count = 0
+        for row in rows:
+            url = str(row.get("final_url") or row.get("url") or "")
+            host = str(row.get("host") or _host_of(url) or "")
+            if not url or not host:
+                continue
+            headers = _redact_headers(row.get("headers") or {})
+            techs = list(row.get("technologies") or [])
+            for tech in _detect_technologies(headers, ""):
+                if tech["name"] not in techs:
+                    techs.append(tech["name"])
+            for name in techs:
+                count += 1
+                try:
+                    rec.db.record_tech_hit(rec.program_id, host, name, "", source="httpx", confidence=0.8)
+                except Exception:
+                    pass
+                rec.relate("url", url, "technology", name, "uses")
+                rec.relate("domain", host, "technology", name, "uses")
+                yield {"event": "finding", "data": rec.finding(
+                    name, kind="technology", target=host, source="httpx",
+                    confidence=0.8,
+                    details={"technology": name, "host": host, "url": url,
+                             "engine": "httpx", "wappalyzer": True},
+                    summary=f"Technology {name} on {url} (httpx/Wappalyzer)",
+                )}
+        if count:
+            yield rec.log_event(f"httpx detected {count} technology hit(s).")
+            return
+        yield rec.log_event("httpx detected no technologies; using built-in fingerprint detection.")
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
+                                 headers={"User-Agent": USER_AGENT}) as client:
+        for url in url_targets:
+            try:
+                resp = await client.get(url)
+            except Exception:
+                continue
+            host = _host_of(str(resp.url))
+            if not host:
+                continue
+            headers = _redact_headers(dict(resp.headers))
+            body = resp.text[:200000] if resp.text else ""
+            techs = _detect_technologies(headers, body)
+            try:
+                rec.db.add_web_url(
+                    rec.program_id, str(resp.url), method="GET", status=resp.status_code,
+                    content_type=headers.get("content-type", ""), depth=0,
+                    headers=headers, body=body[:5000], source=rec.cap_id,
+                )
+            except Exception:
+                pass
+            for tech in techs:
+                name = tech["name"]
+                try:
+                    rec.db.record_tech_hit(
+                        rec.program_id, host, name, tech.get("version", ""),
+                        source=rec.cap_id, confidence=0.7,
+                    )
+                except Exception:
+                    pass
+                rec.relate("url", str(resp.url), "technology", name, "uses")
+                rec.relate("domain", host, "technology", name, "uses")
+                yield {"event": "finding", "data": rec.finding(
+                    name, kind="technology", target=host, source=rec.cap_id,
+                    confidence=0.7,
+                    details={"technology": name, "version": tech.get("version", ""),
+                             "host": host, "url": str(resp.url), "engine": "builtin"},
+                    summary=f"Technology {name} on {resp.url}",
+                )}
+
+
+async def _run_javascript_discovery(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    schemes = _split_list(settings.get("schemes"), "https,http") or ["https"]
+    depth = max(1, int(settings.get("depth") or 2))
+    timeout = float(settings.get("timeout") or 8)
+    max_js = max(1, int(settings.get("max_js") or 40))
+    extract_endpoints = bool(settings.get("extract_endpoints", True))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("javascript-discovery", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    target_urls: list[str] = []
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        if "://" in tgt:
+            target_urls.append(tgt.strip())
+        else:
+            target_urls.extend(_scheme_urls(tgt, schemes))
+    js_urls: list[tuple[str, str]] = []
+    seen_js: set[str] = set()
+    katana_endpoints: list[str] = []
+    roots = _scope_roots(targets)
+    if engine_id == "katana" and engine_bin:
+        yield rec.log_event(f"Crawling {len(target_urls)} URL(s) with katana for JavaScript files")
+        rows, note = await rb.run_katana(
+            engine_bin, target_urls, depth=depth, timeout=timeout,
+            js_crawl=True, forms=False, max_timeout=90.0,
+        )
+        if note:
+            yield rec.log_event(note)
+        for row in rows:
+            ep = str(row.get("endpoint") or "")
+            if not ep or not _in_scope(ep, roots):
+                continue
+            path_l = (urlsplit(ep).path or "").lower()
+            ctype = str(row.get("content_type") or "").lower()
+            if path_l.endswith(".js") or "javascript" in ctype:
+                if ep not in seen_js:
+                    seen_js.add(ep)
+                    js_urls.append((ep, "katana"))
+            elif ep not in target_urls and (urlsplit(ep).path or "").count("/") >= 2:
+                katana_endpoints.append(ep)
+        yield rec.log_event(f"katana returned {len(js_urls)} JavaScript file(s)")
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
+                                 headers={"User-Agent": USER_AGENT}) as client:
+        for page in target_urls[:20]:
+            try:
+                resp = await client.get(page)
+            except Exception:
+                continue
+            body = resp.text[:300000] if resp.text else ""
+            for src in re.findall(r"(?is)<script[^>]+src=[\"']([^\"']+)[\"']", body):
+                full = urljoin(str(resp.url), src.strip())
+                if full and _host_of(full) and full not in seen_js and _in_scope(full, roots):
+                    seen_js.add(full)
+                    js_urls.append((full, "page"))
+        linkfinder_bin = engine_bin if engine_id == "linkfinder" else rb.engine_path("linkfinder")
+        for js_url, src in js_urls[:max_js]:
+            host = _host_of(js_url)
+            try:
+                rec.db.add_web_url(
+                    rec.program_id, js_url, method="GET",
+                    content_type="application/javascript", depth=0, source=rec.cap_id,
+                )
+            except Exception:
+                pass
+            rec.relate("domain", host, "javascript", js_url, "loads")
+            yield {"event": "finding", "data": rec.finding(
+                js_url, kind="javascript", target=host, source=src,
+                confidence=0.8,
+                details={"url": js_url, "host": host, "discovery": src, "engine": engine_id or "builtin"},
+                summary=f"JavaScript file: {js_url}",
+            )}
+            if not extract_endpoints:
+                continue
+            endpoints: list[str] = []
+            extractor = "javascript_regex"
+            if linkfinder_bin:
+                eps, note = await rb.run_linkfinder(linkfinder_bin, js_url, timeout=30.0)
+                if note:
+                    yield rec.log_event(note)
+                if eps:
+                    endpoints.extend(eps)
+                    extractor = "linkfinder"
+            if not endpoints:
+                try:
+                    js_resp = await client.get(js_url)
+                    js_body = (js_resp.text or "")[:400000]
+                except Exception:
+                    js_body = ""
+                for match in re.findall(
+                    r"[\"']((?:/|https?://)[A-Za-z0-9_\-./?&=#%:]{2,200})[\"']",
+                    js_body,
+                )[:300]:
+                    endpoints.append(match)
+            seen_ep: set[str] = set()
+            for ep in endpoints[:200]:
+                ep_s = str(ep).strip()
+                if not ep_s or ep_s.startswith(("data:", "javascript:", "mailto:", "#")):
+                    continue
+                full = urljoin(js_url, ep_s)
+                if not full.startswith(("http://", "https://")) or full == js_url or full in seen_ep:
+                    continue
+                if not _in_scope(full, roots):
+                    continue
+                seen_ep.add(full)
+                ep_host = _host_of(full) or host
+                rec.relate("javascript", js_url, "endpoint", full, "contains_endpoint")
+                yield {"event": "finding", "data": rec.finding(
+                    full, kind="endpoint", target=ep_host, source=extractor,
+                    confidence=0.65,
+                    details={"endpoint": full, "url": full, "source_file": js_url,
+                             "discovery": extractor,
+                             "engine": "linkfinder" if extractor == "linkfinder" else "builtin"},
+                    summary=f"Endpoint from {js_url}: {full}",
+                )}
+        if extract_endpoints and katana_endpoints:
+            seen_ep2: set[str] = set()
+            for ep in katana_endpoints:
+                if ep in seen_ep2 or ep in seen_js or ep in target_urls:
+                    continue
+                seen_ep2.add(ep)
+                host = _host_of(ep)
+                if not host:
+                    continue
+                try:
+                    rec.db.add_web_url(rec.program_id, ep, method="GET", source=rec.cap_id)
+                except Exception:
+                    pass
+                yield {"event": "finding", "data": rec.finding(
+                    ep, kind="endpoint", target=host, source="katana",
+                    confidence=0.65,
+                    details={"endpoint": ep, "url": ep, "discovery": "katana_js_crawl", "engine": "katana"},
+                    summary=f"Crawled endpoint: {ep}",
+                )}
+    if not js_urls:
+        yield rec.log_event("No JavaScript files were discovered.")
+
+
+async def _run_screenshot_collection(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    schemes = _split_list(settings.get("schemes"), "https,http") or ["https"]
+    timeout = float(settings.get("timeout") or 20)
+    full_page = bool(settings.get("full_page", False))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("screenshot-collection", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    urls: list[str] = []
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        if "://" in tgt:
+            urls.append(tgt.strip())
+        else:
+            urls.extend(_scheme_urls(tgt, schemes))
+    if engine_id == "gowitness" and engine_bin:
+        out_dir = Path(__file__).resolve().parents[3] / "reports" / "recon_screenshots" / rec.run_id
+        yield rec.log_event(f"Capturing screenshots with gowitness for {len(urls)} URL(s)")
+        rows, note = await rb.run_gowitness(
+            engine_bin, urls, out_dir,
+            timeout=min(timeout, 60.0), full_page=full_page,
+        )
+        if note:
+            yield rec.log_event(note)
+        count = 0
+        for row in rows:
+            url = str(row.get("url") or "")
+            host = _host_of(url)
+            if not url or not host:
+                continue
+            count += 1
+            filename = str(row.get("filename") or "")
+            if filename:
+                cand = Path(filename)
+                if not cand.is_absolute() and (out_dir / filename).exists():
+                    filename = str(out_dir / filename)
+            details = {
+                "url": url, "screenshot": filename, "title": row.get("title") or "",
+                "status": row.get("status"), "engine": "gowitness",
+            }
+            if filename:
+                rec.relate("domain", host, "screenshot", filename, "has_screenshot")
+            yield {"event": "finding", "data": rec.finding(
+                url, kind="screenshot", target=host, source="gowitness",
+                confidence=0.85, details=details,
+                summary=f"Screenshot captured: {url}",
+            )}
+        if count:
+            yield rec.log_event(f"gowitness captured {count} screenshot(s).")
+            return
+        yield rec.log_event("gowitness captured no screenshots; using built-in HTTP probe.")
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
+                                 headers={"User-Agent": USER_AGENT}) as client:
+        for url in urls:
+            try:
+                resp = await client.get(url)
+            except Exception as exc:
+                rec.errors.append(f"{url}: {exc}")
+                continue
+            host = _host_of(str(resp.url))
+            if not host:
+                continue
+            title = ""
+            match = re.search(r"(?is)<title[^>]*>(.*?)</title>", resp.text[:200000] if resp.text else "")
+            if match:
+                title = re.sub(r"\s+", " ", match.group(1)).strip()[:200]
+            details = {
+                "url": url, "final_url": str(resp.url), "status": resp.status_code,
+                "title": title, "screenshot": "", "engine": "builtin",
+                "note": "Screenshot image requires gowitness",
+            }
+            yield {"event": "finding", "data": rec.finding(
+                str(resp.url), kind="screenshot", target=host, source=rec.cap_id,
+                confidence=0.4, details=details,
+                summary=f"{resp.status_code} {title or url} (no screenshot engine)",
+            )}
+
+
+def _native_tls_probe(host: str, port: int, timeout: float) -> tuple[bytes, dict[str, Any]]:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    raw = socket.create_connection((host, port), timeout=timeout)
+    try:
+        with ctx.wrap_socket(raw, server_hostname=host) as ssock:
+            ssock.settimeout(timeout)
+            der = ssock.getpeercert(binary_form=True) or b""
+            cipher = ssock.cipher() or ("", "", 0)
+            return der, {
+                "version": ssock.version() or "",
+                "cipher": cipher[0] if len(cipher) > 0 else "",
+                "protocol": cipher[1] if len(cipher) > 1 else "",
+                "bits": cipher[2] if len(cipher) > 2 else 0,
+                "alpn": ssock.selected_alpn_protocol() or "",
+            }
+    finally:
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+
+async def _run_tls_analysis(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    port = int(settings.get("port") or 443)
+    timeout = float(settings.get("timeout") or 12)
+    include_weak = bool(settings.get("include_weak", True))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("tls-analysis", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        engine_count = 0
+        if engine_id == "testssl" and engine_bin:
+            out_file = Path(tempfile.gettempdir()) / f"testssl-{rec.run_id}-{uuid.uuid4().hex[:6]}.json"
+            yield rec.log_event(f"Running testssl.sh on {host}:{port}")
+            rows, note = await rb.run_testssl(
+                engine_bin, f"{host}:{port}", out_file,
+                timeout=min(150.0, max(45.0, timeout * 6)), fast=True,
+            )
+            if note:
+                yield rec.log_event(note)
+            try:
+                if out_file.exists():
+                    out_file.unlink()
+            except Exception:
+                pass
+            for row in rows:
+                text = str(row.get("finding") or row.get("id") or "")
+                if not text:
+                    continue
+                engine_count += 1
+                sev = str(row.get("severity") or "INFO")
+                details = {
+                    "host": host, "port": port, "test_id": row.get("id") or "",
+                    "severity": sev, "finding": text,
+                    "cve": row.get("cve") or "", "engine": "testssl",
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    text, kind="tls_finding", target=host, source="testssl",
+                    confidence=0.85, details=details,
+                    summary=f"[{sev}] {text}",
+                )}
+        elif engine_id == "tlsx" and engine_bin:
+            yield rec.log_event(f"Running tlsx on {host}:{port}")
+            rc, out, err = await rb.run_engine_command(
+                "tlsx", engine_bin, ["-u", f"{host}:{port}", "-j", "-silent"],
+                timeout=timeout + 15.0,
+            )
+            for obj in rb._json_lines(out):
+                engine_count += 1
+                details = {"host": host, "port": port, "engine": "tlsx", **obj}
+                yield {"event": "finding", "data": rec.finding(
+                    host, kind="tls_certificate", target=host, source="tlsx",
+                    confidence=0.85, details=details,
+                    summary=f"TLS certificate on {host}:{port} (tlsx)",
+                )}
+        if not engine_count:
+            if engine_id:
+                yield rec.log_event("External TLS engine produced no results; using built-in TLS analysis.")
+            try:
+                der, tlsinfo = await asyncio.to_thread(_native_tls_probe, host, port, timeout)
+            except Exception as exc:
+                rec.errors.append(f"TLS {host}:{port}: {exc}")
+                yield rec.log_event(f"TLS connection failed for {host}:{port}: {exc}")
+                continue
+            cert = _parse_der_cert(der) if der else {}
+            if cert:
+                try:
+                    rec.db.record_cert(
+                        host, cert["serial"], cert["subject"], cert["issuer"], cert["sans"],
+                        cert["not_before"], cert["not_after"], cert["sha256"],
+                        source=rec.cap_id, pem=cert["pem"],
+                    )
+                except Exception:
+                    pass
+                rec.relate("domain", host, "certificate", cert["sha256"][:16], "has_certificate")
+                days = ""
+                try:
+                    na = datetime.fromisoformat(cert["not_after"].replace("Z", "+00:00"))
+                    days = str((na - datetime.now(UTC)).days)
+                except Exception:
+                    pass
+                details = {
+                    "host": host, "port": port,
+                    **{k: cert.get(k) for k in (
+                        "subject", "issuer", "sans", "wildcards", "not_before",
+                        "not_after", "signature_algorithm", "serial", "sha256",
+                    )},
+                    "days_remaining": days, "engine": "builtin", **tlsinfo,
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    host, kind="tls_certificate", target=host, source=rec.cap_id,
+                    confidence=0.9, details=details,
+                    summary=f"TLS {tlsinfo.get('version', '')} | {cert.get('issuer', '')} | expires in {days or '?'} days",
+                )}
+            if include_weak:
+                details = {
+                    "host": host, "port": port,
+                    "protocol": tlsinfo.get("version", ""),
+                    "cipher": tlsinfo.get("cipher", ""),
+                    "cipher_bits": tlsinfo.get("bits", 0),
+                    "key_exchange": tlsinfo.get("protocol", ""),
+                    "alpn": tlsinfo.get("alpn", ""), "engine": "builtin",
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    f"{tlsinfo.get('version', '')}:{tlsinfo.get('cipher', '')}",
+                    kind="tls_protocol", target=host, source=rec.cap_id,
+                    confidence=0.85, details=details,
+                    summary=f"{host}:{port} uses {tlsinfo.get('version', '')} with {tlsinfo.get('cipher', '')}",
+                )}
+
+
+async def _run_email_intelligence(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    timeout = float(settings.get("timeout") or 10)
+    max_emails = max(1, int(settings.get("max_emails") or 100))
+    sources = str(settings.get("sources") or "bing,duckduckgo")
+    email_re = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+    bad_ext = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js")
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("email-intelligence", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        domain = _base_domain(host) if not _is_ip(host) and host.count(".") > 1 else host
+        rec.upsert_target(domain, "domain")
+        emails: list[str] = []
+        if engine_id == "theharvester" and engine_bin:
+            yield rec.log_event(f"Running theHarvester for {domain}")
+            found, note = await rb.run_theharvester(
+                engine_bin, domain, sources=sources, limit=max_emails,
+                timeout=min(150.0, max(45.0, timeout * 8)),
+            )
+            if note:
+                yield rec.log_event(note)
+            emails.extend(found)
+        if not emails:
+            if engine_id:
+                yield rec.log_event("theHarvester returned no emails; using built-in email discovery.")
+            urls = [
+                f"https://{domain}/", f"http://{domain}/",
+                f"https://{domain}/contact", f"https://{domain}/about",
+                f"https://{domain}/contact-us",
+            ]
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False,
+                                         headers={"User-Agent": USER_AGENT}) as client:
+                for url in urls:
+                    try:
+                        resp = await client.get(url)
+                    except Exception:
+                        continue
+                    body = resp.text[:300000] if resp.text else ""
+                    for href in re.findall(r"(?i)mailto:([^\"'>?\s]+)", body):
+                        emails.append(href)
+                    for match in email_re.findall(body):
+                        emails.append(match)
+            try:
+                records, _err = await asyncio.to_thread(_dns_query, domain, "TXT", settings)
+                for value, _ttl in records:
+                    for match in email_re.findall(str(value)):
+                        emails.append(match)
+            except Exception:
+                pass
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for raw_email in emails:
+            email = str(raw_email).strip().strip(".,;:<>").lower()
+            if not email or email in seen or "." not in email.split("@")[-1]:
+                continue
+            if email.endswith(bad_ext) or email.startswith(("example@", "user@")):
+                continue
+            seen.add(email)
+            cleaned.append(email)
+            if len(cleaned) >= max_emails:
+                break
+        src = engine_id or "builtin"
+        for email in cleaned:
+            rec.relate("domain", domain, "email", email, "has_email")
+            yield {"event": "finding", "data": rec.finding(
+                email, kind="email", target=domain, source=src,
+                confidence=0.75 if src != "builtin" else 0.65,
+                details={"email": email, "domain": domain, "source": src},
+                summary=f"Email: {email}",
+            )}
+        if not cleaned:
+            yield rec.log_event(f"No public email addresses found for {domain}.")
+
+
+async def _run_historical_data(rec: Recorder, targets: list[str], settings: dict) -> AsyncIterator[dict]:
+    timeout = float(settings.get("timeout") or 30)
+    include_subs = bool(settings.get("include_subdomains", True))
+    max_urls = max(1, int(settings.get("max_urls") or 1000))
+    engine_id, engine_bin, notes = rb.resolve_recon_engine("historical-data", settings)
+    for note in notes:
+        yield rec.log_event(note)
+    per_target = max(1, max_urls // max(1, len(targets)))
+    for tgt in targets:
+        host = _host_of(tgt)
+        if not host:
+            continue
+        domain = _base_domain(host) if not _is_ip(host) and host.count(".") > 1 else host
+        rec.upsert_target(domain, "domain")
+        urls: list[str] = []
+        if engine_id == "gau" and engine_bin:
+            yield rec.log_event(f"Fetching historical URLs with gau for {domain}")
+            found, note = await rb.run_gau(
+                engine_bin, domain if include_subs else host,
+                timeout=min(90.0, max(15.0, timeout)),
+            )
+            if note:
+                yield rec.log_event(note)
+            urls.extend(found)
+        elif engine_id == "waybackurls" and engine_bin:
+            yield rec.log_event(f"Fetching historical URLs with waybackurls for {domain}")
+            found, note = await rb.run_waybackurls(
+                engine_bin, domain if include_subs else host,
+                timeout=min(90.0, max(15.0, timeout)),
+            )
+            if note:
+                yield rec.log_event(note)
+            urls.extend(found)
+        if not urls:
+            if engine_id:
+                yield rec.log_event("Engine returned no URLs; using built-in Wayback CDX lookup.")
+            yield rec.log_event(f"Querying Wayback CDX for {domain}")
+            try:
+                async with httpx.AsyncClient(timeout=min(max(timeout, 8.0), 60.0),
+                                             follow_redirects=True,
+                                             headers={"User-Agent": USER_AGENT}) as client:
+                    res = await client.get(
+                        "https://web.archive.org/cdx/search/cdx",
+                        params={
+                            "url": f"{'*.' if include_subs else ''}{domain}/*",
+                            "output": "json", "fl": "original",
+                            "collapse": "urlkey", "limit": str(per_target),
+                        },
+                    )
+                    if res.status_code == 200:
+                        data = res.json()
+                        if isinstance(data, list):
+                            for row in data:
+                                if isinstance(row, list) and row and str(row[0]).startswith(("http://", "https://")):
+                                    urls.append(str(row[0]))
+                                elif isinstance(row, str) and row.startswith(("http://", "https://")):
+                                    urls.append(row)
+                    else:
+                        yield rec.log_event(f"Wayback CDX returned HTTP {res.status_code}")
+            except Exception as exc:
+                rec.errors.append(f"wayback cdx {domain}: {exc}")
+                yield rec.log_event(f"Wayback CDX query failed for {domain}: {exc}")
+        seen_urls: set[str] = set()
+        count = 0
+        src = engine_id or "wayback_cdx"
+        for url in urls:
+            if count >= per_target:
+                break
+            url = str(url).strip()
+            if not url.startswith(("http://", "https://")) or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            count += 1
+            url_host = _host_of(url)
+            if include_subs and url_host and url_host != domain and url_host.endswith("." + domain):
+                rec.upsert_target(url_host, "subdomain" if url_host.count(".") > 1 else "domain")
+                rec.relate("domain", domain, "subdomain", url_host, "historical_subdomain")
+            try:
+                rec.db.add_web_url(rec.program_id, url, method="GET", depth=0, source=rec.cap_id)
+            except Exception:
+                pass
+            if url_host:
+                rec.relate("domain", url_host, "url", url, "has_historical_url")
+            yield {"event": "finding", "data": rec.finding(
+                url, kind="historical_url", target=url_host or domain, source=src,
+                confidence=0.7,
+                details={"url": url, "host": url_host, "domain": domain,
+                         "source": src, "historical": True},
+                summary=f"Historical URL ({src}): {url}",
+            )}
+        yield rec.log_event(f"Collected {count} historical URL(s) for {domain}.")
+
+
 RUNNERS = {
     "domain-intelligence": _run_domain_intelligence,
     "certificate-intelligence": _run_certificate_intelligence,
@@ -2062,6 +3493,13 @@ RUNNERS = {
     "authentication-surface": _run_authentication_surface,
     "security-configuration": _run_security_configuration,
     "cloud-infrastructure": _run_cloud_infrastructure,
+    "active-subdomain-discovery": _run_active_subdomain_discovery,
+    "technology-detection": _run_technology_detection,
+    "javascript-discovery": _run_javascript_discovery,
+    "screenshot-collection": _run_screenshot_collection,
+    "tls-analysis": _run_tls_analysis,
+    "email-intelligence": _run_email_intelligence,
+    "historical-data": _run_historical_data,
 }
 
 

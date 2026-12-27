@@ -49,6 +49,16 @@ PASSIVE_SUBDOMAIN_SETTINGS: list[CapabilitySetting] = [
     ),
     # --- Discovery Options (Engine) ---
     CapabilitySetting(
+        id="discovery_engine",
+        display_name="Discovery Engine",
+        description="Passive discovery engine: Subfinder (default) or Amass passive mode.",
+        control_type="dropdown",
+        default_value="subfinder",
+        validation_rules={"options": ["subfinder", "amass"]},
+        category="Discovery",
+        group="engine",
+    ),
+    CapabilitySetting(
         id="use_all_sources",
         display_name="Use All Available Sources",
         description="Query every available passive source for subdomains.",

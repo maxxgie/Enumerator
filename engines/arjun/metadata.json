@@ -1,0 +1,14 @@
+{
+  "name": "Arjun",
+  "vendor": "s0md3v",
+  "type": "web",
+  "version": "127.0.0",
+  "path": "C:\\Users\\maxwe\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\arjun.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-27T05:37:30.194879+00:00",
+  "last_error": "",
+  "latest_version": "127.0.0"
+}

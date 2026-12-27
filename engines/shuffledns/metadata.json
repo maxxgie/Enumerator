@@ -1,0 +1,15 @@
+{
+  "name": "ShuffleDNS",
+  "vendor": "ProjectDiscovery",
+  "type": "recon",
+  "version": "1.2.1",
+  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\shuffledns\\shuffledns.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-27T05:36:01.277206+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/projectdiscovery/shuffledns/releases/download/v1.2.1/shuffledns_1.2.1_windows_amd64.zip",
+  "latest_version": "1.2.1"
+}

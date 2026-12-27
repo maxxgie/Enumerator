@@ -3963,6 +3963,36 @@ def build_relationships(db: Database, program_id: int, asset: str = "", limit: i
         rels = db.list_relations(program_id, limit=limit)
     except Exception:
         rels = []
+    # Fallback: when no explicit asset_relations were persisted, derive a
+    # basic relationship graph from discovered targets so the Correlation tab
+    # is not empty after a scan.
+    if not rels:
+        try:
+            targets = db.list_targets(program_id, limit=limit)
+        except Exception:
+            targets = []
+        synth: list[dict] = []
+        seen_pairs: set[tuple[str, str, str]] = set()
+        for t in (targets or []):
+            val = str(t.get("value") or "").strip().lower().rstrip(".")
+            if not val or "." not in val:
+                continue
+            typ = str(t.get("type") or "asset")
+            # subdomain/domain -> parent domain
+            parts = val.split(".")
+            if len(parts) >= 2:
+                parent = ".".join(parts[1:])
+                if parent and parent != val:
+                    key = (val, parent, "child_of")
+                    if key not in seen_pairs:
+                        seen_pairs.add(key)
+                        synth.append({
+                            "src_value": val, "dst_value": parent,
+                            "src_type": typ, "dst_type": "domain",
+                            "relation": "child_of", "confidence": 60,
+                        })
+            # ip targets are already atoms; nothing to link here.
+        rels = synth
     edges: list[dict] = []
     nodes: dict[str, dict] = {}
     asset_low = (asset or "").strip().lower()

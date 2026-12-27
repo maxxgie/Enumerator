@@ -1365,7 +1365,7 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
 
     : WORKSPACE_SECTIONS.find(d => d.id === focus)?.title || SPECIAL_SECTIONS.find(s => s.id === focus)?.title || capabilities.find(c => c.id === focus)?.label || capabilityLabel(capabilities, focus) || 'Reconnaissance'
 
-  const capabilityPages = capGroups.filter(([category]) => category !== 'Network').map(([category, caps]) => ({
+  const capabilityPages = capGroups.map(([category, caps]) => ({
 
     id: caps[0].id,
 

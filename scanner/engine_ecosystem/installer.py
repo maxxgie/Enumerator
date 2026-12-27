@@ -137,7 +137,15 @@ class EngineInstaller:
     """Manages installation, updates, validation, and metadata for external engines."""
 
     def __init__(self, project_root: Path | None = None) -> None:
-        self.project_root = project_root or Path(__file__).resolve().parent.parent.parent
+        if project_root is None:
+            env_root = os.environ.get("ENUMERATOR_ROOT") or os.environ.get("ENUMERATOR_HOME")
+            if env_root:
+                project_root = Path(env_root)
+            elif getattr(sys, "frozen", False):
+                project_root = Path(sys.executable).resolve().parent
+            else:
+                project_root = Path(__file__).resolve().parent.parent.parent
+        self.project_root = Path(project_root).resolve()
         self.engines_dir = self.project_root / "engines"
         self.engines_dir.mkdir(parents=True, exist_ok=True)
         # Diagnostics from the last install/update attempt (GUI displays this).
@@ -165,6 +173,30 @@ class EngineInstaller:
             try:
                 data = json.loads(meta_path.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
+                    # Resolve a stored (possibly absolute/stale) binary path
+                    # relative to the project root when it no longer exists.
+                    p = str(data.get("path") or "")
+                    if p:
+                        pp = Path(p)
+                        if not pp.is_file():
+                            # Try relative to project root / engines dir.
+                            for cand in (self.project_root / p, self.engines_dir / engine_id / pp.name,
+                                         self.engines_dir / engine_id / p):
+                                try:
+                                    if cand.is_file():
+                                        data["path"] = str(cand)
+                                        break
+                                except Exception:
+                                    pass
+                            # Last resort: search by basename under engines dir.
+                            if not Path(str(data.get("path") or "")).is_file():
+                                try:
+                                    for cand in (self.engines_dir / engine_id).rglob(pp.name):
+                                        if cand.is_file():
+                                            data["path"] = str(cand)
+                                            break
+                                except Exception:
+                                    pass
                     return data
             except Exception:
                 pass
@@ -271,13 +303,36 @@ class EngineInstaller:
                 meta = {}
         binary = self._locate_in(engine_id, create_dir=False)
         if binary is None:
-            # A metadata record can point at a binary that lives outside the
-            # managed directory and off PATH (e.g. installed by an earlier
-            # run): trust it only while the recorded path still exists.
             recorded = str(meta.get("path") or "")
-            if recorded and Path(recorded).is_file():
-                binary = recorded
-            elif meta.get("installed") and not meta.get("validated"):
+            if recorded:
+                pp = Path(recorded)
+                cands = [pp]
+                if not pp.is_absolute():
+                    cands.append(self.project_root / pp)
+                cands.append(self.engines_dir / engine_id / pp.name)
+                # walk up from project root for the recorded relative tail
+                try:
+                    for anc in Path(recorded).parts:
+                        pass
+                except Exception:
+                    pass
+                for cand in cands:
+                    try:
+                        if cand.is_file():
+                            binary = str(cand)
+                            break
+                    except Exception:
+                        pass
+                if binary is None:
+                    # basename search under engines dir
+                    try:
+                        for cand in (self.engines_dir / engine_id).rglob(pp.name):
+                            if cand.is_file():
+                                binary = str(cand)
+                                break
+                    except Exception:
+                        pass
+            if binary is None and meta.get("installed") and not meta.get("validated"):
                 # Stale record from a removed binary: do not claim installed.
                 meta = {**meta, "installed": False, "validated": False}
         installed = binary is not None

@@ -5802,6 +5802,10 @@ def create_gui_app(
                                     database.add_timeline(
                                         prog_id, host, "subdomain_discovered", source="amass",
                                     )
+                                    try:
+                                        database.relate(prog_id, "domain", tgt, "subdomain", host, "has_subdomain")
+                                    except Exception:
+                                        pass
                                 except Exception as exc:
                                     logger.warning("failed to persist amass finding: %s", exc)
                             payload = json.dumps({

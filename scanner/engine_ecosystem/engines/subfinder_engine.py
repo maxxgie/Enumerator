@@ -671,6 +671,10 @@ class SubfinderEngine(Engine):
                             confidence=int(self._config.confidence * 100),
                             data=raw,
                         )
+                        try:
+                            db.relate(program_id, "domain", target, "subdomain", host, "has_subdomain")
+                        except Exception:
+                            pass
                     except Exception as exc:
                         logger.warning("failed to persist finding: %s", exc)
 

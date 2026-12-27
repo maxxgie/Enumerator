@@ -2296,6 +2296,8 @@ async def _run_parameter_discovery(rec: Recorder, targets: list[str], settings: 
             )
         except Exception:
             pass
+        rec.relate("domain", host, "url", url, "has_url")
+        rec.relate("url", url, "parameter", name, "has_parameter")
         return freq[key]
 
     engine_id, engine_bin, notes = rb.resolve_recon_engine("parameter-discovery", settings)
@@ -2484,6 +2486,7 @@ async def _run_authentication_surface(rec: Recorder, targets: list[str], setting
                         )
                     except Exception:
                         pass
+                    rec.relate("domain", host, "url", final, "has_auth_surface")
                     if has_password and ("login" in path_l or "signin" in path_l or "sign-in" in path_l
                                          or "login" in low[:4000] or "sign in" in low[:4000]):
                         yield {"event": "finding", "data": rec.finding(
@@ -2606,6 +2609,7 @@ async def _run_security_configuration(rec: Recorder, targets: list[str], setting
                 )
             except Exception:
                 url_id = None
+            rec.relate("domain", host, "url", final, "has_security_config")
             observations: list[dict] = []
             for hname, label in SECURITY_HEADERS:
                 value = headers.get(hname, "")

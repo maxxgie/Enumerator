@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,6 +34,10 @@ class PurednsEngineConfig:
     puredns_timeout_seconds: float = 300.0
     record_to_db: bool = True
     confidence: float = 0.85
+    # Resolver list and massdns binary. Defaults resolve relative to the
+    # engines/ tree so puredns never depends on a user-level config path.
+    puredns_resolvers: str | None = None
+    massdns_binary: str | None = None
 
     @classmethod
     def from_engine_config(cls, config: EngineConfig) -> "PurednsEngineConfig":
@@ -42,6 +47,8 @@ class PurednsEngineConfig:
             puredns_timeout_seconds=float(values.get("puredns_timeout_seconds", 300.0)),
             record_to_db=bool(values.get("record_to_db", True)),
             confidence=float(values.get("confidence", 0.85)),
+            puredns_resolvers=values.get("puredns_resolvers") or None,
+            massdns_binary=values.get("massdns_binary") or None,
         )
 
 
@@ -182,36 +189,73 @@ class PurednsEngine(Engine):
                 return found
         return None
 
+    def _bundled_resolvers(self) -> str | None:
+        """Use the resolver ship with the puredns engine, if present."""
+        explicit = self._config.puredns_resolvers
+        if explicit:
+            return str(explicit) if Path(str(explicit)).is_file() else None
+        candidate = (Path(__file__).resolve().parent.parent.parent.parent
+                     / "engines" / "puredns" / "data" / "resolvers.txt")
+        return str(candidate) if candidate.is_file() else None
+
+    def _massdns_path(self) -> str | None:
+        """Locate massdns: explicit config, bundled engines/massdns/bin, PATH."""
+        explicit = self._config.massdns_binary
+        if explicit and Path(str(explicit)).exists():
+            return str(explicit)
+        bundled = (Path(__file__).resolve().parent.parent.parent.parent
+                   / "engines" / "massdns" / "bin" / "massdns.exe")
+        if bundled.is_file():
+            return str(bundled)
+        return shutil.which("massdns")
+
     async def _run_puredns(self, target):
-        cmd = [self._binary_path, "resolve", target]
-        try:
+        # puredns needs (1) a domains file, (2) a resolver list via -r, and
+        # (3) a massdns binary via -b. It does not read domains from stdin and
+        # has no default resolver, so supply all three explicitly.
+        domains = (target or "").strip().lower().rstrip(".")
+        if not domains:
+            return []
+        resolvers = self._bundled_resolvers()
+        if not resolvers:
+            raise RuntimeError(
+                "puredns requires a resolver list; set puredns_resolvers "
+                "or place engines/puredns/data/resolvers.txt"
+            )
+        massdns = self._massdns_path()
+        if not massdns:
+            raise RuntimeError("puredns requires massdns, which is not installed")
+        with tempfile.TemporaryDirectory(prefix="puredns-") as tmp:
+            dom_path = Path(tmp) / "domains.txt"
+            dom_path.write_text(domains + "\n", encoding="utf-8")
+            cmd = [self._binary_path, "resolve", str(dom_path),
+                   "-r", resolvers, "-b", massdns, "--quiet"]
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
-                stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-        except FileNotFoundError as exc:
-            raise RuntimeError(f"puredns binary not executable: {exc}") from exc
-
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(input=target.encode()),
-                timeout=self._config.puredns_timeout_seconds,
-            )
-        except TimeoutError:
             try:
-                proc.kill()
-            except Exception:
-                pass
-            raise TimeoutError(f"puredns timed out for {target}")
-
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(),
+                    timeout=self._config.puredns_timeout_seconds,
+                )
+            except TimeoutError:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                raise TimeoutError(f"puredns timed out for {target}")
+        if proc.returncode not in (0, None) and not stdout:
+            raise RuntimeError(
+                f"puredns exited with code {proc.returncode}: "
+                f"{(stderr or b'').decode('utf-8', errors='replace')[:300]}"
+            )
         results = []
-        if stdout:
-            for line in stdout.decode("utf-8", errors="replace").splitlines():
-                line = line.strip()
-                if line:
-                    results.append(self._normalize_entry(line, target))
+        for line in (stdout or b"").decode("utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line:
+                results.append(self._normalize_entry(line, target))
         return results
 
     def _normalize_entry(self, name, target):

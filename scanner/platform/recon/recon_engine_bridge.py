@@ -262,14 +262,27 @@ async def run_puredns(binary: str, hosts: list[str], resolvers: str,
     massdns = engine_path("massdns")
     if not massdns:
         return [], "puredns requires massdns, which is not installed"
-    if not resolvers:
-        return [], "puredns requires a resolver list"
     with tempfile.TemporaryDirectory(prefix="puredns-") as tmp:
         inp = Path(tmp) / "domains.txt"
-        rsv = Path(tmp) / "resolvers.txt"
         inp.write_text("\n".join(hosts) + "\n", encoding="utf-8")
-        rsv.write_text("\n".join(r.strip() for r in resolvers.split(",") if r.strip()) + "\n", encoding="utf-8")
-        args = ["resolve", str(inp), "-r", str(rsv), "--quiet"]
+        if resolvers:
+            # Comma-separated resolver list from the caller.
+            rsv = Path(tmp) / "resolvers.txt"
+            rsv.write_text(
+                "\n".join(r.strip() for r in resolvers.split(",") if r.strip()) + "\n",
+                encoding="utf-8",
+            )
+            resolver_arg = str(rsv)
+        else:
+            # Fall back to the resolver bundled with puredns so the UI never
+            # fails solely because the user left the resolver field blank.
+            bundled = (Path(__file__).resolve().parent.parent.parent.parent
+                       / "engines" / "puredns" / "data" / "resolvers.txt")
+            if not bundled.is_file():
+                return [], "puredns requires a resolver list"
+            resolver_arg = str(bundled)
+        # Pass massdns explicitly via -b so puredns does not depend on PATH.
+        args = ["resolve", str(inp), "-r", resolver_arg, "-b", massdns, "--quiet"]
         rc, out, err = await run_engine_command("puredns", binary, args, timeout=max(30.0, timeout))
     rows: list[dict[str, Any]] = []
     for line in (out or "").splitlines():

@@ -178,3 +178,29 @@ export function AssetList({
     </div>
   )
 }
+
+export function ReconSection({
+  title, subtitle, count, actions, children, className = '', id,
+}: {
+  title: string
+  subtitle?: string
+  count?: number
+  actions?: ReactNode
+  children: ReactNode
+  className?: string
+  id?: string
+}) {
+  return (
+    <section id={id} className={`recon-section open ${className}`}>
+      <div className="recon-section-head static">
+        <span className="recon-section-heading">
+          <span className="recon-section-title">{title}</span>
+          {subtitle && <span className="recon-section-subtitle">{subtitle}</span>}
+        </span>
+        {count != null && <span className="recon-count">{formatCount(count)}</span>}
+        {actions && <span className="recon-section-actions">{actions}</span>}
+      </div>
+      <div className="recon-section-body">{children}</div>
+    </section>
+  )
+}

@@ -11,7 +11,7 @@ import { ReconCapabilityScreen, type ReconCapability, type ReconFinding } from '
 
 import { ReconFeedResultsScreen, ReconHistoryScreen } from './ReconWorkspaceViews'
 
-import { CollapsibleSection, AssetList } from './ReconUi'
+import { ReconSection, AssetList } from './ReconUi'
 
 import { ReconAssetDrawer } from './ReconAssetDrawer'
 
@@ -332,45 +332,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
   }, [capabilities, focus])
 
-  const [openSections, setOpenSections] = useState<Set<string>>(() => {
 
-    if (focus === 'all') return new Set(['overview', 'asset-discovery'])
-
-    const isSection = WORKSPACE_SECTIONS.some(d => d.id === focus)
-
-    const specialIds = new Set(['overview', 'correlation', 'timeline', 'analytics', 'targets', 'history', 'feed'])
-
-    if (!isSection && !specialIds.has(focus || '')) {
-
-      // Capability-focused page: open the scan runner and default to this capability.
-
-      return new Set(['scan'])
-
-    }
-
-    return new Set([focus || 'overview'])
-
-  })
-
-
-
-  const setSectionOpen = useCallback((id: string, open: boolean) => {
-
-    setOpenSections(prev => {
-
-      if (prev.has(id) === open) return prev
-
-      const next = new Set(prev)
-
-      if (open) next.add(id)
-
-      else next.delete(id)
-
-      return next
-
-    })
-
-  }, [])
 
 
 
@@ -1180,8 +1142,6 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
     setActiveCapability(target)
 
-    setOpenSections(prev => new Set(prev).add('scan'))
-
     window.setTimeout(() => {
 
       document.getElementById('recon-scan-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -1293,14 +1253,6 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   }
 
 
-
-  const allSectionIds = useMemo(
-
-    () => ['scan', 'overview', ...WORKSPACE_SECTIONS.map(d => d.id), 'correlation', 'timeline', 'analytics', 'targets', 'history', 'feed'],
-
-    [],
-
-  )
 
 
 
@@ -1451,9 +1403,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
             <button className="recon-btn" onClick={() => exportWorkspace('txt')}>Export TXT</button>
 
-            <button className="recon-btn" onClick={() => setOpenSections(new Set(allSectionIds))}>Expand all</button>
-
-            <button className="recon-btn" onClick={() => setOpenSections(new Set())}>Collapse all</button>
+            
 
             <button className="recon-btn primary" onClick={() => openCapability(activeCapability)}>▶ Run Recon</button>
 
@@ -1645,51 +1595,6 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {focus === 'overview' && (
-
-        <CollapsibleSection
-
-          id="recon-capability-pages"
-
-          title="Capability pages"
-
-          subtitle="Open a dedicated page for one reconnaissance capability."
-
-          count={runCaps.length}
-
-          defaultOpen={false}
-
-        >
-
-          <div className="recon-page-grid">
-
-            {runCaps.map(cap => (
-
-              <button
-
-                key={cap.id}
-
-                type="button"
-
-                className="recon-page-card"
-
-                onClick={() => navigate(`/recon/${LEGACY_FEED_MAP[cap.id] || cap.id}`)}
-
-              >
-
-                <span className="recon-page-card-title">{cap.label}</span>
-
-                <span className="recon-page-card-subtitle">{cap.description}</span>
-
-              </button>
-
-            ))}
-
-          </div>
-
-        </CollapsibleSection>
-
-      )}
 
 
 
@@ -1760,7 +1665,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       {(focus === 'all' || focus === 'overview') && (
 
-      <CollapsibleSection
+      <ReconSection
 
         id="recon-section-overview"
 
@@ -1770,9 +1675,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         count={filteredItems.length}
 
-        open={openSections.has('overview')}
 
-        onToggle={open => setSectionOpen('overview', open)}
 
         actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} />}
 
@@ -1840,7 +1743,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         </div>
 
-      </CollapsibleSection>
+      </ReconSection>
 
       )}
 
@@ -1852,7 +1755,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         return (
 
-          <CollapsibleSection
+          <ReconSection
 
             key={def.id}
 
@@ -1864,9 +1767,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
             count={items.length}
 
-            open={openSections.has(def.id)}
 
-            onToggle={open => setSectionOpen(def.id, open)}
 
             actions={renderSectionActions(def)}
 
@@ -1894,7 +1795,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
             />
 
-          </CollapsibleSection>
+          </ReconSection>
 
         )
 
@@ -1904,7 +1805,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       {(focus === 'all' || focus === 'correlation') && (
 
-      <CollapsibleSection
+      <ReconSection
 
         id="recon-section-correlation"
 
@@ -1914,9 +1815,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         count={graphFiltered.nodes.length}
 
-        open={openSections.has('correlation')}
 
-        onToggle={open => setSectionOpen('correlation', open)}
 
         actions={<span className="recon-filter-note">{graphFiltered.nodes.length} nodes · {graphFiltered.edges.length} links</span>}
 
@@ -1976,7 +1875,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         )}
 
-      </CollapsibleSection>
+      </ReconSection>
 
       )}
 
@@ -1984,7 +1883,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       {(focus === 'all' || focus === 'timeline') && (
 
-      <CollapsibleSection
+      <ReconSection
 
         id="recon-section-timeline"
 
@@ -1994,9 +1893,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         count={timelineEntries.length}
 
-        open={openSections.has('timeline')}
 
-        onToggle={open => setSectionOpen('timeline', open)}
 
         actions={<QuickCaps ids={['historical-data', 'domain-intelligence']} capabilities={capabilities} onRun={openCapability} />}
 
@@ -2004,7 +1901,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         <TimelineList entries={timelineEntries} />
 
-      </CollapsibleSection>
+      </ReconSection>
 
       )}
 
@@ -2012,7 +1909,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       {(focus === 'all' || focus === 'analytics') && (
 
-      <CollapsibleSection
+      <ReconSection
 
         id="recon-section-analytics"
 
@@ -2022,9 +1919,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         count={filteredItems.length}
 
-        open={openSections.has('analytics')}
 
-        onToggle={open => setSectionOpen('analytics', open)}
 
       >
 
@@ -2120,7 +2015,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         </div>
 
-      </CollapsibleSection>
+      </ReconSection>
 
       )}
 
@@ -2128,7 +2023,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       {(focus === 'all' || focus === 'history') && (
 
-      <CollapsibleSection
+      <ReconSection
 
         id="recon-section-history"
 
@@ -2138,15 +2033,13 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         count={runs.length}
 
-        open={openSections.has('history')}
 
-        onToggle={open => setSectionOpen('history', open)}
 
       >
 
         <ReconHistoryScreen capabilities={scanCaps} onRerun={handleRerun} />
 
-      </CollapsibleSection>
+      </ReconSection>
 
       )}
 
@@ -2154,7 +2047,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       {(focus === 'all' || focus === 'feed') && (
 
-      <CollapsibleSection
+      <ReconSection
 
         id="recon-section-feed"
 
@@ -2164,15 +2057,13 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         count={Object.values(fedValues).filter(v => v.length > 0).length}
 
-        open={openSections.has('feed')}
 
-        onToggle={open => setSectionOpen('feed', open)}
 
       >
 
         <ReconFeedResultsScreen capabilities={runCaps} fedValues={fedValues} onOpen={openCapability} onClear={clearFed} />
 
-      </CollapsibleSection>
+      </ReconSection>
 
       )}
 

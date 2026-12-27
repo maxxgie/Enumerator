@@ -1502,6 +1502,67 @@ async def _run_network_discovery(rec: Recorder, targets: list[str], settings: di
             # fall through to built-in
         if count:
             return
+    if engine_id == "naabu" and engine_bin:
+        timeout = float(settings.get("timeout") or 12)
+        try:
+            top_ports = int(settings.get("top_ports") or 100)
+        except (TypeError, ValueError):
+            top_ports = 100
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+        yield rec.log_event(f"Scanning {len(targets)} target(s) with naabu")
+        rows, note = await rb.run_naabu(engine_bin, targets, top_ports=top_ports, timeout=timeout)
+        if note:
+            yield rec.log_event(note)
+        count = 0
+        for row in rows:
+            name = str(row.get("target") or "").strip().lower()
+            if not name:
+                continue
+            ip = str(row.get("ip") or "")
+            ports = [int(p) for p in (row.get("open_ports") or [])]
+            rec.upsert_target(name, "ip" if _is_ip(name) else ("subdomain" if name.count(".") > 1 else "domain"))
+            if ip and ip != name:
+                rec.upsert_target(ip, "ip")
+                rec.relate("domain", name, "ip", ip, "resolves_to")
+            for detail in (row.get("port_details") or []):
+                try:
+                    port = int(detail.get("port") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if port <= 0:
+                    continue
+                rec.relate("ip", ip or name, "service", f"{ip or name}:{port}", "has_service")
+                try:
+                    rec.db.record_port_observation(
+                        rec.program_id, name, ip or name, port, protocol="tcp",
+                        service="", banner="", version="", source=rec.cap_id, raw_data=detail,
+                    )
+                    rec.db.record_network_service(
+                        rec.program_id, name, ip or name, port, protocol="tcp",
+                        service="", version="", confidence=90, source=rec.cap_id,
+                    )
+                except Exception:
+                    pass
+                yield {"event": "finding", "data": rec.finding(
+                    f"{ip or name}:{port}", kind="port", target=name, source="naabu",
+                    confidence=0.9, details={"host": name, "ip": ip, "port": port,
+                                            "protocol": "tcp", "service": "", "status": "open",
+                                            "engine": "naabu"},
+                    summary=f"{name} {ip or name}:{port} open (naabu)",
+                )}
+            try:
+                rec.db.record_ip_asset(rec.program_id, ip or name, ports=ports, services=[], source=rec.cap_id)
+            except Exception:
+                pass
+            count += 1
+        if count:
+            yield rec.log_event(f"naabu returned {count} host(s).")
+            return
+        yield rec.log_event("naabu returned no results; falling back to built-in scanner.")
     ports: list[int] = []
     for item in _split_list(settings.get("ports"), DEFAULT_PORTS):
         try:

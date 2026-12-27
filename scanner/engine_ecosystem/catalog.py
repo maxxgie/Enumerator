@@ -797,6 +797,75 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
     ),
 )
 
+_NETWORK_EXTRA_SPECS = (
+    ('masscan', 'Masscan', 'robertdavidgraham', 'network', 'Fast asynchronous TCP port scanner.', 'manual', ('masscan', 'masscan.exe'), None, 'https://github.com/robertdavidgraham/masscan', ('port_scan',), ''),
+    ('rustscan', 'RustScan', 'RustScan', 'network', 'Fast port scanner with scripting support.', 'github_release', ('rustscan', 'rustscan.exe'), 'RustScan/RustScan', 'https://github.com/RustScan/RustScan', ('port_scan',), ''),
+    ('zmap', 'ZMap', 'ZMap Project', 'network', 'High-speed Internet-wide scanner.', 'github_release', ('zmap', 'zmap.exe'), 'zmap/zmap', 'https://github.com/zmap/zmap', ('port_scan',), ''),
+    ('arp-scan', 'arp-scan', 'Roy Hills', 'network', 'ARP-based LAN host discovery.', 'manual', ('arp-scan', 'arp-scan.exe'), None, 'https://github.com/royhills/arp-scan', ('host_discovery',), ''),
+    ('fping', 'fping', 'fping', 'network', 'Fast ICMP ping sweeper.', 'manual', ('fping', 'fping.exe'), None, 'https://github.com/schweikert/fping', ('host_discovery', 'latency'), ''),
+    ('hping3', 'hping3', 'Salvatore Sanfilippo', 'network', 'TCP/IP packet assembler and analyzer.', 'manual', ('hping3', 'hping3.exe'), None, 'http://www.hping.org', ('host_discovery', 'packet_craft'), ''),
+    ('unicornscan', 'Unicornscan', 'Unicornscan', 'network', 'Asynchronous TCP/UDP port scanner.', 'manual', ('unicornscan', 'unicornscan.exe'), None, 'http://www.unicornscan.org', ('port_scan', 'udp_scan'), ''),
+    ('p0f', 'p0f', 'Michal Zalewski', 'network', 'Passive OS fingerprinting.', 'manual', ('p0f', 'p0f.exe'), None, 'http://lcamtuf.coredump.cx/p0f3/', ('os_detect', 'fingerprint'), ''),
+    ('xprobe2', 'XProbe2', 'Ofir Arkin', 'network', 'Active OS fingerprinting.', 'manual', ('xprobe2', 'xprobe2.exe'), None, 'http://xprobe.sourceforge.net', ('os_detect',), ''),
+    ('traceroute', 'traceroute', 'Various', 'network', 'Network path tracing.', 'manual', ('traceroute', 'tracert', 'traceroute.exe'), None, 'https://en.wikipedia.org/wiki/Traceroute', ('traceroute',), ''),
+    ('mtr', 'mtr', 'Matt Kimball', 'network', 'Network diagnostic tool combining ping and traceroute.', 'manual', ('mtr', 'mtr.exe'), None, 'https://github.com/traviscross/mtr', ('latency', 'traceroute'), ''),
+    ('netcat', 'netcat', 'Various', 'network', 'TCP/UDP connection and banner tool.', 'manual', ('nc', 'netcat', 'ncat', 'nc.exe'), None, 'https://nmap.org/ncat/', ('banner_grab',), ''),
+    ('openssl', 'OpenSSL', 'OpenSSL Project', 'network', 'TLS/SSL toolkit and certificate inspection.', 'manual', ('openssl', 'openssl.exe'), None, 'https://www.openssl.org', ('tls', 'certificate_inspection'), ''),
+    ('curl', 'curl', 'Daniel Stenberg', 'network', 'HTTP client and banner collector.', 'manual', ('curl', 'curl.exe'), None, 'https://curl.se', ('http_probe',), ''),
+    ('enum4linux-ng', 'enum4linux-ng', 'cddmp', 'network', 'SMB/Windows enumeration tool.', 'manual', ('enum4linux-ng', 'enum4linux-ng.py', 'enum4linux'), None, 'https://github.com/cddmp/enum4linux-ng', ('smb_enum',), ''),
+    ('smbclient', 'smbclient', 'Samba', 'network', 'SMB client and enumeration.', 'manual', ('smbclient', 'smbclient.exe'), None, 'https://www.samba.org', ('smb_enum',), ''),
+    ('snmpwalk', 'snmpwalk', 'Net-SNMP', 'network', 'SNMP enumeration tool.', 'manual', ('snmpwalk', 'snmpwalk.exe'), None, 'http://www.net-snmp.org', ('snmp_enum',), ''),
+    ('ldapsearch', 'ldapsearch', 'OpenLDAP', 'network', 'LDAP query and enumeration tool.', 'manual', ('ldapsearch', 'ldapsearch.exe'), None, 'https://www.openldap.org', ('ldap_enum',), ''),
+    ('rpcclient', 'rpcclient', 'Samba', 'network', 'RPC client and enumeration.', 'manual', ('rpcclient', 'rpcclient.exe'), None, 'https://www.samba.org', ('rpc_enum',), ''),
+    ('rpcinfo', 'rpcinfo', 'rpcbind', 'network', 'RPC service enumeration.', 'manual', ('rpcinfo', 'rpcinfo.exe'), None, 'https://linux.die.net/man/8/rpcinfo', ('rpc_enum',), ''),
+    ('mysql', 'MySQL Client', 'Oracle', 'network', 'MySQL database service client.', 'manual', ('mysql', 'mysql.exe'), None, 'https://dev.mysql.com', ('db_enum',), ''),
+    ('psql', 'PostgreSQL Client', 'PostgreSQL', 'network', 'PostgreSQL database service client.', 'manual', ('psql', 'psql.exe'), None, 'https://www.postgresql.org', ('db_enum',), ''),
+    ('mongosh', 'mongosh', 'MongoDB', 'network', 'MongoDB shell.', 'manual', ('mongosh', 'mongosh.exe', 'mongo'), None, 'https://www.mongodb.com', ('db_enum',), ''),
+    ('redis-cli', 'redis-cli', 'Redis', 'network', 'Redis client.', 'manual', ('redis-cli', 'redis-cli.exe'), None, 'https://redis.io', ('db_enum',), ''),
+    ('ssh-audit', 'ssh-audit', 'jtesta', 'network', 'SSH server auditing tool.', 'pip', ('ssh-audit', 'ssh-audit.exe'), 'jtesta/ssh-audit', 'https://github.com/jtesta/ssh-audit', ('ssh_audit',), 'ssh-audit'),
+    ('rdp-sec-check', 'rdp-sec-check', 'Portcullis Labs', 'network', 'RDP security checker.', 'manual', ('rdp-sec-check', 'rdp-sec-check.pl'), None, 'https://github.com/portcullislabs/rdp-sec-check', ('rdp_audit',), ''),
+    ('whatweb', 'WhatWeb', 'urbanadventurer', 'network', 'Web technology fingerprinting.', 'github_release', ('whatweb', 'whatweb.exe'), 'urbanadventurer/WhatWeb', 'https://github.com/urbanadventurer/WhatWeb', ('tech_detect',), ''),
+    ('sslyze', 'SSLyze', 'nabla-c0d3', 'network', 'TLS/SSL scanning and analysis.', 'pip', ('sslyze', 'sslyze.exe'), 'nabla-c0d3/sslyze', 'https://github.com/nabla-c0d3/sslyze', ('tls',), 'sslyze'),
+    ('gobuster', 'Gobuster', 'OJ', 'network', 'Directory and vhost brute-forcing.', 'github_release', ('gobuster', 'gobuster.exe'), 'OJ/gobuster', 'https://github.com/OJ/gobuster', ('content_discovery', 'vhost'), ''),
+    ('vhostscan', 'VHostScan', 'codingo', 'network', 'Virtual host scanner.', 'github_release', ('VHostScan', 'vhostscan.py'), 'codingo/VHostScan', 'https://github.com/codingo/VHostScan', ('vhost',), ''),
+    ('eyewitness', 'EyeWitness', 'FortyNorthSecurity', 'web', 'Web service screenshot and evidence capture.', 'github_release', ('EyeWitness', 'eyewitness'), 'FortyNorthSecurity/EyeWitness', 'https://github.com/FortyNorthSecurity/EyeWitness', ('screenshot', 'http_probe'), ''),
+    ('asnmap', 'ASNMap', 'ProjectDiscovery', 'recon', 'ASN and CIDR discovery.', 'projectdiscovery', ('asnmap', 'asnmap.exe'), 'projectdiscovery/asnmap', 'https://github.com/projectdiscovery/asnmap', ('asn_lookup', 'cidr'), ''),
+    ('cloudfox', 'CloudFox', 'BishopFox', 'recon', 'Cloud resource enumeration.', 'github_release', ('cloudfox', 'cloudfox.exe'), 'BishopFox/cloudfox', 'https://github.com/BishopFox/cloudfox', ('cloud_detect',), ''),
+    ('dig', 'dig', 'ISC', 'network', 'DNS lookup utility.', 'manual', ('dig', 'dig.exe'), None, 'https://www.isc.org/bind/', ('dns_resolution',), ''),
+    ('host', 'host', 'ISC', 'network', 'DNS lookup utility.', 'manual', ('host', 'host.exe'), None, 'https://www.isc.org/bind/', ('dns_resolution',), ''),
+    ('nslookup', 'nslookup', 'Various', 'network', 'DNS lookup utility.', 'manual', ('nslookup', 'nslookup.exe'), None, 'https://learn.microsoft.com', ('dns_resolution',), ''),
+    ('shodan', 'Shodan CLI', 'Shodan', 'intel', 'Shodan command-line client and search.', 'pip', ('shodan', 'shodan.exe'), None, 'https://github.com/achillean/shodan-python', ('osint', 'historical'), 'shodan'),
+    ('censys', 'Censys CLI', 'Censys', 'intel', 'Censys command-line client and search.', 'pip', ('censys', 'censys.exe'), None, 'https://github.com/censys/censys-python', ('osint', 'historical'), 'censys'),
+    ('netlas', 'Netlas CLI', 'Netlas', 'intel', 'Netlas command-line client and search.', 'pip', ('netlas', 'netlas.exe'), None, 'https://github.com/netlas-io/netlas-cli', ('osint', 'historical'), 'netlas'),
+    ('whois', 'whois', 'Various', 'network', 'WHOIS registration lookup utility.', 'manual', ('whois', 'whois.exe'), None, 'https://en.wikipedia.org/wiki/WHOIS', ('whois',), ''),
+)
+
+_NETWORK_EXTRA_ENGINES = tuple(
+    EngineCatalogEntry(
+        engine_id=s[0],
+        name=s[1],
+        vendor=s[2],
+        kind=s[3],
+        description=s[4],
+        capabilities=s[9],
+        adapter=True,
+        install_method=s[5],
+        repo=s[7],
+        binary_names=s[6],
+        version_args=('-version',) if s[5] in ('projectdiscovery', 'github_release') else ('-h',),
+        default_config={'record_to_db': True, 'confidence': 0.8},
+        optional_config_keys=(),
+        install_hint=f'Install {s[1]} and place it on PATH or under engines/{s[0]}/.',
+        docs_url=s[8],
+        pip_spec=s[10],
+        mandatory=False,
+    )
+    for s in _NETWORK_EXTRA_SPECS
+)
+
+ENGINE_CATALOG = ENGINE_CATALOG + _NETWORK_EXTRA_ENGINES
+CATALOG_BY_ID = {entry.engine_id: entry for entry in ENGINE_CATALOG}
+
 CATALOG_BY_ID: dict[str, EngineCatalogEntry] = {
     entry.engine_id: entry for entry in ENGINE_CATALOG
 }

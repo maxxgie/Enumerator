@@ -27,23 +27,60 @@ from ...engine_ecosystem.installer import EngineInstaller
 # Recommended engine order for each recon capability. The first installed
 # engine is used in "auto" mode.
 CAPABILITY_ENGINES: dict[str, list[str]] = {
-    "network-discovery": ["nmap"],
+    "network-discovery": [
+        "nmap", "naabu", "masscan", "rustscan", "zmap", "arp-scan",
+        "fping", "hping3", "unicornscan", "p0f", "xprobe2", "traceroute",
+        "mtr", "netcat", "curl", "openssl",
+    ],
     "passive-subdomain-discovery": ["subfinder", "amass"],
     "active-subdomain-discovery": ["amass", "shuffledns"],
-    "dns-resolution": ["dnsx", "puredns"],
-    "dns-enumeration": ["dnsx"],
-    "certificate-intelligence": ["subfinder"],
-    "service-discovery": ["httpx"],
-    "technology-detection": ["httpx"],
+    "dns-resolution": ["dnsx", "puredns", "massdns"],
+    "dns-enumeration": ["dnsx", "dig", "host", "nslookup"],
+    "certificate-intelligence": ["tlsx", "openssl", "testssl"],
+    "service-discovery": [
+        "httpx", "nmap", "naabu", "enum4linux-ng", "smbclient", "snmpwalk",
+        "ldapsearch", "rpcclient", "rpcinfo", "mysql", "psql", "mongosh",
+        "redis-cli", "ssh-audit", "rdp-sec-check",
+    ],
+    "technology-detection": ["httpx", "whatweb", "wappalyzer"],
     "application-mapping": ["katana"],
     "javascript-discovery": ["katana", "linkfinder"],
     "api-discovery": ["katana"],
     "parameter-discovery": ["arjun"],
-    "content-discovery": ["feroxbuster", "ffuf"],
-    "screenshot-collection": ["gowitness"],
-    "tls-analysis": ["testssl", "tlsx"],
+    "content-discovery": ["feroxbuster", "ffuf", "gobuster", "vhostscan"],
+    "screenshot-collection": ["gowitness", "eyewitness", "httpx"],
+    "tls-analysis": ["tlsx", "testssl", "sslyze", "openssl"],
     "email-intelligence": ["theharvester"],
-    "historical-data": ["gau", "waybackurls"],
+    "historical-data": [
+        "gau", "waybackurls", "shodan", "censys", "securitytrails", "netlas",
+        "fofa", "zoomeye", "leakix",
+    ],
+    "cloud-infrastructure": [
+        "asnmap", "ipinfo", "maxmind", "team-cymru", "rdap", "whois",
+        "bgpview", "cloudfox", "httpx", "amass",
+    ],
+    "vhost-discovery": ["httpx", "ffuf", "gobuster", "vhostscan"],
+    "reverse-dns": ["dnsx", "dig", "host", "nslookup"],
+    "os-detection": ["nmap", "p0f", "xprobe2"],
+    "network-fingerprinting": ["nmap", "p0f", "xprobe2", "whatweb", "technology_intel"],
+    "service-fingerprinting": ["nmap", "httpx", "tlsx", "whatweb"],
+    "version-detection": ["nmap", "httpx", "whatweb"],
+    "banner-grabbing": ["nmap", "netcat", "httpx", "openssl", "curl"],
+    "protocol-detection": ["nmap", "httpx", "tlsx"],
+    "certificate-enumeration": ["tlsx", "openssl", "sslyze"],
+    "http-service-enumeration": ["httpx", "nmap", "katana"],
+    "udp-port-discovery": ["nmap", "unicornscan", "masscan"],
+    "routing-traceroute": ["nmap", "traceroute", "mtr"],
+    "latency-analysis": ["fping", "nmap", "hping3"],
+    "smb-enumeration": ["enum4linux-ng", "smbclient", "nmap"],
+    "snmp-enumeration": ["snmpwalk", "nmap"],
+    "ldap-enumeration": ["ldapsearch", "nmap"],
+    "rpc-enumeration": ["rpcclient", "rpcinfo", "nmap"],
+    "database-enumeration": ["nmap", "mysql", "psql", "mongosh", "redis-cli"],
+    "remote-access-enumeration": ["nmap", "ssh-audit", "rdp-sec-check"],
+    "passive-network-intelligence": [
+        "shodan", "censys", "fofa", "netlas", "zoomeye", "leakix",
+    ],
 }
 
 _INSTALLER: EngineInstaller | None = None
@@ -833,4 +870,47 @@ async def run_nmap(binary: str, targets: list[str], *, timeout: float = 300.0,
     from ...engine_ecosystem.engines.nmap_engine import parse_nmap_output
     rows = parse_nmap_output(out or "")
     note = "" if rc in (0, None) else f"nmap exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_naabu(binary: str, targets: list[str], *, top_ports: int = 100,
+                    timeout: float = 300.0) -> tuple[list[dict[str, Any]], str]:
+    args = ["-json", "-silent"]
+    if top_ports and top_ports > 0:
+        args.extend(["-top-ports", str(top_ports)])
+    args.extend(["-timeout", str(max(1, int(timeout)))])
+    rc, out, err = await run_engine_command(
+        "naabu", binary, args, input_text="\n".join(targets) + "\n",
+        timeout=max(30.0, timeout + 30.0),
+    )
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for obj in _json_lines(out):
+        host = str(obj.get("host") or obj.get("ip") or "").strip().lower()
+        port = obj.get("port")
+        try:
+            port = int(port)
+        except (TypeError, ValueError):
+            continue
+        if port <= 0:
+            continue
+        key = f"{host}|{port}"
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({
+            "target": host,
+            "ip": str(obj.get("ip") or host),
+            "open_ports": [port],
+            "services": [],
+            "port_details": [{
+                "port": port,
+                "protocol": "tcp",
+                "service": "",
+                "product": "",
+                "version": "",
+                "extrainfo": "",
+            }],
+        })
+    note = "" if rc in (0, None) else f"naabu exited with code {rc}: {(err or out).strip()[:300]}"
     return rows, note

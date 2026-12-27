@@ -155,12 +155,12 @@ NUCLEI_JSON = json.dumps({
 
 
 def test_every_mandatory_engine_has_an_adapter_and_builtin_entry():
-    assert all(entry.adapter for entry in ENGINE_CATALOG)
     ids = set(BuiltinEngines.ids())
     for engine_id in MANDATORY_ENGINE_IDS:
         entry = next(e for e in ENGINE_CATALOG if e.engine_id == engine_id)
         assert entry.adapter is True
         assert engine_id in ids, f"{engine_id} missing from BuiltinEngines"
+    # Honest metadata: adapter=False entries need not be in BuiltinEngines.
 
 
 def test_amass_and_assetfinder_normalize_and_persist(fresh_db, program_id):

@@ -6659,6 +6659,52 @@ def create_gui_app(
         return {"status": "ok", "stats": stats,
                 "capabilities": [{"id": c["id"], "label": c["label"], "kind": c["kind"]} for c in list_capabilities()]}
 
+    @api_app.get("/gui/recon/timeline")
+    async def recon_timeline(request: Request, program_id: int | None = None,
+                             asset: str = "", limit: int = 500):
+        _require(request, "scan:read")
+        pid = _recon_program_id(program_id)
+        limit = max(1, min(int(limit or 500), 2000))
+        events: list[dict] = []
+        runs: list[dict] = []
+        try:
+            events = await asyncio.to_thread(
+                database.list_timeline, pid, (asset or "").strip() or None, limit,
+            )
+        except Exception as exc:
+            logger.warning("recon timeline failed: %s", exc)
+        try:
+            for s in database.list_recon_sources(pid, limit=100):
+                runs.append(_decorate_run(s))
+        except Exception:
+            runs = []
+        return {"status": "ok", "timeline": events, "runs": runs}
+
+    @api_app.get("/gui/recon/screenshot")
+    async def recon_screenshot(request: Request, path: str = ""):
+        _require(request, "scan:read")
+        from fastapi.responses import FileResponse
+        raw = (path or "").strip()
+        if not raw:
+            raise HTTPException(status_code=400, detail="path required")
+        try:
+            base = (Path("reports").resolve())
+            candidate = Path(raw)
+            if not candidate.is_absolute():
+                candidate = (Path.cwd() / candidate)
+            resolved = candidate.resolve()
+            if not str(resolved).lower().startswith(str(base).lower()):
+                raise HTTPException(status_code=403, detail="path outside reports")
+            if not resolved.is_file():
+                raise HTTPException(status_code=404, detail="screenshot not found")
+            if resolved.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+                raise HTTPException(status_code=400, detail="not an image")
+            return FileResponse(str(resolved))
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     @api_app.post("/settings/export")
     async def export_settings(request: Request):
         """Export settings as YAML."""

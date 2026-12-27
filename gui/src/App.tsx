@@ -286,8 +286,11 @@ function App() {
   // Parse route: /:mainTab?/:module?/:subtab?
   const pathParts = location.pathname.split('/').filter(Boolean)
   const mainTabId = pathParts[0] || 'overview'
-  const moduleId = pathParts[1] || navigation.find(n => n.id === mainTabId)?.modules[0]?.id || 'dashboard'
-  const subtabId = pathParts[2]
+  const rawModuleId = pathParts[1] || navigation.find(n => n.id === mainTabId)?.modules[0]?.id || 'dashboard'
+  // All reconnaissance is one unified workspace. Old Recon deep links such as
+  // /recon/dns or /recon/historical resolve to the single Recon module.
+  const moduleId = mainTabId === 'recon' && rawModuleId !== 'recon' ? 'recon' : rawModuleId
+  const subtabId = moduleId === 'recon' ? undefined : pathParts[2]
 
 
   const mainTab = navigation.find(n => n.id === mainTabId)

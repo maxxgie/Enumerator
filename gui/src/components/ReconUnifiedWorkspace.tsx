@@ -1,0 +1,955 @@
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useAppStore } from '../store/appStore'
+import { PassiveSubdomainDiscoveryScreen } from './PassiveSubdomainDiscoveryScreen'
+import { ReconCapabilityScreen, type ReconCapability, type ReconFinding } from './ReconCapabilityScreen'
+import { ReconFeedResultsScreen, ReconHistoryScreen, ReconTargetsScreen } from './ReconWorkspaceViews'
+import { CollapsibleSection, AssetList } from './ReconUi'
+import { ReconAssetDrawer } from './ReconAssetDrawer'
+import {
+  DistributionBars, DonutChart, GrowthChart, Heatmap, RelationshipGraph, TimelineList, typeColor,
+  type ChartDatum,
+} from './ReconVisuals'
+import {
+  EMPTY_FILTERS, FILTER_LABELS, WORKSPACE_SECTIONS, activeFilterCount, buildFilterOptions,
+  capabilityLabel, filterReconItems, formatCount, formatTime, itemAlive, itemCloud,
+  itemIssuer, itemSeverity, itemStatusCode, itemTechnologies, liveFindingToItem, mergeReconItems,
+} from './reconWorkspaceModel'
+import type {
+  GlobalFilters, ReconGraph, ReconItem, ReconRun, TimelineEvent,
+} from './reconWorkspaceModel'
+
+const PASSIVE_CAP: ReconCapability = {
+  id: 'passive-subdomain-discovery',
+  label: 'Passive Subdomain Discovery',
+  description: 'Discover subdomains using passive sources (Subfinder, Amass passive and providers).',
+  category: 'Recon',
+  kind: 'passive',
+  settings: [],
+  engines: [],
+}
+
+const LEGACY_FEED_MAP: Record<string, string> = {
+  'active-dns-discovery': 'dns-resolution',
+  'dns-validation': 'dns-enumeration',
+  'http-discovery': 'service-discovery',
+}
+
+const FEED_PREFIX = 'fedTargets:'
+const FIXED_FILTER_OPTIONS: Partial<Record<keyof GlobalFilters, string[]>> = {
+  alive: ['alive', 'dead', 'unknown'],
+  ipVersion: ['ipv4', 'ipv6'],
+  scanTime: ['1h', '24h', '7d', '30d'],
+  confidence: ['high', 'medium', 'low'],
+}
+
+function FilterSelect({
+  label, value, options, onChange,
+}: {
+  label: string
+  value: string
+  options: string[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <label className="recon-filter">
+      <span>{label}</span>
+      <select value={value} onChange={e => onChange(e.target.value)}>
+        <option value="">All</option>
+        {options.map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </label>
+  )
+}
+
+function QuickCaps({
+  ids, capabilities, onRun,
+}: {
+  ids: string[]
+  capabilities: ReconCapability[]
+  onRun: (id: string) => void
+}) {
+  return (
+    <>
+      {ids.slice(0, 2).map(id => (
+        <button
+          key={id}
+          type="button"
+          className="recon-quick-btn"
+          title={`Run ${capabilityLabel(capabilities, id)}`}
+          onClick={() => onRun(id)}
+        >▶ {capabilityLabel(capabilities, id)}</button>
+      ))}
+    </>
+  )
+}
+
+function VisualGallery({ items, onSelect }: { items: ReconItem[]; onSelect: (value: string) => void }) {
+  const shots = items.filter(i => i.metadata?.screenshot || i.type === 'screenshot').slice(0, 24)
+  if (!shots.length) return null
+  return (
+    <div className="recon-gallery">
+      {shots.map((item, i) => {
+        const shot = String(item.metadata?.screenshot || '')
+        return (
+          <button key={`${item.value}-${i}`} type="button" className="recon-gallery-card" onClick={() => onSelect(item.value)}>
+            {shot ? (
+              <img
+                loading="lazy"
+                alt={String(item.metadata?.title || item.value)}
+                src={`/api/gui/recon/screenshot?path=${encodeURIComponent(shot)}`}
+                onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+              />
+            ) : <div className="recon-gallery-placeholder">No image</div>}
+            <div className="recon-gallery-title">{String(item.metadata?.title || item.value)}</div>
+            <div className="recon-gallery-meta">{item.value}</div>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function splitCounts(values: string[]): ChartDatum[] {
+  const counts = new Map<string, number>()
+  for (const v of values) {
+    const key = (v || 'unknown').trim() || 'unknown'
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  return Array.from(counts.entries())
+    .map(([label, value]) => ({ label, value, color: typeColor(label) }))
+    .sort((a, b) => b.value - a.value)
+}
+
+export function ReconUnifiedWorkspace() {
+  const activeProgramId = useAppStore(s => s.activeProgramId)
+  const programParam = activeProgramId != null ? { program_id: activeProgramId } : {}
+
+  const [capabilities, setCapabilities] = useState<ReconCapability[]>([])
+  const [savedValues, setSavedValues] = useState<Record<string, any>>({})
+  const [capsLoading, setCapsLoading] = useState(true)
+  const [inventoryRows, setInventoryRows] = useState<any[]>([])
+  const [invStats, setInvStats] = useState<any>({ by_type: {}, by_source: {} })
+  const [stats, setStats] = useState<Record<string, any>>({})
+  const [graph, setGraph] = useState<ReconGraph>({ nodes: [], edges: [] })
+  const [runs, setRuns] = useState<ReconRun[]>([])
+  const [timeline, setTimeline] = useState<TimelineEvent[]>([])
+  const [liveItems, setLiveItems] = useState<ReconItem[]>([])
+  const [lastRefresh, setLastRefresh] = useState('')
+  const [exportMsg, setExportMsg] = useState('')
+  const [scanStates, setScanStates] = useState<Record<string, string>>({})
+  const [selectedValue, setSelectedValue] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const search = useDeferredValue(searchInput)
+  const [filters, setFilters] = useState<GlobalFilters>({ ...EMPTY_FILTERS })
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const [fedValues, setFedValues] = useState<Record<string, string[]>>({})
+  const [feedNonce, setFeedNonce] = useState(0)
+  const [activeCapability, setActiveCapability] = useState(PASSIVE_CAP.id)
+  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set(['overview', 'asset-discovery']))
+
+  const setSectionOpen = useCallback((id: string, open: boolean) => {
+    setOpenSections(prev => {
+      if (prev.has(id) === open) return prev
+      const next = new Set(prev)
+      if (open) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch('/api/gui/recon/capabilities')
+        const data = await res.json()
+        if (cancelled) return
+        setCapabilities(Array.isArray(data.capabilities) ? data.capabilities : [])
+        setSavedValues(data.saved_values || {})
+      } catch {
+        if (!cancelled) setCapabilities([])
+      } finally {
+        if (!cancelled) setCapsLoading(false)
+      }
+    })()
+    try {
+      const restored: Record<string, string[]> = {}
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i)
+        if (key && key.startsWith(FEED_PREFIX)) {
+          const vals = JSON.parse(sessionStorage.getItem(key) || '[]')
+          if (Array.isArray(vals) && vals.length) restored[key.slice(FEED_PREFIX.length)] = vals.map(String)
+        }
+      }
+      if (Object.keys(restored).length) setFedValues(prev => ({ ...prev, ...restored }))
+    } catch { /* ignore storage errors */ }
+    return () => { cancelled = true }
+  }, [])
+
+  const refreshWorkspace = useCallback(async () => {
+    const params = new URLSearchParams()
+    if (activeProgramId != null) params.set('program_id', String(activeProgramId))
+    const invParams = new URLSearchParams(params)
+    invParams.set('limit', '5000')
+    const relParams = new URLSearchParams(params)
+    relParams.set('limit', '2000')
+    const timelineParams = new URLSearchParams(params)
+    timelineParams.set('limit', '400')
+    try {
+      const [invRes, statsRes, relRes, histRes, tlRes] = await Promise.all([
+        fetch(`/api/gui/recon/inventory?${invParams.toString()}`).then(r => r.json()).catch(() => ({})),
+        fetch(`/api/gui/recon/stats?${params.toString()}`).then(r => r.json()).catch(() => ({})),
+        fetch(`/api/gui/recon/relationships?${relParams.toString()}`).then(r => r.json()).catch(() => ({})),
+        fetch(`/api/gui/recon/history?${params.toString()}`).then(r => r.json()).catch(() => ({})),
+        fetch(`/api/gui/recon/timeline?${timelineParams.toString()}`).then(r => r.json()).catch(() => ({})),
+      ])
+      setInventoryRows(Array.isArray(invRes.items) ? invRes.items : [])
+      setInvStats(invRes.stats || { by_type: {}, by_source: {} })
+      setStats(statsRes.stats || {})
+      setGraph({
+        nodes: Array.isArray(relRes.nodes) ? relRes.nodes : [],
+        edges: Array.isArray(relRes.edges) ? relRes.edges : [],
+      })
+      setRuns(Array.isArray(histRes.runs) ? histRes.runs : [])
+      setTimeline(Array.isArray(tlRes.timeline) ? tlRes.timeline : [])
+      setLastRefresh(new Date().toLocaleTimeString())
+    } catch {
+      // A later poll retries; the workspace keeps the last good dataset.
+    }
+  }, [activeProgramId])
+
+  useEffect(() => {
+    refreshWorkspace()
+    const timer = window.setInterval(refreshWorkspace, 5000)
+    const onRefresh = () => { refreshWorkspace() }
+    window.addEventListener('refresh-data', onRefresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('refresh-data', onRefresh)
+    }
+  }, [refreshWorkspace])
+
+  const unifiedItems = useMemo(() => mergeReconItems(inventoryRows, liveItems), [inventoryRows, liveItems])
+
+  const addLiveFinding = useCallback((finding: ReconFinding) => {
+    const item = liveFindingToItem(finding)
+    if (!item) return
+    setLiveItems(prev => {
+      const key = `${item.type}:${item.value.toLowerCase()}`
+      const idx = prev.findIndex(x => `${x.type}:${x.value.toLowerCase()}` === key)
+      if (idx === -1) return [...prev, item]
+      const next = [...prev]
+      next[idx] = mergeReconItems([prev[idx]], [item])[0] || prev[idx]
+      return next
+    })
+  }, [])
+
+  const setCapStatus = useCallback((capId: string, status: string) => {
+    setScanStates(prev => (prev[capId] === status ? prev : { ...prev, [capId]: status }))
+  }, [])
+
+  const filteredItems = useMemo(
+    () => filterReconItems(unifiedItems, search, filters, Date.now()),
+    [unifiedItems, search, filters, lastRefresh],
+  )
+
+  const filterOptions = useMemo(() => buildFilterOptions(unifiedItems), [unifiedItems])
+  const activeCount = activeFilterCount(filters)
+
+  const setFilter = useCallback((key: keyof GlobalFilters, value: string) => {
+    setFilters(prev => ({ ...prev, [key]: value }))
+  }, [])
+
+  const sectionFiltered = useMemo(() => {
+    const map: Record<string, ReconItem[]> = {}
+    for (const def of WORKSPACE_SECTIONS) map[def.id] = []
+    for (const item of filteredItems) {
+      for (const def of WORKSPACE_SECTIONS) {
+        if (def.match(item)) map[def.id].push(item)
+      }
+    }
+    return map
+  }, [filteredItems])
+
+  const sectionHasData = useMemo(() => {
+    const map: Record<string, boolean> = {}
+    for (const def of WORKSPACE_SECTIONS) map[def.id] = unifiedItems.some(def.match)
+    return map
+  }, [unifiedItems])
+
+  const derived = useMemo(() => {
+    const byType: Record<string, number> = {}
+    const techSet = new Set<string>()
+    let live = 0
+    let waiting = 0
+    for (const item of unifiedItems) {
+      byType[item.type] = (byType[item.type] || 0) + 1
+      if (itemAlive(item) === 'alive') live += 1
+      for (const t of itemTechnologies(item)) techSet.add(t.toLowerCase())
+      const sev = itemSeverity(item)
+      if (item.type === 'tls_finding' || item.type === 'security' || ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(sev)) waiting += 1
+    }
+    return { byType, techCount: techSet.size, live, waiting }
+  }, [unifiedItems])
+
+  const engineCoverage = useMemo(() => {
+    const map = new Map<string, boolean>()
+    for (const cap of capabilities) {
+      for (const eng of cap.engines || []) {
+        if (eng.builtin) continue
+        map.set(eng.id, Boolean(eng.installed))
+      }
+    }
+    const total = map.size
+    const installed = Array.from(map.values()).filter(Boolean).length
+    return { total, installed }
+  }, [capabilities])
+
+  const runningCaps = useMemo(
+    () => Object.entries(scanStates).filter(([, s]) => s === 'running').map(([id]) => id),
+    [scanStates],
+  )
+  const activeTasks = Math.max(Number(stats.active_scans || 0), runningCaps.length)
+  const latestRunWithDuration = runs.find(r => r.duration_seconds != null)
+  const lastUpdate = lastRefresh || formatTime(stats.last_update || invStats.last_update)
+
+  const totalAssets = Math.max(Number(stats.assets || 0), unifiedItems.length)
+  const liveAssets = Math.max(Number(stats.live_assets || invStats.live_assets || 0), derived.live)
+  const technologies = Math.max(Number(stats.technologies || 0), derived.techCount)
+  const dnsRecords = Math.max(Number(stats.dns_records || 0), derived.byType.dns_record || 0)
+  const urls = Math.max(Number(stats.urls || 0), derived.byType.url || 0)
+  const apis = Math.max(Number(stats.apis || 0), derived.byType.api || 0)
+  const endpoints = Math.max(Number(stats.endpoints || 0), derived.byType.endpoint || 0)
+  const ips = Math.max(Number(stats.ips || 0), derived.byType.ip || 0)
+  const certificates = Math.max(Number(stats.certificates || 0), derived.byType.certificate || 0)
+  const emails = Math.max(Number(stats.emails || 0), derived.byType.email || 0)
+  const waiting = Math.max(Number(stats.vulnerabilities_waiting || invStats.vulnerabilities_waiting || 0), derived.waiting)
+
+  const kpis: Array<[string, string, boolean?]> = [
+    ['Total assets', formatCount(totalAssets)],
+    ['Live assets', formatCount(liveAssets)],
+    ['Technologies', formatCount(technologies)],
+    ['DNS records', formatCount(dnsRecords)],
+    ['URLs', formatCount(urls)],
+    ['APIs', formatCount(apis)],
+    ['Endpoints', formatCount(endpoints)],
+    ['IP addresses', formatCount(ips)],
+    ['Certificates', formatCount(certificates)],
+    ['Emails', formatCount(emails)],
+    ['Waiting for validation', formatCount(waiting)],
+    ['Engine coverage', engineCoverage.total ? `${engineCoverage.installed}/${engineCoverage.total}` : '—'],
+    ['Active tasks', String(activeTasks), activeTasks > 0],
+    ['Last update', lastUpdate || '—'],
+    ['Last scan duration', latestRunWithDuration?.duration_seconds != null ? `${latestRunWithDuration.duration_seconds}s` : '—'],
+  ]
+
+  const typeData = useMemo<ChartDatum[]>(() => splitCounts(filteredItems.map(i => i.type)), [filteredItems])
+  const sourceData = useMemo<ChartDatum[]>(() => {
+    const counts = new Map<string, number>()
+    for (const item of filteredItems) {
+      for (const src of item.sources) counts.set(src, (counts.get(src) || 0) + 1)
+    }
+    return Array.from(counts.entries())
+      .map(([label, value]) => ({ label, value, color: typeColor(label) }))
+      .sort((a, b) => b.value - a.value)
+  }, [filteredItems])
+  const techData = useMemo<ChartDatum[]>(() => {
+    const values: string[] = []
+    for (const item of filteredItems) values.push(...itemTechnologies(item))
+    return splitCounts(values)
+  }, [filteredItems])
+  const cloudData = useMemo<ChartDatum[]>(() => {
+    const values = filteredItems.map(i => itemCloud(i)).filter(Boolean)
+    return splitCounts(values)
+  }, [filteredItems])
+  const issuerData = useMemo<ChartDatum[]>(() => {
+    const values = filteredItems.map(i => itemIssuer(i)).filter(Boolean)
+    return splitCounts(values)
+  }, [filteredItems])
+  const statusData = useMemo<ChartDatum[]>(() => {
+    const values = filteredItems.map(i => itemStatusCode(i)).filter(Boolean)
+    return splitCounts(values)
+  }, [filteredItems])
+  const growthData = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const item of filteredItems) {
+      const ts = Date.parse(item.first_seen || item.last_seen || '')
+      if (!Number.isFinite(ts)) continue
+      const d = new Date(ts)
+      const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+    if (!counts.size) {
+      for (const r of runs) {
+        const ts = Date.parse(r.started_at)
+        if (!Number.isFinite(ts)) continue
+        const d = new Date(ts)
+        const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        counts.set(key, (counts.get(key) || 0) + 1)
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .slice(-18)
+      .map(([label, value]) => ({ label, value }))
+  }, [filteredItems, runs])
+
+  const heatData = useMemo(() => {
+    const counts: Record<string, number> = {}
+    const typeCount: Record<string, number> = {}
+    const sourceCount: Record<string, number> = {}
+    for (const item of filteredItems) {
+      for (const src of item.sources) {
+        const key = `${item.type}::${src}`
+        counts[key] = (counts[key] || 0) + 1
+        typeCount[item.type] = (typeCount[item.type] || 0) + 1
+        sourceCount[src] = (sourceCount[src] || 0) + 1
+      }
+    }
+    const rows = Object.entries(typeCount).sort((a, b) => b[1] - a[1]).slice(0, 14).map(x => x[0])
+    const cols = Object.entries(sourceCount).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0])
+    return { rows, cols, counts }
+  }, [filteredItems])
+
+  const graphFiltered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const filtersActive = activeCount > 0
+    const allowed = new Set(filteredItems.map(i => i.value.toLowerCase()))
+    let nodes = graph.nodes
+    if (q || filtersActive) {
+      nodes = nodes.filter(n => {
+        const val = n.value.toLowerCase()
+        const searchOk = !q || val.includes(q)
+        const filterOk = !filtersActive || allowed.has(val)
+        return searchOk && filterOk
+      })
+    }
+    const ids = new Set(nodes.map(n => n.id))
+    const edges = graph.edges.filter(e => ids.has(e.src_id || '') && ids.has(e.dst_id || ''))
+    return { nodes, edges }
+  }, [graph, filteredItems, search, activeCount])
+
+  const certGraph = useMemo(() => {
+    const certVals = new Set(filteredItems.filter(i => i.type === 'certificate').map(i => i.value.toLowerCase()))
+    if (!certVals.size || !graph.nodes.length) return { nodes: [], edges: [] }
+    const baseNodes = graph.nodes.filter(n => certVals.has(n.value.toLowerCase()) || n.type === 'certificate')
+    const ids = new Set(baseNodes.map(n => n.id))
+    let edges = graph.edges.filter(e =>
+      (e.src_id && ids.has(e.src_id)) || (e.dst_id && ids.has(e.dst_id)) || /cert/i.test(e.relation),
+    )
+    const expanded = new Set(ids)
+    for (const e of edges) {
+      if (e.src_id) expanded.add(e.src_id)
+      if (e.dst_id) expanded.add(e.dst_id)
+    }
+    const nodes = graph.nodes.filter(n => expanded.has(n.id)).slice(0, 28)
+    const nodeIds = new Set(nodes.map(n => n.id))
+    edges = edges.filter(e => nodeIds.has(e.src_id || '') && nodeIds.has(e.dst_id || '')).slice(0, 40)
+    return { nodes, edges }
+  }, [graph, filteredItems])
+
+  const timelineEntries = useMemo(() => {
+    const entries: Array<{ id: string | number; time: string; title: string; detail?: string; source?: string; kind?: string }> = []
+    const q = search.trim().toLowerCase()
+    const filterActive = q !== '' || activeCount > 0
+    const allowed = new Set(filteredItems.map(i => i.value.toLowerCase()))
+    const textOk = (text: string) => !q || text.toLowerCase().includes(q)
+    for (const t of timeline) {
+      const asset = String(t.asset_value || '')
+      const title = `${t.event || 'event'} · ${asset}`
+      if (filterActive && !textOk(title) && !(asset && allowed.has(asset.toLowerCase()))) continue
+      entries.push({
+        id: `tl-${t.id}`, time: String(t.created_at || ''), title,
+        detail: [t.old_value, t.new_value, t.source].filter(Boolean).join(' · '),
+        source: t.source, kind: 'timeline',
+      })
+    }
+    for (const r of runs) {
+      const title = `${capabilityLabel(capabilities, r.kind)} · ${r.status}`
+      const detail = `${r.query}${r.duration_seconds != null ? ` · ${r.duration_seconds}s` : ''}`
+      if (filterActive) {
+        const queryMatch = String(r.query || '').split(',').some(v => allowed.has(v.trim().toLowerCase()))
+        if (!textOk(`${title} ${detail}`) && !queryMatch) continue
+      }
+      entries.push({
+        id: `run-${r.id}`, time: r.started_at, title, detail, source: r.kind, kind: 'scan',
+      })
+    }
+    if (!timeline.length) {
+      for (const item of filteredItems.slice(0, 100)) {
+        if (!item.first_seen) continue
+        entries.push({
+          id: `first-${item.type}-${item.value}`, time: item.first_seen,
+          title: `Discovered ${item.value}`, detail: item.sources.join(', '),
+          source: item.sources[0], kind: item.type,
+        })
+      }
+    }
+    return entries.sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)).slice(0, 300)
+  }, [timeline, runs, filteredItems, search, activeCount, capabilities])
+
+  const selectedItem = useMemo<ReconItem | null>(() => {
+    if (!selectedValue) return null
+    const low = selectedValue.toLowerCase()
+    const found = unifiedItems.find(i => i.value.toLowerCase() === low)
+    if (found) return found
+    const node = graph.nodes.find(n => n.value.toLowerCase() === low)
+    if (node) return { value: node.value, type: node.type, sources: [], first_seen: '', last_seen: '', metadata: {} }
+    return null
+  }, [selectedValue, unifiedItems, graph])
+
+  const runCaps = useMemo<ReconCapability[]>(
+    () => [PASSIVE_CAP, ...capabilities.filter(c => c.kind === 'scan')],
+    [capabilities],
+  )
+  const activeDef = runCaps.find(c => c.id === activeCapability) || PASSIVE_CAP
+  const scanCaps = useMemo(
+    () => capabilities.filter(c => c.kind === 'scan').map(c => ({ id: c.id, label: c.label })),
+    [capabilities],
+  )
+  const capGroups = useMemo(() => {
+    const map = new Map<string, ReconCapability[]>()
+    for (const cap of runCaps) {
+      const key = cap.id === PASSIVE_CAP.id ? 'Passive Discovery' : (cap.category || 'Other')
+      const list = map.get(key) || []
+      list.push(cap)
+      map.set(key, list)
+    }
+    return Array.from(map.entries())
+  }, [runCaps])
+
+  const openCapability = useCallback((capId: string) => {
+    const target = LEGACY_FEED_MAP[capId] || capId
+    setActiveCapability(target)
+    setOpenSections(prev => new Set(prev).add('scan'))
+    window.setTimeout(() => {
+      document.getElementById('recon-scan-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 80)
+  }, [])
+
+  const handleFeedTo = useCallback((capId: string, findings: any[]) => {
+    const target = LEGACY_FEED_MAP[capId] || capId
+    const values = Array.from(new Set((findings || [])
+      .map((f: any) => String(f?.value ?? f?.subdomain ?? f ?? '').trim())
+      .filter(Boolean)))
+    if (!values.length) return
+    setFedValues(prev => ({ ...prev, [target]: values }))
+    try { sessionStorage.setItem(FEED_PREFIX + target, JSON.stringify(values)) } catch { /* ignore */ }
+    setFeedNonce(n => n + 1)
+    openCapability(target)
+  }, [openCapability])
+
+  const handleRerun = useCallback((capId: string, targets: string[]) => {
+    if (!targets.length) return
+    setFedValues(prev => ({ ...prev, [capId]: targets }))
+    try { sessionStorage.setItem(FEED_PREFIX + capId, JSON.stringify(targets)) } catch { /* ignore */ }
+    setFeedNonce(n => n + 1)
+    openCapability(capId)
+  }, [openCapability])
+
+  const clearFed = useCallback((capId: string) => {
+    setFedValues(prev => {
+      const next = { ...prev }
+      delete next[capId]
+      return next
+    })
+    try { sessionStorage.removeItem(FEED_PREFIX + capId) } catch { /* ignore */ }
+  }, [])
+
+  const handleSettingsSaved = useCallback((capId: string, values: Record<string, any>) => {
+    setSavedValues(prev => ({ ...prev, [capId]: values }))
+  }, [])
+
+  const exportWorkspace = async (format: 'json' | 'csv' | 'txt') => {
+    const rows = filteredItems.map(it => ({
+      value: it.value, type: it.type, sources: it.sources.join('; '),
+      confidence: it.metadata?.confidence, first_seen: it.first_seen, last_seen: it.last_seen,
+      metadata: it.metadata,
+    }))
+    try {
+      const res = await fetch('/api/gui/recon/export', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ capability: 'recon-workspace', findings: rows, format, ...programParam }),
+      })
+      const data = await res.json()
+      setExportMsg(data.path ? `Exported ${data.count ?? rows.length} item(s) to ${data.path}` : (data.error || 'Export failed'))
+    } catch (e: any) {
+      setExportMsg(e?.message || 'Export failed')
+    }
+  }
+
+  const allSectionIds = useMemo(
+    () => ['scan', 'overview', ...WORKSPACE_SECTIONS.map(d => d.id), 'correlation', 'timeline', 'analytics', 'targets', 'history', 'feed'],
+    [],
+  )
+
+  const moreFilterFields: Array<keyof GlobalFilters> = [
+    'engine', 'technology', 'framework', 'server', 'cloud', 'asn',
+    'ipVersion', 'issuer', 'dnsRecord', 'severity', 'tag', 'scanTime', 'confidence',
+  ]
+  const optionFor = (key: keyof GlobalFilters): string[] => FIXED_FILTER_OPTIONS[key] || (filterOptions as any)[key] || []
+
+  const renderSectionActions = (def: (typeof WORKSPACE_SECTIONS)[number]) => (
+    <QuickCaps ids={def.capabilityIds} capabilities={capabilities} onRun={openCapability} />
+  )
+
+  const sectionExtra = (id: string, items: ReconItem[]): ReactNode => {
+    if (id === 'certificate-intelligence' && certGraph.nodes.length > 0) {
+      return (
+        <div className="recon-chart-card" style={{ marginBottom: 10 }}>
+          <div className="recon-chart-title">Certificate relationships</div>
+          <RelationshipGraph nodes={certGraph.nodes} edges={certGraph.edges} selected={selectedValue} onSelect={setSelectedValue} compact height={220} />
+        </div>
+      )
+    }
+    if (id === 'visual-recon') return <VisualGallery items={items} onSelect={setSelectedValue} />
+    return null
+  }
+
+  return (
+    <div className="recon-workspace">
+      <div className="recon-sticky">
+        <div className="recon-header">
+          <div>
+            <h2 className="recon-workspace-title">Reconnaissance Workspace</h2>
+            <div className="recon-subtitle">
+              One shared, deduplicated reconnaissance dataset across engines. Live updates every few seconds.
+              {capsLoading ? ' Loading capabilities…' : ''}
+            </div>
+          </div>
+          <div className="recon-header-actions">
+            <button className="recon-btn" onClick={() => refreshWorkspace()}>Refresh</button>
+            <button className="recon-btn" onClick={() => exportWorkspace('json')}>Export JSON</button>
+            <button className="recon-btn" onClick={() => exportWorkspace('csv')}>Export CSV</button>
+            <button className="recon-btn" onClick={() => exportWorkspace('txt')}>Export TXT</button>
+            <button className="recon-btn" onClick={() => setOpenSections(new Set(allSectionIds))}>Expand all</button>
+            <button className="recon-btn" onClick={() => setOpenSections(new Set())}>Collapse all</button>
+            <button className="recon-btn primary" onClick={() => openCapability(activeCapability)}>▶ Run Recon</button>
+          </div>
+        </div>
+
+        <div className="recon-kpis">
+          {kpis.map(([label, value, live]) => (
+            <div key={label} className={`recon-kpi ${live ? 'live' : ''}`}>
+              <span className="recon-kpi-label">{label}</span>
+              <span className="recon-kpi-value">{value}{live ? <span className="recon-live-dot" /> : null}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="recon-filterbar">
+          <input
+            className="recon-search"
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            placeholder="Search all recon: domains, URLs, IPs, technologies, DNS, emails, certificates, headers, ASN, services, history…"
+            aria-label="Global reconnaissance search"
+          />
+          <FilterSelect label="Type" value={filters.type} options={filterOptions.type} onChange={v => setFilter('type', v)} />
+          <FilterSelect label="Alive" value={filters.alive} options={optionFor('alive')} onChange={v => setFilter('alive', v)} />
+          <FilterSelect label="Source" value={filters.source} options={filterOptions.source} onChange={v => setFilter('source', v)} />
+          <FilterSelect label="HTTP" value={filters.statusCode} options={filterOptions.statusCode} onChange={v => setFilter('statusCode', v)} />
+          <button className={`recon-btn ${showMoreFilters ? 'active' : ''}`} onClick={() => setShowMoreFilters(v => !v)}>
+            More filters{activeCount ? ` (${activeCount})` : ''} {showMoreFilters ? '▴' : '▾'}
+          </button>
+          <button className="recon-btn" disabled={!activeCount && !searchInput} onClick={() => { setFilters({ ...EMPTY_FILTERS }); setSearchInput('') }}>Clear</button>
+          <span className="recon-filter-note">{formatCount(filteredItems.length)} / {formatCount(unifiedItems.length)} shown</span>
+        </div>
+
+        {showMoreFilters && (
+          <div className="recon-filter-more">
+            {moreFilterFields.map(key => (
+              <FilterSelect key={key} label={FILTER_LABELS[key]} value={filters[key]} options={optionFor(key)} onChange={v => setFilter(key, v)} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {exportMsg && <div className="recon-export-note">{exportMsg}</div>}
+
+      <CollapsibleSection
+        id="recon-scan-section"
+        className="recon-scan-section"
+        title="Scan & Execute"
+        subtitle="Run any reconnaissance capability here. Inputs, settings, live logs, findings, history and result handoff stay on this page."
+        count={runCaps.length}
+        keepMounted
+        open={openSections.has('scan')}
+        onToggle={open => setSectionOpen('scan', open)}
+        actions={runningCaps.length ? <span className="recon-chip ok"><span className="recon-live-dot" /> {runningCaps.length} running</span> : undefined}
+      >
+        <div className="recon-cap-groups">
+          {capGroups.map(([category, caps]) => (
+            <div key={category} className="recon-cap-group">
+              <div className="recon-cap-group-title">{category}</div>
+              <div className="recon-cap-grid">
+                {caps.map(cap => {
+                  const available = (cap.engines || []).filter(e => e.installed).map(e => e.name)
+                  const st = scanStates[cap.id]
+                  return (
+                    <button
+                      key={cap.id}
+                      type="button"
+                      className={`recon-cap-card ${activeCapability === cap.id ? 'active' : ''} ${st === 'running' ? 'running' : ''}`}
+                      onClick={() => setActiveCapability(cap.id)}
+                      title={cap.description}
+                    >
+                      <span className="recon-cap-name">{cap.label}{st === 'running' ? <span className="recon-live-dot" /> : null}</span>
+                      <span className="recon-cap-meta">
+                        {cap.id === PASSIVE_CAP.id ? 'Subfinder · Amass passive · providers' : (available.length ? available.slice(0, 3).join(' · ') : 'Built-in fallback')}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="recon-runner-wrap">
+          {activeDef.id === PASSIVE_CAP.id ? (
+            <PassiveSubdomainDiscoveryScreen
+              embedded
+              onFeedTo={handleFeedTo}
+              onFinding={addLiveFinding}
+              onStatusChange={status => setCapStatus(PASSIVE_CAP.id, status)}
+              onRefresh={refreshWorkspace}
+            />
+          ) : (
+            <ReconCapabilityScreen
+              key={activeDef.id}
+              embedded
+              capability={activeDef}
+              savedValues={savedValues[activeDef.id] || {}}
+              fedTargets={fedValues[activeDef.id] || []}
+              feedNonce={feedNonce}
+              capabilities={capabilities}
+              onFeedTo={handleFeedTo}
+              onSettingsSaved={handleSettingsSaved}
+              onFinding={addLiveFinding}
+              onStatusChange={status => setCapStatus(activeDef.id, status)}
+              onRefresh={refreshWorkspace}
+            />
+          )}
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="recon-section-overview"
+        title="Overview & Visual Analytics"
+        subtitle="Attack surface overview, engine contribution, discovery growth and live distribution."
+        count={filteredItems.length}
+        open={openSections.has('overview')}
+        onToggle={open => setSectionOpen('overview', open)}
+        actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} />}
+      >
+        <div className="recon-chart-grid">
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Attack surface overview</div>
+            <DonutChart
+              data={typeData}
+              centerValue={formatCount(filteredItems.length)}
+              centerLabel="visible assets"
+              onSelect={label => setFilter('type', filters.type === label ? '' : label)}
+            />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Engine and source contribution</div>
+            <DistributionBars
+              data={sourceData}
+              empty="No engine contribution yet."
+              onSelect={label => setFilter('source', filters.source === label ? '' : label)}
+            />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Asset growth and discoveries</div>
+            <GrowthChart points={growthData} />
+          </div>
+        </div>
+        <div className="recon-overview-strip">
+          <span className="recon-chip">Assets {formatCount(totalAssets)}</span>
+          <span className="recon-chip">Live {formatCount(liveAssets)}</span>
+          <span className="recon-chip">Technologies {formatCount(technologies)}</span>
+          <span className="recon-chip">Relationships {formatCount(graph.edges.length)}</span>
+          <span className="recon-chip">Active tasks {activeTasks}</span>
+          <span className="recon-chip">Engine coverage {engineCoverage.total ? `${engineCoverage.installed}/${engineCoverage.total}` : '—'}</span>
+        </div>
+      </CollapsibleSection>
+
+      {WORKSPACE_SECTIONS.map(def => {
+        const items = sectionFiltered[def.id] || []
+        return (
+          <CollapsibleSection
+            key={def.id}
+            id={`recon-section-${def.id}`}
+            title={def.title}
+            subtitle={def.subtitle}
+            count={items.length}
+            open={openSections.has(def.id)}
+            onToggle={open => setSectionOpen(def.id, open)}
+            actions={renderSectionActions(def)}
+          >
+            {sectionExtra(def.id, items)}
+            <AssetList
+              items={items}
+              selected={selectedValue}
+              onSelect={item => setSelectedValue(item.value)}
+              onRunCapability={openCapability}
+              actions={def.capabilityIds.map(id => ({ id, label: capabilityLabel(capabilities, id) }))}
+              emptyText={sectionHasData[def.id]
+                ? 'No assets in this section match the current search and filters.'
+                : def.emptyHint}
+            />
+          </CollapsibleSection>
+        )
+      })}
+
+      <CollapsibleSection
+        id="recon-section-correlation"
+        title="Recon Correlation & Relationships"
+        subtitle="Interactive graph linking domains, IPs, certificates, technologies, organizations, cloud assets, emails and repositories."
+        count={graphFiltered.nodes.length}
+        open={openSections.has('correlation')}
+        onToggle={open => setSectionOpen('correlation', open)}
+        actions={<span className="recon-filter-note">{graphFiltered.nodes.length} nodes · {graphFiltered.edges.length} links</span>}
+      >
+        {graphFiltered.nodes.length > 0 ? (
+          <RelationshipGraph
+            nodes={graphFiltered.nodes}
+            edges={graphFiltered.edges}
+            selected={selectedValue}
+            onSelect={setSelectedValue}
+            height={420}
+          />
+        ) : (
+          <div className="recon-empty">
+            {graph.nodes.length
+              ? 'No relationships match the current search and filters.'
+              : 'No relationships yet. Run reconnaissance capabilities to build the graph.'}
+          </div>
+        )}
+        {graphFiltered.edges.length > 0 && (
+          <div className="recon-edge-list">
+            {graphFiltered.edges.slice(0, 60).map((e, i) => (
+              <div key={e.id ?? i} className="recon-edge-row">
+                <button className="recon-asset-link" onClick={() => setSelectedValue(e.source)}>{e.source}</button>
+                <span className="recon-chip">{e.relation}</span>
+                <button className="recon-asset-link" onClick={() => setSelectedValue(e.target)}>{e.target}</button>
+                <span className="recon-muted">{e.src_type || ''} → {e.dst_type || ''}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="recon-section-timeline"
+        title="Recon Timeline"
+        subtitle="When assets were first and last seen, changes, scan history and engine execution history."
+        count={timelineEntries.length}
+        open={openSections.has('timeline')}
+        onToggle={open => setSectionOpen('timeline', open)}
+        actions={<QuickCaps ids={['historical-data', 'domain-intelligence']} capabilities={capabilities} onRun={openCapability} />}
+      >
+        <TimelineList entries={timelineEntries} />
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="recon-section-analytics"
+        title="Recon Analytics"
+        subtitle="Asset growth, technology and cloud distribution, response codes, issuer spread, engine contribution, scan coverage and discovery heatmap."
+        count={filteredItems.length}
+        open={openSections.has('analytics')}
+        onToggle={open => setSectionOpen('analytics', open)}
+      >
+        <div className="recon-chart-grid">
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Asset type distribution</div>
+            <DistributionBars data={typeData} onSelect={label => setFilter('type', filters.type === label ? '' : label)} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Technology distribution</div>
+            <DistributionBars data={techData} empty="No technologies detected yet." onSelect={label => setFilter('technology', filters.technology === label ? '' : label)} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Hosting and cloud distribution</div>
+            <DistributionBars data={cloudData} empty="No cloud or hosting data yet." onSelect={label => setFilter('cloud', filters.cloud === label ? '' : label)} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Response code distribution</div>
+            <DistributionBars data={statusData} empty="No HTTP response codes yet." onSelect={label => setFilter('statusCode', filters.statusCode === label ? '' : label)} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Certificate issuer distribution</div>
+            <DistributionBars data={issuerData} empty="No certificate issuers yet." onSelect={label => setFilter('issuer', filters.issuer === label ? '' : label)} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Engine contribution</div>
+            <DistributionBars data={sourceData} onSelect={label => setFilter('source', filters.source === label ? '' : label)} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Discovery growth</div>
+            <GrowthChart points={growthData} />
+          </div>
+          <div className="recon-chart-card">
+            <div className="recon-chart-title">Scan coverage</div>
+            <DistributionBars
+              data={splitCounts(runs.map(r => r.kind))}
+              empty="No scan runs yet."
+            />
+          </div>
+        </div>
+        <div className="recon-chart-card">
+          <div className="recon-chart-title">Discovery heatmap: asset type × source</div>
+          <Heatmap
+            rows={heatData.rows}
+            cols={heatData.cols}
+            counts={heatData.counts}
+            onSelect={(row, col) => setFilters(prev => ({ ...prev, type: row, source: col }))}
+          />
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="recon-section-targets"
+        title="Targets & Scope"
+        subtitle="Manage domains, subdomains, IPs, CIDR ranges and URLs with scope validation, exclusion lists and notes."
+        open={openSections.has('targets')}
+        onToggle={open => setSectionOpen('targets', open)}
+      >
+        <ReconTargetsScreen />
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="recon-section-history"
+        title="Execution History"
+        subtitle="Stored execution history with result logs, re-run, compare, export and delete."
+        count={runs.length}
+        open={openSections.has('history')}
+        onToggle={open => setSectionOpen('history', open)}
+      >
+        <ReconHistoryScreen capabilities={scanCaps} onRerun={handleRerun} />
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        id="recon-section-feed"
+        title="Feed Results"
+        subtitle="Prepared input handoff queues between capabilities. Feeding only prepares inputs and never executes the next capability."
+        count={Object.values(fedValues).filter(v => v.length > 0).length}
+        open={openSections.has('feed')}
+        onToggle={open => setSectionOpen('feed', open)}
+      >
+        <ReconFeedResultsScreen capabilities={runCaps} fedValues={fedValues} onOpen={openCapability} onClear={clearFed} />
+      </CollapsibleSection>
+
+      {selectedItem && (
+        <ReconAssetDrawer
+          item={selectedItem}
+          allItems={unifiedItems}
+          onClose={() => setSelectedValue('')}
+          onSelectAsset={setSelectedValue}
+          onRunCapability={openCapability}
+        />
+      )}
+    </div>
+  )
+}

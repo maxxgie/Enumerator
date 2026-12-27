@@ -58,14 +58,7 @@ export const navigation: NavItem[] = [
     id: 'recon',
     label: 'Recon',
     modules: [
-      { id: 'recon', label: 'Recon' },
-      { id: 'discovery', label: 'Discovery' },
-      { id: 'dns', label: 'DNS' },
-      { id: 'technologies', label: 'Technologies' },
-      { id: 'fingerprints', label: 'Fingerprints' },
-      { id: 'email', label: 'Email Intelligence' },
-      { id: 'metadata', label: 'Domain Metadata' },
-      { id: 'historical', label: 'Historical Data' },
+      { id: 'recon', label: 'Recon' }
     ]
   },
   {

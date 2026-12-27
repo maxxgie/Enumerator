@@ -1,52 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../store/appStore'
-
-export interface ReconSetting {
-  id: string
-  display_name: string
-  description: string
-  control_type: string
-  default_value: any
-  validation_rules: Record<string, any>
-  category: string
-  unit: string | null
-}
-
-export interface ReconEngineInfo {
-  id: string
-  name: string
-  vendor?: string
-  description?: string
-  installed: boolean
-  path?: string
-  install_method?: string
-  install_hint?: string
-  docs_url?: string
-  builtin?: boolean
-}
-
-export interface ReconCapability {
-  id: string
-  label: string
-  description: string
-  category: string
-  kind: string
-  settings: ReconSetting[]
-  engines?: ReconEngineInfo[]
-}
-
-export interface ReconFinding {
-  id?: string
-  value: string
-  kind?: string
-  type?: string
-  target?: string
-  source?: string
-  confidence?: number
-  time?: string
-  summary?: string
-  details?: Record<string, any>
-}
+import { DetailsBlock } from './ReconUi'
+import type { ReconCapability, ReconFinding } from './reconWorkspaceModel'
+export type { ReconCapability, ReconEngineInfo, ReconFinding, ReconSetting } from './reconWorkspaceModel'
 
 type RunStatus = 'ready' | 'running' | 'completed' | 'cancelled' | 'failed'
 
@@ -58,6 +14,10 @@ interface Props {
   capabilities: ReconCapability[]
   onFeedTo: (capId: string, values: string[]) => void
   onSettingsSaved?: (capId: string, values: Record<string, any>) => void
+  embedded?: boolean
+  onFinding?: (finding: ReconFinding) => void
+  onStatusChange?: (status: RunStatus) => void
+  onRefresh?: () => void
 }
 
 interface ReconRun {
@@ -85,13 +45,13 @@ function download(name: string, content: string, type: string) {
 
 export function ReconCapabilityScreen({
   capability, savedValues, fedTargets, feedNonce, capabilities, onFeedTo, onSettingsSaved,
+  embedded = false, onFinding, onStatusChange, onRefresh,
 }: Props) {
   const activeProgramId = useAppStore(s => s.activeProgramId)
   const programQS = activeProgramId != null ? `?program_id=${activeProgramId}` : ''
   const programParam = activeProgramId != null ? { program_id: activeProgramId } : {}
 
   const [values, setValues] = useState<Record<string, any>>({})
-  const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('execution')
   const [targetsText, setTargetsText] = useState('')
   const [status, setStatus] = useState<RunStatus>('ready')
   const [findings, setFindings] = useState<ReconFinding[]>([])
@@ -138,7 +98,6 @@ export function ReconCapabilityScreen({
     setCompareResult(null)
     setCompareIds([])
     findingsRef.current = []
-    setActiveTab('execution')
   }, [capability.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -146,13 +105,12 @@ export function ReconCapabilityScreen({
   }, [defaults])
 
   useEffect(() => {
-    if (capability.id) setActiveTab('execution')
-  }, [capability.id, feedNonce]) // eslint-disable-line react-hooks/exhaustive-deps
+    onStatusChange?.(status)
+  }, [status, onStatusChange])
 
   useEffect(() => {
     if (fedTargets.length) {
       setTargetsText(fedTargets.join('\n'))
-      setActiveTab('execution')
     }
   }, [fedTargets, feedNonce])
 
@@ -175,10 +133,6 @@ export function ReconCapabilityScreen({
       setHistoryLoading(false)
     }
   }, [capability.id, programQS])
-
-  useEffect(() => {
-    if (activeTab === 'history') loadHistory()
-  }, [activeTab, loadHistory])
 
   const log = useCallback((line: string) => {
     setLogs(prev => [...prev, `[${new Date().toISOString()}] ${line}`])
@@ -226,7 +180,6 @@ export function ReconCapabilityScreen({
     setSelected(new Set())
     setArtifacts(null)
     startTimeRef.current = Date.now()
-    setActiveTab('execution')
     const abort = new AbortController()
     abortRef.current = abort
     if (timerRef.current != null) window.clearInterval(timerRef.current)
@@ -292,6 +245,7 @@ export function ReconCapabilityScreen({
                 }
                 findingsRef.current = [...findingsRef.current, f]
                 setFindings(findingsRef.current)
+                onFinding?.(f)
                 const secs = (Date.now() - startTimeRef.current) / 1000
                 setElapsed(secs)
                 setRate(secs > 0 ? `${(findingsRef.current.length / secs).toFixed(1)}/s` : '0/s')
@@ -310,6 +264,7 @@ export function ReconCapabilityScreen({
                 setLogs(prev => [...prev, `[${now}] Completed. ${data.count ?? findingsRef.current.length} finding(s).`])
                 setStatus('completed')
                 loadHistory()
+                onRefresh?.()
               }
             } catch {
               // ignore partial chunks
@@ -332,6 +287,7 @@ export function ReconCapabilityScreen({
         window.clearInterval(timerRef.current)
         timerRef.current = null
       }
+      onRefresh?.()
     }
   }
 
@@ -403,7 +359,6 @@ export function ReconCapabilityScreen({
   const rerun = (run: ReconRun) => {
     const targets = String(run.query || '').split(',').map(s => s.trim()).filter(Boolean)
     setTargetsText(targets.join('\n'))
-    setActiveTab('execution')
     log(`Loaded ${targets.length} target(s) from run #${run.id}. Click Start to run again.`)
   }
 
@@ -439,28 +394,23 @@ export function ReconCapabilityScreen({
   const settingCategories = Array.from(new Set(capability.settings.map(s => s.category || 'General')))
 
   return (
-    <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+    <div className="recon-runner" style={{ padding: embedded ? 0 : 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="recon-runner-head">
         <div>
-          <h3 style={{ margin: 0 }}>{capability.label}</h3>
-          <div style={{ color: '#888', fontSize: 12 }}>{capability.description}</div>
+          <div className="recon-runner-title">{capability.label}</div>
+          <div className="recon-runner-desc">{capability.description}</div>
         </div>
-        <div style={{ display: 'flex', gap: 0 }}>
-          {(['config', 'execution', 'findings', 'history'] as const).map(t => (
-            <button key={t} onClick={() => setActiveTab(t)} style={{
-              padding: '4px 10px', fontSize: 11, border: 'none', cursor: 'pointer',
-              borderBottom: activeTab === t ? '2px solid #4a9eff' : '2px solid transparent',
-              background: activeTab === t ? '#2a2a2a' : 'transparent',
-              color: activeTab === t ? '#fff' : '#888', whiteSpace: 'nowrap',
-            }}>
-              {t === 'config' ? 'Configuration' : t === 'execution' ? 'Execution' : t === 'findings' ? `Findings (${findings.length})` : 'History'}
-            </button>
+        <div className="recon-chip-list">
+          {capability.engines?.map(e => (
+            <span key={e.id} className={`recon-chip ${e.installed ? 'ok' : 'failed'}`} title={e.installed ? (e.path || 'Installed') : (e.install_hint || 'Not installed')}>
+              {e.name}: {e.installed ? (e.builtin ? 'built-in' : 'installed') : 'not installed'}
+            </span>
           ))}
+          <span className={`recon-badge ${status === 'running' ? 'medium' : status === 'failed' ? 'failed' : status === 'completed' ? 'ok' : ''}`}>{status}</span>
         </div>
       </div>
-
-      {activeTab === 'config' && (
-        <>
+      <div className="recon-accordion">
+      <DetailsBlock title="Configuration" count={capability.settings.length} defaultOpen={false}>
           <div className="panel">
             <div className="panel-h">Target / Input Selection</div>
             <div className="panel-b">
@@ -531,11 +481,9 @@ export function ReconCapabilityScreen({
               {saving ? 'Saving...' : 'Save Settings'}
             </button>
           </div>
-        </>
-      )}
+      </DetailsBlock>
 
-      {activeTab === 'execution' && (
-        <>
+      <DetailsBlock title="Execution" defaultOpen>
           <div className="panel">
             <div className="panel-h">
               <span>Target / Input</span>
@@ -583,15 +531,13 @@ export function ReconCapabilityScreen({
                 {artifacts.run_id && <div>Run ID: <span style={{ fontFamily: 'monospace' }}>{artifacts.run_id}</span></div>}
                 {artifacts.elapsed_seconds != null && <div>Duration: {artifacts.elapsed_seconds}s</div>}
                 {Array.isArray(artifacts.errors) && artifacts.errors.length > 0 && <div style={{ color: '#f88' }}>Errors: {artifacts.errors.join('; ')}</div>}
-                <div>Results are stored in the database immediately and are available in the Asset Inventory.</div>
+                <div>Results are stored in the database immediately and are available in the unified Recon workspace.</div>
               </div>
             </div>
           )}
-        </>
-      )}
+      </DetailsBlock>
 
-      {activeTab === 'findings' && (
-        <>
+      <DetailsBlock title={`Findings (${findings.length})`} defaultOpen>
           <div className="panel">
             <div className="panel-h">
               <span>Findings ({filteredFindings.length} / {findings.length})</span>
@@ -674,19 +620,14 @@ export function ReconCapabilityScreen({
               </div>
             </div>
           </div>
-        </>
-      )}
+      </DetailsBlock>
 
-      {activeTab === 'history' && (
-        <div className="panel">
-          <div className="panel-h">
-            <span>Execution History</span>
-            <span style={{ display: 'flex', gap: 8 }}>
-              <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>
-              <button style={{ padding: '2px 8px', fontSize: 11 }} disabled={compareIds.length < 2} onClick={compareRuns}>Compare Selected ({compareIds.length})</button>
-            </span>
-          </div>
-          <div className="panel-b">
+      <DetailsBlock title="Execution History" count={history.length} onOpen={loadHistory}
+        actions={<span style={{ display: 'flex', gap: 8 }}>
+          <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>
+          <button style={{ padding: '2px 8px', fontSize: 11 }} disabled={compareIds.length < 2} onClick={compareRuns}>Compare Selected ({compareIds.length})</button>
+        </span>}>
+        <div>
             {historyLoading ? (
               <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>
             ) : history.length === 0 ? (
@@ -780,9 +721,9 @@ export function ReconCapabilityScreen({
                 </div>
               </div>
             )}
-          </div>
         </div>
-      )}
+      </DetailsBlock>
+      </div>
     </div>
   )
 }

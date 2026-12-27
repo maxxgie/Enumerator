@@ -160,7 +160,12 @@ INTEL_TYPE_MAP = {
     "route": "endpoint", "endpoint": "endpoint", "form": "form",
     "upload": "upload", "download": "url", "application_page": "url",
     "application_component": "endpoint", "technology": "technology",
-    "domain_intelligence": "domain",
+    "domain_intelligence": "domain", "subdomain": "subdomain",
+    "email": "email", "historical_url": "url", "screenshot": "screenshot",
+    "tls_certificate": "certificate", "wildcard_certificate": "certificate",
+    "tls_protocol": "tls", "tls_finding": "tls_finding",
+    "dns_record": "dns_record", "dns_resolution": "hostname",
+    "asn": "asn", "javascript": "javascript",
 }
 
 
@@ -3689,6 +3694,11 @@ def build_inventory(db: Database, program_id: int, q: str = "",
                     target_val = d.value.split()[-1].rstrip(".")
                     _add_asset(items, target_val, "hostname", "dns", d.observed_at, d.observed_at,
                                {"record_type": d.record_type, "host": d.asset_value, "ttl": d.ttl})
+                if d.record_type not in ("A", "AAAA", "CNAME", "NS", "MX") and d.value:
+                    _add_asset(items, f"{d.record_type} {d.name} {d.value}", "dns_record",
+                               "dns", d.observed_at, d.observed_at,
+                               {"record_type": d.record_type, "host": d.asset_value,
+                                "name": d.name, "value": d.value, "ttl": d.ttl})
             cert_rows = s.execute(select(CertRecord).where(CertRecord.asset_value.in_(chunk))).scalars().all()
             for c in cert_rows:
                 try:
@@ -3740,28 +3750,84 @@ def build_inventory(db: Database, program_id: int, q: str = "",
             })
         intel_rows = s.execute(select(IntelligenceRecord).where(IntelligenceRecord.program_id == program_id)).scalars().all()
         for rec in intel_rows:
-            atype = INTEL_TYPE_MAP.get(rec.kind or "")
+            kind = rec.kind or ""
+            atype = INTEL_TYPE_MAP.get(kind)
             if not atype:
                 continue
             try:
                 data = json.loads(rec.data or "{}")
             except Exception:
                 data = {}
-            meta = {"intel_kind": rec.kind, "confidence": rec.confidence}
-            for key in ("url", "endpoint", "status", "method", "location", "record_type",
-                        "provider", "cdn", "issuer", "registrar", "service", "port"):
-                if isinstance(data, dict) and data.get(key) not in (None, ""):
-                    meta[key] = data.get(key)
-            _add_asset(items, rec.asset_value, atype, f"intel:{rec.source or rec.kind}",
-                       rec.fetched_at, rec.fetched_at, meta)
+            if not isinstance(data, dict):
+                data = {}
+            meta: dict[str, Any] = {
+                "intel_kind": kind,
+                "confidence": rec.confidence,
+                "source": rec.source or kind,
+            }
+            for key, val in data.items():
+                if val in (None, "", [], {}):
+                    continue
+                if isinstance(val, str) and len(val) > 4000:
+                    continue
+                meta[key] = val
+            val = str(rec.asset_value or "").strip()
+            src = f"intel:{rec.source or kind}"
+            if kind == "dns_record":
+                rtype = str(data.get("record_type") or "DNS").upper()
+                host = str(data.get("host") or data.get("name") or "")
+                rval = str(data.get("value") or rec.asset_value or "")
+                val = f"{rtype} {host} {rval}".strip()
+                atype = "dns_record"
+                meta.update({"record_type": rtype, "host": host, "value": rval})
+            elif kind == "asn":
+                val = str(data.get("asn") or rec.asset_value or "")
+                atype = "asn"
+                if data.get("host"):
+                    meta["hosts"] = [str(data.get("host"))]
+            elif kind == "dns_resolution":
+                host = str(data.get("host") or rec.asset_value or "")
+                val = host or val
+                existing_type = next((t for t in ("subdomain", "domain", "hostname", "ip")
+                                      if (t, val.lower()) in items), None)
+                atype = existing_type or "hostname"
+            elif kind in ("cloud_provider", "cdn", "storage_endpoint"):
+                val = str(data.get("host") or rec.asset_value or "")
+                atype = "cloud"
+                if data.get("provider") and not meta.get("cloud"):
+                    meta["cloud"] = data.get("provider")
+            _add_asset(items, val, atype, src, rec.fetched_at, rec.fetched_at, meta)
 
     all_items = list(items.values())
     by_type: dict[str, int] = {}
     by_source: dict[str, int] = {}
+    latest = ""
+    live_assets = 0
+    waiting_validation = 0
     for item in all_items:
         by_type[item["type"]] = by_type.get(item["type"], 0) + 1
         for src in item["sources"]:
             by_source[src] = by_source.get(src, 0) + 1
+        if item.get("last_seen") and item["last_seen"] > latest:
+            latest = item["last_seen"]
+        md = item.get("metadata") or {}
+        st = md.get("status_code") if md.get("status_code") not in (None, "") else md.get("status")
+        alive = False
+        if isinstance(st, bool):
+            alive = st
+        elif isinstance(st, (int, float)):
+            alive = 100 <= int(st) < 400
+        elif isinstance(st, str) and st.isdigit():
+            alive = 100 <= int(st) < 400
+        elif isinstance(st, str) and st.lower() in ("resolved", "alive", "open", "up"):
+            alive = True
+        if not alive and item["type"] in ("service", "url", "api", "endpoint", "form", "upload"):
+            alive = not (isinstance(st, (int, float)) and int(st) >= 400)
+        if alive:
+            live_assets += 1
+        sev = str(md.get("severity") or md.get("risk_level") or "").lower()
+        if item["type"] in ("tls_finding", "security") or sev in ("critical", "high", "medium", "low"):
+            waiting_validation += 1
     q_low = (q or "").strip().lower()
     t_low = (type_filter or "").strip().lower()
     filtered = []
@@ -3781,7 +3847,9 @@ def build_inventory(db: Database, program_id: int, q: str = "",
         "items": filtered[:max(1, int(limit))],
         "total": len(filtered),
         "all_total": len(all_items),
-        "stats": {"total": len(all_items), "by_type": by_type, "by_source": by_source},
+        "stats": {"total": len(all_items), "by_type": by_type, "by_source": by_source,
+                  "live_assets": live_assets, "vulnerabilities_waiting": waiting_validation,
+                  "last_update": latest},
     }
 
 
@@ -3789,7 +3857,9 @@ def asset_metadata(db: Database, program_id: int, value: str) -> dict:
     from sqlalchemy import select
 
     from ...core.db_models import (
-        CertRecord, DnsRecord, Target, TechnologyStack, WebParameter,
+        CertRecord, DnsRecord, EmailInfrastructure, IntelligenceRecord,
+        IpAsset, NetworkAsset, NetworkService, Target, TechnologyStack,
+        WebParameter, WebUrl,
     )
 
     v = (value or "").strip().lower()
@@ -3815,10 +3885,10 @@ def asset_metadata(db: Database, program_id: int, value: str) -> dict:
                 TechnologyStack.asset_value == v)).scalars().all()
             if techs:
                 out["technologies"] = [{"name": x.name, "version": x.version, "category": x.category} for x in techs]
-            dns_rows = s.execute(select(DnsRecord).where(DnsRecord.asset_value == v).limit(50)).scalars().all()
+            dns_rows = s.execute(select(DnsRecord).where(DnsRecord.asset_value == v).limit(100)).scalars().all()
             if dns_rows:
                 out["dns"] = [{"record_type": x.record_type, "name": x.name, "value": x.value, "ttl": x.ttl} for x in dns_rows]
-            certs = s.execute(select(CertRecord).where(CertRecord.asset_value == v).limit(20)).scalars().all()
+            certs = s.execute(select(CertRecord).where(CertRecord.asset_value == v).limit(50)).scalars().all()
             if certs:
                 out["certificates"] = [{"subject": x.subject, "issuer": x.issuer, "not_after": x.not_after} for x in certs]
             params = s.execute(select(WebParameter).where(
@@ -3826,6 +3896,63 @@ def asset_metadata(db: Database, program_id: int, value: str) -> dict:
                 WebParameter.asset_value == v).limit(50)).scalars().all()
             if params:
                 out["parameters"] = [{"name": x.name, "location": x.location, "url": x.url} for x in params]
+            services = s.execute(select(NetworkService).where(
+                NetworkService.program_id == program_id,
+                NetworkService.asset_value == v).limit(50)).scalars().all()
+            if services:
+                out["services"] = [{"ip": x.ip, "port": x.port, "protocol": x.protocol,
+                                    "service": x.service, "version": x.version,
+                                    "category": x.category, "risk_level": x.risk_level} for x in services]
+            intel_rows = s.execute(select(IntelligenceRecord).where(
+                IntelligenceRecord.program_id == program_id,
+                IntelligenceRecord.asset_value == v).limit(100)).scalars().all()
+            if intel_rows:
+                items = []
+                for rec in intel_rows:
+                    try:
+                        data = json.loads(rec.data or "{}")
+                    except Exception:
+                        data = {}
+                    if not isinstance(data, dict):
+                        data = {}
+                    items.append({"kind": rec.kind, "source": rec.source,
+                                  "confidence": rec.confidence, "fetched_at": rec.fetched_at,
+                                  "data": data})
+                out["intel"] = items
+            ipa = s.execute(select(IpAsset).where(
+                IpAsset.program_id == program_id, IpAsset.ip == v)).scalars().all()
+            if ipa:
+                out["ip_assets"] = [{"ip": x.ip, "asn": x.asn, "org": x.org,
+                                     "ports": x.ports, "services": x.services,
+                                     "observed_at": x.observed_at} for x in ipa]
+            na_rows = s.execute(select(NetworkAsset).where(
+                NetworkAsset.program_id == program_id,
+                NetworkAsset.asset_value == v)).scalars().all()
+            if na_rows:
+                out["network_assets"] = [{"asset_value": x.asset_value, "asset_type": x.asset_type,
+                                          "asn": x.asn, "org": x.org, "cloud": x.cloud,
+                                          "cdn": x.cdn, "metadata": x.asset_metadata} for x in na_rows]
+            if len(v) >= 3:
+                urls = s.execute(select(WebUrl).where(
+                    WebUrl.program_id == program_id,
+                    WebUrl.url.like(f"%{v}%")).limit(50)).scalars().all()
+                if urls:
+                    out["urls"] = [{"url": x.url, "method": x.method, "status": x.status,
+                                    "content_type": x.content_type, "source": x.source} for x in urls]
+                email_rows = s.execute(select(EmailInfrastructure).where(
+                    EmailInfrastructure.program_id == program_id,
+                    EmailInfrastructure.domain == v)).scalars().all()
+                if email_rows:
+                    out["email_infrastructure"] = [{
+                        "domain": x.domain, "mx": x.mx, "spf": x.spf,
+                        "dmarc": x.dmarc, "dkim": x.dkim, "provider": x.provider,
+                    } for x in email_rows]
+    except Exception:
+        pass
+    try:
+        timeline = db.list_timeline(program_id, v, 50)
+        if timeline:
+            out["timeline"] = timeline
     except Exception:
         pass
     return out
@@ -3900,8 +4027,14 @@ def build_stats(db: Database, program_id: int) -> dict:
         "certificates": by_type.get("certificate", 0),
         "parameters": by_type.get("parameter", 0),
         "apis": by_type.get("api", 0),
+        "endpoints": by_type.get("endpoint", 0),
         "auth_surfaces": by_type.get("auth", 0),
         "cloud": by_type.get("cloud", 0),
+        "emails": by_type.get("email", 0),
+        "screenshots": by_type.get("screenshot", 0),
+        "live_assets": inv["stats"].get("live_assets", 0),
+        "vulnerabilities_waiting": inv["stats"].get("vulnerabilities_waiting", 0),
+        "last_update": inv["stats"].get("last_update", ""),
         "dns_records": 0,
         "port_observations": 0,
         "relationships": 0,

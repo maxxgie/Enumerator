@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../store/appStore'
 import { PageHeader } from './PageHeader'
+import { DetailsBlock } from './ReconUi'
 
 interface Setting {
   id: string
@@ -32,9 +33,15 @@ interface Finding {
 
 interface PassiveSubdomainDiscoveryScreenProps {
   onFeedTo?: (capabilityId: string, findings: Finding[]) => void
+  embedded?: boolean
+  onFinding?: (finding: any) => void
+  onStatusChange?: (status: string) => void
+  onRefresh?: () => void
 }
 
-export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDiscoveryScreenProps = {}) {
+export function PassiveSubdomainDiscoveryScreen({
+  onFeedTo, embedded = false, onFinding, onStatusChange, onRefresh,
+}: PassiveSubdomainDiscoveryScreenProps = {}) {
   const navigate = useNavigate()
   const [settings, setSettings] = useState<Setting[]>([])
   const [providers, setProviders] = useState<Provider[]>([])
@@ -64,7 +71,6 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       .finally(() => setScopeLoading(false))
   }, [activeProgramId])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'config' | 'execution' | 'findings' | 'history'>('execution')
   const [selectedProviders, setSelectedProviders] = useState<string[]>([])
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({})
   const [savingSettings, setSavingSettings] = useState(false)
@@ -79,15 +85,18 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const abortRef = useRef<AbortController | null>(null)
   const findingsBufferRef = useRef<Finding[]>([])
 
-  useEffect(() => {
-    if (activeTab !== 'history') return
+  const loadHistory = useCallback(() => {
     setHistoryLoading(true)
     fetch('/api/gui/recon/passive-subdomain/history')
       .then(r => r.json())
       .then(res => setHistory(res.runs || []))
       .catch(() => setHistory([]))
       .finally(() => setHistoryLoading(false))
-  }, [activeTab])
+  }, [])
+
+  useEffect(() => {
+    onStatusChange?.(status)
+  }, [status, onStatusChange])
 
   const fetchRunDetails = async (runId: string) => {
     setRunDetailsLoading(true)
@@ -264,6 +273,17 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
                   time: data.time || now,
                 }
                 findingsBufferRef.current.push(finding)
+                if (finding.subdomain) {
+                  onFinding?.({
+                    value: finding.subdomain, kind: 'subdomain', target: finding.subdomain,
+                    source: finding.source, confidence: 0.75, time: finding.time,
+                    details: {
+                      host: finding.subdomain,
+                      domain: effectiveTarget || values.target_domain || '',
+                      source: finding.source, engine: values.discovery_engine || 'subfinder',
+                    },
+                  })
+                }
                 if (savedValues.stream_findings !== false) {
                   setFindings(prev => [...prev, finding])
                 }
@@ -317,8 +337,9 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
       }
     } finally {
       abortRef.current = null
+      onRefresh?.()
     }
-  }, [target, values, providerKeys, addLog])
+  }, [target, values, providerKeys, addLog, onFinding, onRefresh])
 
   const handleCancel = () => {
     abortRef.current?.abort()
@@ -377,34 +398,13 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
   const platformCategories = [...new Set(platformSettings.map(s => s.category))]
 
   return (
-    <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <PageHeader title="Passive Subdomain Discovery" description="Discover subdomains using passive sources. No active probing is performed. Powered by passive intelligence gathering."
-        meta={<button title="Settings" onClick={() => setActiveTab('config')} style={{ background: 'transparent', border: '1px solid #444', borderRadius: 4, color: '#ccc', padding: '4px 8px', fontSize: 14, cursor: 'pointer' }}>⚙</button>} />
-
-      {/* Tab navigation */}
-      <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #333', paddingBottom: 0 }}>
-        {(['execution', 'findings', 'history'] as const).map(tab => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            style={{
-              padding: '4px 12px',
-              background: activeTab === tab ? '#2a2a2a' : 'transparent',
-              border: 'none',
-              borderBottom: activeTab === tab ? '2px solid #4a9eff' : '2px solid transparent',
-              color: activeTab === tab ? '#fff' : '#888',
-              cursor: 'pointer',
-              textTransform: 'capitalize',
-            }}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* Config Tab */}
-      {activeTab === 'config' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div className="recon-passive" style={{ padding: embedded ? 0 : 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {!embedded && (
+        <PageHeader title="Passive Subdomain Discovery" description="Discover subdomains using passive sources. No active probing is performed. Powered by passive intelligence gathering." />
+      )}
+      <div className="recon-accordion">
+      <DetailsBlock title="Configuration" defaultOpen={false}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Target */}
           <div className="panel">
             <div className="panel-h">Target</div>
@@ -518,11 +518,11 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
             {saveStatus && <span style={{ fontSize: 11, color: '#888', alignSelf: 'center' }}>{saveStatus}</span>}
           </div>
         </div>
-      )}
+      </DetailsBlock>
 
-      {/* Execution Tab */}
-      {activeTab === 'execution' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <DetailsBlock title="Execution" defaultOpen
+        actions={<span className={`recon-badge ${status === 'running' ? 'medium' : status === 'failed' ? 'failed' : status === 'completed' ? 'ok' : ''}`}>{status}</span>}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Status Bar */}
           <div className="panel">
             <div className="panel-h">
@@ -582,11 +582,10 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
             </div>
           )}
         </div>
-      )}
+      </DetailsBlock>
 
-      {/* Findings Tab */}
-      {activeTab === 'findings' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <DetailsBlock title={`Findings (${findings.length})`} defaultOpen>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="panel">
             <div className="panel-h">
               <span>Discovered Subdomains ({findings.length})</span>
@@ -677,13 +676,11 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
             </div>
           </div>
         </div>
-      )}
+      </DetailsBlock>
 
-      {/* History Tab */}
-      {activeTab === 'history' && (
-        <div className="panel">
-          <div className="panel-h">Scan History</div>
-          <div className="panel-b">
+      <DetailsBlock title="Scan History" count={history.length} onOpen={loadHistory}
+        actions={<button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>}>
+
           {historyLoading ? (
             <div style={{ color: '#888', fontSize: 12 }}>Loading...</div>
           ) : history.length === 0 ? (
@@ -762,9 +759,8 @@ export function PassiveSubdomainDiscoveryScreen({ onFeedTo }: PassiveSubdomainDi
             </div>
             </div>
           )}
-          </div>
-        </div>
-      )}
+      </DetailsBlock>
+      </div>
     </div>
   )
 }

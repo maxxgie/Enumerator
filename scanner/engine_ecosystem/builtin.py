@@ -24,24 +24,31 @@ from .contracts import (
 from .engines import (
     AmassEngine,
     AsnEngine,
+    AsnmapEngine,
     AssetfinderEngine,
     CloudEngine,
+    CloudfoxEngine,
     DnsxEngine,
     FfufEngine,
     GauEngine,
+    GobusterEngine,
     HttpxEngine,
     KatanaEngine,
     MassdnsEngine,
+    MasscanEngine,
     NaabuEngine,
     NmapEngine,
     NucleiEngine,
     PermutationEngine,
     PortsEngine,
+    RustscanEngine,
+    SslyzeEngine,
     SubfinderEngine,
     TechnologyIntelEngine,
     TlsEngine,
     WaybackurlsEngine,
     ZapEngine,
+    ZmapEngine,
 )
 
 
@@ -429,6 +436,132 @@ class BuiltinEngines:
         priority=80,
     )
 
+    MASSCAN = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="masscan",
+            name="Masscan",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="Fast port scanning with masscan",
+            capabilities=_NETWORK_ACTIVE_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"masscan_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"masscan_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.8},
+            external_dependencies=["masscan"],
+        ),
+        engine_cls=MasscanEngine,
+        tags=frozenset({"recon", "ports", "network", "masscan"}),
+        priority=75,
+    )
+
+    RUSTSCAN = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="rustscan",
+            name="RustScan",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="Fast port scanning with RustScan",
+            capabilities=_NETWORK_ACTIVE_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"rustscan_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"rustscan_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.8},
+            external_dependencies=["rustscan"],
+        ),
+        engine_cls=RustscanEngine,
+        tags=frozenset({"recon", "ports", "network", "rustscan"}),
+        priority=76,
+    )
+
+    ZMAP = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="zmap",
+            name="ZMap",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="Internet-wide scanning with ZMap",
+            capabilities=_NETWORK_ACTIVE_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"zmap_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"zmap_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.8},
+            external_dependencies=["zmap"],
+        ),
+        engine_cls=ZmapEngine,
+        tags=frozenset({"recon", "ports", "network", "zmap"}),
+        priority=77,
+    )
+
+    SSLYZE = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="sslyze",
+            name="SSLyze",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="TLS/SSL configuration analysis with SSLyze",
+            capabilities=_TLS_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"sslyze_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"sslyze_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.8},
+            external_dependencies=["sslyze"],
+        ),
+        engine_cls=SslyzeEngine,
+        tags=frozenset({"recon", "tls", "sslyze"}),
+        priority=78,
+    )
+
+    GOBUSTER = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="gobuster",
+            name="Gobuster",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="Directory/endpoint brute force with Gobuster",
+            capabilities=_ACTIVE_RECON_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"gobuster_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"gobuster_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.75},
+            external_dependencies=["gobuster"],
+        ),
+        engine_cls=GobusterEngine,
+        tags=frozenset({"recon", "content", "gobuster"}),
+        priority=79,
+    )
+
+    ASNMAP = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="asnmap",
+            name="ASNMap",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="ASN/IP range discovery with asnmap",
+            capabilities=_ASN_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"asnmap_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"asnmap_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.8},
+            external_dependencies=["asnmap"],
+        ),
+        engine_cls=AsnmapEngine,
+        tags=frozenset({"recon", "asn", "asnmap"}),
+        priority=81,
+    )
+
+    CLOUDFOX = BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id="cloudfox",
+            name="CloudFox",
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description="Cloud asset enumeration with CloudFox",
+            capabilities=_CLOUD_CAPS,
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset({"cloudfox_timeout_seconds", "record_to_db", "confidence"}),
+            default_config={"cloudfox_timeout_seconds": 300.0, "record_to_db": True, "confidence": 0.8},
+            external_dependencies=["cloudfox"],
+        ),
+        engine_cls=CloudfoxEngine,
+        tags=frozenset({"recon", "cloud", "cloudfox"}),
+        priority=82,
+    )
+
     KATANA = BuiltinEngine(
         descriptor=EngineDescriptor(
             engine_id="katana",
@@ -786,6 +919,7 @@ class BuiltinEngines:
         ZAP, SUBFINDER, AMASS, ASSETFINDER, DNSX, MASSDNS, HTTPX, GAU,
         WAYBACKURLS, PERMUTATION, CLOUD, TLS, ASN, PORTS, NAABU, NMAP,
         KATANA, FFUF, NUCLEI, TECHNOLOGY_INTEL,
+        MASSCAN, RUSTSCAN, ZMAP, SSLYZE, GOBUSTER, ASNMAP, CLOUDFOX,
     )
 
     @classmethod

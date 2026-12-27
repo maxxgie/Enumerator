@@ -66,6 +66,7 @@ class SubfinderEngineConfig:
 
     subfinder_binary: str | None = None
     subfinder_timeout_seconds: float = _DEFAULT_SUBFINDER_TIMEOUT
+    subfinder_source_timeout_seconds: int = 30
     subfinder_threads: int = _DEFAULT_SUBFINDER_THREADS
     subfinder_silent: bool = True
     subfinder_json: bool = True
@@ -98,12 +99,18 @@ class SubfinderEngineConfig:
         # The capability layer translates UI settings to keys like
         # subfinder_timeout / subfinder_threads; accept both the UI and
         # engine-native names so translated settings take effect.
-        timeout_raw = values.get("subfinder_timeout_seconds",
-                                values.get("subfinder_timeout", _DEFAULT_SUBFINDER_TIMEOUT))
-        try:
-            timeout_val = float(timeout_raw)
-        except (TypeError, ValueError):
-            timeout_val = _DEFAULT_SUBFINDER_TIMEOUT
+        # The per-source network timeout (GUI `network_timeout`) must NOT be
+        # reused as the total execution budget: it is a single-request timeout,
+        # so using it here would kill long enumerations early. Keep the two
+        # separate. The total budget is at least Subfinder's own max-time
+        # (minutes) plus a buffer, and may be raised by an explicit total.
+        max_time = int(values.get("subfinder_max_time", 10) or 10)
+        source_timeout = int(values.get("subfinder_timeout", 30) or 30)
+        explicit_total = values.get("subfinder_timeout_seconds")
+        total_timeout = max(
+            float(explicit_total) if explicit_total is not None else 0.0,
+            max_time * 60,
+        ) + 60
         threads_raw = values.get("subfinder_threads", _DEFAULT_SUBFINDER_THREADS)
         try:
             threads_val = int(threads_raw)
@@ -123,7 +130,8 @@ class SubfinderEngineConfig:
             confidence_val = 0.75
         return cls(
             subfinder_binary=values.get("subfinder_binary"),
-            subfinder_timeout_seconds=timeout_val,
+            subfinder_timeout_seconds=total_timeout,
+            subfinder_source_timeout_seconds=source_timeout,
             subfinder_threads=threads_val,
             subfinder_silent=bool(values.get("subfinder_silent", True)),
             subfinder_json=bool(values.get("subfinder_json", True)),
@@ -405,7 +413,7 @@ class SubfinderEngine(Engine):
             "-d",
             target,
             "-timeout",
-            str(int(self._config.subfinder_timeout_seconds)),
+            str(int(self._config.subfinder_source_timeout_seconds)),
             "-t",
             str(self._config.subfinder_threads),
         ]

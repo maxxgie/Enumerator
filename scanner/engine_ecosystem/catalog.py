@@ -784,7 +784,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         version_args=("-h",),
         default_config={"theharvester_timeout_seconds": 180, "record_to_db": True},
         optional_config_keys=("theharvester_binary",),
-        install_hint="Install theHarvester (pip install git+https://github.com/larose/theHarvester.git or Kali package) and place theHarvester(.exe) on PATH or in engines/theharvester/.",
+        install_hint="theHarvester requires Python 3.14+; on Python 3.13 the built-in DNS/page email discovery is used. To enable it, upgrade Python to 3.14+ and run: pip install git+https://github.com/larose/theHarvester.git, then place theHarvester(.exe) on PATH or in engines/theharvester/.",
         docs_url="https://github.com/larose/theHarvester",
         mandatory=False,
     ),

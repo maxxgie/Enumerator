@@ -3,7 +3,7 @@
   "vendor": "OWASP",
   "type": "recon",
   "version": "5.1.3",
-  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\amass\\amass.exe",
+  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\amass\\amass.exe",
   "platform": "windows",
   "architecture": "amd64",
   "installed": true,

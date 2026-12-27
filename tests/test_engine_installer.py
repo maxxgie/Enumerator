@@ -35,3 +35,24 @@ def test_install_subfinder_stub(tmp_path) -> None:
     st = installer.status("subfinder")
     print("STATUS:", st)
     assert st["installed"] is True
+
+
+def test_installer_resolves_stale_path(tmp_path) -> None:
+    """A metadata path pointing at a stale (cross-project) location must be
+    resolved to the binary that actually lives under engines/<id>/.
+    """
+    edir = tmp_path / "engines" / "subfinder"
+    edir.mkdir(parents=True)
+    binary = edir / "subfinder.exe"
+    binary.write_bytes(b"dummy")
+    meta_path = edir / "metadata.json"
+    meta_path.write_text(
+        '{"name":"subfinder","version":"1.0.0","path":"C:/does/not/exist/subfinder.exe",'
+        '"installed":true,"validated":true}',
+        encoding="utf-8",
+    )
+    installer = EngineInstaller(project_root=tmp_path)
+    loaded = installer.load_metadata("subfinder")
+    assert Path(loaded["path"]).name == "subfinder.exe"
+    assert Path(loaded["path"]).is_file()
+    assert str(tmp_path) in loaded["path"] or "engines" in loaded["path"]

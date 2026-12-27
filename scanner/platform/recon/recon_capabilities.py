@@ -1450,6 +1450,7 @@ async def _run_network_discovery(rec: Recorder, targets: list[str], settings: di
                             service = m.group(1).lower()
                         version = m.group(2)
                 open_ports.append(port)
+                rec.relate("ip", ip, "service", f"{ip}:{port}", "has_service")
                 try:
                     rec.db.record_port_observation(
                         rec.program_id, host, ip, port, protocol="tcp",
@@ -1766,6 +1767,7 @@ async def _run_content_discovery(rec: Recorder, targets: list[str], settings: di
                         "content_length": length, "content_type": ctype,
                         "source": rec.cap_id,
                     }
+                    rec.relate("domain", host, "url", url, "has_content")
                     yield {"event": "finding", "data": rec.finding(
                         url, kind="content", target=host, source=rec.cap_id,
                         confidence=0.7, details=details,
@@ -3174,6 +3176,7 @@ async def _run_screenshot_collection(rec: Recorder, targets: list[str], settings
                 "title": title, "screenshot": "", "engine": "builtin",
                 "note": "Screenshot image requires gowitness",
             }
+            rec.relate("domain", host, "url", str(resp.url), "has_page")
             yield {"event": "finding", "data": rec.finding(
                 str(resp.url), kind="screenshot", target=host, source=rec.cap_id,
                 confidence=0.4, details=details,

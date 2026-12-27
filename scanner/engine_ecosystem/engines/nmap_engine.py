@@ -21,17 +21,47 @@ class NmapEngine(ExternalCliEngine):
     default_timeout_seconds = 600.0
 
     def _build_command(self, targets: list[str]) -> list[str]:
-        cmd = [str(self._binary_path), "-T4", "-oX", "-"]
-        top_ports = self._int("nmap_top_ports", 1000)
-        if top_ports > 0:
-            cmd.extend(["--top-ports", str(top_ports)])
+        timing = self._int("nmap_timing", 4)
+        if timing < 0 or timing > 5:
+            timing = 4
+        cmd = [str(self._binary_path), f"-T{timing}", "-oX", "-"]
+        scan_type = str(self._value("nmap_scan_type") or "syn").lower()
+        if scan_type == "connect":
+            cmd.append("-sT")
+        elif scan_type == "udp":
+            cmd.append("-sU")
+        else:
+            cmd.append("-sS")
+        ports = self._value("nmap_ports")
+        if ports:
+            if isinstance(ports, (list, tuple)):
+                ports = ",".join(str(p) for p in ports)
+            cmd.extend(["-p", str(ports)])
+        else:
+            top_ports = self._int("nmap_top_ports", 1000)
+            if top_ports > 0:
+                cmd.extend(["--top-ports", str(top_ports)])
         if self._bool("nmap_service_detection", True):
             cmd.append("-sV")
+            intensity = self._int("nmap_version_intensity", 0)
+            if 0 < intensity <= 9:
+                cmd.extend(["--version-intensity", str(intensity)])
+        if self._bool("nmap_os_detection", False):
+            cmd.append("-O")
         scripts = self._value("nmap_scripts")
         if scripts:
             if isinstance(scripts, (list, tuple)):
                 scripts = ",".join(str(s) for s in scripts)
             cmd.extend(["--script", str(scripts)])
+        rate_limit = self._int("nmap_rate_limit", 0)
+        if rate_limit > 0:
+            cmd.extend(["--max-rate", str(rate_limit)])
+        min_par = self._int("nmap_min_parallelism", 0)
+        if min_par > 0:
+            cmd.extend(["--min-parallelism", str(min_par)])
+        host_timeout = self._int("nmap_host_timeout", 0)
+        if host_timeout > 0:
+            cmd.extend(["--host-timeout", f"{host_timeout}s"])
         cmd.extend(targets)
         return cmd
 
@@ -78,6 +108,11 @@ class NmapEngine(ExternalCliEngine):
                 for h in host_el.findall(".//hostnames/hostname")
                 if h.get("name")
             ]
+            os_matches: list[str] = []
+            for os_el in host_el.findall(".//os/osmatch"):
+                name = str(os_el.get("name") or "").strip()
+                if name:
+                    os_matches.append(name)
             name = hostnames[0] if hostnames else ip
             if not name:
                 continue
@@ -144,10 +179,12 @@ class NmapEngine(ExternalCliEngine):
                     "ports": ports,
                     "port_details": details,
                     "services": services,
+                    "os_matches": os_matches,
                     "raw_nmap_host": {
                         "ip": ip,
                         "hostnames": hostnames,
                         "ports": details,
+                        "os_matches": os_matches,
                     },
                 }
             )
@@ -209,6 +246,7 @@ class NmapEngine(ExternalCliEngine):
                 "ports": ports,
                 "services": services,
                 "port_details": item.get("port_details", []),
+                "os_matches": item.get("os_matches", []),
                 "source_engine": "nmap",
             }
             asset_id = None

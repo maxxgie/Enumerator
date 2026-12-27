@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useReconVisible } from './ReconVisibility'
 import { useAppStore } from '../store/appStore'
 import type { ReconCapability, ReconFinding } from './reconWorkspaceModel'
 export type { ReconCapability, ReconEngineInfo, ReconFinding, ReconSetting } from './reconWorkspaceModel'
@@ -113,6 +114,26 @@ export function ReconCapabilityScreen({
       setTargetsText(fedTargets.join('\n'))
     }
   }, [fedTargets, feedNonce])
+
+  const visible = useReconVisible()
+
+  useEffect(() => {
+    if (!visible) {
+      if (timerRef.current != null) {
+        window.clearInterval(timerRef.current)
+        timerRef.current = null
+      }
+      return
+    }
+    if (status === 'running' && timerRef.current == null && startTimeRef.current) {
+      timerRef.current = window.setInterval(() => {
+        const secs = (Date.now() - startTimeRef.current) / 1000
+        setElapsed(secs)
+        const count = findingsRef.current.length
+        setRate(secs > 0 ? `${(count / secs).toFixed(1)}/s` : '0/s')
+      }, 400)
+    }
+  }, [visible, status])
 
   useEffect(() => {
     return () => {

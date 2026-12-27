@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../store/appStore'
 import type { ReconCapability } from './ReconCapabilityScreen'
+import { useReconVisible } from './ReconVisibility'
 
 function downloadFile(name: string, content: string, type: string) {
   const blob = new Blob([content], { type })
@@ -650,11 +651,14 @@ export function ReconStatsScreen() {
     }
   }, [activeProgramId])
 
+  const visible = useReconVisible()
+
   useEffect(() => {
+    if (!visible) return
     load()
     const t = window.setInterval(load, 5000)
     return () => window.clearInterval(t)
-  }, [load])
+  }, [load, visible])
 
   return (
     <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>

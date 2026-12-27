@@ -5,6 +5,7 @@ import { useAppStore } from '../store/appStore'
 import { useNavigate } from 'react-router-dom'
 
 import { PassiveSubdomainDiscoveryScreen } from './PassiveSubdomainDiscoveryScreen'
+import { ReconVisibilityContext } from './ReconVisibility'
 
 import { ReconCapabilityScreen, type ReconCapability, type ReconFinding } from './ReconCapabilityScreen'
 
@@ -268,7 +269,7 @@ function splitCounts(values: string[]): ChartDatum[] {
 
 
 
-export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
+export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus?: string; visible?: boolean }) {
 
   const navigate = useNavigate()
 
@@ -496,6 +497,8 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
 
   useEffect(() => {
 
+    if (!visible) return
+
     refreshWorkspace()
 
     const timer = window.setInterval(refreshWorkspace, 5000)
@@ -512,7 +515,7 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
 
     }
 
-  }, [refreshWorkspace])
+  }, [refreshWorkspace, visible])
 
 
 
@@ -1422,6 +1425,8 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
 
   return (
 
+    <ReconVisibilityContext.Provider value={visible}>
+
     <div className="recon-workspace">
 
       <div className="recon-sticky">
@@ -2192,6 +2197,8 @@ export function ReconUnifiedWorkspace({ focus = 'all' }: { focus?: string }) {
       )}
 
     </div>
+
+    </ReconVisibilityContext.Provider>
 
   )
 

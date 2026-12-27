@@ -416,7 +416,7 @@ function App() {
         centerContent={
         <main className="content" role="main" ref={contentRef}>
           <div style={{ display: mainTabId === 'recon' ? 'block' : 'none' }}>
-            <ReconnaissanceWorkspaceScreen key="recon" focus={reconFocusRef.current} />
+            <ReconnaissanceWorkspaceScreen key="recon" focus={reconFocusRef.current} visible={mainTabId === 'recon'} />
           </div>
           {mainTabId !== 'recon' && (
             <>

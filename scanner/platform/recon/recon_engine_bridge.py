@@ -40,7 +40,7 @@ CAPABILITY_ENGINES: dict[str, list[str]] = {
     "service-discovery": [
         "httpx", "nmap", "naabu", "enum4linux-ng", "smbclient", "snmpwalk",
         "ldapsearch", "rpcclient", "rpcinfo", "mysql", "psql", "mongosh",
-        "redis-cli", "ssh-audit", "rdp-sec-check",
+        "redis-cli", "ssh-audit", "rdp-sec-check", "curl",
     ],
     "technology-detection": ["httpx", "whatweb", "wappalyzer"],
     "application-mapping": ["katana"],

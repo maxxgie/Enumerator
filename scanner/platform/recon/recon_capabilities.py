@@ -1239,6 +1239,35 @@ async def _run_dns_enumeration(rec: Recorder, targets: list[str], settings: dict
                 yield rec.log_event(f"dnsx returned {count} DNS record(s).")
                 return
             yield rec.log_event("dnsx returned no records; using built-in DNS resolver.")
+    if engine_id in ("dig", "host", "nslookup") and engine_bin:
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            yield rec.log_event(f"Running {engine_id} on {host}")
+            rc, out, err = await rb.run_engine_command(engine_id, engine_bin, [host], timeout=timeout if False else 30.0)
+            text = (out or "") + (err or "")
+            # parse IP addresses from output
+            ips = set()
+            for m in __import__("re").finditer(r"(\d{1,3}(?:\.\d{1,3}){3})", text):
+                ips.add(m.group(1))
+            if not ips:
+                yield rec.log_event(f"{engine_id} returned no results for {host}.")
+                continue
+            for ip in ips:
+                rec.upsert_target(ip, "ip")
+                rec.relate("domain", host, "ip", ip, "resolves_to")
+                try:
+                    rec.db.record_dns(host, "A", host, ip, 0, source=rec.cap_id, batch=f"batch_{__import__('uuid').uuid4().hex}")
+                except Exception:
+                    pass
+                yield {"event": "finding", "data": rec.finding(
+                    ip, kind="dns_record", target=host, source=engine_id,
+                    confidence=0.85, details={"host": host, "record_type": "A", "value": ip, "engine": engine_id},
+                    summary=f"A {host} {ip} ({engine_id})",
+                )}
+        return
     for tgt in targets:
         host = _host_of(tgt)
         if not host:
@@ -1738,6 +1767,33 @@ async def _run_service_discovery(rec: Recorder, targets: list[str], settings: di
             yield rec.log_event(f"httpx returned {count} service(s).")
             return
         yield rec.log_event("httpx returned no services; using built-in HTTP client.")
+    if engine_id == "curl" and engine_bin:
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            for url in _scheme_urls(tgt, schemes):
+                yield rec.log_event(f"Probing service {url} with curl")
+                rc, out, err = await rb.run_engine_command(
+                    "curl", engine_bin, ["-sS", "-I", "-L", "--max-time", str(int(timeout)), url],
+                    timeout=timeout + 15.0,
+                )
+                text = (out or "") + (err or "")
+                status = 0
+                import re as _re
+                m = _re.search(r"HTTP/\S+\s+(\d{3})", text)
+                if m:
+                    status = int(m.group(1))
+                if text.strip():
+                    rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+                    rec.relate("domain", host, "url", url, "has_service")
+                    yield {"event": "finding", "data": rec.finding(
+                        url, kind="service", target=host, source="curl",
+                        confidence=0.8, details={"url": url, "host": host, "status": status,
+                                                 "headers": text[:2000], "engine": "curl"},
+                        summary=f"{status} {url} (curl)",
+                    )}
+        return
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=follow, verify=verify,
                                  headers={"User-Agent": USER_AGENT}) as client:
         for tgt in targets:
@@ -3454,6 +3510,21 @@ async def _run_tls_analysis(rec: Recorder, targets: list[str], settings: dict) -
                     host, kind="tls_certificate", target=host, source="tlsx",
                     confidence=0.85, details=details,
                     summary=f"TLS certificate on {host}:{port} (tlsx)",
+                )}
+        elif engine_id == "openssl" and engine_bin:
+            yield rec.log_event(f"Running openssl on {host}:{port}")
+            rc, out, err = await rb.run_engine_command(
+                "openssl", engine_bin, ["s_client", "-connect", f"{host}:{port}", "-servername", host],
+                input_text="", timeout=timeout + 15.0,
+            )
+            text = (out or "") + (err or "")
+            if text.strip():
+                engine_count += 1
+                rec.relate("domain", host, "certificate", host, "has_certificate")
+                yield {"event": "finding", "data": rec.finding(
+                    host, kind="tls_certificate", target=host, source="openssl",
+                    confidence=0.8, details={"host": host, "port": port, "engine": "openssl", "raw": text[:2000]},
+                    summary=f"TLS handshake on {host}:{port} (openssl)",
                 )}
         if not engine_count:
             if engine_id:

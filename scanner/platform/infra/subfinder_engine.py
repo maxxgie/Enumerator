@@ -142,7 +142,7 @@ class SubfinderScanResult:
 class SubfinderInstallationDetector:
     """Detect Subfinder installation on the system."""
 
-    SUBFINDER_BINARY_NAMES = ["subfinder", "subfinder.exe"]
+    SUBFINDER_BINARY_NAMES = ["subfinder"]
 
     def __init__(self, config: Optional[SubfinderConfig] = None):
         self.config = config or SubfinderConfig()

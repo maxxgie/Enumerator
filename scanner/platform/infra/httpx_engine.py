@@ -186,7 +186,7 @@ class HttpxScanResult:
 class HttpxInstallationDetector:
     """Detect httpx installation on the system."""
 
-    HTPX_BINARY_NAMES = ["httpx", "httpx.exe"]
+    HTPX_BINARY_NAMES = ["httpx"]
 
     def __init__(self, config: Optional[HttpxConfig] = None):
         self.config = config or HttpxConfig()

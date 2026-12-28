@@ -251,7 +251,7 @@ class KatanaCrawlResult:
 class KatanaInstallationDetector:
     """Detect Katana installation on the system."""
 
-    KATANA_BINARY_NAMES = ["katana", "katana.exe"]
+    KATANA_BINARY_NAMES = ["katana"]
 
     def __init__(self, config: Optional[KatanaConfig] = None):
         self.config = config or KatanaConfig()

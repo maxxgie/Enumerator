@@ -154,7 +154,7 @@ class NaabuScanResult:
 class NaabuInstallationDetector:
     """Detect Naabu installation on the system."""
 
-    NAABU_BINARY_NAMES = ["naabu", "naabu.exe"]
+    NAABU_BINARY_NAMES = ["naabu"]
 
     def __init__(self, config: Optional[NaabuConfig] = None):
         self.config = config or NaabuConfig()

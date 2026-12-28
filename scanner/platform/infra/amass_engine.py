@@ -143,7 +143,7 @@ class AmassScanResult:
 class AmassInstallationDetector:
     """Detect Amass installation on the system."""
 
-    AMASS_BINARY_NAMES = ["amass", "amass.exe"]
+    AMASS_BINARY_NAMES = ["amass"]
 
     def __init__(self, config: Optional[AmassConfig] = None):
         self.config = config or AmassConfig()

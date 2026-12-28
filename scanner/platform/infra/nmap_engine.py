@@ -188,7 +188,7 @@ class NmapScanResult:
 class NmapInstallationDetector:
     """Detect Nmap installation on the system."""
 
-    NMAP_BINARY_NAMES = ["nmap", "nmap.exe"]
+    NMAP_BINARY_NAMES = ["nmap"]
 
     def __init__(self, config: Optional[NmapConfig] = None):
         self.config = config or NmapConfig()

@@ -310,10 +310,6 @@ class BinaryExecutionManager:
                 candidate = os.path.join(sp, name)
                 if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                     return candidate
-                # try with .exe on Windows
-                candidate_exe = candidate + ".exe"
-                if os.path.isfile(candidate_exe):
-                    return candidate_exe
         return None
 
     def get_version(self, binary: str, version_arg: str = "--version") -> Optional[str]:

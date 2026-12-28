@@ -167,7 +167,7 @@ class SemgrepScanResult:
 class SemgrepInstallationDetector:
     """Detect Semgrep installation on the system."""
 
-    SEMGREP_BINARY_NAMES = ["semgrep", "semgrep.exe"]
+    SEMGREP_BINARY_NAMES = ["semgrep"]
 
     def __init__(self, config: Optional[SemgrepConfig] = None):
         self.config = config or SemgrepConfig()

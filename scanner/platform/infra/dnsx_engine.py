@@ -168,7 +168,7 @@ class DnsxScanResult:
 class DnsxInstallationDetector:
     """Detect dnsx installation on the system."""
 
-    DNSX_BINARY_NAMES = ["dnsx", "dnsx.exe"]
+    DNSX_BINARY_NAMES = ["dnsx"]
 
     def __init__(self, config: Optional[DnsxConfig] = None):
         self.config = config or DnsxConfig()

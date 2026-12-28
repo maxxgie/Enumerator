@@ -158,7 +158,7 @@ class TechnologyScanResult:
 class TechnologyInstallationDetector:
     """Detect technology detection tools on the system."""
 
-    WHATWEB_BINARY_NAMES = ["whatweb", "whatweb.exe"]
+    WHATWEB_BINARY_NAMES = ["whatweb"]
 
     def __init__(self, config: Optional[TechnologyConfig] = None):
         self.config = config or TechnologyConfig()

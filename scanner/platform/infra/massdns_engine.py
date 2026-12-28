@@ -139,7 +139,7 @@ class MassDnsScanResult:
 class MassDnsInstallationDetector:
     """Detect MassDNS installation on the system."""
 
-    MASSDNS_BINARY_NAMES = ["massdns", "massdns.exe"]
+    MASSDNS_BINARY_NAMES = ["massdns"]
 
     def __init__(self, config: Optional[MassDnsConfig] = None):
         self.config = config or MassDnsConfig()

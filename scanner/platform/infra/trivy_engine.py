@@ -167,7 +167,7 @@ class TrivyScanResult:
 class TrivyInstallationDetector:
     """Detect Trivy installation on the system."""
 
-    TRIVY_BINARY_NAMES = ["trivy", "trivy.exe"]
+    TRIVY_BINARY_NAMES = ["trivy"]
 
     def __init__(self, config: Optional[TrivyConfig] = None):
         self.config = config or TrivyConfig()

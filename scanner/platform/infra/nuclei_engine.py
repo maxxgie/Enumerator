@@ -220,7 +220,7 @@ class NucleiScanResult:
 class NucleiInstallationDetector:
     """Detect Nuclei installation on the system."""
 
-    NUCLEI_BINARY_NAMES = ["nuclei", "nuclei.exe"]
+    NUCLEI_BINARY_NAMES = ["nuclei"]
 
     def __init__(self, config: Optional[NucleiConfig] = None):
         self.config = config or NucleiConfig()

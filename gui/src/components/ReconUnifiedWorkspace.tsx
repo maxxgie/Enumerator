@@ -364,7 +364,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       try {
 
-        const res = await fetch('/api/gui/recon/capabilities')
+        const res = await fetch(`/api/gui/recon/capabilities${activeProgramId != null ? `?program_id=${activeProgramId}` : ''}`)
 
         const data = await res.json()
 
@@ -419,9 +419,11 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
     } catch { /* ignore storage errors */ }
 
-    return () => { cancelled = true }
+        return () => { cancelled = true }
 
-  }, [])
+
+  }, [activeProgramId])
+
 
 
 

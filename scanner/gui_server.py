@@ -6173,7 +6173,7 @@ def create_gui_app(
         return out
 
     @api_app.get("/gui/recon/capabilities")
-    async def recon_capabilities(request: Request):
+    async def recon_capabilities(request: Request, program_id: int | None = None):
         _require(request, "scan:read")
         from .platform.recon.recon_capabilities import list_capabilities
         user = _current_user(request) or {}
@@ -6181,7 +6181,9 @@ def create_gui_app(
         # Attach last completed run metadata per capability so execution pages
         # can show an "already scanned" badge and last run time on any device.
         try:
-            pid = _resolve_default_program_id()
+            pid = _recon_program_id(program_id)
+            if not pid:
+                pid = _resolve_default_program_id()
             if pid is not None:
                 runs_by_cap: dict[str, list[dict]] = {}
                 for s in database.list_recon_sources(pid, limit=500):

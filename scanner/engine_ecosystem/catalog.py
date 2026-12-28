@@ -161,7 +161,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         # massdns is a C project: no prebuilt Windows binary is published.
         # It must be compiled (make) or placed on PATH manually.
         install_method="manual",
-        repo="blechschmidt/massdns",
+        repo=None,
         binary_names=("massdns", "massdns.exe"),
         version_args=("-h",),
         default_config={
@@ -171,7 +171,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
             "confidence": 0.8,
         },
         optional_config_keys=("massdns_binary", "massdns_wordlist"),
-        install_hint="No prebuilt Windows binary: build from https://github.com/blechschmidt/massdns (make) or WSL, then place massdns(.exe) on PATH or in engines/massdns/.",
+        install_hint="No automated installer: build massdns from https://github.com/blechschmidt/massdns (make) or use WSL, then place massdns(.exe) on PATH or under engines/massdns/.",
         docs_url="https://github.com/blechschmidt/massdns",
     ),
     # --- HTTP / web surface ------------------------------------------------
@@ -449,8 +449,8 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="TLS security testing: weak ciphers, protocol issues, misconfigurations.",
         capabilities=("tls", "certificate_inspection"),
         adapter=True,
-        install_method="manual",
-        repo="drwetter/testssl.sh",
+        install_method="github_release",
+        repo="testssl/testssl.sh",
         binary_names=("testssl.sh", "testssl", "testssl.sh.exe"),
         version_args=("--version",),
         default_config={
@@ -459,8 +459,8 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
             "confidence": 0.85,
         },
         optional_config_keys=("testssl_script", "testssl_timeout_seconds", "testssl_color"),
-        install_hint="Install testssl.sh and run it under bash.exe (Cygwin/WSL) on Windows",
-        docs_url="https://github.com/drwetter/testssl.sh",
+        install_hint="Installs testssl.sh from GitHub releases; requires bash (WSL/Cygwin) on Windows.",
+        docs_url="https://github.com/testssl/testssl.sh",
     ),
     # --- Subdomain expansion (external) ------------------------------------
     EngineCatalogEntry(

@@ -156,7 +156,35 @@ export function ReconCapabilityScreen({
     }
   }, [capability.id, programQS])
 
+  const clearHistory = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/gui/recon/capabilities/${capability.id}/history${programQS}`)
+      const data = await res.json()
+      const runs = Array.isArray(data.runs) ? data.runs : []
+      await Promise.all(runs.map((r: any) => fetch(`/api/gui/recon/history/${r.id}`, { method: 'DELETE' })))
+      setHistory([])
+      setLastRun(null)
+      setFindings([])
+      findingsRef.current = []
+      setStatus('ready')
+      try { sessionStorage.removeItem(`reconFindings:${capability.id}`) } catch { /* ignore */ }
+      onRefresh?.()
+    } catch { /* ignore */ }
+  }, [capability.id, programQS, onRefresh])
+
   const loadLatestRun = useCallback(async () => {
+    // Show cached findings immediately to avoid a fetch on every mount.
+    try {
+      const cached = sessionStorage.getItem(`reconFindings:${capability.id}`)
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        if (Array.isArray(parsed) && parsed.length) {
+          setFindings(parsed)
+          findingsRef.current = parsed
+          setStatus('completed')
+        }
+      }
+    } catch { /* ignore cache errors */ }
     try {
       const res = await fetch(`/api/gui/recon/capabilities/${capability.id}/history${programQS}`)
       const data = await res.json()
@@ -165,7 +193,16 @@ export function ReconCapabilityScreen({
       const completed = runs
         .filter((r: any) => r && (r.status === 'completed' || r.status === 'done'))
         .sort((a: any, b: any) => Number(b?.id || 0) - Number(a?.id || 0))
-      if (!completed.length) { setLastRun(null); return }
+      if (!completed.length) {
+        // Fall back to backend-persisted last_run metadata on the capability.
+        const lr = (capability as any).last_run
+        if (lr && (lr.status === 'completed' || lr.status === 'done')) {
+          setLastRun(lr)
+        } else {
+          setLastRun(null)
+        }
+        return
+      }
       const latest: any = completed[0]
       setLastRun(latest)
       if (!latest.run_id) return
@@ -187,6 +224,7 @@ export function ReconCapabilityScreen({
       setFindings(mapped)
       findingsRef.current = mapped
       setStatus('completed')
+      try { sessionStorage.setItem(`reconFindings:${capability.id}`, JSON.stringify(mapped)) } catch { /* ignore */ }
     } catch {
       // Keep the page usable even if history cannot be loaded.
     }
@@ -703,6 +741,7 @@ export function ReconCapabilityScreen({
         <div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
             <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={loadHistory}>Refresh</button>
+            <button style={{ padding: '2px 8px', fontSize: 11 }} onClick={clearHistory}>Clear history</button>
             <button style={{ padding: '2px 8px', fontSize: 11 }} disabled={compareIds.length < 2} onClick={compareRuns}>Compare Selected ({compareIds.length})</button>
           </div>
             {historyLoading ? (

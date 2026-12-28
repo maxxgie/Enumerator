@@ -97,6 +97,16 @@ export function PassiveSubdomainDiscoveryScreen({
 
   const loadLatestRun = useCallback(async () => {
     try {
+      const cached = sessionStorage.getItem(`passiveFindings`)
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        if (Array.isArray(parsed) && parsed.length) {
+          setFindings(parsed)
+          setStatus('completed')
+        }
+      }
+    } catch { /* ignore cache errors */ }
+    try {
       const res = await fetch('/api/gui/recon/passive-subdomain/history')
       const data = await res.json()
       const runs = Array.isArray(data.runs) ? data.runs : []
@@ -121,6 +131,7 @@ export function PassiveSubdomainDiscoveryScreen({
       }).filter((f: Finding) => f.subdomain)
       setFindings(mapped)
       setStatus('completed')
+      try { sessionStorage.setItem('passiveFindings', JSON.stringify(mapped)) } catch { /* ignore */ }
     } catch {
       // Keep the page usable even if history cannot be loaded.
     }

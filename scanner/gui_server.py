@@ -6177,8 +6177,51 @@ def create_gui_app(
         _require(request, "scan:read")
         from .platform.recon.recon_capabilities import list_capabilities
         user = _current_user(request) or {}
+        caps = list_capabilities()
+        # Attach last completed run metadata per capability so execution pages
+        # can show an "already scanned" badge and last run time on any device.
+        try:
+            pid = _resolve_default_program_id()
+            if pid is not None:
+                runs_by_cap: dict[str, list[dict]] = {}
+                for s in database.list_recon_sources(pid, limit=500):
+                    kind = str(s.get("kind") or "")
+                    if not kind:
+                        continue
+                    if str(s.get("status") or "").lower() not in ("completed", "done"):
+                        continue
+                    runs_by_cap.setdefault(kind, []).append(s)
+                last_by_cap: dict[str, dict] = {}
+                for kind, rlist in runs_by_cap.items():
+                    rlist.sort(key=lambda x: int(x.get("id") or 0))
+                    latest = rlist[-1]
+                    lr = {
+                        "id": latest.get("id"),
+                        "status": latest.get("status"),
+                        "started_at": latest.get("started_at"),
+                        "finished_at": latest.get("finished_at"),
+                        "result_count": latest.get("result_count"),
+                        "run_id": latest.get("run_id"),
+                        "query": latest.get("query"),
+                    }
+                    # Compute "new since last scan" diff against the previous run.
+                    if len(rlist) >= 2:
+                        prev = rlist[-2]
+                        try:
+                            cur_vals = {str(r.get("asset_value") or "") for r in database.list_recon_results(pid, source_id=latest.get("id"), limit=5000) if r.get("asset_value")}
+                            prev_vals = {str(r.get("asset_value") or "") for r in database.list_recon_results(pid, source_id=prev.get("id"), limit=5000) if r.get("asset_value")}
+                            lr["new_since_previous"] = len(cur_vals - prev_vals)
+                        except Exception:
+                            lr["new_since_previous"] = None
+                    last_by_cap[kind] = lr
+                for c in caps:
+                    lr = last_by_cap.get(str(c.get("id") or ""))
+                    if lr:
+                        c["last_run"] = lr
+        except Exception:
+            pass
         return {
-            "capabilities": list_capabilities(),
+            "capabilities": caps,
             "saved_values": _load_recon_workspace_settings(user),
         }
 

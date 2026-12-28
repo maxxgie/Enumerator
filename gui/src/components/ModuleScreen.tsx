@@ -422,6 +422,15 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
   const status = meta?.status || {}
   const config = meta?.config || {}
   const history: RowData[] = Array.isArray(meta?.history) ? meta.history : []
+  const lastRunTime = history.length
+    ? String(
+        history
+          .slice()
+          .sort((a: any, b: any) => (Date.parse(String(b?.created_at || b?.started_at || '')) || 0) - (Date.parse(String(a?.created_at || a?.started_at || '')) || 0))[0]?.created_at ||
+          history[0]?.started_at ||
+          '—',
+      )
+    : '—'
   const evidence: RowData[] = Array.isArray(meta?.evidence) ? meta.evidence : []
   return (
     <div>
@@ -488,6 +497,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
             <div>Timeout</div><div>{config.timeout ?? '—'}</div>
             <div>Concurrency</div><div>{config.concurrency ?? '—'}</div>
             <div>State</div><div>{status.state || 'idle'}</div>
+            <div>Last run</div><div>{lastRunTime}</div>
             <div>Progress</div><div>{Math.round(status.progress || 0)}%</div>
             <div>Jobs running</div><div>{status.jobs_running ?? 0}</div>
             <div>Task</div><div>{status.task_id ?? '—'}</div>

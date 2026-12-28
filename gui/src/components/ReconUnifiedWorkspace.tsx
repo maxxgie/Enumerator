@@ -156,7 +156,7 @@ function FilterSelect({
 
 function QuickCaps({
 
-  ids, capabilities, onRun, scanStates, runTimes,
+  ids, capabilities, onRun, onRerun, scanStates, runTimes,
 
 }: {
 
@@ -165,6 +165,8 @@ function QuickCaps({
   capabilities: ReconCapability[]
 
   onRun: (id: string) => void
+
+  onRerun?: (id: string) => void
 
   scanStates?: Record<string, string>
 
@@ -193,7 +195,12 @@ function QuickCaps({
 
             >▶ {capabilityLabel(capabilities, id)}</button>
             {scanned && (
-              <span className="recon-chip ok" title={when || 'completed'}>scanned{when ? ` · ${when}` : ''}</span>
+              <span className="recon-chip ok" title={when || 'completed'}>
+                scanned{when ? ` · ${when}` : ''}{(capabilities.find(c => c.id === id) as any)?.last_run?.new_since_previous ? ` · +${(capabilities.find(c => c.id === id) as any).last_run.new_since_previous} new` : ''}
+              </span>
+            )}
+            {scanned && onRerun && (
+              <button type="button" className="recon-btn" style={{ fontSize: 10, padding: '1px 6px' }} onClick={() => onRerun(id)} title="Re-run with last targets">↻ Re-run</button>
             )}
           </span>
         )
@@ -363,9 +370,21 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
         if (cancelled) return
 
-        setCapabilities(Array.isArray(data.capabilities) ? data.capabilities : [])
-
+                const loadedCaps = Array.isArray(data.capabilities) ? data.capabilities : []
+        setCapabilities(loadedCaps)
         setSavedValues(data.saved_values || {})
+        // Seed scan state and last-run times from backend-persisted capability metadata.
+        setScanStates(prev => {
+          const next = { ...prev }
+          for (const c of loadedCaps) {
+            const lr = (c as any).last_run
+            if (lr && (lr.status === 'completed' || lr.status === 'done')) {
+              if (!next[c.id] || next[c.id] !== 'running') next[c.id] = 'completed'
+            }
+          }
+          return next
+        })
+
 
       } catch {
 
@@ -667,13 +686,19 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
   const runTimes = useMemo(() => {
     const map: Record<string, string> = {}
+    for (const c of capabilities) {
+      const lr = (c as any).last_run
+      if (lr && (lr.status === 'completed' || lr.status === 'done')) {
+        if (!map[c.id]) map[c.id] = lr.started_at || lr.finished_at || ''
+      }
+    }
     for (const r of runs) {
       if (!r?.kind) continue
       if (r.status !== 'completed' && r.status !== 'done') continue
       if (!map[r.kind]) map[r.kind] = r.started_at || r.finished_at || ''
     }
     return map
-  }, [runs])
+  }, [capabilities, runs])
 
   const activeTasks = Math.max(Number(stats.active_scans || 0), runningCaps.length)
 
@@ -1183,6 +1208,29 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
   }, [openCapability])
 
+  const handleClearHistoryBadge = useCallback(async (capId: string) => {
+    try {
+      const res = await fetch(`/api/gui/recon/capabilities/${capId}/history${activeProgramId != null ? `?program_id=${activeProgramId}` : ''}`)
+      const data = await res.json()
+      const runs = Array.isArray(data.runs) ? data.runs : []
+      await Promise.all(runs.map((r: any) => fetch(`/api/gui/recon/history/${r.id}`, { method: 'DELETE' })))
+      setScanStates(prev => { const next = { ...prev }; delete next[capId]; return next })
+      refreshWorkspace()
+    } catch { /* ignore */ }
+  }, [activeProgramId, refreshWorkspace])
+
+  const handleRerunBadge = useCallback((capId: string) => {
+    const cap = capabilities.find(c => c.id === capId) as any
+    const lr = cap?.last_run
+    let query = lr?.query
+    if (!query) {
+      const r = runs.filter(x => x.kind === capId && (x.status === 'completed' || x.status === 'done')).sort((a, b) => Number(b.id) - Number(a.id))[0]
+      query = r?.query
+    }
+    const targets = String(query || '').split(/[,\n]/).map(s => s.trim()).filter(Boolean)
+    if (targets.length) handleRerun(capId, targets)
+  }, [capabilities, runs, handleRerun])
+
 
 
   const clearFed = useCallback((capId: string) => {
@@ -1373,7 +1421,11 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
             <button className="recon-btn primary" onClick={() => openCapability(activeCapability)}>▶ Run Recon</button>
             {scanStates[activeCapability] === 'completed' && (
-              <span className="recon-chip ok" title={runTimes[activeCapability] || 'completed'}>already scanned{runTimes[activeCapability] ? ` · ${runTimes[activeCapability]}` : ''}</span>
+              <>
+                <span className="recon-chip ok" title={runTimes[activeCapability] || 'completed'}>already scanned{runTimes[activeCapability] ? ` · ${runTimes[activeCapability]}` : ''}{(capabilities.find(c => c.id === activeCapability) as any)?.last_run?.new_since_previous ? ` · +${(capabilities.find(c => c.id === activeCapability) as any).last_run.new_since_previous} new` : ''}</span>
+                <button className="recon-btn" style={{ fontSize: 11 }} onClick={() => handleRerunBadge(activeCapability)} title="Re-run with last targets">↻ Re-run</button>
+                <button className="recon-btn" style={{ fontSize: 11 }} onClick={() => handleClearHistoryBadge(activeCapability)} title="Clear scan history">Clear</button>
+              </>
             )}
 
           </div>
@@ -1382,6 +1434,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
         <div className="tabs recon-tabs recon-main-tabs" role="tablist" aria-label="Recon categories">
           {RECON_TABS.map(tab => {
             const active = activeTab.id === tab.id
+            const tabScanned = (tab.groups || []).some(g => (g.leaves || []).some(l => (l.capabilityIds || []).some(id => scanStates[id] === 'completed')))
             return (
               <button
                 key={tab.id}
@@ -1390,7 +1443,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
                 className={active ? 'active' : ''}
                 onClick={() => navigateToTab(tab.id)}
               >
-                {tab.title}
+                {tab.title}{tabScanned ? ' ✓' : ''}
               </button>
             )
           })}
@@ -1418,6 +1471,9 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
             <div className="recon-leaf-tabs" role="tablist" aria-label={`${activeGroup.title} views`}>
               {activeGroup.leaves.map(l => {
                 const active = activeLeaf.id === l.id
+                const caps = l.capabilityIds || []
+                const scanned = caps.some(id => scanStates[id] === 'completed')
+                const when = caps.map(id => runTimes[id]).filter(Boolean).sort().slice(-1)[0]
                 return (
                   <button
                     key={l.id}
@@ -1426,8 +1482,9 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
                     aria-selected={active}
                     className={`recon-leaf-btn ${active ? 'active' : ''}`}
                     onClick={() => selectLeaf(l.id)}
+                    title={scanned ? `Already scanned${when ? ` · ${when}` : ''}` : undefined}
                   >
-                    {l.title}
+                    {l.title}{scanned ? ' ✓' : ''}
                   </button>
                 )
               })}
@@ -1607,7 +1664,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-        actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} />}
+        actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} onRerun={handleRerunBadge} />}
 
       >
 
@@ -1685,7 +1742,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
           title={activeLeaf.title}
           subtitle={activeLeaf.subtitle || `${activeGroup.title} · ${activeTab.title}`}
           count={activeLeafItems.length}
-          actions={<QuickCaps ids={activeLeafCaps} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} />}
+          actions={<QuickCaps ids={activeLeafCaps} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} onRerun={handleRerunBadge} />}
         >
           {(activeLeaf.sectionIds || []).map(sid => <div key={sid}>{sectionExtra(sid, activeLeafItems)}</div>)}
           <AssetList
@@ -1707,7 +1764,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
           title="All Recon Assets"
           subtitle="Every asset in the unified inventory that matches the current search and filters."
           count={filteredItems.length}
-          actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} />}
+          actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} onRerun={handleRerunBadge} />}
         >
           <AssetList
             items={filteredItems}
@@ -1815,7 +1872,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-        actions={<QuickCaps ids={['historical-data', 'domain-intelligence']} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} />}
+        actions={<QuickCaps ids={['historical-data', 'domain-intelligence']} capabilities={capabilities} onRun={openCapability} scanStates={scanStates} runTimes={runTimes} onRerun={handleRerunBadge} />}
 
       >
 

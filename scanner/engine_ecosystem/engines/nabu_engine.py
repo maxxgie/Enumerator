@@ -55,8 +55,6 @@ _NAABU_COMMON_LOCATIONS = [
     "/usr/bin/naabu",
     "/opt/naabu/naabu",
     str(Path.home() / "go" / "bin" / "naabu"),
-    "C:\\Program Files\\Naabu\\naabu.exe",
-    "C:\\Program Files (x86)\\Naabu\\naabu.exe",
 ]
 
 # Well-known port -> service fallback used when Naabu service detection is

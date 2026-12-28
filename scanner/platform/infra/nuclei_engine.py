@@ -244,7 +244,6 @@ class NucleiInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "nuclei"),
             "/usr/local/bin/nuclei",
             "/usr/bin/nuclei",
-            "C:\\tools\\nuclei\\nuclei.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

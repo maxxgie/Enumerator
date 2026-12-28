@@ -178,7 +178,6 @@ class NaabuInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "naabu"),
             "/usr/local/bin/naabu",
             "/usr/bin/naabu",
-            "C:\\tools\\naabu\\naabu.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

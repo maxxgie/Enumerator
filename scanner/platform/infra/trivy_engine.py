@@ -186,7 +186,6 @@ class TrivyInstallationDetector:
             os.path.join(os.path.expanduser("~"), ".local", "bin", "trivy"),
             "/usr/local/bin/trivy",
             "/usr/bin/trivy",
-            "C:\\tools\\trivy\\trivy.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

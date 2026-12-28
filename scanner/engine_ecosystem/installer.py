@@ -7,7 +7,6 @@ the `engines/` directory.
 
 All external engine binaries are installed into isolated per-engine
 directories (e.g. ``engines/subfinder/subfinder.exe``) — never into system
-directories such as ``C:\\Windows`` or ``C:\\Program Files``.
 """
 
 from __future__ import annotations
@@ -469,9 +468,7 @@ class EngineInstaller:
                 if suffix == ".py":
                     cmd = [sys.executable, str(src_path), *args]
                 elif suffix == ".sh":
-                    bash = shutil.which("bash")
-                    if bash:
-                        cmd = [bash, str(src_path), *args]
+                    cmd = [str(src_path), *args]
                 res = subprocess.run(
                     cmd,
                     capture_output=True,
@@ -559,9 +556,7 @@ class EngineInstaller:
                 if val_suffix == ".py":
                     val_cmd = [sys.executable, str(val_path), *args]
                 elif val_suffix == ".sh":
-                    bash = shutil.which("bash")
-                    if bash:
-                        val_cmd = [bash, str(val_path), *args]
+                    val_cmd = [str(val_path), *args]
                 res = subprocess.run(
                     val_cmd,
                     capture_output=True,

@@ -186,7 +186,6 @@ class SemgrepInstallationDetector:
             os.path.join(os.path.expanduser("~"), ".local", "bin", "semgrep"),
             "/usr/local/bin/semgrep",
             "/usr/bin/semgrep",
-            "C:\\\\tools\\\\semgrep\\\\semgrep.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

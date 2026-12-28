@@ -192,7 +192,6 @@ class DnsxInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "dnsx"),
             "/usr/local/bin/dnsx",
             "/usr/bin/dnsx",
-            "C:\\tools\\dnsx\\dnsx.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

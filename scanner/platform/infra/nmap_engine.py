@@ -211,8 +211,6 @@ class NmapInstallationDetector:
         common_paths = [
             "/usr/bin/nmap",
             "/usr/local/bin/nmap",
-            "C:\\Program Files (x86)\\Nmap\\nmap.exe",
-            "C:\\Program Files\\Nmap\\nmap.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

@@ -294,7 +294,7 @@ class ConsoleSession:
     def dispatch(self, line: str, output_func: Callable[[str], None] = print) -> bool:
         """Execute one line in the session.  Returns False to exit."""
         # shlex (posix) eats backslashes, which corrupts Windows paths
-        # typed at the prompt (use db C:\data\scanner.db); forward
+        # typed at the prompt (use db /data/scanner.db); forward
         # slashes are accepted by Windows APIs and by Click options.
         split_line = line.replace("\\", "/") if os.name == "nt" else line
         try:

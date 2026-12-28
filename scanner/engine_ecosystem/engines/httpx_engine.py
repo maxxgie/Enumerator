@@ -54,8 +54,6 @@ _HTTPX_COMMON_LOCATIONS = [
     "/usr/bin/httpx",
     "/opt/httpx/httpx",
     str(Path.home() / "go" / "bin" / "httpx"),
-    "C:\\Program Files\\httpx\\httpx.exe",
-    "C:\\Program Files (x86)\\httpx\\httpx.exe",
 ]
 
 # Default httpx configuration.

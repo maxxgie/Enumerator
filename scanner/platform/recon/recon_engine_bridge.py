@@ -182,10 +182,7 @@ def _command_for(binary: str, args: list[str]) -> list[str] | None:
     if suffix == ".py":
         return [sys.executable, str(p), *args]
     if suffix == ".sh":
-        bash = shutil.which("bash")
-        if not bash:
-            return None
-        return [bash, str(p), *args]
+        return [str(p), *args]
     return [str(p), *args]
 
 

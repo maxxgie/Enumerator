@@ -459,7 +459,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
             "confidence": 0.85,
         },
         optional_config_keys=("testssl_script", "testssl_timeout_seconds", "testssl_color"),
-        install_hint="Installs testssl.sh from GitHub releases; requires bash (WSL/Cygwin) on Windows.",
+        install_hint="Installs testssl.sh from GitHub releases; requires a POSIX shell.",
         docs_url="https://github.com/testssl/testssl.sh",
     ),
     # --- Subdomain expansion (external) ------------------------------------

@@ -1,7 +1,6 @@
-"""testssl.sh engine — TLS security testing via cygwin/bash streaming.
+"""testssl.sh engine — TLS security testing via streaming.
 
-The engine runs the upstream `testssl.sh` script through `bash.exe` on
-Windows/Cygwin, never through a direct `testssl.sh` invocation. Execution is
+The engine runs the upstream `testssl.sh` script directly. Execution is
 fully streaming: stdout and stderr are consumed line-by-line, progress is
 yielded as StreamResult objects, and findings are parsed from the real
 testssl.sh report text. After execution, results are written through the
@@ -36,16 +35,11 @@ from ..contracts import (
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.testssl")
 
-# testssl.sh is always executed under bash.exe for Windows/Cygwin support.
-# Direct `testssl.sh` discovery is intentionally no longer used.
 _TESTSSL_SCRIPT_NAMES = ["testssl.sh", "testssl"]
-_BASH_NAMES = ["bash"]
-
 
 @dataclass
 class TestsslEngineConfig:
     testssl_script: str | None = None
-    testssl_bash: str | None = None
     testssl_timeout_seconds: float = 600.0
     record_to_db: bool = True
     confidence: float = 0.85
@@ -56,7 +50,6 @@ class TestsslEngineConfig:
         values = config.values or {}
         return cls(
             testssl_script=values.get("testssl_script"),
-            testssl_bash=values.get("testssl_bash"),
             testssl_timeout_seconds=float(
                 values.get("testssl_timeout_seconds", 600.0)
             ),
@@ -84,7 +77,6 @@ class TestsslEngine(Engine):
         self._config = TestsslEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._bash_path: str | None = None
         self._testssl_script: str | None = None
         self._scan_logs: list[str] = []
         self._temp_script_paths: list[str] = []
@@ -94,40 +86,30 @@ class TestsslEngine(Engine):
     # -- lifecycle ---------------------------------------------------------
 
     async def install_check(self) -> bool:
-        """Validate the cygwin/bash + testssl.sh integration.
+        """Validate the testssl.sh integration.
 
-        Returns True only when ``bash.exe`` is available on PATH, the
-        ``testssl.sh`` script is discoverable, and ``bash.exe testssl.sh
-        --help`` executes without error.
+        Returns True only when the ``testssl.sh`` script is discoverable and
+        ``testssl.sh --help`` executes without error.
         """
-        self._bash_path = self._discover_bash()
-        if self._bash_path is None:
-            self._health.mark_unhealthy(
-                "bash.exe not found",
-                errors=["bash.exe is required to run testssl.sh on Windows"],
-            )
-            return False
-
         self._testssl_script = self._discover_testssl_script()
         if self._testssl_script is None:
             self._health.mark_unhealthy(
                 "testssl.sh script not found",
                 errors=[
-                    "testssl.sh script must be discoverable under cygwin or PATH",
+                    "testssl.sh script must be discoverable on PATH",
                 ],
             )
             return False
 
         if not await self._verify_help():
             self._health.mark_unhealthy(
-                "bash.exe testssl.sh --help failed",
-                errors=["testssl.sh did not respond to --help under bash.exe"],
+                "testssl.sh --help failed",
+                errors=["testssl.sh did not respond to --help"],
             )
             return False
 
         self._health.mark_healthy(
             "testssl.sh ready",
-            bash=self._bash_path,
             script=self._testssl_script,
         )
         return True
@@ -144,10 +126,6 @@ class TestsslEngine(Engine):
 
     async def start(self) -> None:
         """Ensure the integration is ready for streaming execution."""
-        if self._bash_path is None:
-            self._bash_path = self._discover_bash()
-        if self._bash_path is None:
-            raise RuntimeError("bash.exe not found; run install_check first")
         if self._testssl_script is None:
             self._testssl_script = self._discover_testssl_script()
         if self._testssl_script is None:
@@ -155,11 +133,11 @@ class TestsslEngine(Engine):
         self._health.mark_healthy("testssl.sh ready")
 
     async def health_check(self) -> EngineHealth:
-        """Re-validate the bash + testssl.sh integration."""
-        if self._bash_path is None or self._testssl_script is None:
+        """Re-validate the testssl.sh integration."""
+        if self._testssl_script is None:
             self._health.mark_unhealthy(
                 "testssl.sh not configured",
-                errors=["bash.exe or testssl.sh script missing"],
+                errors=["testssl.sh script missing"],
             )
             return self._health
 
@@ -167,12 +145,11 @@ class TestsslEngine(Engine):
             if await self._verify_help():
                 self._health.mark_healthy(
                     "testssl.sh healthy",
-                    bash=self._bash_path,
                     script=self._testssl_script,
                 )
             else:
                 self._health.mark_unhealthy(
-                    "bash.exe testssl.sh --help failed during health check"
+                    "testssl.sh --help failed during health check"
                 )
         except Exception as exc:  # pragma: no cover - defensive health path
             self._health.mark_unhealthy(
@@ -272,23 +249,7 @@ class TestsslEngine(Engine):
     async def _run_targets_stream(
         self, context: EngineExecutionContext, targets: list[str]
     ) -> AsyncIterator[StreamResult]:
-        """Stream one target after another through bash.exe testssl.sh."""
-        if self._bash_path is None:
-            self._bash_path = self._discover_bash()
-        if self._bash_path is None:
-            yield StreamResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                sequence=0,
-                kind="status",
-                data={
-                    "status": "failed",
-                    "targets_scanned": 0,
-                    "final": True,
-                },
-            )
-            return
-
+        """Stream one target after another through testssl.sh."""
         if self._testssl_script is None:
             self._testssl_script = self._discover_testssl_script()
         if self._testssl_script is None:
@@ -409,7 +370,7 @@ class TestsslEngine(Engine):
     async def _run_testssl_stream(
         self, target: str
     ) -> AsyncIterator[StreamResult]:
-        """Execute ``bash.exe testssl.sh --color 0 <target>`` and stream results.
+        """Execute ``testssl.sh --color 0 <target>`` and stream results.
 
         **stdout** and **stderr** are consumed line-by-line so the GUI and
         downstream consumers see live output. The report summary is parsed
@@ -417,7 +378,6 @@ class TestsslEngine(Engine):
         """
         color_flag = "0" if not self._config.color else "1"
         cmd = [
-            self._bash_path,
             self._testssl_script,
             "--color",
             color_flag,
@@ -434,7 +394,7 @@ class TestsslEngine(Engine):
             )
         except FileNotFoundError as exc:
             raise RuntimeError(
-                f"bash.exe or testssl.sh not executable: {exc}"
+                f"testssl.sh not executable: {exc}"
             ) from exc
 
         yield StreamResult(
@@ -741,30 +701,6 @@ class TestsslEngine(Engine):
 
     # -- discovery ---------------------------------------------------------
 
-    def _discover_bash(self) -> str | None:
-        """Locate bash.exe for cygwin-style testssl.sh execution."""
-        # Explicit operator override first.
-        explicit = self._config.testssl_bash
-        if explicit and Path(str(explicit)).exists():
-            return str(explicit)
-        # Default Cygwin location on Windows.
-        cygwin_bash = Path("C:/cygwin64/bin/bash.exe")
-        if cygwin_bash.exists():
-            return str(cygwin_bash)
-        # Fall back to PATH discovery.
-        # Request binary via EngineManager (dynamic discovery).
-        try:
-            from .. import manager as _manager_mod
-            _mgr = getattr(self, "_manager", None) or getattr(self, "engine_manager", None) or getattr(self, "manager", None)
-            if _mgr is None:
-                _mgr = _manager_mod.EngineManager()
-            _resolved = _mgr.get_binary(self.engine_id)
-            if _resolved:
-                return _resolved
-        except Exception:
-            pass
-        return shutil.which("bash") or shutil.which("bash.exe") or None
-
     def _discover_testssl_script(self) -> str | None:
         """Locate the testssl.sh script."""
         explicit = self._config.testssl_script
@@ -776,11 +712,10 @@ class TestsslEngine(Engine):
             if found and Path(found).is_file():
                 return found
 
-        # Common cygwin/testssl.sh installation locations.
+        # Common testssl.sh installation locations.
         candidates: list[Path] = []
         home = Path.home()
         candidates.extend([
-            home / "cygwin" / "bin" / "testssl.sh",
             home / "bin" / "testssl.sh",
             home / "testssl.sh",
         ])
@@ -788,14 +723,14 @@ class TestsslEngine(Engine):
             if candidate.exists() and candidate.is_file():
                 return str(candidate)
 
-        raise RuntimeError("testssl.sh script not found")
+        return None
 
     async def _verify_help(self) -> bool:
-        """Run ``bash.exe testssl.sh --help`` and return True on success."""
-        if self._bash_path is None or self._testssl_script is None:
+        """Run ``testssl.sh --help`` and return True on success."""
+        if self._testssl_script is None:
             return False
 
-        cmd = [self._bash_path, self._testssl_script, "--help"]
+        cmd = [self._testssl_script, "--help"]
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -849,7 +784,7 @@ class TestsslEngine(Engine):
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
             f"<TestsslEngine {self.engine_id} "
-            f"bash={self._bash_path} script={self._testssl_script} "
+            f"script={self._testssl_script} "
             f"status={self.status.value}>"
         )
 

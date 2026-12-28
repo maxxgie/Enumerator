@@ -210,7 +210,6 @@ class HttpxInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "httpx"),
             "/usr/local/bin/httpx",
             "/usr/bin/httpx",
-            "C:\\tools\\httpx\\httpx.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

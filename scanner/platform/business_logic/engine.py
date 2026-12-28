@@ -288,7 +288,6 @@ class ParamPermuter:
                 "../../etc/passwd",
                 "..\\..\\windows\\system32\\drivers\\etc\\hosts",
                 "/etc/passwd",
-                "C:\\Windows\\System32\\drivers\\etc\\hosts",
                 "....//....//etc/passwd",
                 "..%2f..%2fetc%2fpasswd",
             ])

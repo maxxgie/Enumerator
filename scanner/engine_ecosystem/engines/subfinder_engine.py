@@ -51,8 +51,6 @@ _SUBFINDER_COMMON_LOCATIONS = [
     "/usr/bin/subfinder",
     "/opt/subfinder/subfinder",
     str(Path.home() / "go" / "bin" / "subfinder"),
-    "C:\\Program Files\\Subfinder\\subfinder.exe",
-    "C:\\Program Files (x86)\\Subfinder\\subfinder.exe",
 ]
 
 # Default Subfinder configuration.

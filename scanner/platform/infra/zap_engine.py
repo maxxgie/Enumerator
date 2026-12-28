@@ -236,8 +236,6 @@ class ZapInstallationDetector:
         "/usr/share/zaproxy",
         "/opt/zaproxy",
         "/Applications/OWASP ZAP.app",
-        "C:\\Program Files\\OWASP\\Zed Attack Proxy",
-        "C:\\Program Files (x86)\\OWASP\\Zed Attack Proxy",
     ]
 
     def __init__(self, config: Optional[ZapConfig] = None):

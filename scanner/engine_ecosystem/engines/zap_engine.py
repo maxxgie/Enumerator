@@ -86,9 +86,6 @@ _ZAP_COMMON_LOCATIONS = [
     "/usr/local/bin/zaproxy",
     "/opt/zaproxy/zaproxy.sh",
     "/opt/zaproxy/zaproxy.bat",
-    "C:\\Program Files\\OWASP\\Zed Attack Proxy\\zaproxy.bat",
-    "C:\\Program Files\\ZAP\\zaproxy.bat",
-    "C:\\Program Files (x86)\\OWASP\\Zed Attack Proxy\\zaproxy.bat",
 ]
 
 

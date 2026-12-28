@@ -52,8 +52,6 @@ _DNSX_COMMON_LOCATIONS = [
     "/usr/bin/dnsx",
     "/opt/dnsx/dnsx",
     str(Path.home() / "go" / "bin" / "dnsx"),
-    "C:\\Program Files\\dnsx\\dnsx.exe",
-    "C:\\Program Files (x86)\\dnsx\\dnsx.exe",
 ]
 
 # Default dnsx configuration.

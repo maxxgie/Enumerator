@@ -66,7 +66,7 @@ _module("api", "APIs", "Application", "API specs, REST/GraphQL endpoints, and te
             "endpoints, deep links and mobile findings.",
             {"kind": "workflow", "modules": ["mobile"], "label": "Run Mobile Analysis"},
             options={"mobile_apk_paths": {"type": "textarea",
-                     "label": "APK paths (one per line)", "placeholder": "C:\\path\\app.apk"},
+                     "label": "APK paths (one per line)", "placeholder": "/path/app.apk"},
                      "mobile_verify_hosts": {"type": "boolean",
                      "label": "Verify deep-link domains (assetlinks/AASA, network)"},
                      "mobile_pull_packages": {"type": "textarea",

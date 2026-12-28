@@ -181,7 +181,6 @@ class TechnologyInstallationDetector:
         common_paths = [
             "/usr/bin/whatweb",
             "/usr/local/bin/whatweb",
-            "C:\\tools\\whatweb\\whatweb.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

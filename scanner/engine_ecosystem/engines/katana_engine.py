@@ -55,8 +55,6 @@ _KATANA_COMMON_LOCATIONS = [
     "/usr/bin/katana",
     "/opt/katana/katana",
     str(Path.home() / "go" / "bin" / "katana"),
-    "C:\\Program Files\\katana\\katana.exe",
-    "C:\\Program Files (x86)\\katana\\katana.exe",
 ]
 
 # Default Katana configuration.

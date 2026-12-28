@@ -162,7 +162,6 @@ class AmassInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "amass"),
             "/usr/local/bin/amass",
             "/usr/bin/amass",
-            "C:\\tools\\amass\\amass.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

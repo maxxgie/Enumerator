@@ -275,7 +275,6 @@ class KatanaInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "katana"),
             "/usr/local/bin/katana",
             "/usr/bin/katana",
-            "C:\\tools\\katana\\katana.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

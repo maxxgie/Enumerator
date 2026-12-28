@@ -166,7 +166,6 @@ class SubfinderInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "subfinder"),
             "/usr/local/bin/subfinder",
             "/usr/bin/subfinder",
-            "C:\\tools\\subfinder\\subfinder.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

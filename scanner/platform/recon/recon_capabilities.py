@@ -423,6 +423,193 @@ CAPABILITIES: list[dict[str, Any]] = [
         ],
     },
     {
+        "id": "udp-port-discovery", "label": "UDP Port Discovery",
+        "description": "Discover open UDP services with nmap, unicornscan, masscan or built-in UDP probes.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "UDP ports", "Comma-separated UDP ports to probe.", "text",
+               "53,67,68,69,123,137,138,161,162,500,514,1900,4500,5353", "Discovery"),
+            _s("timeout", "Probe timeout", "Timeout per UDP probe in seconds.", "number", 3, "Performance"),
+            _s("concurrency", "Concurrency", "Maximum parallel UDP probes in built-in mode.", "number", 32, "Performance"),
+        ],
+    },
+    {
+        "id": "version-detection", "label": "Service / Version Detection",
+        "description": "Identify service products and versions with nmap -sV, httpx, whatweb or header analysis.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "Comma-separated ports for nmap version detection.", "text",
+               "21,22,25,80,110,143,443,445,3306,3389,5432,8080", "Discovery"),
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe with HTTP engines.", "text", "https,http", "Discovery"),
+            _s("timeout", "Request timeout", "Timeout per request in seconds.", "number", 8, "Performance"),
+        ],
+    },
+    {
+        "id": "banner-grabbing", "label": "Banner Grabbing",
+        "description": "Collect service banners with nmap, netcat, httpx, openssl, curl or TCP probes.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "Comma-separated ports to grab banners from.", "textarea", DEFAULT_PORTS, "Discovery"),
+            _s("schemes", "Schemes", "Comma-separated URL schemes for HTTP engines.", "text", "https,http", "Discovery"),
+            _s("timeout", "Timeout", "Connect and read timeout in seconds.", "number", 3, "Performance"),
+        ],
+    },
+    {
+        "id": "protocol-detection", "label": "Protocol Detection",
+        "description": "Detect service protocols with nmap, httpx, tlsx or banner analysis.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "Comma-separated ports to inspect.", "text",
+               "21,22,25,53,80,110,143,443,445,993,995,3306,5432,6379,8080", "Discovery"),
+            _s("schemes", "Schemes", "Comma-separated URL schemes for HTTP and TLS engines.", "text", "https,http", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per probe in seconds.", "number", 5, "Performance"),
+        ],
+    },
+    {
+        "id": "os-detection", "label": "OS Detection",
+        "description": "Detect operating systems with nmap -O, p0f, xprobe2 or banner heuristics.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("top_ports", "Top ports (nmap)", "Number of top ports scanned before OS detection.", "number", 100, "Discovery"),
+            _s("timeout", "Timeout", "OS detection timeout in seconds.", "number", 60, "Performance"),
+        ],
+    },
+    {
+        "id": "certificate-enumeration", "label": "Certificate Enumeration",
+        "description": "Enumerate TLS certificates and SANs with tlsx, openssl, sslyze or a built-in TLS handshake.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("port", "TLS port", "Port used for the TLS handshake.", "number", 443, "Discovery"),
+            _s("timeout", "Timeout", "Timeout per TLS connection in seconds.", "number", 10, "Performance"),
+            _s("follow_san", "Extract SAN hostnames", "Add subject alternative names to the target inventory.", "checkbox", True, "Discovery"),
+        ],
+    },
+    {
+        "id": "http-service-enumeration", "label": "HTTP Service Enumeration",
+        "description": "Enumerate HTTP services, titles, headers, technologies and endpoints with httpx, nmap or katana.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("timeout", "Request timeout", "HTTP request timeout in seconds.", "number", 8, "Performance"),
+            _s("follow_redirects", "Follow redirects", "Follow HTTP redirects while probing.", "checkbox", True, "Discovery"),
+        ],
+    },
+    {
+        "id": "vhost-discovery", "label": "Virtual Host Discovery",
+        "description": "Find name-based virtual hosts with httpx, ffuf, gobuster, vhostscan or host header comparison.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("wordlist", "Hostname wordlist", "One hostname prefix per line or comma-separated.", "textarea",
+               "www,api,admin,dev,staging,test,portal,app,mail,cdn,static,mobile,vpn,internal", "Discovery"),
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("timeout", "Request timeout", "HTTP request timeout in seconds.", "number", 6, "Performance"),
+            _s("concurrency", "Concurrency", "Maximum parallel requests.", "number", 16, "Performance"),
+        ],
+    },
+    {
+        "id": "reverse-dns", "label": "Reverse DNS",
+        "description": "Resolve IP addresses to hostnames with dnsx, dig, host, nslookup or built-in PTR queries.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("resolvers", "Resolvers", "Comma-separated DNS resolver IP addresses.", "text", "1.1.1.1,8.8.8.8", "Network"),
+            _s("timeout", "DNS timeout", "Timeout per PTR query in seconds.", "number", 5, "Performance"),
+        ],
+    },
+    {
+        "id": "latency-analysis", "label": "Latency Analysis",
+        "description": "Measure response times and packet loss with fping, nmap, hping3 or TCP connect timing.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("count", "Probe count", "Number of probes per host.", "number", 3, "Discovery"),
+            _s("timeout", "Timeout", "Timeout per probe in seconds.", "number", 5, "Performance"),
+        ],
+    },
+    {
+        "id": "network-fingerprinting", "label": "Network Fingerprinting",
+        "description": "Fingerprint hosts, services and technologies with nmap, p0f, xprobe2, whatweb or built-in HTTP probing.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("top_ports", "Top ports (nmap)", "Number of top nmap ports for service fingerprints.", "number", 100, "Discovery"),
+            _s("timeout", "Timeout", "Timeout per probe in seconds.", "number", 8, "Performance"),
+        ],
+    },
+    {
+        "id": "service-fingerprinting", "label": "Service Fingerprinting",
+        "description": "Fingerprint services and versions with nmap, httpx, tlsx, whatweb or built-in probes.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("schemes", "Schemes", "Comma-separated URL schemes to probe.", "text", "https,http", "Discovery"),
+            _s("port", "TLS port", "Port used for TLS fingerprinting.", "number", 443, "Discovery"),
+            _s("timeout", "Timeout", "Timeout per probe in seconds.", "number", 8, "Performance"),
+        ],
+    },
+    {
+        "id": "passive-network-intelligence", "label": "Passive Network Intelligence",
+        "description": "Collect passive network intelligence from Shodan, Censys, FOFA, Netlas, ZoomEye, LeakIX or built-in DNS and PTR data.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("timeout", "Timeout", "Timeout per lookup in seconds.", "number", 10, "Performance"),
+        ],
+    },
+    {
+        "id": "smb-enumeration", "label": "SMB Enumeration",
+        "description": "Enumerate SMB shares, users and OS details with enum4linux-ng, smbclient or nmap.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "Comma-separated SMB ports.", "text", "445,139", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per SMB probe in seconds.", "number", 15, "Performance"),
+        ],
+    },
+    {
+        "id": "snmp-enumeration", "label": "SNMP Enumeration",
+        "description": "Enumerate SNMP system details and OIDs with snmpwalk or nmap.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("community", "Community string", "SNMP community string.", "text", "public", "Discovery"),
+            _s("ports", "Ports", "SNMP ports to probe.", "text", "161", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per SNMP probe in seconds.", "number", 15, "Performance"),
+        ],
+    },
+    {
+        "id": "ldap-enumeration", "label": "LDAP Enumeration",
+        "description": "Enumerate LDAP root DSE and directory entries with ldapsearch or nmap.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("base_dn", "Base DN", "Optional LDAP base distinguished name.", "text", "", "Discovery"),
+            _s("ports", "Ports", "Comma-separated LDAP ports.", "text", "389,636", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per LDAP probe in seconds.", "number", 15, "Performance"),
+        ],
+    },
+    {
+        "id": "rpc-enumeration", "label": "RPC Enumeration",
+        "description": "Enumerate RPC endpoints, programs and domain users with rpcclient, rpcinfo or nmap.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "RPC ports to probe.", "text", "111", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per RPC probe in seconds.", "number", 15, "Performance"),
+        ],
+    },
+    {
+        "id": "database-enumeration", "label": "Database Enumeration",
+        "description": "Identify database services and versions with nmap, mysql, psql, mongosh, redis-cli or built-in probes.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "Comma-separated database ports.", "text",
+               "3306,5432,1433,1521,27017,6379,9200,11211", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per database probe in seconds.", "number", 15, "Performance"),
+        ],
+    },
+    {
+        "id": "remote-access-enumeration", "label": "Remote Access Enumeration",
+        "description": "Inspect SSH, RDP, VNC and WinRM services with nmap, ssh-audit, rdp-sec-check or built-in probes.",
+        "category": "Network", "kind": "scan",
+        "settings": [
+            _s("ports", "Ports", "Comma-separated remote access ports.", "text", "22,23,3389,5900,5985,5986", "Discovery"),
+            _s("timeout", "Timeout", "Timeout per remote access probe in seconds.", "number", 15, "Performance"),
+        ],
+    },
+    {
         "id": "asset-relationships", "label": "Asset Relationships",
         "description": "Interactive relationship view between domains, subdomains, IPs, services, technologies, URLs, APIs and certificates.",
         "category": "Workspace", "kind": "relationships", "settings": [],
@@ -4045,6 +4232,9 @@ RUNNERS = {
     "historical-data": _run_historical_data,
     "routing-traceroute": _run_routing_traceroute,
 }
+
+from .recon_network_runners import NETWORK_RUNNERS as _NETWORK_RUNNERS  # noqa: E402
+RUNNERS.update(_NETWORK_RUNNERS)
 
 
 async def stream_capability(cap_id: str, targets: list[str], settings: dict,

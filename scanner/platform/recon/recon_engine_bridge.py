@@ -416,7 +416,8 @@ async def run_subfinder(binary: str, domain: str, *, sources: str = "",
 
 async def run_httpx(binary: str, targets: list[str], *, timeout: float = 8.0,
                     follow_redirects: bool = True, tech: bool = True,
-                    concurrency: int = 50) -> tuple[list[dict[str, Any]], str]:
+                    concurrency: int = 50,
+                    headers: list[str] | None = None) -> tuple[list[dict[str, Any]], str]:
     args = [
         "-j", "-silent", "-sc", "-title", "-server", "-cdn", "-irh",
         "-tls-grab", "-include-chain", "-retries", "1",
@@ -427,6 +428,8 @@ async def run_httpx(binary: str, targets: list[str], *, timeout: float = 8.0,
         args.append("-fr")
     if tech:
         args.append("-td")
+    for header in headers or []:
+        args.extend(["-H", str(header)])
     budget = max(35.0, min(180.0, 20.0 + len(targets) * timeout * 1.2))
     rc, out, err = await run_engine_command(
         "httpx", binary, args, input_text="\n".join(targets) + "\n", timeout=budget,
@@ -859,12 +862,19 @@ async def run_waybackurls(binary: str, domain: str, *, timeout: float = 45.0) ->
 
 async def run_nmap(binary: str, targets: list[str], *, timeout: float = 300.0,
                     top_ports: int = 1000, service_detection: bool = True,
-                    scripts: str = "") -> tuple[list[dict[str, Any]], str]:
+                    scripts: str = "", os_detection: bool = False,
+                    ports: str = "", udp: bool = False) -> tuple[list[dict[str, Any]], str]:
     args = ["-T4", "-oX", "-"]
-    if top_ports and top_ports > 0:
+    if ports:
+        args.extend(["-p", str(ports)])
+    elif top_ports and top_ports > 0:
         args.extend(["--top-ports", str(top_ports)])
+    if udp:
+        args.append("-sU")
     if service_detection:
         args.append("-sV")
+    if os_detection:
+        args.append("-O")
     if scripts:
         args.extend(["--script", str(scripts)])
     args.extend(targets)
@@ -959,9 +969,13 @@ def _service_name(port: int) -> str:
 
 
 async def run_masscan(binary: str, targets: list[str], *, ports: str = "1-1000",
-                      rate: int = 1000, timeout: float = 180.0) -> tuple[list[dict[str, Any]], str]:
+                      rate: int = 1000, timeout: float = 180.0,
+                      udp: bool = False) -> tuple[list[dict[str, Any]], str]:
+    port_arg = str(ports or "1-1000")
+    if udp and not port_arg.upper().startswith("U:"):
+        port_arg = f"U:{port_arg}"
     args = [*[str(t).strip() for t in targets if str(t).strip()],
-            "-p", str(ports or "1-1000"), "--rate", str(max(1, int(rate or 1000))), "-oJ", "-"]
+            "-p", port_arg, "--rate", str(max(1, int(rate or 1000))), "-oJ", "-"]
     rc, out, err = await run_engine_command("masscan", binary, args, timeout=max(30.0, timeout))
     from ...engine_ecosystem.engines.masscan_engine import _iter_json_objects
     hosts: dict[str, dict[str, Any]] = {}
@@ -985,7 +999,9 @@ async def run_masscan(binary: str, targets: list[str], *, ports: str = "1-1000",
                 continue
             if str(rp.get("status") or rp.get("state") or "open").lower() != "open":
                 continue
-            protocol = str(rp.get("proto") or rp.get("protocol") or "tcp").lower()
+            protocol = str(
+                rp.get("proto") or rp.get("protocol") or ("udp" if udp else "tcp")
+            ).lower()
             key = (ip, port, protocol)
             if key in seen:
                 continue
@@ -1387,3 +1403,234 @@ async def run_nslookup(binary: str, host: str, record_types: list[str] | None = 
             seen.add(key)
             rows.append({"host": host, "record_type": rtype, "value": value, "ttl": 0})
     return rows, "; ".join(notes)
+
+
+async def run_netcat(binary: str, host: str, ports: list[int],
+                     *, timeout: float = 5.0) -> tuple[list[dict[str, Any]], str]:
+    rows: list[dict[str, Any]] = []
+    notes: list[str] = []
+    for port in ports:
+        rc, out, err = await run_engine_command(
+            "netcat", binary,
+            ["-v", "-w", str(max(1, int(timeout))), str(host), str(int(port))],
+            input_text="", timeout=max(5.0, timeout + 5.0),
+        )
+        text = (out or "") + "\n" + (err or "")
+        opened = bool(re.search(r"(?i)open|succeeded|connected", text))
+        banner = ""
+        for line in (out or "").splitlines():
+            line = line.strip()
+            if line and not re.search(r"(?i)open|succeeded|connected", line):
+                banner = line[:500]
+                break
+        if opened or banner:
+            rows.append({"host": host, "port": int(port), "banner": banner, "open": True})
+        elif rc not in (0, None):
+            notes.append(f"netcat exited with code {rc}: {text.strip()[:200]}")
+    return rows, "; ".join(notes[:3])
+
+
+async def run_whatweb(binary: str, urls: list[str], *,
+                      timeout: float = 20.0) -> tuple[list[dict[str, Any]], str]:
+    args = ["--log-json=-", "--quiet", "--no-errors", *urls]
+    rc, out, err = await run_engine_command(
+        "whatweb", binary, args, timeout=max(15.0, timeout + 15.0),
+    )
+    rows: list[dict[str, Any]] = []
+    for obj in _json_lines(out):
+        target = str(obj.get("target") or "").strip()
+        plugins = obj.get("plugins") if isinstance(obj.get("plugins"), dict) else {}
+        version = ""
+        for plugin in plugins.values():
+            if isinstance(plugin, dict) and plugin.get("version"):
+                version = str(plugin.get("version"))
+                break
+        rows.append({
+            "target": target,
+            "plugins": list(plugins),
+            "plugin_data": plugins,
+            "version": version,
+            "raw": obj,
+        })
+    note = "" if rc in (0, None) else f"whatweb exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_fping(binary: str, hosts: list[str], *, count: int = 3,
+                    timeout: float = 10.0) -> tuple[list[dict[str, Any]], str]:
+    args = ["-a", "-c", str(max(1, int(count))), *hosts]
+    rc, out, err = await run_engine_command(
+        "fping", binary, args, timeout=max(10.0, timeout + count * 2.0),
+    )
+    rows: list[dict[str, Any]] = []
+    for line in (out or "").splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        m = re.match(r"^(\S+)\s*:\s*(.*)$", text)
+        if not m:
+            continue
+        host = m.group(1).strip().lower()
+        rest = m.group(2)
+        alive = "unreachable" not in rest.lower() and "unknown" not in rest.lower()
+        stats = re.search(r"min/avg/max\s*=\s*([\d.]+)/([\d.]+)/([\d.]+)", rest)
+        loss = re.search(r"(\d+(?:\.\d+)?)%", rest)
+        rows.append({
+            "host": host,
+            "alive": alive,
+            "min_ms": float(stats.group(1)) if stats else 0.0,
+            "avg_ms": float(stats.group(2)) if stats else 0.0,
+            "max_ms": float(stats.group(3)) if stats else 0.0,
+            "loss": float(loss.group(1)) if loss else (0.0 if alive else 100.0),
+        })
+    note = "" if rc in (0, None) else f"fping exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_hping3(binary: str, host: str, *, count: int = 3,
+                     timeout: float = 10.0) -> tuple[list[dict[str, Any]], str]:
+    args = ["-c", str(max(1, int(count))), host]
+    rc, out, err = await run_engine_command(
+        "hping3", binary, args, timeout=max(10.0, timeout + count * 2.0),
+    )
+    text = (out or "") + "\n" + (err or "")
+    rows: list[dict[str, Any]] = []
+    m = re.search(r"min/avg/max[^=]*=\s*([\d.]+)/([\d.]+)/([\d.]+)", text)
+    if m:
+        rows.append({
+            "host": host, "min_ms": float(m.group(1)),
+            "avg_ms": float(m.group(2)), "max_ms": float(m.group(3)),
+            "alive": True,
+        })
+    note = "" if rc in (0, None) else f"hping3 exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_nmap_host_times(binary: str, targets: list[str], *,
+                              timeout: float = 120.0) -> tuple[list[dict[str, Any]], str]:
+    rc, out, err = await run_engine_command(
+        "nmap", binary, ["-sn", "-oX", "-", *targets], timeout=timeout + 30.0,
+    )
+    text = out or ""
+    rows: list[dict[str, Any]] = []
+    for block in re.findall(r"<host\b.*?</host>", text, re.DOTALL):
+        up = '<status state="up"' in block
+        ip_m = re.search(r'addr="([^"]+)"\s+addrtype="(?:ipv4|ipv6)"', block)
+        ip = ip_m.group(1) if ip_m else ""
+        host_m = re.search(r'<hostname name="([^"]+)"', block)
+        host = (host_m.group(1).strip().lower() if host_m else ip)
+        srtt_m = re.search(r'srtt="(\d+)"', block)
+        srtt_ms = round(int(srtt_m.group(1)) / 1000.0, 2) if srtt_m else 0.0
+        if host:
+            rows.append({"host": host, "ip": ip, "alive": up, "rtt_ms": srtt_ms})
+    note = "" if rc in (0, None) else f"nmap exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_ffuf_vhost(binary: str, base_url: str, hostnames: list[str],
+                         *, timeout: float = 6.0,
+                         threads: int = 32) -> tuple[list[dict[str, Any]], str]:
+    with tempfile.TemporaryDirectory(prefix="ffuf-vhost-") as tmp:
+        wl = Path(tmp) / "hosts.txt"
+        out_file = Path(tmp) / "result.json"
+        wl.write_text("\n".join(hostnames) + "\n", encoding="utf-8")
+        args = [
+            "-u", base_url, "-H", "Host: FUZZ", "-w", str(wl),
+            "-mc", "all", "-of", "json", "-o", str(out_file),
+            "-s", "-t", str(max(1, int(threads))),
+            "-timeout", str(max(1, int(timeout))),
+        ]
+        rc, out, err = await run_engine_command(
+            "ffuf", binary, args, timeout=120.0,
+        )
+        text = out_file.read_text(encoding="utf-8", errors="replace") if out_file.exists() else ""
+    rows: list[dict[str, Any]] = []
+    if text.strip():
+        try:
+            data = json.loads(text)
+        except Exception:
+            data = {}
+        for item in data.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            name = str((item.get("input") or {}).get("FUZZ") or "").strip().lower()
+            if not name:
+                continue
+            rows.append({
+                "host": name,
+                "url": str(item.get("url") or base_url),
+                "status": item.get("status"),
+                "length": item.get("length"),
+                "content_type": str(item.get("content_type") or ""),
+            })
+    note = "" if rc in (0, None) else f"ffuf exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_enum_tool(engine_id: str, binary: str, target: str, *,
+                        timeout: float = 15.0,
+                        settings: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], str]:
+    """Run one network enumeration CLI tool and return normalized output rows."""
+    cfg = settings or {}
+    community = str(cfg.get("community") or "public")
+    base_dn = str(cfg.get("base_dn") or "")
+    args_map: dict[str, list[str]] = {
+        "smbclient": ["-L", f"//{target}", "-N"],
+        "enum4linux-ng": ["-A", target],
+        "snmpwalk": ["-v2c", "-c", community, "-t", str(max(1, int(timeout))), target],
+        "ldapsearch": [
+            "-x", "-H", f"ldap://{target}", "-s", "base",
+            "-b", base_dn or f"dc={target.replace('.', ',dc=')}",
+            "-l", str(max(1, int(timeout))),
+        ],
+        "rpcclient": ["-U", "", "-N", target, "-c", "enumdomusers"],
+        "rpcinfo": ["-p", target],
+        "mysql": ["-h", target, "--connect-timeout=5", "-N", "-e", "SELECT VERSION();"],
+        "psql": ["-h", target, "-U", "postgres", "-w", "-t", "-c", "SELECT version();"],
+        "mongosh": [f"mongodb://{target}:27017", "--quiet", "--eval", "db.version()"],
+        "redis-cli": ["-h", target, "-t", "5", "INFO", "server"],
+        "ssh-audit": [target],
+        "rdp-sec-check": [target],
+    }
+    args = args_map.get(engine_id)
+    if args is None:
+        return [], f"{engine_id}: no command mapping"
+    rc, out, err = await run_engine_command(
+        engine_id, binary, args, timeout=max(15.0, timeout + 10.0),
+    )
+    text = (out or "") + "\n" + (err or "")
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for line in text.splitlines():
+        raw = line.strip()
+        if not raw or raw in seen:
+            continue
+        seen.add(raw)
+        key = ""
+        value = raw
+        if " = " in raw:
+            key, _, value = raw.partition(" = ")
+            key = key.strip()
+        elif ": " in raw and not raw.startswith(("[+]", "[-]", "[*]")):
+            head, _, rest = raw.partition(": ")
+            if re.match(r"^[A-Za-z0-9_.\- ]{1,40}$", head):
+                key = head.strip()
+                value = rest.strip()
+        if engine_id == "smbclient" and re.match(r"^Disk\|", raw):
+            parts = raw.split("|")
+            key = "share"
+            value = parts[1] if len(parts) > 1 else raw
+        if engine_id == "rpcclient":
+            m = re.search(r"user:\[([^\]]+)\]", raw)
+            if m:
+                key = "user"
+                value = m.group(1)
+        if engine_id == "redis-cli" and ":" in raw:
+            k, _, v = raw.partition(":")
+            key, value = k.strip(), v.strip()
+        rows.append({
+            "target": target, "engine": engine_id,
+            "key": key[:120], "value": value[:1000], "line": raw[:2000],
+        })
+    note = "" if rc in (0, None) else f"{engine_id} exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note

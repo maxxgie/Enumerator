@@ -373,9 +373,9 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
                 const loadedCaps = Array.isArray(data.capabilities) ? data.capabilities : []
         setCapabilities(loadedCaps)
         setSavedValues(data.saved_values || {})
-        // Seed scan state and last-run times from backend-persisted capability metadata.
-        setScanStates(prev => {
-          const next = { ...prev }
+        // Clear stale scan state from the previous program, then seed from the new response.
+        setScanStates(() => {
+          const next: Record<string, string> = {}
           for (const c of loadedCaps) {
             const lr = (c as any).last_run
             if (lr && (lr.status === 'completed' || lr.status === 'done')) {

@@ -79,6 +79,7 @@ export function PassiveSubdomainDiscoveryScreen({
   const [runDetails, setRunDetails] = useState<any>(null)
   const [runDetailsLoading, setRunDetailsLoading] = useState(false)
   const [runDetailsError, setRunDetailsError] = useState('')
+  const [lastRun, setLastRun] = useState<any>(null)
   const [artifacts, setArtifacts] = useState<{ raw_output_path?: string; export_path?: string; surface_updated?: boolean; run_id?: string }>({})
   const [activeTab, setActiveTab] = useState<'configuration' | 'execution' | 'findings' | 'history'>('execution')
 
@@ -92,6 +93,37 @@ export function PassiveSubdomainDiscoveryScreen({
       .then(res => setHistory(res.runs || []))
       .catch(() => setHistory([]))
       .finally(() => setHistoryLoading(false))
+  }, [])
+
+  const loadLatestRun = useCallback(async () => {
+    try {
+      const res = await fetch('/api/gui/recon/passive-subdomain/history')
+      const data = await res.json()
+      const runs = Array.isArray(data.runs) ? data.runs : []
+      setHistory(runs)
+      const completed = runs
+        .filter((r: any) => r && (r.status === 'completed' || r.status === 'done'))
+        .sort((a: any, b: any) => Number(b?.id || 0) - Number(a?.id || 0))
+      if (!completed.length) { setLastRun(null); return }
+      const latest: any = completed[0]
+      setLastRun(latest)
+      if (!latest.run_id) return
+      const dr = await fetch(`/api/gui/recon/runs/details?run_id=${encodeURIComponent(latest.run_id)}`)
+      const dd = await dr.json()
+      const raw = Array.isArray(dd.findings) ? dd.findings : []
+      const mapped: Finding[] = raw.map((f: any) => {
+        const sub = f?.subdomain || f?.value || f?.asset_value || ''
+        return {
+          subdomain: String(sub || ''),
+          source: f?.source || f?.subdomain_source || 'passive',
+          time: f?.time || f?.timestamp || latest.started_at || '',
+        }
+      }).filter((f: Finding) => f.subdomain)
+      setFindings(mapped)
+      setStatus('completed')
+    } catch {
+      // Keep the page usable even if history cannot be loaded.
+    }
   }, [])
 
   useEffect(() => {
@@ -313,6 +345,7 @@ export function PassiveSubdomainDiscoveryScreen({
                   run_id: data.run_id,
                 })
                 setStatus('completed')
+                loadLatestRun()
               } else if (currentEvent === 'error') {
                 addLog(`[${now}] Error: ${data.error || 'Unknown error'}`)
                 setStatus('failed')
@@ -388,6 +421,10 @@ export function PassiveSubdomainDiscoveryScreen({
         return <input type="text" value={val ?? ''} onChange={e => handleValueChange(s.id, e.target.value)} style={baseStyle} />
     }
   }
+
+  useEffect(() => {
+    loadLatestRun()
+  }, [loadLatestRun])
 
   if (loading) return <div style={{ padding: 12 }}>Loading capability settings...</div>
 
@@ -529,6 +566,14 @@ export function PassiveSubdomainDiscoveryScreen({
 
       {activeTab === 'execution' && (<>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {lastRun && (
+            <div className="panel" style={{ background: '#1a2a1a', borderColor: '#2a4a2a' }}>
+              <div className="panel-b" style={{ fontSize: 12, color: '#9f9', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span>Previously scanned: run #{lastRun.id} — {lastRun.result_count ?? findings.length} finding(s), status {lastRun.status}, started {lastRun.started_at}.</span>
+                <span style={{ color: '#888' }}>Findings loaded. Start a new scan to re-run.</span>
+              </div>
+            </div>
+          )}
           {/* Status Bar */}
           <div className="panel">
             <div className="panel-h">

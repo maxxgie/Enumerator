@@ -380,21 +380,17 @@ class Engine(ABC):
                     return str(override)
             except Exception:
                 pass
+        try:
+            from .manager import EngineManager
+
+            resolved = EngineManager().get_binary(self.engine_id)
+            if resolved:
+                return resolved
+        except Exception:
+            pass
         for attr, value in getattr(self, "__dict__", {}).items():
             if attr.endswith("_binary_path") and isinstance(value, str) and value:
                 return value
-        manager = None
-        for attr in ("_manager", "engine_manager", "manager"):
-            manager = getattr(self, attr, None)
-            if manager is not None:
-                break
-        if manager is not None:
-            try:
-                resolved = manager.get_binary(self.engine_id)
-                if resolved:
-                    return resolved
-            except Exception:
-                pass
         return None
 
     def _run_parser(

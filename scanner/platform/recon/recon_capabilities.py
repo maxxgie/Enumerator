@@ -1104,8 +1104,25 @@ async def _run_certificate_intelligence(rec: Recorder, targets: list[str], setti
             rec.upsert_target(_base, "domain")
             rec.relate("subdomain", host, "domain", _base, "child_of")
         yield rec.log_event(f"Fetching TLS certificate from {host}:{port}")
+        der = b""
+        chain_len = 0
+        engine_label = "tls"
+        if engine_id == "openssl" and engine_bin:
+            yield rec.log_event(f"Fetching TLS certificate from {host}:{port} with openssl")
+            info, note = await rb.run_openssl(engine_bin, host, port, timeout=timeout)
+            if note:
+                yield rec.log_event(note)
+            der = info.get("der") or b""
+            chain_len = int(info.get("chain_length") or (1 if der else 0))
+            engine_label = "openssl"
+        if not der:
+            try:
+                der, chain_len = await _peer_certificate(host, port, timeout)
+            except Exception as exc:
+                rec.errors.append(f"{host}: {exc}")
+                yield rec.log_event(f"TLS handshake failed for {host}:{port}: {exc}")
+                continue
         try:
-            der, chain_len = await _peer_certificate(host, port, timeout)
             if not der:
                 raise RuntimeError("no certificate returned")
             cert = _parse_der_cert(der)
@@ -1136,7 +1153,7 @@ async def _run_certificate_intelligence(rec: Recorder, targets: list[str], setti
             "not_before": cert["not_before"], "not_after": cert["not_after"],
             "days_remaining": days, "signature_algorithm": cert["signature_algorithm"],
             "serial": cert["serial"], "sha256": cert["sha256"],
-            "chain_length": chain_len,
+            "chain_length": chain_len, "engine": engine_label,
         }
         yield {"event": "finding", "data": rec.finding(
             host, kind="certificate", target=tgt, source="tls", confidence=0.95,
@@ -1239,18 +1256,81 @@ async def _run_dns_enumeration(rec: Recorder, targets: list[str], settings: dict
                 yield rec.log_event(f"dnsx returned {count} DNS record(s).")
                 return
             yield rec.log_event("dnsx returned no records; using built-in DNS resolver.")
-    if engine_id in ("dig", "host", "nslookup") and engine_bin:
+    if engine_id == "nslookup" and engine_bin:
+        timeout = float(settings.get("timeout") or 10)
+        batch = f"batch_{uuid.uuid4().hex}"
+        count = 0
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            yield rec.log_event(f"Running nslookup on {host} ({','.join(rtypes)})")
+            query_host = host
+            if "PTR" in rtypes and _is_ip(host):
+                try:
+                    query_host = host
+                except Exception:
+                    query_host = host
+            rows, note = await rb.run_nslookup(engine_bin, query_host, rtypes, timeout=timeout)
+            if note:
+                yield rec.log_event(note)
+            for row in rows:
+                rtype = str(row.get("record_type") or "A").upper()
+                value = str(row.get("value") or "")
+                if not value:
+                    continue
+                count += 1
+                try:
+                    rec.db.record_dns(host, rtype, host, value, 0, source=rec.cap_id, batch=batch)
+                except Exception:
+                    pass
+                if rtype in ("A", "AAAA") and _is_ip(value):
+                    rec.upsert_target(value, "ip")
+                    rec.relate("domain", host, "ip", value, "resolves_to")
+                elif rtype == "CNAME":
+                    nxt = value.rstrip(".")
+                    rec.upsert_target(nxt, "subdomain" if nxt.count(".") > 1 else "domain")
+                    rec.relate("domain", host, "subdomain", nxt, "cname_to")
+                elif rtype in ("NS", "MX"):
+                    nxt = value.split()[-1].rstrip(".")
+                    if valid_hostname(nxt):
+                        rec.upsert_target(nxt, "subdomain" if nxt.count(".") > 1 else "domain")
+                        rec.relate("domain", host, "nameserver" if rtype == "NS" else "mailserver", nxt,
+                                   "uses_nameserver" if rtype == "NS" else "uses_mx")
+                elif rtype == "PTR":
+                    ptr_name = value.rstrip(".")
+                    if valid_hostname(ptr_name):
+                        rec.upsert_target(ptr_name, "subdomain" if ptr_name.count(".") > 1 else "domain")
+                        rec.relate("ip", host, "hostname", ptr_name, "reverse_resolves_to")
+                details = {
+                    "host": host, "record_type": rtype, "name": host,
+                    "value": value, "ttl": 0, "status": "resolved", "response": value,
+                    "engine": "nslookup",
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    value, kind="dns_record", target=host, source="nslookup",
+                    confidence=0.85, details=details,
+                    summary=f"{rtype} {host} {value} (nslookup)",
+                )}
+            if not rows:
+                yield rec.log_event(f"nslookup returned no records for {host}.")
+        if count:
+            yield rec.log_event(f"nslookup returned {count} DNS record(s).")
+            return
+        yield rec.log_event("nslookup returned no records; using built-in DNS resolver.")
+    if engine_id in ("dig", "host") and engine_bin:
+        timeout = float(settings.get("timeout") or 10)
         for tgt in targets:
             host = _host_of(tgt)
             if not host:
                 continue
             rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
             yield rec.log_event(f"Running {engine_id} on {host}")
-            rc, out, err = await rb.run_engine_command(engine_id, engine_bin, [host], timeout=timeout if False else 30.0)
+            _rc, out, err = await rb.run_engine_command(engine_id, engine_bin, [host], timeout=timeout + 5.0)
             text = (out or "") + (err or "")
-            # parse IP addresses from output
             ips = set()
-            for m in __import__("re").finditer(r"(\d{1,3}(?:\.\d{1,3}){3})", text):
+            for m in re.finditer(r"(\d{1,3}(?:\.\d{1,3}){3})", text):
                 ips.add(m.group(1))
             if not ips:
                 yield rec.log_event(f"{engine_id} returned no results for {host}.")
@@ -1259,7 +1339,7 @@ async def _run_dns_enumeration(rec: Recorder, targets: list[str], settings: dict
                 rec.upsert_target(ip, "ip")
                 rec.relate("domain", host, "ip", ip, "resolves_to")
                 try:
-                    rec.db.record_dns(host, "A", host, ip, 0, source=rec.cap_id, batch=f"batch_{__import__('uuid').uuid4().hex}")
+                    rec.db.record_dns(host, "A", host, ip, 0, source=rec.cap_id, batch=f"batch_{uuid.uuid4().hex}")
                 except Exception:
                     pass
                 yield {"event": "finding", "data": rec.finding(
@@ -1396,6 +1476,52 @@ async def _run_dns_resolution(rec: Recorder, targets: list[str], settings: dict)
                 yield rec.log_event(f"{engine_id} resolved {resolved}/{len(hosts)} host(s).")
                 return
             yield rec.log_event(f"{engine_id} resolved no hosts; using built-in DNS resolver.")
+    if engine_id in ("nslookup", "dig", "host") and engine_bin:
+        timeout = float(settings.get("timeout") or 10)
+        resolved = 0
+        for tgt in targets:
+            host = _host_of(tgt)
+            if not host:
+                continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
+            t0 = time.perf_counter()
+            rows, note = await rb.run_nslookup(engine_bin, host, types, timeout=timeout)
+            if note:
+                yield rec.log_event(note)
+            found: list[dict] = []
+            for row in rows:
+                value = str(row.get("value") or "")
+                rtype = str(row.get("record_type") or "A").upper()
+                if not value or not _is_ip(value):
+                    continue
+                if any(f["ip"] == value for f in found):
+                    continue
+                found.append({"ip": value, "family": "ipv6" if ":" in value else "ipv4",
+                              "ttl": 0, "record_type": rtype})
+                try:
+                    rec.db.record_dns(host, rtype, host, value, 0, source=rec.cap_id)
+                except Exception:
+                    pass
+                rec.upsert_target(value, "ip")
+                rec.relate("domain", host, "ip", value, "resolves_to")
+            elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+            status = "resolved" if found else "unresolved"
+            if found:
+                resolved += 1
+            details = {
+                "host": host, "ips": [f["ip"] for f in found], "addresses": found,
+                "status": status, "response_time_ms": elapsed_ms if found else None,
+                "engine": engine_id,
+            }
+            yield {"event": "finding", "data": rec.finding(
+                host, kind="dns_resolution", target=tgt, source=engine_id,
+                confidence=0.85 if found else 0.2, details=details,
+                summary=f"{host} -> {', '.join(details['ips']) or 'no answer'} ({engine_id})",
+            )}
+        if resolved:
+            yield rec.log_event(f"{engine_id} resolved {resolved} host(s).")
+            return
+        yield rec.log_event(f"{engine_id} resolved no hosts; using built-in DNS resolver.")
     for tgt in targets:
         host = _host_of(tgt)
         if not host:
@@ -1539,10 +1665,10 @@ async def _run_network_discovery(rec: Recorder, targets: list[str], settings: di
             # fall through to built-in
         if count:
             return
-    if engine_id == "naabu" and engine_bin:
+    if engine_id in ("naabu", "masscan", "rustscan", "zmap") and engine_bin:
         timeout = float(settings.get("timeout") or 12)
         try:
-            top_ports = int(settings.get("top_ports") or 100)
+            top_ports = int(settings.get("top_ports") or (100 if engine_id == "naabu" else 1000))
         except (TypeError, ValueError):
             top_ports = 100
         for tgt in targets:
@@ -1550,8 +1676,28 @@ async def _run_network_discovery(rec: Recorder, targets: list[str], settings: di
             if not host:
                 continue
             rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
-        yield rec.log_event(f"Scanning {len(targets)} target(s) with naabu")
-        rows, note = await rb.run_naabu(engine_bin, targets, top_ports=top_ports, timeout=timeout)
+        yield rec.log_event(f"Scanning {len(targets)} target(s) with {engine_id}")
+        if engine_id == "naabu":
+            rows, note = await rb.run_naabu(engine_bin, targets, top_ports=top_ports, timeout=timeout)
+        elif engine_id == "masscan":
+            try:
+                rate = int(settings.get("masscan_rate") or settings.get("rate") or 1000)
+            except (TypeError, ValueError):
+                rate = 1000
+            ports_spec = str(settings.get("masscan_ports") or settings.get("ports") or f"1-{top_ports}")
+            rows, note = await rb.run_masscan(
+                engine_bin, targets, ports=ports_spec, rate=rate, timeout=max(30.0, timeout),
+            )
+        elif engine_id == "rustscan":
+            rows, note = await rb.run_rustscan(engine_bin, targets, timeout=max(30.0, timeout))
+        else:
+            try:
+                zmap_port = int(settings.get("zmap_port") or 80)
+            except (TypeError, ValueError):
+                zmap_port = 80
+            rows, note = await rb.run_zmap(
+                engine_bin, targets, port=zmap_port, timeout=max(30.0, timeout),
+            )
         if note:
             yield rec.log_event(note)
         count = 0
@@ -1561,6 +1707,7 @@ async def _run_network_discovery(rec: Recorder, targets: list[str], settings: di
                 continue
             ip = str(row.get("ip") or "")
             ports = [int(p) for p in (row.get("open_ports") or [])]
+            services = [str(s) for s in (row.get("services") or [])]
             rec.upsert_target(name, "ip" if _is_ip(name) else ("subdomain" if name.count(".") > 1 else "domain"))
             if ip and ip != name:
                 rec.upsert_target(ip, "ip")
@@ -1572,34 +1719,43 @@ async def _run_network_discovery(rec: Recorder, targets: list[str], settings: di
                     continue
                 if port <= 0:
                     continue
+                protocol = str(detail.get("protocol") or "tcp")
+                service = str(detail.get("service") or "")
+                full_version = " ".join(
+                    x for x in (str(detail.get("product") or ""),
+                                str(detail.get("version") or ""),
+                                str(detail.get("extrainfo") or "")) if x
+                ).strip()
                 rec.relate("ip", ip or name, "service", f"{ip or name}:{port}", "has_service")
                 try:
                     rec.db.record_port_observation(
-                        rec.program_id, name, ip or name, port, protocol="tcp",
-                        service="", banner="", version="", source=rec.cap_id, raw_data=detail,
+                        rec.program_id, name, ip or name, port, protocol=protocol,
+                        service=service, banner=full_version, version=full_version,
+                        source=rec.cap_id, raw_data=detail,
                     )
                     rec.db.record_network_service(
-                        rec.program_id, name, ip or name, port, protocol="tcp",
-                        service="", version="", confidence=90, source=rec.cap_id,
+                        rec.program_id, name, ip or name, port, protocol=protocol,
+                        service=service, version=full_version, confidence=90, source=rec.cap_id,
                     )
                 except Exception:
                     pass
                 yield {"event": "finding", "data": rec.finding(
-                    f"{ip or name}:{port}", kind="port", target=name, source="naabu",
+                    f"{ip or name}:{port}", kind="port", target=name, source=engine_id,
                     confidence=0.9, details={"host": name, "ip": ip, "port": port,
-                                            "protocol": "tcp", "service": "", "status": "open",
-                                            "engine": "naabu"},
-                    summary=f"{name} {ip or name}:{port} open (naabu)",
+                                            "protocol": protocol, "service": service,
+                                            "version": full_version, "status": "open",
+                                            "engine": engine_id},
+                    summary=f"{name} {ip or name}:{port} open ({service}) ({engine_id})",
                 )}
             try:
-                rec.db.record_ip_asset(rec.program_id, ip or name, ports=ports, services=[], source=rec.cap_id)
+                rec.db.record_ip_asset(rec.program_id, ip or name, ports=ports, services=services, source=rec.cap_id)
             except Exception:
                 pass
             count += 1
         if count:
-            yield rec.log_event(f"naabu returned {count} host(s).")
+            yield rec.log_event(f"{engine_id} returned {count} host(s).")
             return
-        yield rec.log_event("naabu returned no results; falling back to built-in scanner.")
+        yield rec.log_event(f"{engine_id} returned no results; falling back to built-in scanner.")
     ports: list[int] = []
     for item in _split_list(settings.get("ports"), DEFAULT_PORTS):
         try:
@@ -1768,32 +1924,67 @@ async def _run_service_discovery(rec: Recorder, targets: list[str], settings: di
             return
         yield rec.log_event("httpx returned no services; using built-in HTTP client.")
     if engine_id == "curl" and engine_bin:
+        yield rec.log_event(f"Probing {len(targets)} target(s) with curl")
+        count = 0
         for tgt in targets:
             host = _host_of(tgt)
             if not host:
                 continue
+            rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
             for url in _scheme_urls(tgt, schemes):
                 yield rec.log_event(f"Probing service {url} with curl")
-                rc, out, err = await rb.run_engine_command(
-                    "curl", engine_bin, ["-sS", "-I", "-L", "--max-time", str(int(timeout)), url],
-                    timeout=timeout + 15.0,
+                info, note = await rb.run_curl(
+                    engine_bin, url, timeout=timeout,
+                    follow_redirects=follow, verify_tls=verify,
                 )
-                text = (out or "") + (err or "")
-                status = 0
-                import re as _re
-                m = _re.search(r"HTTP/\S+\s+(\d{3})", text)
-                if m:
-                    status = int(m.group(1))
-                if text.strip():
-                    rec.upsert_target(host, "ip" if _is_ip(host) else ("subdomain" if host.count(".") > 1 else "domain"))
-                    rec.relate("domain", host, "url", url, "has_service")
-                    yield {"event": "finding", "data": rec.finding(
-                        url, kind="service", target=host, source="curl",
-                        confidence=0.8, details={"url": url, "host": host, "status": status,
-                                                 "headers": text[:2000], "engine": "curl"},
-                        summary=f"{status} {url} (curl)",
-                    )}
-        return
+                if note:
+                    yield rec.log_event(note)
+                if not info.get("status") and not info.get("final_url"):
+                    yield rec.log_event(f"{url} unreachable with curl")
+                    continue
+                count += 1
+                headers = _redact_headers(info.get("headers") or {})
+                body = str(info.get("body") or "")
+                final_url = str(info.get("final_url") or url)
+                techs = [t["name"] for t in _detect_technologies(headers, body)]
+                cookies = _parse_set_cookie(str(info.get("cookies") or ""))
+                try:
+                    rec.db.add_web_url(
+                        rec.program_id, final_url, method="GET",
+                        status=int(info.get("status") or 0),
+                        content_type=str(info.get("content_type") or headers.get("content-type", "")),
+                        depth=0, headers=headers, body=body[:50000], source=rec.cap_id,
+                    )
+                except Exception:
+                    pass
+                for name in techs:
+                    try:
+                        rec.db.record_tech_hit(rec.program_id, host, name, "", source=rec.cap_id, confidence=0.7)
+                    except Exception:
+                        pass
+                    rec.relate("url", final_url, "technology", name, "uses")
+                rec.relate("domain", host, "url", final_url, "has_service")
+                details = {
+                    "url": url, "final_url": final_url, "host": host,
+                    "status": info.get("status"), "status_code": info.get("status"),
+                    "server": info.get("server") or headers.get("server", ""),
+                    "title": info.get("title") or "",
+                    "content_type": info.get("content_type") or headers.get("content-type", ""),
+                    "content_length": info.get("content_length") or 0,
+                    "redirects": info.get("redirects") or [],
+                    "headers": headers, "cookies": cookies, "technologies": techs,
+                    "host_ip": info.get("host_ip") or "", "time_ms": info.get("time_ms") or "",
+                    "engine": "curl",
+                }
+                yield {"event": "finding", "data": rec.finding(
+                    final_url, kind="service", target=host, source="curl",
+                    confidence=0.85, details=details,
+                    summary=f"{details['status']} {final_url} | {details['server'] or details['content_type']} (curl)",
+                )}
+        if count:
+            yield rec.log_event(f"curl returned {count} service(s).")
+            return
+        yield rec.log_event("curl returned no services; using built-in HTTP client.")
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=follow, verify=verify,
                                  headers={"User-Agent": USER_AGENT}) as client:
         for tgt in targets:
@@ -3513,19 +3704,56 @@ async def _run_tls_analysis(rec: Recorder, targets: list[str], settings: dict) -
                 )}
         elif engine_id == "openssl" and engine_bin:
             yield rec.log_event(f"Running openssl on {host}:{port}")
-            rc, out, err = await rb.run_engine_command(
-                "openssl", engine_bin, ["s_client", "-connect", f"{host}:{port}", "-servername", host],
-                input_text="", timeout=timeout + 15.0,
-            )
-            text = (out or "") + (err or "")
-            if text.strip():
-                engine_count += 1
-                rec.relate("domain", host, "certificate", host, "has_certificate")
-                yield {"event": "finding", "data": rec.finding(
-                    host, kind="tls_certificate", target=host, source="openssl",
-                    confidence=0.8, details={"host": host, "port": port, "engine": "openssl", "raw": text[:2000]},
-                    summary=f"TLS handshake on {host}:{port} (openssl)",
-                )}
+            info, note = await rb.run_openssl(engine_bin, host, port, timeout=timeout)
+            if note:
+                yield rec.log_event(note)
+            der = info.get("der") or b""
+            if der:
+                try:
+                    cert = _parse_der_cert(der)
+                except Exception as exc:
+                    rec.errors.append(f"openssl certificate {host}:{port}: {exc}")
+                    cert = {}
+                if cert:
+                    engine_count += 1
+                    try:
+                        rec.db.record_cert(
+                            host, cert["serial"], cert["subject"], cert["issuer"], cert["sans"],
+                            cert["not_before"], cert["not_after"], cert["sha256"],
+                            source=rec.cap_id, pem=cert["pem"],
+                        )
+                    except Exception:
+                        pass
+                    rec.relate("domain", host, "certificate", cert["sha256"][:16], "has_certificate")
+                    details = {
+                        "host": host, "port": port,
+                        **{k: cert.get(k) for k in (
+                            "subject", "issuer", "sans", "not_before", "not_after",
+                            "signature_algorithm", "serial", "sha256",
+                        )},
+                        "wildcards": [s for s in cert.get("sans", []) if str(s).startswith("*.")],
+                        "protocol": info.get("protocol", ""),
+                        "cipher": info.get("cipher", ""),
+                        "chain_length": info.get("chain_length", 0),
+                        "verify": info.get("verify", ""),
+                        "engine": "openssl",
+                    }
+                    yield {"event": "finding", "data": rec.finding(
+                        host, kind="tls_certificate", target=host, source="openssl",
+                        confidence=0.9, details=details,
+                        summary=f"TLS {info.get('protocol', '')} | {cert.get('issuer', '')} (openssl)",
+                    )}
+                    if info.get("protocol") or info.get("cipher"):
+                        yield {"event": "finding", "data": rec.finding(
+                            f"{info.get('protocol', '')}:{info.get('cipher', '')}",
+                            kind="tls_protocol", target=host, source="openssl",
+                            confidence=0.85,
+                            details={"host": host, "port": port,
+                                     "protocol": info.get("protocol", ""),
+                                     "cipher": info.get("cipher", ""),
+                                     "engine": "openssl"},
+                            summary=f"{host}:{port} uses {info.get('protocol', '')} with {info.get('cipher', '')} (openssl)",
+                        )}
         if not engine_count:
             if engine_id:
                 yield rec.log_event("External TLS engine produced no results; using built-in TLS analysis.")

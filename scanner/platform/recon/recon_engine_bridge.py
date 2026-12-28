@@ -11,6 +11,8 @@ built-in implementation and report the reason in the live output.
 from __future__ import annotations
 
 import asyncio
+import base64
+import ipaddress
 import json
 import os
 import re
@@ -34,7 +36,7 @@ CAPABILITY_ENGINES: dict[str, list[str]] = {
     ],
     "passive-subdomain-discovery": ["subfinder", "amass"],
     "active-subdomain-discovery": ["amass", "shuffledns"],
-    "dns-resolution": ["dnsx", "puredns", "massdns"],
+    "dns-resolution": ["dnsx", "puredns", "massdns", "nslookup"],
     "dns-enumeration": ["dnsx", "dig", "host", "nslookup"],
     "certificate-intelligence": ["tlsx", "openssl", "testssl"],
     "service-discovery": [
@@ -938,3 +940,450 @@ async def run_traceroute(binary: str, target: str, *, timeout: float = 60.0) -> 
         rows.append({"hop": hop, "ip": ip, "rtt_ms": rtt, "raw": rest.strip()})
     note = "" if rc in (0, None) else f"traceroute exited with code {rc}: {(err or out).strip()[:300]}"
     return rows, note
+
+
+def _is_ip_literal(value: str) -> bool:
+    try:
+        ipaddress.ip_address(str(value).strip())
+        return True
+    except ValueError:
+        return False
+
+
+def _service_name(port: int) -> str:
+    from ...engine_ecosystem.engines.cli_base import service_for_port
+    try:
+        return service_for_port(port) or ""
+    except Exception:
+        return ""
+
+
+async def run_masscan(binary: str, targets: list[str], *, ports: str = "1-1000",
+                      rate: int = 1000, timeout: float = 180.0) -> tuple[list[dict[str, Any]], str]:
+    args = [*[str(t).strip() for t in targets if str(t).strip()],
+            "-p", str(ports or "1-1000"), "--rate", str(max(1, int(rate or 1000))), "-oJ", "-"]
+    rc, out, err = await run_engine_command("masscan", binary, args, timeout=max(30.0, timeout))
+    from ...engine_ecosystem.engines.masscan_engine import _iter_json_objects
+    hosts: dict[str, dict[str, Any]] = {}
+    seen: set[tuple[str, int, str]] = set()
+    for entry in _iter_json_objects(out or ""):
+        ip = str(entry.get("ip") or entry.get("addr") or "").strip()
+        if not ip:
+            continue
+        raw_ports = entry.get("ports") or []
+        if isinstance(raw_ports, dict):
+            raw_ports = [raw_ports]
+        bucket = hosts.setdefault(ip, {"ports": [], "services": [], "details": []})
+        for rp in raw_ports:
+            if not isinstance(rp, dict):
+                continue
+            try:
+                port = int(rp.get("port") or rp.get("portid") or 0)
+            except (TypeError, ValueError):
+                continue
+            if port <= 0 or port > 65535:
+                continue
+            if str(rp.get("status") or rp.get("state") or "open").lower() != "open":
+                continue
+            protocol = str(rp.get("proto") or rp.get("protocol") or "tcp").lower()
+            key = (ip, port, protocol)
+            if key in seen:
+                continue
+            seen.add(key)
+            service = str(rp.get("service") or "").strip() or _service_name(port)
+            bucket["ports"].append(port)
+            if service:
+                bucket["services"].append(service)
+            bucket["details"].append({
+                "port": port, "protocol": protocol, "state": "open", "service": service,
+                "product": str(rp.get("product") or ""),
+                "version": str(rp.get("version") or ""),
+                "extrainfo": str(rp.get("reason") or ""),
+            })
+    rows: list[dict[str, Any]] = []
+    for ip, bucket in hosts.items():
+        found = sorted(set(bucket["ports"]))
+        if not found:
+            continue
+        target = ip
+        if len(targets) == 1:
+            single = str(targets[0]).strip().lower()
+            if single and not _is_ip_literal(single):
+                target = single
+        rows.append({
+            "target": target, "ip": ip,
+            "open_ports": found,
+            "services": list(dict.fromkeys(bucket["services"])),
+            "port_details": sorted(bucket["details"], key=lambda d: (d["port"], d["protocol"])),
+        })
+    note = "" if rc in (0, None) else f"masscan exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_rustscan(binary: str, targets: list[str], *, timeout: float = 180.0) -> tuple[list[dict[str, Any]], str]:
+    addresses = ",".join(str(t).strip() for t in targets if str(t).strip())
+    args = ["-a", addresses, "-g"]
+    rc, out, err = await run_engine_command("rustscan", binary, args, timeout=max(30.0, timeout))
+    open_re = re.compile(r"\bOpen\s+([^\s:]+):(\d+)", re.IGNORECASE)
+    grep_re = re.compile(r"^\s*(\S+)\s*->\s*\[([0-9,\s]+)\]")
+    host_re = re.compile(r"Nmap scan report for\s+(\S+?)(?:\s+\(([^)]+)\))?\s*$")
+    port_re = re.compile(r"^\s*(\d{1,5})/(tcp|udp)\s+open\s+(\S+)?\s*(.*)$", re.IGNORECASE)
+    buckets: dict[str, dict[str, Any]] = {}
+    seen: set[tuple[str, int, str]] = set()
+
+    def add(name: str, ip: str, port: int, protocol: str, service: str = "", version: str = "") -> None:
+        if port <= 0 or port > 65535:
+            return
+        key_name = name.strip().lower()
+        if not key_name:
+            return
+        bucket = buckets.setdefault(key_name, {
+            "ip": ip, "ports": [], "services": [], "details": [],
+        })
+        if ip and not bucket["ip"]:
+            bucket["ip"] = ip
+        key = (key_name, port, protocol)
+        if key in seen:
+            return
+        seen.add(key)
+        service = service or _service_name(port)
+        bucket["ports"].append(port)
+        if service:
+            bucket["services"].append(service)
+        bucket["details"].append({
+            "port": port, "protocol": protocol, "state": "open", "service": service,
+            "product": "", "version": version, "extrainfo": "",
+        })
+
+    current = ""
+    current_ip = ""
+    for line in (out or "").splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        hm = host_re.search(text)
+        if hm:
+            token = hm.group(1).strip()
+            ip_hint = (hm.group(2) or "").strip()
+            current = token
+            current_ip = ip_hint or (token if _is_ip_literal(token) else "")
+            continue
+        pm = port_re.match(line)
+        if pm and current:
+            add(current, current_ip, int(pm.group(1)), pm.group(2).lower(),
+                service=str(pm.group(3) or "").strip(), version=str(pm.group(4) or "").strip())
+            continue
+        for match in open_re.finditer(text):
+            host_token = match.group(1).strip().strip("[]")
+            add(host_token, host_token if _is_ip_literal(host_token) else "", int(match.group(2)), "tcp")
+        gm = grep_re.match(text)
+        if gm:
+            host_token = gm.group(1).strip().strip("[]")
+            for raw_port in gm.group(2).split(","):
+                raw_port = raw_port.strip()
+                if raw_port.isdigit():
+                    add(host_token, host_token if _is_ip_literal(host_token) else "",
+                        int(raw_port), "tcp")
+    rows: list[dict[str, Any]] = []
+    for name, bucket in buckets.items():
+        found = sorted(set(bucket["ports"]))
+        if not found:
+            continue
+        target = name
+        if len(targets) == 1 and _is_ip_literal(target):
+            single = str(targets[0]).strip().lower()
+            if single and not _is_ip_literal(single):
+                target = single
+        rows.append({
+            "target": target, "ip": bucket["ip"] or (name if _is_ip_literal(name) else ""),
+            "open_ports": found,
+            "services": list(dict.fromkeys(bucket["services"])),
+            "port_details": sorted(bucket["details"], key=lambda d: (d["port"], d["protocol"])),
+        })
+    note = "" if rc in (0, None) else f"rustscan exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+async def run_zmap(binary: str, targets: list[str], *, port: int = 80,
+                   timeout: float = 180.0) -> tuple[list[dict[str, Any]], str]:
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        port = 80
+    if port <= 0 or port > 65535:
+        port = 80
+    cleaned = [str(t).strip() for t in targets if str(t).strip()]
+    args = ["-p", str(port), "-q", *cleaned]
+    rc, out, err = await run_engine_command("zmap", binary, args, timeout=max(30.0, timeout))
+    service = _service_name(port)
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for line in (out or "").splitlines():
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        candidate = text.split(",")[0].strip().strip('"').strip("'")
+        if not candidate:
+            continue
+        if not _is_ip_literal(candidate):
+            parts = candidate.split()
+            candidate = parts[0] if parts else ""
+        if not _is_ip_literal(candidate):
+            continue
+        ip = str(ipaddress.ip_address(candidate))
+        if ip in seen:
+            continue
+        seen.add(ip)
+        rows.append({
+            "target": ip, "ip": ip, "open_ports": [port],
+            "services": [service] if service else [],
+            "port_details": [{
+                "port": port, "protocol": "tcp", "state": "open", "service": service,
+                "product": "", "version": "", "extrainfo": "zmap response",
+            }],
+        })
+    note = "" if rc in (0, None) else f"zmap exited with code {rc}: {(err or out).strip()[:300]}"
+    return rows, note
+
+
+_PEM_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", re.DOTALL)
+
+
+async def run_openssl(binary: str, host: str, port: int, *, timeout: float = 12.0,
+                      starttls: str = "") -> tuple[dict[str, Any], str]:
+    args = ["s_client", "-connect", f"{host}:{port}", "-servername", host, "-showcerts"]
+    if starttls:
+        args.extend(["-starttls", str(starttls)])
+    rc, out, err = await run_engine_command(
+        "openssl", binary, args, input_text="", timeout=timeout + 15.0,
+    )
+    text = (out or "") + "\n" + (err or "")
+    pem_blocks = _PEM_CERT_RE.findall(text)
+    pem = ""
+    der = b""
+    if pem_blocks:
+        pem = ("-----BEGIN CERTIFICATE-----" + pem_blocks[0]
+               + "-----END CERTIFICATE-----\n")
+        try:
+            der = base64.b64decode("".join(pem_blocks[0].split()))
+        except Exception:
+            der = b""
+    protocol = ""
+    m = re.search(r"(?im)^\s*Protocol\s*:\s*(\S+)", text)
+    if m:
+        protocol = m.group(1)
+    else:
+        m = re.search(r"New,\s*([^,]+),\s*Cipher is", text)
+        if m:
+            protocol = m.group(1).strip()
+    cipher = ""
+    m = re.search(r"(?im)^\s*Cipher\s*:\s*(\S+)", text)
+    if m:
+        cipher = m.group(1)
+    else:
+        m = re.search(r"Cipher is\s+(\S+)", text)
+        if m:
+            cipher = m.group(1)
+    verify = ""
+    m = re.search(r"(?im)^\s*Verify return code:\s*(.+)$", text)
+    if m:
+        verify = m.group(1).strip()
+    info = {
+        "host": host, "port": port, "protocol": protocol, "cipher": cipher,
+        "verify": verify, "pem": pem, "der": der, "raw": text[:4000],
+        "chain_length": len(pem_blocks) or (1 if der else 0), "engine": "openssl",
+    }
+    note = "" if (der or rc in (0, None)) else f"openssl exited with code {rc}: {(err or out).strip()[:300]}"
+    return info, note
+
+
+_CURL_META = "__ENUMERATOR_CURL_META__"
+
+
+async def run_curl(binary: str, url: str, *, timeout: float = 10.0,
+                   follow_redirects: bool = True,
+                   verify_tls: bool = False) -> tuple[dict[str, Any], str]:
+    args = [
+        "-sS", "-i", "-A", "Mozilla/5.0 (compatible; EnumeratorRecon/1.0)",
+        "--max-time", str(max(1, int(timeout))),
+        "-w", (f"\n{_CURL_META} %{{http_code}} %{{url_effective}} "
+               "%{remote_ip} %{time_total} %{content_type}"),
+    ]
+    if follow_redirects:
+        args.append("-L")
+    if not verify_tls:
+        args.append("-k")
+    args.append(url)
+    rc, out, err = await run_engine_command("curl", binary, args, timeout=timeout + 15.0)
+    raw = out or ""
+    meta = {"status": 0, "final_url": url, "host_ip": "", "time_ms": 0.0, "content_type": ""}
+    marker = "\n" + _CURL_META + " "
+    if marker in raw:
+        body_text, _, meta_text = raw.rpartition(marker)
+    else:
+        body_text, meta_text = raw, ""
+    if meta_text.strip():
+        parts = meta_text.strip().split(None, 4)
+        try:
+            meta["status"] = int(parts[0])
+        except (ValueError, IndexError):
+            pass
+        if len(parts) > 1 and parts[1]:
+            meta["final_url"] = parts[1]
+        if len(parts) > 2 and parts[2]:
+            meta["host_ip"] = parts[2]
+        if len(parts) > 3:
+            try:
+                meta["time_ms"] = round(float(parts[3]) * 1000.0, 2)
+            except ValueError:
+                pass
+        if len(parts) > 4:
+            meta["content_type"] = parts[4].strip()
+    text = body_text.replace("\r\n", "\n").replace("\r", "\n")
+    headers: dict[str, str] = {}
+    cookies: list[str] = []
+    redirects: list[dict[str, Any]] = []
+    body = ""
+    status = int(meta["status"] or 0)
+    matches = list(re.finditer(r"(?m)^HTTP/\d(?:\.\d)?\s+(\d{3})[^\n]*$", text))
+    if matches:
+        last = matches[-1]
+        status = int(last.group(1))
+        header_start = last.end() + 1
+        sep = text.find("\n\n", header_start)
+        if sep == -1:
+            header_text = text[header_start:]
+            body = ""
+        else:
+            header_text = text[header_start:sep]
+            body = text[sep + 2:]
+        for line in header_text.split("\n"):
+            if ":" not in line:
+                continue
+            k, _, v = line.partition(":")
+            lk = k.strip().lower()
+            val = v.strip()
+            if not lk:
+                continue
+            if lk == "set-cookie":
+                cookies.append(val)
+            headers[lk] = val
+        for idx_m, m in enumerate(matches[:-1]):
+            nxt = matches[idx_m + 1].start()
+            block = text[m.end() + 1:nxt]
+            location = ""
+            for line in block.split("\n"):
+                if line.lower().startswith("location:"):
+                    location = line.split(":", 1)[1].strip()
+                    break
+            redirects.append({"from": "", "to": location, "status": int(m.group(1))})
+    title = ""
+    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", body[:200000])
+    if m:
+        title = re.sub(r"\s+", " ", m.group(1)).strip()[:200]
+    server = headers.get("server", "")
+    content_type = meta["content_type"] or headers.get("content-type", "")
+    info = {
+        "url": url, "final_url": meta["final_url"] or url, "status": status,
+        "headers": headers, "cookies": "\n".join(cookies), "body": body[:200000],
+        "title": title, "server": server, "content_type": content_type,
+        "content_length": len(body), "redirects": redirects,
+        "host_ip": meta["host_ip"], "time_ms": meta["time_ms"], "engine": "curl",
+    }
+    note = "" if rc in (0, None) else f"curl exited with code {rc}: {(err or out).strip()[:300]}"
+    return info, note
+
+
+async def run_nslookup(binary: str, host: str, record_types: list[str] | None = None,
+                       *, timeout: float = 10.0) -> tuple[list[dict[str, Any]], str]:
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    notes: list[str] = []
+    wanted = [str(t).upper() for t in (record_types or ["A"]) if str(t).strip()] or ["A"]
+    for rtype in wanted:
+        args = [f"-type={rtype}", str(host)]
+        rc, out, err = await run_engine_command(
+            "nslookup", binary, args, timeout=timeout + 5.0,
+        )
+        text = (out or "") + "\n" + (err or "")
+        if rc not in (0, None) and not (out or "").strip():
+            notes.append(f"nslookup exited with code {rc}: {(err or out).strip()[:300]}")
+            continue
+        lower = text.lower()
+        idx = lower.find("answer:")
+        if idx != -1:
+            section = text[idx + len("answer:"):]
+        else:
+            m = re.search(r"(?im)^\s*name:\s*", text)
+            section = text[m.start():] if m else ""
+        if not section.strip():
+            continue
+        values: list[str] = []
+        if rtype in ("A", "AAAA"):
+            in_addresses = False
+            for line in section.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                if re.match(r"(?i)^address(es)?\s*:", stripped):
+                    values.extend(stripped.split(":", 1)[1].strip().split())
+                    in_addresses = True
+                elif in_addresses and line[:1] in (" ", "\t"):
+                    values.extend(stripped.split())
+                else:
+                    in_addresses = False
+            parsed: list[str] = []
+            for value in values:
+                try:
+                    addr = ipaddress.ip_address(value)
+                except ValueError:
+                    continue
+                if rtype == "A" and addr.version != 4:
+                    continue
+                if rtype == "AAAA" and addr.version != 6:
+                    continue
+                parsed.append(str(addr))
+            values = parsed
+        else:
+            for line in section.splitlines():
+                s = line.strip()
+                if not s:
+                    continue
+                m = re.search(r"(?i)\bnameserver\s*=\s*(\S+)", s)
+                if m and rtype == "NS":
+                    values.append(m.group(1).rstrip("."))
+                    continue
+                m = re.search(r"(?i)\bmail exchanger\s*=\s*(\S+)", s)
+                if m and rtype == "MX":
+                    pref = re.search(r"(?i)preference\s*=\s*(\d+)", s)
+                    host_value = m.group(1).rstrip(".")
+                    values.append(f"{pref.group(1)} {host_value}" if pref else host_value)
+                    continue
+                m = re.search(r"(?i)\bcanonical name\s*=\s*(\S+)", s)
+                if m and rtype == "CNAME":
+                    values.append(m.group(1).rstrip("."))
+                    continue
+                m = re.search(r"(?i)\btext\s*=\s*(.+)$", s)
+                if m and rtype == "TXT":
+                    values.append(m.group(1).strip().strip('"'))
+                    continue
+                m = re.search(r"(?i)(?:^|\s)name\s*=\s*(\S+)", s)
+                if m and rtype in ("PTR", "CNAME", "SOA"):
+                    values.append(m.group(1).rstrip("."))
+                    continue
+                m = re.match(r"(?i)^name:\s*(\S+)", s)
+                if m and rtype == "PTR":
+                    values.append(m.group(1).rstrip("."))
+                    continue
+            if rtype == "TXT" and not values:
+                values = re.findall(r'"([^"]+)"', section)
+        for value in values:
+            value = str(value).strip()
+            if not value:
+                continue
+            key = (rtype, value.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({"host": host, "record_type": rtype, "value": value, "ttl": 0})
+    return rows, "; ".join(notes)

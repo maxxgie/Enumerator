@@ -1,0 +1,15 @@
+usage: censys [-h] [-v] {account,asm,config,hnri,search,subdomains,view} ...
+
+positional arguments:
+  {account,asm,config,hnri,search,subdomains,view}
+    account             check Censys account details and quota
+    asm                 interact with ASM
+    config              configure Censys search API settings
+    hnri                home network risk identifier
+    search              query Censys search
+    subdomains          enumerate subdomains
+    view                view document
+
+options:
+  -h, --help            show this help message and exit
+  -v, --version         display version

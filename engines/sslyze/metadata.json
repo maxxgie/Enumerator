@@ -1,0 +1,14 @@
+{
+  "name": "SSLyze",
+  "vendor": "nabla-c0d3",
+  "type": "network",
+  "version": "7.0.1",
+  "path": "C:\\Users\\maxwe\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\sslyze.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-28T08:22:21.836890+00:00",
+  "last_error": "",
+  "latest_version": "7.0.1"
+}

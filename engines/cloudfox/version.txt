@@ -1,0 +1,16 @@
+Error: unknown shorthand flag: 'e' in -ersion
+Usage:
+  C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe [command]
+
+Available Commands:
+  aws         See "Available Commands" for AWS Modules
+  azure       See "Available Commands" for Azure Modules below
+  completion  Generate the autocompletion script for the specified shell
+  gcp         See "Available Commands" for GCP Modules below
+  help        Help about any command
+
+Flags:
+  -h, --help      help for C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe
+  -v, --version   version for C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe
+
+Use "C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe [command] --help" for more information about a command.

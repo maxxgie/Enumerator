@@ -1,0 +1,15 @@
+{
+  "name": "ASNMap",
+  "vendor": "ProjectDiscovery",
+  "type": "recon",
+  "version": "1.2.0",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\asnmap\\asnmap.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-28T08:22:42.431958+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/projectdiscovery/asnmap/releases/download/v1.2.0/asnmap_1.2.0_windows_amd64.zip",
+  "latest_version": "1.2.0"
+}

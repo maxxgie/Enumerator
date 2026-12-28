@@ -1,0 +1,15 @@
+{
+  "name": "Gobuster",
+  "vendor": "OJ",
+  "type": "network",
+  "version": "3.8.2",
+  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\gobuster\\gobuster.exe",
+  "platform": "windows",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-28T08:22:28.818943+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/OJ/gobuster/releases/download/v3.8.2/gobuster_Windows_x86_64.zip",
+  "latest_version": "3.8.2"
+}

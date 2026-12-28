@@ -18,6 +18,7 @@ Enumerator logic.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -345,6 +346,91 @@ class Engine(ABC):
                 )
 
     # -- Helpers --------------------------------------------------------
+    def __getattribute__(self, name):
+        if (
+            isinstance(name, str)
+            and name.endswith("_binary_path")
+            and not name.startswith("__")
+        ):
+            # Config overrides take priority.
+            override = None
+            try:
+                values = super().__getattribute__("_values")
+            except AttributeError:
+                values = None
+            if isinstance(values, dict):
+                key = None
+                try:
+                    key = super().__getattribute__("key")
+                except AttributeError:
+                    key = None
+                if key:
+                    override = values.get(f"{key}_binary")
+                if override is None:
+                    prefix = name[:-len("_binary_path")].lstrip("_")
+                    if prefix:
+                        override = values.get(f"{prefix}_binary")
+            try:
+                config = super().__getattribute__("_config")
+            except AttributeError:
+                config = None
+            if override is None and config is not None:
+                prefixes = [name[:-len("_binary_path")].lstrip("_")]
+                try:
+                    key = super().__getattribute__("key")
+                except AttributeError:
+                    key = None
+                if key and "" in prefixes:
+                    pass
+                if key:
+                    prefixes.append(key)
+                for prefix in prefixes:
+                    if not prefix:
+                        continue
+                    candidate = getattr(config, f"{prefix}_binary", None)
+                    if candidate:
+                        override = candidate
+                        break
+            if override is not None:
+                try:
+                    if Path(str(override)).exists():
+                        return str(override)
+                except Exception:
+                    pass
+            # Resolve through EngineManager instead of cached fields.
+            try:
+                engine_id = super().__getattribute__("engine_id")
+            except Exception:
+                engine_id = None
+            manager = None
+            for attr in ("_manager", "engine_manager", "manager"):
+                try:
+                    manager = super().__getattribute__(attr)
+                except AttributeError:
+                    manager = None
+                if manager is not None:
+                    break
+            if manager is None:
+                try:
+                    from . import manager as _manager_mod
+
+                    manager = _manager_mod.EngineManager()
+                except Exception:
+                    manager = None
+            if manager is not None and engine_id is not None:
+                try:
+                    resolved = manager.get_binary(engine_id)
+                except Exception:
+                    resolved = None
+                if resolved:
+                    return resolved
+            # Backward-compatible fallback for tests and cached values.
+            try:
+                return super().__getattribute__(name)
+            except AttributeError:
+                return None
+        return super().__getattribute__(name)
+
     def _run_parser(
         self, raw: str, output_format: str | None = None, *,
         fallback: bool = True,

@@ -136,14 +136,6 @@ class EngineManager:
 
     def get_binary(self, engine_id: str) -> str | None:
         """Return the resolved executable path for an engine by name."""
-        # Registered engine may carry its own binary path.
-        reg = self._engines.get(engine_id)
-        if reg is not None:
-            eng = reg.engine
-            for attr in ("_binary_path", f"_{engine_id.replace('-', '_')}_binary_path"):
-                val = getattr(eng, attr, None)
-                if isinstance(val, str) and val and __import__("os").path.isfile(val):
-                    return val
         return self.discovery.get_binary(engine_id)
 
     def discover_engines(self) -> dict[str, dict]:

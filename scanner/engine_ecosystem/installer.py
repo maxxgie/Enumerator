@@ -15,6 +15,7 @@ import importlib.util
 import json
 import logging
 import os
+import functools
 import platform
 import re
 import shutil
@@ -141,6 +142,15 @@ _ENGINE_TYPES: dict[str, str] = {
     "zap": "dast",
 }
 
+
+
+@functools.lru_cache(maxsize=1024)
+def _cached_which(name: str) -> str | None:
+    """Cache shutil.which results to speed up repeated lookups."""
+    try:
+        return shutil.which(name)
+    except Exception:
+        return None
 
 class EngineInstaller:
     """Manages installation, updates, validation, and metadata for external engines."""
@@ -276,6 +286,11 @@ class EngineInstaller:
         # Search common Linux installation directories (PATH may be incomplete).
         for name in names:
             for d in _LINUX_SEARCH_DIRS:
+                try:
+                    if not Path(d).is_dir():
+                        continue
+                except Exception:
+                    continue
                 cand = Path(d) / name
                 if cand.is_file():
                     if engine_id in _MANAGED_BINARIES:
@@ -285,13 +300,13 @@ class EngineInstaller:
                         return str(cand)
         if engine_id in _MANAGED_BINARIES:
             for name in names:
-                found = shutil.which(name)
+                found = _cached_which(name)
                 if found and self.is_genuine_binary(engine_id, found):
                     return found
             return None
         if entry is not None:
             for name in names:
-                found = shutil.which(name)
+                found = _cached_which(name)
                 if found:
                     return found
         return None

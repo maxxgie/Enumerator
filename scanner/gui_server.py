@@ -1662,13 +1662,6 @@ def create_gui_app(
                 engines = list(getattr(registry, "engines", []) or [])
             if hasattr(registry, "get_status_summary"):
                 summary = await asyncio.to_thread(registry.get_status_summary)
-                # Populate adapter status on first view so the GUI never shows
-                # every engine as "unknown" before the operator clicks check.
-                if (summary.get("total_engines")
-                        and summary.get("unknown") == summary.get("total_engines")
-                        and hasattr(registry, "health_check_all")):
-                    await asyncio.to_thread(registry.health_check_all)
-                    summary = await asyncio.to_thread(registry.get_status_summary)
             if hasattr(registry, "get_metadata_all"):
                 metadata = await asyncio.to_thread(registry.get_metadata_all)
             adapters = []

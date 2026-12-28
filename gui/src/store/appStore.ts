@@ -22,7 +22,7 @@ export function savedTheme(): Theme {
     const parsedTheme: unknown = raw ? (JSON.parse(raw) as { state?: { theme?: unknown } })?.state?.theme : undefined
     if (parsedTheme === 'dark' || parsedTheme === 'light') return parsedTheme
   } catch { /* storage unavailable or malformed */ }
-  return 'light'
+  return 'dark'
 }
 
 export interface AppState {

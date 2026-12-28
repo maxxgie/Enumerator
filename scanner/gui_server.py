@@ -6185,6 +6185,7 @@ def create_gui_app(
             if not pid:
                 pid = _resolve_default_program_id()
             if pid is not None:
+                _RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
                 runs_by_cap: dict[str, list[dict]] = {}
                 for s in database.list_recon_sources(pid, limit=500):
                     kind = str(s.get("kind") or "")
@@ -6192,6 +6193,7 @@ def create_gui_app(
                         continue
                     if str(s.get("status") or "").lower() not in ("completed", "done"):
                         continue
+                    kind = _RUN_KIND_TO_CAP.get(kind, kind)
                     runs_by_cap.setdefault(kind, []).append(s)
                 last_by_cap: dict[str, dict] = {}
                 for kind, rlist in runs_by_cap.items():
@@ -6322,8 +6324,10 @@ def create_gui_app(
         pid = _recon_program_id(program_id)
         runs = []
         try:
+            _RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
             for s in database.list_recon_sources(pid, limit=100):
-                if s.get("kind") != cap_id:
+                mapped = _RUN_KIND_TO_CAP.get(str(s.get("kind") or ""), str(s.get("kind") or ""))
+                if mapped != cap_id:
                     continue
                 runs.append(_decorate_run(s))
         except Exception:
@@ -6338,11 +6342,13 @@ def create_gui_app(
         valid = set(capability_ids())
         runs = []
         try:
+            _RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
             for s in database.list_recon_sources(pid, limit=200):
                 kind = s.get("kind") or ""
-                if kind not in valid:
+                mapped = _RUN_KIND_TO_CAP.get(kind, kind)
+                if kind not in valid and mapped not in valid and kind != "subfinder":
                     continue
-                if capability and kind != capability:
+                if capability and kind != capability and mapped != capability:
                     continue
                 runs.append(_decorate_run(s))
         except Exception:

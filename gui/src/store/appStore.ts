@@ -18,7 +18,7 @@ export function savedTheme(): Theme {
   try {
     // One-time migration: make dark the default for existing installs that
     // were created under the old light default, without wiping other state.
-    if (!localStorage.getItem('theme-default-dark-v1')) {
+    if (!localStorage.getItem('theme-default-dark-v1') && !localStorage.getItem('theme-explicit')) {
       try {
         localStorage.setItem('theme', 'dark')
         const raw = localStorage.getItem('app-storage')
@@ -62,7 +62,7 @@ export const useAppStore = create<AppState>()(
       navMemory: {},
       setUser: (user) => set({ user }),
       setTheme: (theme) => {
-        try { localStorage.setItem('theme', theme) } catch { /* storage unavailable */ }
+        try { localStorage.setItem('theme', theme); localStorage.setItem('theme-explicit', '1') } catch { /* storage unavailable */ }
         set({ theme })
       },
       setActiveProgram: (id, name) =>

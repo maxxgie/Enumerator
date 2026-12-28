@@ -1423,6 +1423,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
+        {!isCapabilityPage && (
         <div className="recon-filterbar">
 
           <input
@@ -1458,10 +1459,11 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
           <span className="recon-filter-note">{formatCount(filteredItems.length)} / {formatCount(unifiedItems.length)} shown</span>
 
         </div>
+        )}
 
 
 
-        {showMoreFilters && (
+        {!isCapabilityPage && showMoreFilters && (
 
           <div className="recon-filter-more">
 

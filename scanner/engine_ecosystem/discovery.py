@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 from pathlib import Path
 from typing import Any
 
 from .catalog import ENGINE_CATALOG, catalog_entry
 from .installer import EngineInstaller
+
+
+_DISCOVERY_VERSION_TIMEOUT = 2.0
 
 
 class EngineDiscoveryService:
@@ -67,16 +71,31 @@ class EngineDiscoveryService:
         except Exception:
             return None
 
+    def _check_version_with_timeout(self, engine_id: str, path: str) -> str:
+        """Run a version check without letting a slow binary block discovery."""
+        result: dict[str, str] = {"version": "unknown"}
+
+        def _worker() -> None:
+            try:
+                value = self.installer.check_version(engine_id, path)
+                result["version"] = value or "unknown"
+            except Exception:
+                result["version"] = "unknown"
+
+        thread = threading.Thread(target=_worker, daemon=True)
+        thread.start()
+        thread.join(_DISCOVERY_VERSION_TIMEOUT)
+        if thread.is_alive():
+            return "unknown"
+        return result["version"] or "unknown"
+
     def discover_one(self, engine_id: str) -> dict[str, Any]:
         entry = catalog_entry(engine_id)
         path = self._find_binary(engine_id)
         installed = bool(path and Path(path).is_file())
         version = "unknown"
         if installed and path:
-            try:
-                version = self.installer.check_version(engine_id, path)
-            except Exception:
-                version = "unknown"
+            version = self._check_version_with_timeout(engine_id, path)
         status = "available" if installed else "missing"
         return {
             "engine": engine_id,

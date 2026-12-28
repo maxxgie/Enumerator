@@ -45,6 +45,7 @@ from .intelligence_layer import (
     IntelligenceReport,
 )
 from .manager import EngineManager, EngineManagerConfig, ExecutionRecord
+from .discovery import EngineDiscoveryService
 from .orchestrator import AssessmentResult, AssessmentScope, DetectionOrchestrator
 from .result_model import (
     Asset,
@@ -81,6 +82,7 @@ __all__ = [
     "EngineHealth",
     "EngineManager",
     "EngineManagerConfig",
+    "EngineDiscoveryService",
     "EngineRegistration",
     "EngineStatus",
     "EngineType",

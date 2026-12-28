@@ -171,7 +171,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
             "confidence": 0.8,
         },
         optional_config_keys=("massdns_binary", "massdns_wordlist"),
-        install_hint="No automated installer: build massdns from https://github.com/blechschmidt/massdns (make) or use WSL, then place massdns(.exe) on PATH or under engines/massdns/.",
+        install_hint="No automated installer: install via your OS package manager (apt install massdns, brew install massdns) or build from source at https://github.com/blechschmidt/massdns (make); on Windows use WSL, then place massdns(.exe) on PATH or under engines/massdns/.",
         docs_url="https://github.com/blechschmidt/massdns",
     ),
     # --- HTTP / web surface ------------------------------------------------
@@ -841,6 +841,12 @@ _NETWORK_EXTRA_SPECS = (
     ('whois', 'whois', 'Various', 'network', 'WHOIS registration lookup utility.', 'manual', ('whois', 'whois.exe'), None, 'https://en.wikipedia.org/wiki/WHOIS', ('whois',), ''),
 )
 
+_NETWORK_EXTRA_INSTALL_HINTS: dict[str, str] = {
+    "arp-scan": "No automated installer: install via your OS package manager (apt install arp-scan, brew install arp-scan) or build from source at https://github.com/royhills/arp-scan, then place arp-scan on PATH or under engines/arp-scan/.",
+    "fping": "No automated installer: install via your OS package manager (apt install fping, brew install fping) or build from source at https://github.com/schweikert/fping, then place fping on PATH or under engines/fping/.",
+    "mtr": "No automated installer: install via your OS package manager (apt install mtr, brew install mtr) or build from source at https://github.com/traviscross/mtr, then place mtr on PATH or under engines/mtr/.",
+}
+
 _NETWORK_EXTRA_ENGINES = tuple(
     EngineCatalogEntry(
         engine_id=s[0],
@@ -857,8 +863,11 @@ _NETWORK_EXTRA_ENGINES = tuple(
         default_config={'record_to_db': True, 'confidence': 0.8},
         optional_config_keys=(),
         install_hint=(
-            f'Install {s[1]} and place it on PATH or under engines/{s[0]}/.'
-            + (f' Source/docs: {s[8]}.' if s[5] == 'manual' and s[8] else '')
+            _NETWORK_EXTRA_INSTALL_HINTS.get(s[0])
+            or (
+                f'Install {s[1]} and place it on PATH or under engines/{s[0]}/.'
+                + (f' Source/docs: {s[8]}.' if s[5] == 'manual' and s[8] else '')
+            )
         ),
         docs_url=s[8],
         pip_spec=s[10],

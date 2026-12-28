@@ -158,7 +158,6 @@ class MassDnsInstallationDetector:
             os.path.join(os.path.expanduser("~"), "go", "bin", "massdns"),
             "/usr/local/bin/massdns",
             "/usr/bin/massdns",
-            "C:\\tools\\massdns\\massdns.exe",
         ]
         for p in common_paths:
             if os.path.exists(p):

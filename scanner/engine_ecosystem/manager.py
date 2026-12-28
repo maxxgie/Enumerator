@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from .discovery import EngineDiscoveryService
 from .contracts import (
     Engine,
     EngineConfig,
@@ -81,6 +82,7 @@ class EngineManager:
         self._engines: dict[str, EngineRegistration] = {}
         self._executions: dict[str, ExecutionRecord] = {}
         self._execution_lock = asyncio.Lock()
+        self._discovery: EngineDiscoveryService | None = None
         self._health_task: asyncio.Task[None] | None = None
         self._running = False
 
@@ -125,6 +127,28 @@ class EngineManager:
     def get_engine(self, engine_id: str) -> Engine | None:
         reg = self._engines.get(engine_id)
         return reg.engine if reg else None
+
+    @property
+    def discovery(self) -> EngineDiscoveryService:
+        if self._discovery is None:
+            self._discovery = EngineDiscoveryService()
+        return self._discovery
+
+    def get_binary(self, engine_id: str) -> str | None:
+        """Return the resolved executable path for an engine by name."""
+        # Registered engine may carry its own binary path.
+        reg = self._engines.get(engine_id)
+        if reg is not None:
+            eng = reg.engine
+            for attr in ("_binary_path", f"_{engine_id.replace('-', '_')}_binary_path"):
+                val = getattr(eng, attr, None)
+                if isinstance(val, str) and val and __import__("os").path.isfile(val):
+                    return val
+        return self.discovery.get_binary(engine_id)
+
+    def discover_engines(self) -> dict[str, dict]:
+        """Scan the system for all catalogued engines."""
+        return self.discovery.discover()
 
     def get_registration(self, engine_id: str) -> EngineRegistration | None:
         return self._engines.get(engine_id)

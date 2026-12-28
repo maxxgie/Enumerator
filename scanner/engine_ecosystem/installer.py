@@ -66,6 +66,16 @@ _PD_REPOS: dict[str, str] = {
 }
 _MANAGED_BINARIES = tuple(_PD_REPOS)
 
+# Common Linux locations scanned for installed security engines.
+_LINUX_SEARCH_DIRS: tuple[str, ...] = (
+    "/usr/bin",
+    "/usr/local/bin",
+    "/opt/tools",
+    "/opt",
+    os.path.expanduser("~/go/bin"),
+    os.path.expanduser("~/.local/bin"),
+)
+
 
 def _version_tuple(value: str) -> tuple[int, ...]:
     """Parse ``v1.2.3`` / ``1.2.3`` / ``v2.17.0`` into a comparable tuple."""
@@ -260,6 +270,16 @@ class EngineInstaller:
                     return str(spec.origin)
             except Exception:
                 pass
+        # Search common Linux installation directories (PATH may be incomplete).
+        for name in names:
+            for d in _LINUX_SEARCH_DIRS:
+                cand = Path(d) / name
+                if cand.is_file():
+                    if engine_id in _MANAGED_BINARIES:
+                        if self.is_genuine_binary(engine_id, str(cand)):
+                            return str(cand)
+                    else:
+                        return str(cand)
         if engine_id in _MANAGED_BINARIES:
             for name in names:
                 found = shutil.which(name)

@@ -133,6 +133,31 @@ class RustscanEngine(ExternalCliEngine):
                     if raw_port.isdigit():
                         _add(host, ip, int(raw_port), "tcp")
 
+        # Merge IP-keyed buckets (from "Open host:port" lines) into the
+        # hostname bucket that carries the same IP (from the Nmap section).
+        by_ip = {
+            bucket["ip"]: name
+            for name, bucket in buckets.items()
+            if bucket.get("ip") and name != bucket["ip"]
+        }
+        for name in list(buckets):
+            if not self._is_ip(name) or name not in by_ip:
+                continue
+            source = buckets.pop(name)
+            dest = buckets[by_ip[name]]
+            for port in source["ports"]:
+                if port not in dest["ports"]:
+                    dest["ports"].append(port)
+            dest["services"].extend(source["services"])
+            existing = {
+                (d["port"], d["protocol"]) for d in dest["details"]
+            }
+            for detail in source["details"]:
+                key = (detail["port"], detail["protocol"])
+                if key not in existing:
+                    dest["details"].append(detail)
+                    existing.add(key)
+
         results: list[dict[str, Any]] = []
         for bucket in buckets.values():
             ports = sorted(set(bucket["ports"]))

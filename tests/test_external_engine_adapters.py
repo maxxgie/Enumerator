@@ -24,9 +24,12 @@ from scanner.engine_ecosystem.engines.assetfinder_engine import (
 )
 from scanner.engine_ecosystem.engines.ffuf_engine import FfufEngine
 from scanner.engine_ecosystem.engines.gau_engine import GauEngine
+from scanner.engine_ecosystem.engines.masscan_engine import MasscanEngine
 from scanner.engine_ecosystem.engines.massdns_engine import MassdnsEngine
 from scanner.engine_ecosystem.engines.nmap_engine import NmapEngine
 from scanner.engine_ecosystem.engines.nuclei_engine import NucleiEngine
+from scanner.engine_ecosystem.engines.rustscan_engine import RustscanEngine
+from scanner.engine_ecosystem.engines.sslyze_engine import SslyzeEngine
 from scanner.engine_ecosystem.engines.waybackurls_engine import (
     WaybackurlsEngine,
 )
@@ -350,6 +353,190 @@ def test_nmap_persists_ports_services_and_banners(fresh_db, program_id):
     source = next(
         s for s in fresh_db.list_recon_sources(program_id)
         if s["kind"] == "nmap"
+    )
+    assert source["result_count"] == 1
+
+
+MASSCAN_JSON = """[
+{   "ip": "93.184.216.34",   "timestamp": "1700000000", "ports": [
+{   "port": 80,   "proto": "tcp",   "recv": "syn-ack", "status": "open" },
+{   "port": 22,   "proto": "tcp",   "recv": "syn-ack", "status": "open" },
+{   "port": 443,  "proto": "tcp",   "status": "closed" } ] }
+]
+"""
+
+RUSTSCAN_TEXT = """Open 93.184.216.34:22
+Open 93.184.216.34:80
+Nmap scan report for app.example.com (93.184.216.34)
+Host is up (0.0010s latency).
+PORT     STATE SERVICE VERSION
+22/tcp   open  ssh     OpenSSH 9.0
+80/tcp   open  http    nginx 1.18.0
+443/tcp  closed https
+"""
+
+
+def _sslyze_output() -> str:
+    return json.dumps({
+        "server_scan_results": [{
+            "server_location": {
+                "hostname": "app.example.com",
+                "ip_address": "93.184.216.34",
+                "port": 443,
+            },
+            "scan_result": {
+                "certificate_info": {
+                    "status": "COMPLETED",
+                    "result": {"certificate_deployments": [{
+                        "leaf_certificate_subject_matches_hostname": True,
+                        "received_certificate_chain": [{
+                            "subject": {"rfc4514_string": "CN=app.example.com"},
+                            "issuer": {"rfc4514_string": "CN=Example CA"},
+                            "serial_number": "1234",
+                            "not_valid_before": "2026-01-01T00:00:00Z",
+                            "not_valid_after": "2026-12-31T00:00:00Z",
+                            "sha256_fingerprint": "ab" * 32,
+                            "subject_alternative_name": [
+                                "app.example.com", "www.example.com",
+                            ],
+                        }],
+                        "path_validation_results": [
+                            {"was_validation_successful": True},
+                        ],
+                    }]},
+                },
+                "tls_1_2_cipher_suites": {
+                    "status": "COMPLETED",
+                    "result": {
+                        "is_tls_version_supported": True,
+                        "accepted_cipher_suites": [{"cipher_suite": {"name": "A"}}],
+                    },
+                },
+                "tls_1_3_cipher_suites": {
+                    "status": "COMPLETED",
+                    "result": {
+                        "is_tls_version_supported": True,
+                        "accepted_cipher_suites": [{"cipher_suite": {"name": "B"}}],
+                    },
+                },
+                "tls_1_0_cipher_suites": {
+                    "status": "COMPLETED",
+                    "result": {
+                        "is_tls_version_supported": False,
+                        "accepted_cipher_suites": [],
+                    },
+                },
+                "heartbleed": {
+                    "status": "COMPLETED",
+                    "result": {"is_vulnerable_to_heartbleed": True},
+                },
+            },
+        }],
+    })
+
+
+def test_masscan_parses_json_and_persists_ports(fresh_db, program_id):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(MasscanEngine, fresh_db, program_id, tmp)
+    engine._run_command = _stdout_runner(MASSCAN_JSON)
+    res = asyncio.run(
+        engine.execute(_context(["app.example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    assert len(res.raw_results) == 1
+    item = res.raw_results[0]
+    assert item["target"] == "app.example.com"
+    assert item["ip"] == "93.184.216.34"
+    assert item["open_ports"] == [22, 80]
+    assert set(item["services"]) == {"ssh", "http"}
+    cmd = engine._build_command(["app.example.com"])
+    assert "-oJ" in cmd and "-p" in cmd
+
+    scans = fresh_db.list_port_scans(program_id)
+    assert {(s["port"], s["service"]) for s in scans} >= {
+        (22, "ssh"), (80, "http"),
+    }
+    services = fresh_db.list_network_services(program_id)
+    assert {s["service"] for s in services} >= {"ssh", "http"}
+    ips = fresh_db.list_ip_assets(program_id)
+    assert any(i["ip"] == "93.184.216.34" and 80 in i["ports"] for i in ips)
+    source = next(
+        s for s in fresh_db.list_recon_sources(program_id)
+        if s["kind"] == "masscan"
+    )
+    assert source["result_count"] == 1
+
+
+def test_rustscan_parses_output_and_persists_services(fresh_db, program_id):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(RustscanEngine, fresh_db, program_id, tmp)
+    engine._run_command = _stdout_runner(RUSTSCAN_TEXT)
+    res = asyncio.run(
+        engine.execute(_context(["app.example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    assert len(res.raw_results) == 1
+    item = res.raw_results[0]
+    assert item["target"] == "app.example.com"
+    assert item["open_ports"] == [22, 80]
+    assert set(item["services"]) == {"ssh", "http"}
+
+    scans = fresh_db.list_port_scans(program_id)
+    assert {(s["port"], s["service"]) for s in scans} >= {
+        (22, "ssh"), (80, "http"),
+    }
+    fingerprints = fresh_db.list_service_fingerprints(program_id)
+    assert any("nginx" in (f["version"] or "").lower() for f in fingerprints)
+    banners = fresh_db.list_banner_evidence(program_id)
+    assert any("OpenSSH" in (b["raw"] or "") for b in banners)
+    services = fresh_db.list_network_services(program_id)
+    assert {s["service"] for s in services} >= {"ssh", "http"}
+    source = next(
+        s for s in fresh_db.list_recon_sources(program_id)
+        if s["kind"] == "rustscan"
+    )
+    assert source["result_count"] == 1
+
+
+def test_sslyze_parses_json_and_persists_tls_findings(
+    fresh_db, program_id
+):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(SslyzeEngine, fresh_db, program_id, tmp)
+    engine._run_command = _stdout_runner(_sslyze_output())
+    res = asyncio.run(
+        engine.execute(_context(["app.example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    assert len(res.raw_results) == 1
+    item = res.raw_results[0]
+    assert item["target"] == "app.example.com"
+    assert item["ip"] == "93.184.216.34"
+    assert item["port"] == 443
+    assert item["tls_versions"] == ["TLS 1.2", "TLS 1.3"]
+    assert item["accepted_cipher_count"] == 2
+    assert item["certificate"]["issuer"] == "CN=Example CA"
+    assert item["certificate"]["sha256"] == "ab" * 32
+    assert "Heartbleed" in item["vulnerabilities"]
+    cmd = engine._build_command(["app.example.com"])
+    assert any(arg.startswith("--json_out") for arg in cmd)
+
+    scans = fresh_db.list_port_scans(program_id)
+    assert any(
+        s["port"] == 443 and s["service"] == "https" and s["tls_enabled"]
+        for s in scans
+    )
+    services = fresh_db.list_network_services(program_id)
+    assert any(s["service"] == "https" for s in services)
+    certs = fresh_db.list_certs("app.example.com")
+    assert any(c["issuer"] == "CN=Example CA" for c in certs)
+    exposures = fresh_db.list_network_exposures(program_id)
+    assert any(
+        e["exposure_type"] == "tls_vulnerability" for e in exposures
+    )
+    source = next(
+        s for s in fresh_db.list_recon_sources(program_id)
+        if s["kind"] == "sslyze"
     )
     assert source["result_count"] == 1
 

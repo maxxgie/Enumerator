@@ -172,7 +172,12 @@ class SslyzeEngine(ExternalCliEngine):
                             or ""
                         ),
                         "sans": _extract_sans(leaf),
-                        "sha256": str(leaf.get("sha256") or ""),
+                        "sha256": str(
+                            leaf.get("sha256_fingerprint")
+                            or leaf.get("sha256")
+                            or ""
+                        ),
+                        "pem": str(leaf.get("as_pem") or leaf.get("pem") or ""),
                         "trusted": trusted,
                         "hostname_matches": hostname_matches,
                     }

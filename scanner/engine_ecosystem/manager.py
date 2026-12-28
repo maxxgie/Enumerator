@@ -13,6 +13,7 @@ platform agnostic to which specialized engines are integrated.
 from __future__ import annotations
 
 import asyncio
+import time
 import contextlib
 import logging
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ from .contracts import (
 )
 
 logger = logging.getLogger("enumerator.engine_ecosystem.manager")
+
+
+_BINARY_CACHE_TTL_SECONDS = 5.0
+_BINARY_CACHE: dict[str, tuple[float, str | None]] = {}
 
 
 @dataclass
@@ -135,8 +140,18 @@ class EngineManager:
         return self._discovery
 
     def get_binary(self, engine_id: str) -> str | None:
-        """Return the resolved executable path for an engine by name."""
-        return self.discovery.get_binary(engine_id)
+        """Return the resolved executable path for an engine by name.
+
+        Results are cached briefly to avoid repeating discovery during
+        adapter resolution.
+        """
+        now = time.monotonic()
+        cached = _BINARY_CACHE.get(engine_id)
+        if cached is not None and (now - cached[0]) < _BINARY_CACHE_TTL_SECONDS:
+            return cached[1]
+        value = self.discovery.get_binary(engine_id)
+        _BINARY_CACHE[engine_id] = (now, value)
+        return value
 
     def discover_engines(self) -> dict[str, dict]:
         """Scan the system for all catalogued engines."""

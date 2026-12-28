@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import logging
+import re
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.gobuster")
+
+_RESULT_RE = re.compile(
+    r"^\s*(\S+)\s+\(Status:\s*(\d{3})\)"
+    r"(?:\s+\[Size:\s*(\d+)\])?"
+    r"(?:\s+\[-->\s*([^\]]+?)\])?\s*$"
+)
 
 
 class GobusterEngine(ExternalCliEngine):
@@ -17,23 +26,86 @@ class GobusterEngine(ExternalCliEngine):
     version_args = ("version",)
     default_timeout_seconds = 300.0
 
+    def _wordlist(self) -> str:
+        value = self._value("gobuster_wordlist")
+        if value:
+            return str(value)
+        return "/usr/share/wordlists/dirb/common.txt"
+
     def _build_command(self, targets: list[str]) -> list[str]:
-        hosts = [host_from(t) or t for t in targets]
-        cmd = [str(self._binary_path), "dir", "-u", hosts[0] if hosts else "", "-w", "/usr/share/wordlists/dirb/common.txt"]
+        hosts = [host_from(t) or str(t).strip() for t in targets]
+        base = hosts[0] if hosts else ""
+        if base and "://" not in base and "." in base:
+            base = f"http://{base}"
+        cmd = [
+            str(self._binary_path), "dir",
+            "-u", base,
+            "-w", self._wordlist(),
+        ]
         return cmd
 
     def _parse_output(self, output: str, targets: list[str]) -> list[dict[str, Any]]:
+        confidence = self._float("confidence", 0.75)
+        base = str(targets[0]).strip() if targets else ""
+        if base and "://" not in base:
+            base = f"http://{base}"
         results: list[dict[str, Any]] = []
+        seen: set[str] = set()
         for line in (output or "").splitlines():
-            line = line.strip()
-            if not line:
+            text = line.strip()
+            if not text:
                 continue
-            results.append({"raw": line[:2000], "source_engine": "gobuster"})
+            match = _RESULT_RE.match(text)
+            if not match:
+                continue
+            raw_path = match.group(1).strip()
+            try:
+                status = int(match.group(2))
+            except ValueError:
+                continue
+            try:
+                size = int(match.group(3) or 0)
+            except ValueError:
+                size = 0
+            redirect = (match.group(4) or "").strip()
+            if raw_path.startswith(("http://", "https://")):
+                url = raw_path
+            elif base:
+                url = base.rstrip("/") + "/" + raw_path.lstrip("/")
+            else:
+                url = raw_path
+            if url in seen:
+                continue
+            seen.add(url)
+            host = host_from(url)
+            parsed = urlparse(url)
+            item = self._base_result(
+                title=f"Gobuster found: {url}",
+                description=f"{url} returned HTTP {status}",
+                target=host or url,
+                endpoint=url,
+                asset_type="url",
+                scope_host=host,
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
+                "source_engine": "gobuster",
+                "discovery_method": "content_discovery",
+                "url": url,
+                "path": parsed.path or "/",
+                "status_code": status,
+                "content_length": size,
+                "content_type": "",
+                "redirect": redirect,
+                "asset": {"asset_type": "url", "value": url},
+                "timestamp": datetime.now(UTC).isoformat(),
+            })
+            results.append(item)
         return results
 
     async def _collect(self, targets, context):
-        cleaned = [host_from(t) or t for t in targets]
-        cleaned = [c for c in cleaned if c]
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
         if not cleaned:
             return [], ["no valid gobuster targets"], 0
         timeout = self._float("gobuster_timeout_seconds", 300.0)
@@ -51,12 +123,112 @@ class GobusterEngine(ExternalCliEngine):
     def _persist(self, targets, results, program_id):
         if self._db is None:
             return {}
+        confidence = self._float("confidence", 0.75)
+        conf_int = int(confidence * 100)
+        query = "gobuster " + " ".join(targets)
         source_id = self._db.create_recon_source(
             program_id=program_id, kind="gobuster",
-            query="gobuster " + " ".join(targets), status="running",
+            query=query, status="running",
         )
-        self._db.finish_recon_source(source_id=source_id, status="completed", result_count=len(results))
-        return {"source_id": source_id, "recorded": len(results)}
+        count = 0
+        param_count = 0
+        for item in results:
+            url = str(item.get("url") or item.get("endpoint") or "").strip()
+            if not url:
+                continue
+            host = str(item.get("scope_host") or "") or host_from(url)
+            parsed = urlparse(url)
+            qparams = parse_qs(parsed.query)
+            names = list(qparams)
+            redirect = str(item.get("redirect") or "")
+            url_id = None
+            try:
+                url_id = self._db.add_web_url(
+                    program_id,
+                    url,
+                    method="GET",
+                    status=int(item.get("status_code") or 0),
+                    content_type=str(item.get("content_type") or ""),
+                    depth=1,
+                    params=names,
+                    forms=[],
+                    headers={"location": redirect} if redirect else {},
+                    source="gobuster",
+                )
+            except Exception as exc:
+                logger.debug("gobuster add_web_url failed: %s", exc)
+            try:
+                self._db.add_endpoint(
+                    program_id=program_id,
+                    method="GET",
+                    path=parsed.path or "/",
+                    params=names,
+                    auth="unknown",
+                    response_types=[],
+                    source="gobuster",
+                    web_url_id=url_id,
+                )
+            except Exception as exc:
+                logger.debug("gobuster add_endpoint failed: %s", exc)
+            for name, values in qparams.items():
+                try:
+                    self._db.record_web_parameter(
+                        program_id,
+                        host,
+                        url,
+                        "GET",
+                        name,
+                        "query",
+                        "other",
+                        sample=(values[0] if values else "")[:200],
+                        source="gobuster",
+                    )
+                    param_count += 1
+                except Exception as exc:
+                    logger.debug("gobuster record_web_parameter failed: %s", exc)
+            raw = {
+                "kind": "gobuster",
+                "url": url,
+                "path": parsed.path or "/",
+                "status_code": item.get("status_code", 0),
+                "content_length": item.get("content_length", 0),
+                "redirect": redirect,
+                "source_engine": "gobuster",
+            }
+            self._db.record_recon_result(
+                source_id=source_id,
+                asset_value=host or url,
+                confidence=confidence,
+                raw=raw,
+            )
+            if host:
+                try:
+                    self._db.record_intel(
+                        program_id=program_id,
+                        asset_value=host,
+                        kind="recon",
+                        source="gobuster",
+                        confidence=conf_int,
+                        data=raw,
+                    )
+                except Exception as exc:
+                    logger.debug("gobuster record_intel failed: %s", exc)
+            count += 1
+        self._db.finish_recon_source(
+            source_id=source_id, status="completed", result_count=count
+        )
+        self._audit().write(
+            "content_discovery",
+            kind="gobuster",
+            query=query,
+            found=count,
+            confidence=confidence,
+        )
+        return {
+            "source_id": source_id,
+            "recorded": count,
+            "parameters": param_count,
+        }
 
     def __repr__(self) -> str:
         return f"<GobusterEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"

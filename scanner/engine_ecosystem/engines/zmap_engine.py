@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
-from .cli_base import ExternalCliEngine, host_from
+from .cli_base import ExternalCliEngine, service_for_port
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.zmap")
 
@@ -18,22 +21,87 @@ class ZmapEngine(ExternalCliEngine):
     default_timeout_seconds = 300.0
 
     def _build_command(self, targets: list[str]) -> list[str]:
-        hosts = [host_from(t) or t for t in targets]
-        cmd = [str(self._binary_path), "-p", "80", "-q", *hosts]
+        port = self._int("zmap_port", 80)
+        if port <= 0 or port > 65535:
+            port = 80
+        hosts = [str(t).strip() for t in targets if str(t).strip()]
+        cmd = [str(self._binary_path), "-p", str(port), "-q", *hosts]
         return cmd
 
     def _parse_output(self, output: str, targets: list[str]) -> list[dict[str, Any]]:
-        results: list[dict[str, Any]] = []
+        confidence = self._float("confidence", 0.85)
+        port = self._int("zmap_port", 80)
+        if port <= 0 or port > 65535:
+            port = 80
+        ips: list[str] = []
+        seen: set[str] = set()
         for line in (output or "").splitlines():
-            line = line.strip()
-            if not line:
+            text = line.strip()
+            if not text or text.startswith("#"):
                 continue
-            results.append({"raw": line[:2000], "source_engine": "zmap"})
+            candidate = text.split(",")[0].strip().strip('"').strip("'")
+            if not candidate:
+                continue
+            try:
+                ip = str(ipaddress.ip_address(candidate))
+            except ValueError:
+                continues = candidate.split()[0] if candidate.split() else ""
+                try:
+                    ip = str(ipaddress.ip_address(continues))
+                except ValueError:
+                    continue
+            if ip in seen:
+                continue
+            seen.add(ip)
+            ips.append(ip)
+
+        service = service_for_port(port)
+        results: list[dict[str, Any]] = []
+        for ip in ips:
+            target = ip
+            if len(targets) == 1:
+                single = str(targets[0]).strip().lower()
+                try:
+                    ipaddress.ip_network(single, strict=False)
+                    is_block = True
+                except ValueError:
+                    is_block = False
+                if single and not is_block and not self._is_ip(single):
+                    target = single
+            detail = {
+                "port": port,
+                "protocol": "tcp",
+                "state": "open",
+                "service": service,
+                "product": "",
+                "version": "",
+                "extrainfo": "zmap response",
+            }
+            results.append({
+                "result_id": str(uuid.uuid4()),
+                "title": f"ZMap scan: {target}",
+                "description": f"zmap got a response from {ip}:{port}",
+                "target": target,
+                "endpoint": target,
+                "scope_host": target,
+                "asset": {"asset_type": "host", "value": target},
+                "severity": "info",
+                "confidence": "medium",
+                "confidence_score": confidence,
+                "source_engine": "zmap",
+                "discovery_method": "port_scan",
+                "timestamp": datetime.now(UTC).isoformat(),
+                "ip": ip,
+                "open_ports": [port],
+                "ports": [port],
+                "services": [service],
+                "port_details": [detail],
+                "raw_zmap_host": {"ip": ip, "port": port},
+            })
         return results
 
     async def _collect(self, targets, context):
-        cleaned = [host_from(t) or t for t in targets]
-        cleaned = [c for c in cleaned if c]
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
         if not cleaned:
             return [], ["no valid zmap targets"], 0
         timeout = self._float("zmap_timeout_seconds", 300.0)
@@ -49,14 +117,9 @@ class ZmapEngine(ExternalCliEngine):
         return results, errors, len(cleaned)
 
     def _persist(self, targets, results, program_id):
-        if self._db is None:
-            return {}
-        source_id = self._db.create_recon_source(
-            program_id=program_id, kind="zmap",
-            query="zmap " + " ".join(targets), status="running",
+        return self._persist_port_scan(
+            targets, results, program_id, discovery_method="port_scan"
         )
-        self._db.finish_recon_source(source_id=source_id, status="completed", result_count=len(results))
-        return {"source_id": source_id, "recorded": len(results)}
 
     def __repr__(self) -> str:
         return f"<ZmapEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"

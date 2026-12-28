@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import shutil
@@ -26,6 +27,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from ...core.db import Database
+from ...core.hostname import valid_hostname
 from ..contracts import (
     Engine,
     EngineConfig,
@@ -37,6 +39,24 @@ from ..contracts import (
 )
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.cli")
+
+
+PORT_SERVICE_FALLBACK: dict[int, str] = {
+    21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "domain",
+    80: "http", 110: "pop3", 135: "msrpc", 139: "netbios-ssn",
+    143: "imap", 161: "snmp", 179: "bgp", 389: "ldap", 443: "https",
+    445: "microsoft-ds", 465: "smtps", 587: "submission", 636: "ldaps",
+    993: "imaps", 995: "pop3s", 1080: "socks", 1433: "ms-sql-s",
+    1521: "oracle", 1723: "pptp", 2049: "nfs", 2375: "docker",
+    3306: "mysql", 3389: "ms-wbt-server", 5432: "postgresql",
+    5900: "vnc", 6379: "redis", 8080: "http-proxy", 8443: "https-alt",
+    9200: "elasticsearch", 27017: "mongodb",
+}
+
+
+def service_for_port(port: int) -> str:
+    """Return a well-known service name for a port, or ``unknown``."""
+    return PORT_SERVICE_FALLBACK.get(int(port or 0), "unknown")
 
 
 def host_from(value: str) -> str:
@@ -614,6 +634,227 @@ class ExternalCliEngine(Engine):
             confidence=confidence,
         )
         return {"source_id": source_id, "recorded": count}
+
+    def _persist_port_scan(
+        self,
+        targets: list[str],
+        results: list[dict[str, Any]],
+        program_id: int,
+        *,
+        discovery_method: str = "port_scan",
+    ) -> dict[str, Any]:
+        """Persist normalized host/port results like Nmap and Naabu."""
+        if self._db is None:
+            return {}
+        confidence = self._float("confidence", 0.9)
+        query = f"{self.key} " + " ".join(targets)
+        source_id = self._db.create_recon_source(
+            program_id=program_id,
+            kind=self.key,
+            query=query,
+            status="running",
+        )
+        count = 0
+        port_count = 0
+        for item in results:
+            name = str(item.get("target") or "").strip().lower()
+            if not name:
+                continue
+            ip = str(item.get("ip") or "")
+            ports = [int(p) for p in (item.get("open_ports") or [])]
+            services = [str(s) for s in (item.get("services") or [])]
+            raw = {
+                "kind": self.key,
+                "ip": ip,
+                "ports": ports,
+                "services": services,
+                "port_details": item.get("port_details", []),
+                "source_engine": self.key,
+            }
+            asset_id = None
+            try:
+                target_type = (
+                    "subdomain"
+                    if valid_hostname(name) and not self._is_ip(name)
+                    else "ip"
+                )
+                asset_id = self._db.upsert_target(
+                    program_id, name, target_type
+                )
+            except Exception as exc:
+                logger.debug("%s upsert_target failed: %s", self.key, exc)
+            self._db.record_recon_result(
+                source_id=source_id,
+                asset_value=name,
+                confidence=confidence,
+                raw=raw,
+                asset_id=asset_id,
+            )
+            self._db.record_intel(
+                program_id=program_id,
+                asset_value=name,
+                kind="recon",
+                source=self.key,
+                confidence=int(confidence * 100),
+                data=raw,
+            )
+            for detail in item.get("port_details") or []:
+                try:
+                    port = int(detail.get("port") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if port <= 0:
+                    continue
+                protocol = str(detail.get("protocol") or "tcp")
+                service = str(detail.get("service") or "") or service_for_port(port)
+                product = str(detail.get("product") or "")
+                version = str(detail.get("version") or "")
+                extrainfo = str(detail.get("extrainfo") or "")
+                full_version = " ".join(
+                    x for x in (product, version, extrainfo) if x
+                ).strip()
+                try:
+                    self._db.record_port_scan(
+                        program_id=program_id,
+                        asset_value=name,
+                        ip=ip,
+                        port=port,
+                        protocol=protocol,
+                        state="open",
+                        service=service,
+                        version=full_version,
+                    )
+                except Exception as exc:
+                    logger.debug("%s record_port_scan failed: %s", self.key, exc)
+                try:
+                    self._db.record_port_observation(
+                        program_id=program_id,
+                        asset_value=name,
+                        ip=ip,
+                        port=port,
+                        protocol=protocol,
+                        service=service,
+                        banner=full_version,
+                        version=full_version,
+                        source=self.key,
+                        raw_data=detail,
+                    )
+                except Exception as exc:
+                    logger.debug(
+                        "%s record_port_observation failed: %s", self.key, exc
+                    )
+                try:
+                    self._db.record_network_service(
+                        program_id=program_id,
+                        asset_value=name,
+                        ip=ip,
+                        port=port,
+                        protocol=protocol,
+                        service=service,
+                        version=full_version,
+                        category=self._classify_service(service, port),
+                        risk_level="informational",
+                        confidence=int(confidence * 100),
+                        source=self.key,
+                    )
+                except Exception as exc:
+                    logger.debug(
+                        "%s record_network_service failed: %s", self.key, exc
+                    )
+                try:
+                    self._db.record_service_fingerprint(
+                        program_id=program_id,
+                        asset_value=name,
+                        port=port,
+                        protocol=protocol,
+                        service=service,
+                        version=full_version,
+                        fingerprint=full_version or service,
+                        source=self.key,
+                        confidence=int(confidence * 100),
+                    )
+                except Exception as exc:
+                    logger.debug(
+                        "%s record_service_fingerprint failed: %s", self.key, exc
+                    )
+                if full_version:
+                    try:
+                        self._db.record_banner_evidence(
+                            program_id=program_id,
+                            asset_value=name,
+                            ip=ip,
+                            port=port,
+                            protocol=protocol,
+                            raw=full_version,
+                            digest=hashlib.sha256(
+                                full_version.encode("utf-8")
+                            ).hexdigest()[:32],
+                            source=self.key,
+                        )
+                    except Exception as exc:
+                        logger.debug(
+                            "%s record_banner_evidence failed: %s", self.key, exc
+                        )
+                port_count += 1
+            if ip:
+                try:
+                    self._db.record_ip_asset(
+                        program_id,
+                        ip,
+                        "",
+                        "",
+                        ports,
+                        services,
+                        self.key,
+                    )
+                except Exception as exc:
+                    logger.debug("%s record_ip_asset failed: %s", self.key, exc)
+            count += 1
+        self._db.finish_recon_source(
+            source_id=source_id, status="completed", result_count=count
+        )
+        self._audit().write(
+            discovery_method,
+            kind=self.key,
+            query=query,
+            found=count,
+            ports=port_count,
+            confidence=confidence,
+        )
+        return {
+            "source_id": source_id,
+            "recorded": count,
+            "ports": port_count,
+        }
+
+    @staticmethod
+    def _is_ip(value: str) -> bool:
+        import ipaddress
+
+        try:
+            ipaddress.ip_address(value)
+            return True
+        except ValueError:
+            return False
+
+    @staticmethod
+    def _classify_service(service: str, port: int = 0) -> str:
+        name = (service or "").lower()
+        if "http" in name or port in (80, 443, 8000, 8080, 8443, 8888):
+            return "web"
+        if name in ("ssh", "telnet", "rdp", "ms-wbt-server", "vnc", "ftp"):
+            return "remote_access"
+        if name in (
+            "mysql", "postgres", "postgresql", "ms-sql-s", "mssql", "redis",
+            "mongodb", "elasticsearch", "oracle",
+        ):
+            return "database"
+        if name in ("smtp", "imap", "pop3", "smtps", "imaps", "pop3s", "dns"):
+            return "mail"
+        if name in ("ldap", "ldaps", "domain", "microsoft-ds", "netbios-ssn",
+                    "netbios-ns", "kerberos"):
+            return "directory"
+        return "other"
 
     def _persist_url_history(
         self,

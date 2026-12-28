@@ -167,7 +167,7 @@ export function ReconCapabilityScreen({
       setFindings([])
       findingsRef.current = []
       setStatus('ready')
-      try { sessionStorage.removeItem(`reconFindings:${capability.id}`) } catch { /* ignore */ }
+      try { sessionStorage.removeItem(`reconFindings:${activeProgramId ?? 'default'}:${capability.id}`) } catch { /* ignore */ }
       onRefresh?.()
     } catch { /* ignore */ }
   }, [capability.id, programQS, onRefresh])
@@ -175,7 +175,7 @@ export function ReconCapabilityScreen({
   const loadLatestRun = useCallback(async () => {
     // Show cached findings immediately to avoid a fetch on every mount.
     try {
-      const cached = sessionStorage.getItem(`reconFindings:${capability.id}`)
+      const cached = sessionStorage.getItem(`reconFindings:${activeProgramId ?? 'default'}:${capability.id}`)
       if (cached) {
         const parsed = JSON.parse(cached)
         if (Array.isArray(parsed) && parsed.length) {
@@ -224,7 +224,7 @@ export function ReconCapabilityScreen({
       setFindings(mapped)
       findingsRef.current = mapped
       setStatus('completed')
-      try { sessionStorage.setItem(`reconFindings:${capability.id}`, JSON.stringify(mapped)) } catch { /* ignore */ }
+      try { sessionStorage.setItem(`reconFindings:${activeProgramId ?? 'default'}:${capability.id}`, JSON.stringify(mapped)) } catch { /* ignore */ }
     } catch {
       // Keep the page usable even if history cannot be loaded.
     }

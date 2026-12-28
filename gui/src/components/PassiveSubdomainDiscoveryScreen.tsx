@@ -97,7 +97,7 @@ export function PassiveSubdomainDiscoveryScreen({
 
   const loadLatestRun = useCallback(async () => {
     try {
-      const cached = sessionStorage.getItem(`passiveFindings`)
+      const cached = sessionStorage.getItem(`passiveFindings:${activeProgramId ?? 'default'}`)
       if (cached) {
         const parsed = JSON.parse(cached)
         if (Array.isArray(parsed) && parsed.length) {
@@ -131,7 +131,7 @@ export function PassiveSubdomainDiscoveryScreen({
       }).filter((f: Finding) => f.subdomain)
       setFindings(mapped)
       setStatus('completed')
-      try { sessionStorage.setItem('passiveFindings', JSON.stringify(mapped)) } catch { /* ignore */ }
+      try { sessionStorage.setItem(`passiveFindings:${activeProgramId ?? 'default'}`, JSON.stringify(mapped)) } catch { /* ignore */ }
     } catch {
       // Keep the page usable even if history cannot be loaded.
     }

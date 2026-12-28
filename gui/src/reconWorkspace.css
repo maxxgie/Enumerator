@@ -213,3 +213,26 @@
 .recon-actions-list .recon-btn { width: 100%; text-align: left; }
 
 .recon-workspace-title-sm { margin: 0; font-size: 12px; font-weight: 700; line-height: 1.2; align-self: center; color: var(--text, #242424); padding: 4px 8px; background: var(--bar, #efefef); border-left: 3px solid var(--burp, #ff6633); border-radius: 4px; white-space: normal; word-break: break-word; max-width: 260px; }
+
+/* Recon redesign: main tabs, subtabs and leaf views */
+.tabs.recon-main-tabs { gap: 2px; }
+.recon-subnav {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+  border: 1px solid var(--line, var(--line, #c8c8c8)); border-radius: 8px;
+  background: var(--panel, var(--panel, #ffffff));
+}
+.recon-subtabs, .recon-leaf-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.recon-subtab-btn {
+  padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+  border-radius: 999px; border: 1px solid var(--line, var(--line, #c8c8c8));
+  background: transparent; color: var(--text, #242424); white-space: nowrap;
+}
+.recon-subtab-btn:hover { border-color: var(--burp, #ff6633); }
+.recon-subtab-btn.active { background: var(--burp, #ff6633); border-color: var(--burp, #ff6633); color: #111; }
+.recon-leaf-tabs { padding-top: 6px; border-top: 1px solid var(--line, var(--line, #c8c8c8)); }
+.recon-leaf-btn {
+  padding: 2px 8px; font-size: 10.5px; cursor: pointer; border-radius: 4px;
+  border: 1px solid transparent; background: transparent; color: var(--muted, #666); white-space: nowrap;
+}
+.recon-leaf-btn:hover { color: var(--text, #242424); border-color: var(--line, var(--line, #c8c8c8)); }
+.recon-leaf-btn.active { color: var(--text, #242424); border-color: var(--burp, #ff6633); background: rgba(255,102,51,0.08); font-weight: 600; }

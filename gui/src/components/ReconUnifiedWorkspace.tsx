@@ -25,7 +25,7 @@ import {
 
 import {
 
-  EMPTY_FILTERS, FILTER_LABELS, WORKSPACE_SECTIONS, SPECIAL_SECTIONS, activeFilterCount, buildFilterOptions,
+  EMPTY_FILTERS, FILTER_LABELS, WORKSPACE_SECTIONS, activeFilterCount, buildFilterOptions,
 
   capabilityLabel, filterReconItems, formatCount, formatTime, itemAlive, itemCloud,
 
@@ -39,6 +39,9 @@ import type {
   GlobalFilters, ReconGraph, ReconItem, ReconRun, TimelineEvent,
 
 } from './reconWorkspaceModel'
+import {
+  RECON_TABS, findNavByCapability, leafCapabilityIds, leafItems, navGroup, navLeaf, navTab, resolveNavLocation,
+} from './reconNavigation'
 
 
 
@@ -319,6 +322,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   const [feedNonce, setFeedNonce] = useState(0)
 
   const [activeCapability, setActiveCapability] = useState(PASSIVE_CAP.id)
+  const [navSelection, setNavSelection] = useState<{ tabId: string; groupId: string; leafId: string } | null>(null)
 
   useEffect(() => {
 
@@ -1093,52 +1097,6 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
   )
 
-  const capGroups = useMemo(() => {
-
-    const map = new Map<string, ReconCapability[]>()
-
-    const categoryOrder = ['DNS', 'Web', 'Network', 'Intelligence', 'Other']
-
-    for (const cap of runCaps) {
-
-      if (cap.category === 'Network') continue
-
-      const key = cap.id === PASSIVE_CAP.id ? 'DNS' : (cap.category || 'Other')
-
-      const list = map.get(key) || []
-
-      list.push(cap)
-
-      map.set(key, list)
-
-    }
-
-    return Array.from(map.entries()).sort((a, b) => {
-
-      const ia = categoryOrder.indexOf(a[0])
-
-      const ib = categoryOrder.indexOf(b[0])
-
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
-
-    })
-
-  }, [runCaps])
-
-  const sectionGroups = useMemo(() => {
-    const themes = [
-      { title: 'Discovery', ids: ['asset-discovery', 'network-discovery', 'dns-intelligence', 'web-discovery'] },
-      { title: 'Network', ids: ['net-ip-discovery', 'net-live-hosts', 'net-port-discovery', 'net-service-discovery', 'net-banner-grabbing', 'net-protocol-analysis', 'net-os-detection', 'net-fingerprints', 'net-tls', 'net-certificate-enumeration', 'net-http-enumeration', 'net-virtual-hosts', 'net-reverse-dns', 'net-infrastructure', 'net-routing', 'net-response-analysis', 'net-service-enumeration', 'net-topology', 'net-screenshots', 'net-historical', 'net-statistics'] },
-      { title: 'Intelligence', ids: ['technology-intelligence', 'fingerprinting', 'infrastructure-intelligence', 'certificate-intelligence', 'email-intelligence', 'domain-metadata', 'historical-intelligence', 'cloud-intelligence', 'source-code-intelligence', 'osint-intelligence', 'external-intelligence'] },
-      { title: 'Attack Surface', ids: ['attack-surface', 'visual-recon'] },
-    ]
-    return themes.map(t => ({
-      title: t.title,
-      sections: WORKSPACE_SECTIONS.filter(s => t.ids.includes(s.id)),
-    }))
-  }, [])
-
-
   const openCapability = useCallback((capId: string) => {
 
     const target = LEGACY_FEED_MAP[capId] || capId
@@ -1273,13 +1231,6 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-  const renderSectionActions = (def: (typeof WORKSPACE_SECTIONS)[number]) => (
-
-    <QuickCaps ids={def.capabilityIds} capabilities={capabilities} onRun={openCapability} />
-
-  )
-
-
 
   const sectionExtra = (id: string, items: ReconItem[]): ReactNode => {
 
@@ -1307,80 +1258,58 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-  const visibleWorkspaceSections = useMemo(() => {
-
-    if (focus === 'all') return WORKSPACE_SECTIONS
-
-    const direct = WORKSPACE_SECTIONS.find(d => d.id === focus)
-
-    if (direct) return [direct]
-
-    return WORKSPACE_SECTIONS.filter(d => d.capabilityIds.includes(String(focus || '')))
-
-  }, [focus])
-
-
-
-
-  const isCapabilityFocus = Boolean(focus) && (capabilities.some(c => c.id === focus || LEGACY_FEED_MAP[c.id] === focus) || focus === PASSIVE_CAP.id || LEGACY_FEED_MAP[focus] !== undefined)
+  const isCapabilityFocus = Boolean(focus) && (capabilities.some(c => c.id === focus || LEGACY_FEED_MAP[c.id] === focus) || focus === PASSIVE_CAP.id || LEGACY_FEED_MAP[focus || ''] !== undefined)
 
   const isCapabilityPage = isCapabilityFocus && focus !== 'all' && focus !== 'overview'
 
+  const focusCapId = LEGACY_FEED_MAP[focus || ''] || focus || ''
 
+  const resolvedNav = useMemo(() => {
+    if (isCapabilityPage) return findNavByCapability(focusCapId) || resolveNavLocation(focus)
+    return resolveNavLocation(focus)
+  }, [isCapabilityPage, focusCapId, focus])
 
-  const focusTitle = focus === 'all'
+  const activeNavLoc = navSelection && navSelection.tabId === resolvedNav.tabId ? navSelection : resolvedNav
 
-    ? 'Reconnaissance Workspace'
+  const activeTab = navTab(activeNavLoc.tabId) || RECON_TABS[0]
+  const activeGroup = navGroup(activeTab, activeNavLoc.groupId) || activeTab.groups[0]
+  const activeLeaf = navLeaf(activeGroup, activeNavLoc.leafId) || activeGroup.leaves[0]
 
-    : WORKSPACE_SECTIONS.find(d => d.id === focus)?.title || SPECIAL_SECTIONS.find(s => s.id === focus)?.title || capabilities.find(c => c.id === focus)?.label || capabilityLabel(capabilities, focus) || 'Reconnaissance'
+  useEffect(() => {
+    if (navSelection && navSelection.tabId !== resolvedNav.tabId) setNavSelection(null)
+  }, [resolvedNav.tabId, navSelection])
 
-  const capabilityPages = capGroups.map(([category, caps]) => ({
+  const selectGroup = useCallback((groupId: string) => {
+    const g = activeTab.groups.find(x => x.id === groupId) || activeTab.groups[0]
+    setNavSelection({ tabId: activeTab.id, groupId: g.id, leafId: g.leaves[0].id })
+  }, [activeTab])
 
-    id: caps[0].id,
+  const selectLeaf = useCallback((leafId: string) => {
+    setNavSelection({ tabId: activeTab.id, groupId: activeGroup.id, leafId })
+  }, [activeTab, activeGroup])
 
-    title: category,
+  const activeLeafItems = useMemo(
+    () => leafItems(activeLeaf, filteredItems, sectionFiltered),
+    [activeLeaf, filteredItems, sectionFiltered],
+  )
 
-    subtitle: caps.map(c => c.label).join(" · "),
+  const activeLeafCaps = useMemo(() => leafCapabilityIds(activeLeaf), [activeLeaf])
 
-    caps,
+  const activeLeafHasData = useMemo(
+    () => (activeLeaf.sectionIds ? activeLeaf.sectionIds.some(id => sectionHasData[id]) : unifiedItems.length > 0),
+    [activeLeaf, sectionHasData, unifiedItems.length],
+  )
 
-  }))
+  const focusTitle = isCapabilityPage
+    ? (capabilities.find(c => c.id === focusCapId)?.label || capabilityLabel(capabilities, focusCapId) || 'Reconnaissance')
+    : (activeLeaf.title || activeTab.title)
 
+  const isOverviewTab = activeTab.id === 'overview'
 
-
-  const reconPagesRaw = [
-
-    { id: 'overview', title: 'Overview', subtitle: 'Attack surface overview, live distribution charts and discovery trends.' },
-
-    ...capabilityPages,
-
-    ...sectionGroups.map(g => ({ id: g.sections[0].id, title: g.title, subtitle: g.sections.map(s => s.title).join(' · '), sections: g.sections })),
-
-    { id: 'correlation', title: 'Correlation', subtitle: 'Interactive graph linking domains, IPs, certificates, technologies and more.' },
-
-    { id: 'analytics', title: 'Analytics', subtitle: 'Asset growth, technology, cloud, port and service distribution, scan coverage, engine contribution and discovery heatmap.' },
-
-    { id: 'timeline', title: 'Timeline', subtitle: 'When assets were first and last seen, changes and scan history.' },
-
-    { id: 'history', title: 'History', subtitle: 'Stored execution history with result logs and re-run.' },
-
-    { id: 'feed', title: 'Feed', subtitle: 'Prepared input handoff queues between capabilities.' },
-
-    { id: 'all', title: 'All', subtitle: 'Full unified workspace with every section on one page.' },
-
-  ]
-
-  const seenPageIds = new Set<string>()
-
-  const reconPages = reconPagesRaw.filter(p => {
-
-    if (seenPageIds.has(p.id)) return false
-
-    seenPageIds.add(p.id)
-
-    return true
-
-  })
+  const navigateToTab = useCallback((tabId: string) => {
+    setNavSelection(null)
+    navigate(`/recon/${tabId}`)
+  }, [navigate])
 
 
 
@@ -1398,10 +1327,8 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
           <div className="recon-header-actions">
 
-            {focus !== 'overview' && focus !== 'all' && (
-
-              <button className="recon-btn" onClick={() => navigate('/recon')}>← Recon pages</button>
-
+            {isCapabilityPage && (
+              <button className="recon-btn" onClick={() => navigate(`/recon/${activeTab.id}`)}>← {activeTab.title}</button>
             )}
 
             <button className="recon-btn" onClick={() => refreshWorkspace()}>Refresh</button>
@@ -1419,76 +1346,63 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
           </div>
         </div>
 
-        <div className="tabs recon-tabs" role="tablist" aria-label="Recon pages">
-          {reconPages.map(page => {
-            const focusIsCapability = focus === PASSIVE_CAP.id || capabilities.some(c => c.id === focus) || !!LEGACY_FEED_MAP[focus || '']
-
-            const focusCapId = LEGACY_FEED_MAP[focus || ''] || focus || ''
-
-            const focusCapGroup = capGroups.find(([, caps]) => caps.some(c => c.id === focusCapId))
-
-            const focusIsSection = WORKSPACE_SECTIONS.some(s => s.id === focus)
-
-            const focusSectionGroup = sectionGroups.find(g => g.sections.some(s => s.id === focus))
-
-            let activeTabId = focus || 'all'
-
-            const focusSectionGroupForCap = focusIsCapability
-              ? sectionGroups.find(g => g.sections.some(s => (s.capabilityIds || []).includes(String(focusCapId))))
-              : null
-
-            if (focusIsCapability) activeTabId = focusCapGroup ? focusCapGroup[1][0].id : (focusSectionGroupForCap ? focusSectionGroupForCap.sections[0].id : focusCapId)
-
-            else if (focusIsSection) activeTabId = focusSectionGroup ? focusSectionGroup.sections[0].id : focus
-
-            const active = activeTabId === page.id
-
-            const pageCapGroup = capGroups.find(([, caps]) => caps[0].id === page.id)
-
-            const pageSectionGroup = sectionGroups.find(g => g.sections[0].id === page.id)
-
-            const groupItems = pageCapGroup
-
-              ? pageCapGroup[1].map(c => ({ id: c.id, label: c.label }))
-
-              : (pageSectionGroup ? pageSectionGroup.sections.map(s => ({ id: s.id, label: s.title })) : null)
-
-            const isGroup = !!groupItems && groupItems.length > 1
-
-            const tabTarget = active
-
-              ? (pageCapGroup ? (focusCapId || page.id) : (pageSectionGroup ? (focus || page.id) : page.id))
-
-              : page.id
-
-            const dropdownValue = pageCapGroup ? focusCapId : (pageSectionGroup ? (focus || page.id) : page.id)
-
+        <div className="tabs recon-tabs recon-main-tabs" role="tablist" aria-label="Recon categories">
+          {RECON_TABS.map(tab => {
+            const active = activeTab.id === tab.id
             return (
-              <span key={page.id} className={`recon-tab-wrap ${active ? 'active' : ''}`}>
-                <button
-                  role="tab"
-                  aria-selected={active}
-                  className={active ? 'active' : ''}
-                  onClick={() => navigate(tabTarget === 'overview' ? '/recon' : `/recon/${tabTarget}`)}
-                >
-                  {page.title}
-                </button>
-                {isGroup && (
-                  <select
-                    className="recon-tab-select"
-                    value={dropdownValue}
-                    disabled={!active}
-                    onChange={e => navigate(`/recon/${e.target.value}`)}
-                  >
-                    {groupItems.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-                  </select>
-                )}
-              </span>
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={active}
+                className={active ? 'active' : ''}
+                onClick={() => navigateToTab(tab.id)}
+              >
+                {tab.title}
+              </button>
             )
           })}
         </div>
 
-        {(focus === 'overview' || focus === 'all') && (
+        {!isCapabilityPage && (
+          <div className="recon-subnav">
+            <div className="recon-subtabs" role="tablist" aria-label={`${activeTab.title} subtabs`}>
+              {activeTab.groups.map(group => {
+                const active = activeGroup.id === group.id
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`recon-subtab-btn ${active ? 'active' : ''}`}
+                    onClick={() => selectGroup(group.id)}
+                  >
+                    {group.title}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="recon-leaf-tabs" role="tablist" aria-label={`${activeGroup.title} views`}>
+              {activeGroup.leaves.map(l => {
+                const active = activeLeaf.id === l.id
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`recon-leaf-btn ${active ? 'active' : ''}`}
+                    onClick={() => selectLeaf(l.id)}
+                  >
+                    {l.title}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {isOverviewTab && !isCapabilityPage && (
         <div className="recon-kpis">
 
           {kpis.map(([label, value, live]) => (
@@ -1569,41 +1483,6 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {focus === 'overview' && (
-
-        <div className="recon-page-index">
-
-          <div className="recon-page-index-title">Recon pages</div>
-
-          <div className="recon-page-grid">
-
-            {reconPages.map(page => (
-
-              <button
-
-                key={page.id}
-
-                type="button"
-
-                className="recon-page-card"
-
-                onClick={() => navigate(page.id === 'overview' ? '/recon' : `/recon/${page.id}`)}
-
-              >
-
-                <span className="recon-page-card-title">{page.title}</span>
-
-                <span className="recon-page-card-subtitle">{page.subtitle}</span>
-
-              </button>
-
-            ))}
-
-          </div>
-
-        </div>
-
-      )}
 
 
 
@@ -1675,7 +1554,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {(focus === 'all' || focus === 'overview') && (
+      {!isCapabilityPage && activeLeaf.special === 'overview' && (
 
       <ReconSection
 
@@ -1761,61 +1640,51 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {!isCapabilityPage && visibleWorkspaceSections.map(def => {
+      {!isCapabilityPage && !activeLeaf.special && (
+        <ReconSection
+          id={`recon-section-${activeLeaf.id}`}
+          title={activeLeaf.title}
+          subtitle={activeLeaf.subtitle || `${activeGroup.title} · ${activeTab.title}`}
+          count={activeLeafItems.length}
+          actions={<QuickCaps ids={activeLeafCaps} capabilities={capabilities} onRun={openCapability} />}
+        >
+          {(activeLeaf.sectionIds || []).map(sid => <div key={sid}>{sectionExtra(sid, activeLeafItems)}</div>)}
+          <AssetList
+            items={activeLeafItems}
+            selected={selectedValue}
+            onSelect={item => setSelectedValue(item.value)}
+            onRunCapability={openCapability}
+            actions={activeLeafCaps.map(id => ({ id, label: capabilityLabel(capabilities, id) }))}
+            emptyText={activeLeafHasData
+              ? 'No assets in this view match the current search and filters.'
+              : 'No assets in this view yet. Run one of the related capabilities to collect data.'}
+          />
+        </ReconSection>
+      )}
 
-        const items = sectionFiltered[def.id] || []
-
-        return (
-
-          <ReconSection
-
-            key={def.id}
-
-            id={`recon-section-${def.id}`}
-
-            title={def.title}
-
-            subtitle={def.subtitle}
-
-            count={items.length}
-
-
-
-            actions={renderSectionActions(def)}
-
-          >
-
-            {sectionExtra(def.id, items)}
-
-            <AssetList
-
-              items={items}
-
-              selected={selectedValue}
-
-              onSelect={item => setSelectedValue(item.value)}
-
-              onRunCapability={openCapability}
-
-              actions={def.capabilityIds.map(id => ({ id, label: capabilityLabel(capabilities, id) }))}
-
-              emptyText={sectionHasData[def.id]
-
-                ? 'No assets in this section match the current search and filters.'
-
-                : def.emptyHint}
-
-            />
-
-          </ReconSection>
-
-        )
-
-      })}
+      {!isCapabilityPage && activeLeaf.special === 'all' && (
+        <ReconSection
+          id="recon-section-all-assets"
+          title="All Recon Assets"
+          subtitle="Every asset in the unified inventory that matches the current search and filters."
+          count={filteredItems.length}
+          actions={<QuickCaps ids={['service-discovery', 'technology-detection', 'certificate-intelligence']} capabilities={capabilities} onRun={openCapability} />}
+        >
+          <AssetList
+            items={filteredItems}
+            selected={selectedValue}
+            onSelect={item => setSelectedValue(item.value)}
+            onRunCapability={openCapability}
+            emptyText={unifiedItems.length
+              ? 'No assets match the current search and filters.'
+              : 'No assets discovered yet. Run a Recon capability to start.'}
+          />
+        </ReconSection>
+      )}
 
 
 
-      {(focus === 'all' || focus === 'correlation') && (
+      {!isCapabilityPage && activeLeaf.special === 'correlation' && (
 
       <ReconSection
 
@@ -1893,7 +1762,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {(focus === 'all' || focus === 'timeline') && (
+      {!isCapabilityPage && activeLeaf.special === 'timeline' && (
 
       <ReconSection
 
@@ -1919,7 +1788,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {(focus === 'all' || focus === 'analytics') && (
+      {!isCapabilityPage && activeLeaf.special === 'analytics' && (
 
       <ReconSection
 
@@ -2033,7 +1902,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {(focus === 'all' || focus === 'history') && (
+      {!isCapabilityPage && activeLeaf.special === 'history' && (
 
       <ReconSection
 
@@ -2057,7 +1926,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
 
 
-      {(focus === 'all' || focus === 'feed') && (
+      {!isCapabilityPage && activeLeaf.special === 'feed' && (
 
       <ReconSection
 

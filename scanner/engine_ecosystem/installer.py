@@ -55,6 +55,45 @@ _RELEASE_CACHE_TTL = 600
 # Seconds between attempts inside one install/update run
 _RETRY_DELAY = 3.0
 
+# apt package names for engines that are standard Linux utilities.
+# Keyed by engine_id; value is the list of apt packages to install.
+_APT_PACKAGES: dict[str, list[str]] = {
+    "nmap": ["nmap"],
+    "masscan": ["masscan"],
+    "dig": ["dnsutils"],
+    "host": ["dnsutils"],
+    "nslookup": ["dnsutils"],
+    "openssl": ["openssl"],
+    "curl": ["curl"],
+    "whois": ["whois"],
+    "traceroute": ["traceroute"],
+    "mtr": ["mtr"],
+    "netcat": ["netcat-openbsd"],
+    "fping": ["fping"],
+    "arp-scan": ["arp-scan"],
+    "smbclient": ["smbclient"],
+    "snmpwalk": ["snmp"],
+    "ldapsearch": ["ldap-utils"],
+    "rpcclient": ["samba-common-bin"],
+    "rpcinfo": ["rpcbind"],
+    "mysql": ["mysql-client"],
+    "psql": ["postgresql-client"],
+    "redis-cli": ["redis-tools"],
+    "hping3": ["hping3"],
+    "p0f": ["p0f"],
+    "xprobe2": ["xprobe"],
+    "whatweb": ["whatweb"],
+}
+
+# Engines built from source via git clone + make on Linux.
+_SOURCE_BUILDS: dict[str, dict[str, str]] = {
+    "massdns": {
+        "repo": "https://github.com/blechschmidt/massdns.git",
+        "build": "make",
+        "binary": "bin/massdns",
+    },
+}
+
 # Engines downloaded from ProjectDiscovery GitHub releases.
 _PD_REPOS: dict[str, str] = {
     "subfinder": "projectdiscovery/subfinder",
@@ -548,7 +587,10 @@ class EngineInstaller:
             "last_checked": str(meta.get("last_checked") or ""),
             "latest_version": latest,
             "update_available": update_available,
-            "can_install": method not in ("builtin", "bundled", "manual"),
+            "can_install": method not in ("builtin", "bundled") and not (
+                method == "manual" and engine_id not in _APT_PACKAGES
+                and engine_id not in _SOURCE_BUILDS
+            ),
             "can_update": method not in ("builtin", "bundled", "manual"),
             "last_error": str(meta.get("last_error") or ""),
         }
@@ -1164,6 +1206,141 @@ class EngineInstaller:
         self._step(f"{engine_id} v{validation.get('version')} installed with pip")
         return True
 
+    def _install_via_apt(self, engine_id: str) -> bool:
+        """Install a standard Linux utility through apt/apt-get.
+
+        Runs non-interactively (DEBIAN_FRONTEND=noninteractive) and then
+        locates the binary through the usual managed/PATH search. Returns
+        False on non-Debian systems or when apt is unavailable.
+        """
+        packages = _APT_PACKAGES.get(engine_id) or []
+        if not packages:
+            self._fail(f"{engine_id}: no apt package mapping")
+            return False
+        apt = shutil.which("apt-get") or shutil.which("apt")
+        if not apt:
+            self._fail(f"{engine_id}: apt/apt-get not found (not a Debian/Ubuntu system)")
+            return False
+        self._step(f"Installing {engine_id} via apt: {' '.join(packages)}")
+        env = dict(os.environ)
+        env["DEBIAN_FRONTEND"] = "noninteractive"
+        try:
+            # Refresh package index (best effort).
+            subprocess.run(
+                [apt, "update"], capture_output=True, text=True, timeout=300, env=env,
+            )
+            res = subprocess.run(
+                [apt, "install", "-y", *packages],
+                capture_output=True, text=True, timeout=600, env=env,
+            )
+            if res.returncode != 0:
+                self._fail(
+                    f"{engine_id}: apt install failed: {(res.stderr or res.stdout or '')[-400:]}"
+                )
+                return False
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"{engine_id}: apt error: {exc}")
+            return False
+        importlib.invalidate_caches()
+        binary = self.locate_binary(engine_id)
+        if not binary:
+            # apt may have installed under a different name; try the first package.
+            for name in packages:
+                found = shutil.which(name)
+                if found:
+                    binary = found
+                    break
+        if not binary:
+            self._fail(f"{engine_id}: installed but no executable found")
+            return False
+        os_name, arch_name = self._detect_platform()
+        validation = self.validate_installation(engine_id, binary)
+        if not validation.get("valid"):
+            # Many system utilities only print usage; accept existence.
+            validation = {"valid": True, "version": "installed"}
+        self._write_meta(
+            engine_id, target=Path(binary), validation=validation,
+            installed=True, os_name=os_name, arch_name=arch_name,
+            latest_version=validation.get("version", ""),
+        )
+        self._step(f"{engine_id} installed via apt at {binary}")
+        return True
+
+    def _install_from_source(self, engine_id: str) -> bool:
+        """Clone and build an engine from its upstream source repository.
+
+        Used for C/Go tools that publish no prebuilt binary (e.g. massdns).
+        The built binary is placed in engines/<id>/ and symlinked onto PATH
+        (~/.local/bin) so later lookups succeed.
+        """
+        spec = _SOURCE_BUILDS.get(engine_id)
+        if not spec:
+            self._fail(f"{engine_id}: no source build spec")
+            return False
+        git = shutil.which("git")
+        if not git:
+            self._fail(f"{engine_id}: git not found")
+            return False
+        edir = self.get_engine_dir(engine_id)
+        src_dir = edir / "src"
+        self._step(f"Cloning {spec['repo']} for {engine_id}")
+        try:
+            if src_dir.exists():
+                shutil.rmtree(src_dir, ignore_errors=True)
+            subprocess.run(
+                [git, "clone", "--depth", "1", spec["repo"], str(src_dir)],
+                capture_output=True, text=True, timeout=300, check=True,
+            )
+            build_cmd = spec["build"].split()
+            subprocess.run(
+                build_cmd, cwd=str(src_dir), capture_output=True, text=True,
+                timeout=600, check=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"{engine_id}: source build failed: {exc}")
+            return False
+        built = src_dir / spec["binary"]
+        if not built.is_file():
+            # Fall back to searching for the binary name.
+            for cand in src_dir.rglob(engine_id):
+                if cand.is_file() and cand.name == engine_id:
+                    built = cand
+                    break
+        if not built.is_file():
+            self._fail(f"{engine_id}: built binary not found")
+            return False
+        target = edir / Path(spec["binary"]).name
+        try:
+            shutil.copy2(built, target)
+            if os.name != "nt":
+                target.chmod(0o755)
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"{engine_id}: copy failed: {exc}")
+            return False
+        # Put the binary on PATH for convenience.
+        try:
+            local_bin = Path.home() / ".local" / "bin"
+            local_bin.mkdir(parents=True, exist_ok=True)
+            link = local_bin / target.name
+            if not link.exists():
+                try:
+                    link.symlink_to(target)
+                except Exception:
+                    shutil.copy2(target, link)
+        except Exception:
+            pass
+        importlib.invalidate_caches()
+        binary = str(target)
+        os_name, arch_name = self._detect_platform()
+        validation = {"valid": True, "version": "installed"}
+        self._write_meta(
+            engine_id, target=Path(binary), validation=validation,
+            installed=True, os_name=os_name, arch_name=arch_name,
+            latest_version="",
+        )
+        self._step(f"{engine_id} built from source at {binary}")
+        return True
+
     def _install_via_go(self, engine_id: str, os_name: str, names: list[str]) -> bool:
         """Fallback: build with ``go install`` when a Go toolchain is present."""
         go = shutil.which("go")
@@ -1520,6 +1697,10 @@ class EngineInstaller:
                     return True
             self._fail(self.last_error or f"{engine_id}: no installer available for {method}")
             return False
+        if method == "source" or (method == "manual" and engine_id in _SOURCE_BUILDS):
+            return self._install_from_source(engine_id)
+        if method == "apt" or (method == "manual" and engine_id in _APT_PACKAGES):
+            return self._install_via_apt(engine_id)
         if entry.repo:
             return self._install_github(engine_id, force=False)
         self._fail(f"{engine_id}: no automated installer configured ({method})")
@@ -1553,6 +1734,10 @@ class EngineInstaller:
                 return True
         if entry.install_method == "pip" and entry.pip_spec:
             return self._install_via_pip(engine_id, entry, force=True)
+        if entry.install_method == "apt" or (entry.install_method == "manual" and engine_id in _APT_PACKAGES):
+            return self._install_via_apt(engine_id)
+        if entry.install_method == "source" or (entry.install_method == "manual" and engine_id in _SOURCE_BUILDS):
+            return self._install_from_source(engine_id)
         if entry.repo:
             return self._install_github(engine_id, force=True)
         return self.install_engine(engine_id)

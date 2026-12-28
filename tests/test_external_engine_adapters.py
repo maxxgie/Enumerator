@@ -19,12 +19,14 @@ from scanner.engine_ecosystem.contracts import (
     EngineType,
 )
 from scanner.engine_ecosystem.engines.amass_engine import AmassEngine
+from scanner.engine_ecosystem.engines.asnmap_engine import AsnmapEngine
 from scanner.engine_ecosystem.engines.assetfinder_engine import (
     AssetfinderEngine,
 )
 from scanner.engine_ecosystem.engines.cloudfox_engine import CloudfoxEngine
 from scanner.engine_ecosystem.engines.ffuf_engine import FfufEngine
 from scanner.engine_ecosystem.engines.gau_engine import GauEngine
+from scanner.engine_ecosystem.engines.gobuster_engine import GobusterEngine
 from scanner.engine_ecosystem.engines.masscan_engine import MasscanEngine
 from scanner.engine_ecosystem.engines.massdns_engine import MassdnsEngine
 from scanner.engine_ecosystem.engines.nmap_engine import NmapEngine
@@ -993,4 +995,163 @@ def test_port_scan_persistence_keeps_tls_and_san_metadata(
     assert any(
         f["port"] == 443 and "nginx" in (f["fingerprint"] or "").lower()
         for f in fingerprints
+    )
+
+
+def test_masscan_tolerates_trailing_commas_and_noisy_prefix(
+    fresh_db, program_id
+):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(MasscanEngine, fresh_db, program_id, tmp)
+    output = (
+        "[INFO] opening {scan phase\n"
+        "WARNING: {not json}\n"
+        "{\n"
+        '  "ip": "93.184.216.34",\n'
+        '  "ports": [\n'
+        '    {"port": 443, "proto": "tcp", "status": "open",'
+        ' "reason": "{syn-ack}",},\n'
+        '    {"port": 80, "proto": "tcp", "status": "open",},\n'
+        '    {"port": 22, "proto": "tcp", "status": "closed",},\n'
+        "  ],\n"
+        "},\n"
+        "{"
+        '  "ip": " 93.184.216.34 ",'
+        '  "ports": [{"port": "80", "proto": "tcp", "status": "open"},'
+        '  {"port": "8443", "proto": "tcp", "status": "open"}]'
+        "}\n"
+    )
+    engine._run_command = _stdout_runner(output)
+    res = asyncio.run(
+        engine.execute(_context(["app.example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    assert len(res.raw_results) == 1
+    item = res.raw_results[0]
+    assert item["target"] == "app.example.com"
+    assert item["ip"] == "93.184.216.34"
+    assert item["open_ports"] == [80, 443, 8443]
+    details = {d["port"]: d for d in item["port_details"]}
+    assert set(details) == {80, 443, 8443}
+    assert details[443]["extrainfo"] == "{syn-ack}"
+    scans = fresh_db.list_port_scans(program_id)
+    assert {s["port"] for s in scans} >= {80, 443, 8443}
+
+
+def test_gobuster_parses_ansi_redirect_and_extra_tokens(
+    fresh_db, program_id
+):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(GobusterEngine, fresh_db, program_id, tmp)
+    esc = "\x1b[32m"
+    reset = "\x1b[0m"
+    output = (
+        "===========================================================\n"
+        "Gobuster v3.6\n"
+        f"{esc}/admin{reset}  (Status: 301)"
+        " [--> http://app.example.com/admin/]\n"
+        "/login (Status: 200) [Length: 4321]\n"
+        "/api?next=/x (Status: 200) [Size: 12]"
+        " [--> https://app.example.com/v2]\n"
+        "/secret (Status: 403)\n"
+        "Progress: 100 / 100 (100.00%)\n"
+    )
+    engine._run_command = _stdout_runner(output)
+    res = asyncio.run(
+        engine.execute(_context(["app.example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    by_url = {r["url"]: r for r in res.raw_results}
+    assert set(by_url) == {
+        "http://app.example.com/admin",
+        "http://app.example.com/login",
+        "http://app.example.com/api?next=/x",
+        "http://app.example.com/secret",
+    }
+    admin = by_url["http://app.example.com/admin"]
+    assert admin["status_code"] == 301
+    assert admin["redirect"] == "http://app.example.com/admin/"
+    assert admin["content_length"] == 0
+    assert by_url["http://app.example.com/login"]["content_length"] == 4321
+    api = by_url["http://app.example.com/api?next=/x"]
+    assert api["content_length"] == 12
+    assert api["redirect"] == "https://app.example.com/v2"
+    secret = by_url["http://app.example.com/secret"]
+    assert secret["status_code"] == 403
+    assert secret["content_length"] == 0
+
+    urls = fresh_db.list_web_urls(program_id, limit=100)
+    assert {
+        u["url"] for u in urls if u["source"] == "gobuster"
+    } == set(by_url)
+    endpoints = fresh_db.list_endpoints(program_id, limit=100)
+    assert {"/admin", "/login", "/api", "/secret"} <= {
+        e["path"] for e in endpoints if e["source"] == "gobuster"
+    }
+    params = fresh_db.list_web_parameters(program_id, limit=100)
+    assert any(
+        p["name"] == "next" and p["source"] == "gobuster" for p in params
+    )
+
+
+def test_asnmap_parses_json_lines_plain_cidrs_and_null_ranges(
+    fresh_db, program_id
+):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(AsnmapEngine, fresh_db, program_id, tmp)
+    lines = [
+        "\ufeff" + json.dumps({
+            "input": "Example.COM.",
+            "as_number": 13335,
+            "as_name": "CLOUDFLARENET",
+            "as_country": "US",
+            "as_range": [
+                None, {"cidr": "104.16.0.0/13"}, "104.24.0.0/14",
+            ],
+        }),
+        json.dumps({
+            "as_number": "AS15169",
+            "as_name": "GOOGLE",
+            "as_country": "US",
+            "as_range": "8.8.8.0/24",
+        }),
+        "203.0.113.0/24",
+        "not a range 10.0.0.0/8",
+        "[INF] scanned 1 domain",
+    ]
+    engine._run_command = _stdout_runner("\n".join(lines) + "\n")
+    res = asyncio.run(
+        engine.execute(_context(["example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    by_asn = {r["asn"]: r for r in res.raw_results}
+    assert set(by_asn) == {"AS13335", "AS15169", ""}
+    first = by_asn["AS13335"]
+    assert first["domain"] == "example.com"
+    assert first["target"] == "example.com"
+    assert first["as_range"] == ["104.16.0.0/13", "104.24.0.0/14"]
+    assert first["as_country"] == "US"
+    second = by_asn["AS15169"]
+    assert second["domain"] == "example.com"
+    assert second["as_range"] == ["8.8.8.0/24"]
+    plain = by_asn[""]
+    assert plain["as_range"] == ["203.0.113.0/24"]
+    assert all(
+        "None" not in r
+        for item in res.raw_results
+        for r in item["as_range"]
+    )
+    assets = fresh_db.list_network_assets(program_id)
+    assert any(
+        a["asset_value"] == "104.16.0.0/13" and a["asset_type"] == "cidr"
+        and a["asn"] == "AS13335"
+        for a in assets
+    )
+    assert any(
+        a["asset_value"] == "203.0.113.0/24" and a["asset_type"] == "cidr"
+        for a in assets
+    )
+    assert any(
+        a["asset_value"] == "example.com" and a["asset_type"] == "domain"
+        for a in assets
     )

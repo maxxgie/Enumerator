@@ -31,7 +31,7 @@ class AsnmapEngine(ExternalCliEngine):
         results: list[dict[str, Any]] = []
         seen: set[tuple[str, str, tuple[str, ...]]] = set()
         for line in (output or "").splitlines():
-            text = line.strip()
+            text = line.strip().lstrip("\ufeff")
             if not text:
                 continue
             entry: dict[str, Any] | None = None
@@ -42,7 +42,7 @@ class AsnmapEngine(ExternalCliEngine):
                     continue
                 if isinstance(parsed, dict):
                     entry = parsed
-            elif "/" in text and " " not in text:
+            elif "/" in text and not any(ch.isspace() for ch in text):
                 entry = {"as_range": [text]}
             if entry is None:
                 continue
@@ -52,7 +52,7 @@ class AsnmapEngine(ExternalCliEngine):
                 or entry.get("host")
                 or default_target
                 or ""
-            ).strip().lower()
+            ).strip().lower().rstrip(".")
             raw_asn = entry.get("as_number") or entry.get("asn") or entry.get("as") or ""
             asn = ""
             if raw_asn not in ("", None):
@@ -80,10 +80,12 @@ class AsnmapEngine(ExternalCliEngine):
                 or entry.get("cidr")
                 or []
             )
-            if isinstance(raw_ranges, str):
+            if isinstance(raw_ranges, (str, dict)):
                 raw_ranges = [raw_ranges]
             ranges: list[str] = []
             for raw_range in raw_ranges or []:
+                if raw_range is None:
+                    continue
                 if isinstance(raw_range, dict):
                     raw_range = (
                         raw_range.get("cidr")

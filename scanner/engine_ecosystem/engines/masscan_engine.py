@@ -2,25 +2,62 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Any, Iterator
+from typing import Any
 
 from .cli_base import ExternalCliEngine, host_from, service_for_port
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.masscan")
 
 
+def _strip_trailing_commas(text: str) -> str:
+    """Remove commas before } or ] outside JSON strings."""
+    out: list[str] = []
+    in_string = False
+    escaped = False
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if in_string:
+            out.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            out.append(char)
+            index += 1
+            continue
+        if char == ",":
+            look = index + 1
+            while look < length and text[look].isspace():
+                look += 1
+            if look < length and text[look] in "}]":
+                index += 1
+                continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
 def _iter_json_objects(text: str) -> Iterator[dict[str, Any]]:
     """Yield JSON objects from masscan output, tolerating trailing commas."""
-    raw = (text or "").strip()
+    raw = (text or "").lstrip("\ufeff").strip()
     if not raw:
         return
+    cleaned = _strip_trailing_commas(raw)
     try:
-        data = json.loads(raw)
+        data = json.loads(cleaned)
     except Exception:
         data = None
     if isinstance(data, list):
@@ -31,36 +68,23 @@ def _iter_json_objects(text: str) -> Iterator[dict[str, Any]]:
     if isinstance(data, dict):
         yield data
         return
-    start = None
-    depth = 0
-    in_string = False
-    escaped = False
-    for index, char in enumerate(raw):
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
+    # Fall back to decoding objects one by one. A stray brace in a prefix
+    # line must not stop the scan.
+    decoder = json.JSONDecoder()
+    index = 0
+    length = len(cleaned)
+    while index < length:
+        start = cleaned.find("{", index)
+        if start < 0:
+            break
+        try:
+            entry, end = decoder.raw_decode(cleaned, start)
+        except Exception:
+            index = start + 1
             continue
-        if char == '"':
-            in_string = True
-        elif char == "{":
-            if depth == 0:
-                start = index
-            depth += 1
-        elif char == "}" and depth > 0:
-            depth -= 1
-            if depth == 0 and start is not None:
-                chunk = raw[start:index + 1]
-                try:
-                    entry = json.loads(chunk)
-                except Exception:
-                    entry = None
-                if isinstance(entry, dict):
-                    yield entry
-                start = None
+        if isinstance(entry, dict):
+            yield entry
+        index = max(end, start + 1)
 
 
 class MasscanEngine(ExternalCliEngine):

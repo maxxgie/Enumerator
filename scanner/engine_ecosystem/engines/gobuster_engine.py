@@ -12,11 +12,12 @@ from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.gobuster")
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _RESULT_RE = re.compile(
-    r"^\s*(\S+)\s+\(Status:\s*(\d{3})\)"
-    r"(?:\s+\[Size:\s*(\d+)\])?"
-    r"(?:\s+\[-->\s*([^\]]+?)\])?\s*$"
+    r"^(?P<path>.+?)\s+\(Status:\s*(?P<status>\d{3})\)(?P<rest>.*)$"
 )
+_SIZE_RE = re.compile(r"\[(?:Size|Length):\s*(\d+)\]", re.IGNORECASE)
+_REDIRECT_RE = re.compile(r"\[-->\s*([^\]]+?)\]")
 
 
 class GobusterEngine(ExternalCliEngine):
@@ -52,22 +53,27 @@ class GobusterEngine(ExternalCliEngine):
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
         for line in (output or "").splitlines():
-            text = line.strip()
+            text = _ANSI_RE.sub("", line).strip()
             if not text:
                 continue
             match = _RESULT_RE.match(text)
             if not match:
                 continue
-            raw_path = match.group(1).strip()
+            raw_path = match.group("path").strip()
             try:
-                status = int(match.group(2))
+                status = int(match.group("status"))
             except ValueError:
                 continue
+            rest = match.group("rest") or ""
+            size_match = _SIZE_RE.search(rest)
             try:
-                size = int(match.group(3) or 0)
+                size = int(size_match.group(1)) if size_match else 0
             except ValueError:
                 size = 0
-            redirect = (match.group(4) or "").strip()
+            redirect_match = _REDIRECT_RE.search(rest)
+            redirect = (
+                redirect_match.group(1).strip() if redirect_match else ""
+            )
             if raw_path.startswith(("http://", "https://")):
                 url = raw_path
             elif base:

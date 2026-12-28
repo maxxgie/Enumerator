@@ -2847,12 +2847,11 @@ def create_gui_app(
             has_local = meta_path.is_file() or (
                 managed_dir.is_dir() and any(managed_dir.iterdir())
             )
-            if has_local:
-                try:
-                    status = inst.inspect(catalog_rec.engine_id)
-                except Exception:
-                    status = {}
-            else:
+            try:
+                status = inst.inspect(catalog_rec.engine_id)
+            except Exception:
+                status = {}
+            if not has_local and not status.get("installed"):
                 status = {"installed": False, "validated": False,
                          "version": "", "path": "", "last_error": ""}
             merged = {**row, **status}

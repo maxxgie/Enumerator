@@ -152,6 +152,14 @@ def _cached_which(name: str) -> str | None:
     except Exception:
         return None
 
+# Cache for genuine-binary checks (managed binaries verified by version banner).
+_GENUINE_CACHE: dict[tuple[str, str], bool] = {}
+
+# Cached index of executable files found in PATH and common system locations.
+# Maps a lower-cased file name to the list of full paths where it exists.
+_SYSTEM_BINARY_INDEX_TTL = 60.0
+_SYSTEM_BINARY_INDEX: dict[str, Any] = {"ts": 0.0, "paths": None}
+
 def _invalidate_after(func):
     """Invalidate binary caches after install/update/validate calls."""
     def wrapper(self, engine_id, *args, **kwargs):
@@ -190,6 +198,72 @@ def _genuine_cached(engine_id: str, path: str) -> bool:
           or bool(re.search(r"version[:\s]+v?\d+\.\d+", text)))
     _GENUINE_CACHE[key] = ok
     return ok
+
+
+def _system_binary_index() -> dict[str, list[str]]:
+    """Return a cached map of lower-cased executable names to full paths.
+
+    Scans PATH and the common Linux locations once per TTL so repeated
+    engine inspections do not walk the filesystem each time.
+    """
+    global _SYSTEM_BINARY_INDEX
+    now = time.monotonic()
+    cached = _SYSTEM_BINARY_INDEX
+    if (isinstance(cached, dict) and cached.get("paths") is not None
+            and (now - float(cached.get("ts", 0.0))) < _SYSTEM_BINARY_INDEX_TTL):
+        return cached["paths"]  # type: ignore[return-value]
+    paths: dict[str, list[str]] = {}
+    dirs: list[str] = []
+    dirs.extend(d for d in os.environ.get("PATH", "").split(os.pathsep) if d)
+    dirs.extend(_LINUX_SEARCH_DIRS)
+    seen_dirs: set[str] = set()
+    for d in dirs:
+        if d in seen_dirs:
+            continue
+        seen_dirs.add(d)
+        try:
+            if not os.path.isdir(d):
+                continue
+        except Exception:
+            continue
+        try:
+            for entry in os.scandir(d):
+                try:
+                    if not entry.is_file():
+                        continue
+                except OSError:
+                    continue
+                name = entry.name.lower()
+                paths.setdefault(name, []).append(entry.path)
+        except OSError:
+            continue
+    _SYSTEM_BINARY_INDEX = {"ts": now, "paths": paths}
+    return paths
+
+
+def _system_binary_for(engine_id: str) -> str | None:
+    """Lightly locate a system-installed binary for *engine_id*.
+
+    Uses the cached PATH index and verifies managed binaries by their
+    version banner (also cached).
+    """
+    entry = catalog_entry(engine_id)
+    base_names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
+    names = list(base_names)
+    if "win" in platform.system().lower():
+        for n in base_names:
+            if not str(n).lower().endswith(".exe"):
+                names.append(f"{n}.exe")
+    index = _system_binary_index()
+    is_managed = engine_id in _MANAGED_BINARIES
+    for name in names:
+        for cand in index.get(name.lower(), []):
+            if is_managed:
+                if _genuine_cached(engine_id, cand):
+                    return cand
+            else:
+                return cand
+    return None
 
 
 class EngineInstaller:
@@ -353,6 +427,13 @@ class EngineInstaller:
                     return found
         return None
 
+    def _locate_system_binary(self, engine_id: str) -> str | None:
+        """Lightly locate a system-installed binary (cached PATH index)."""
+        try:
+            return _system_binary_for(engine_id)
+        except Exception:
+            return None
+
     def locate_binary(self, engine_id: str) -> str | None:
         """Locate the installed engine binary.
 
@@ -381,6 +462,8 @@ class EngineInstaller:
                     meta = loaded
             except Exception:
                 meta = {}
+        # Local managed directory only; system PATH is checked below via a
+        # cached index so page loads stay fast.
         binary = self._locate_in(engine_id, create_dir=False, include_path=False)
         if binary is None:
             recorded = str(meta.get("path") or "")
@@ -412,6 +495,8 @@ class EngineInstaller:
                                 break
                     except Exception:
                         pass
+            if binary is None:
+                binary = self._locate_system_binary(engine_id)
             if binary is None and meta.get("installed") and not meta.get("validated"):
                 # Stale record from a removed binary: do not claim installed.
                 meta = {**meta, "installed": False, "validated": False}
@@ -1369,6 +1454,11 @@ class EngineInstaller:
             pass
         try:
             _GENUINE_CACHE.clear()
+        except Exception:
+            pass
+        try:
+            global _SYSTEM_BINARY_INDEX
+            _SYSTEM_BINARY_INDEX = {"ts": 0.0, "paths": None}
         except Exception:
             pass
         try:

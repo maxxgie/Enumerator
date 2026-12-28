@@ -862,6 +862,17 @@ class HttpxEngine(Engine):
         Priority order:
           1. Explicitly configured path
           2. EngineInstaller managed location (engines/httpx/)
+        # Request binary via EngineManager (dynamic discovery).
+        try:
+            from .. import manager as _manager_mod
+            _mgr = getattr(self, "_manager", None) or getattr(self, "engine_manager", None) or getattr(self, "manager", None)
+            if _mgr is None:
+                _mgr = _manager_mod.EngineManager()
+            _resolved = _mgr.get_binary(self.engine_id)
+            if _resolved:
+                return _resolved
+        except Exception:
+            pass
           3. httpx bundled binary (engines/httpx/httpx.exe)
           4. httpx on PATH (httpx, httpx.exe)
           5. Common install locations

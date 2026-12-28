@@ -752,6 +752,17 @@ class TestsslEngine(Engine):
         if cygwin_bash.exists():
             return str(cygwin_bash)
         # Fall back to PATH discovery.
+        # Request binary via EngineManager (dynamic discovery).
+        try:
+            from .. import manager as _manager_mod
+            _mgr = getattr(self, "_manager", None) or getattr(self, "engine_manager", None) or getattr(self, "manager", None)
+            if _mgr is None:
+                _mgr = _manager_mod.EngineManager()
+            _resolved = _mgr.get_binary(self.engine_id)
+            if _resolved:
+                return _resolved
+        except Exception:
+            pass
         return shutil.which("bash.exe") or shutil.which("bash") or None
 
     def _discover_testssl_script(self) -> str | None:

@@ -474,6 +474,17 @@ class ExternalCliEngine(Engine):
         explicit = self._values.get(f"{self.key}_binary")
         if explicit and Path(str(explicit)).exists():
             return str(explicit)
+        # Request binary via EngineManager (dynamic discovery).
+        try:
+            from .. import manager as _manager_mod
+            _mgr = getattr(self, "_manager", None) or getattr(self, "engine_manager", None) or getattr(self, "manager", None)
+            if _mgr is None:
+                _mgr = _manager_mod.EngineManager()
+            _resolved = _mgr.get_binary(self.engine_id or self.key)
+            if _resolved:
+                return _resolved
+        except Exception:
+            pass
         try:
             from ..installer import EngineInstaller
 

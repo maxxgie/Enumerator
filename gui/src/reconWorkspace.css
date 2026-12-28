@@ -236,3 +236,18 @@
 }
 .recon-leaf-btn:hover { color: var(--text, #242424); border-color: var(--line, var(--line, #c8c8c8)); }
 .recon-leaf-btn.active { color: var(--text, #242424); border-color: var(--burp, #ff6633); background: rgba(255,102,51,0.08); font-weight: 600; }
+
+/* Automatic Input compact horizontal layout */
+.recon-auto-input {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 11px;
+}
+.recon-auto-section { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
+.recon-auto-meta {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  flex: 1 1 320px; min-width: 0;
+}
+.recon-auto-item {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.recon-auto-actions { display: flex; flex-direction: row; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.recon-auto-hint { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }

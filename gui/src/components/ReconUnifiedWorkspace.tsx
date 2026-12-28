@@ -1492,18 +1492,22 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
       {isCapabilityPage && (
         <div className="panel" style={{ marginBottom: 8 }}>
           <div className="panel-h">Automatic Input</div>
-          <div className="panel-b" style={{ fontSize: 11 }}>
+          <div className="panel-b recon-auto-input">
             {autoInputCount > 0 ? (
               <>
-                <div>Data source: project reconnaissance inventory</div>
-                <div>Loaded assets: {autoInputCount}</div>
-                <div style={{ marginTop: 4 }}>
-                  <button className="recon-btn" onClick={handleReloadAutoInput}>Reload auto selection</button>
+                <div className="recon-auto-section">
+                  <div>Data source: project reconnaissance inventory</div>
+                  <div>Loaded assets: {autoInputCount}</div>
                 </div>
-                <div>Source capabilities: {autoInputSources.length ? autoInputSources.join(', ') : '—'}</div>
-                <div>Latest discovery: {autoInputTimestamp || '—'}</div>
-                <div>Project: {activeProgramId ?? '—'}</div>
-                <div style={{ marginTop: 4, color: 'var(--muted)' }}>Targets are pre-filled below; review or edit before running.</div>
+                <div className="recon-auto-meta">
+                  <div className="recon-auto-item">Source capabilities: {autoInputSources.length ? autoInputSources.join(', ') : '—'}</div>
+                  <div className="recon-auto-item">Latest discovery: {autoInputTimestamp || '—'}</div>
+                  <div className="recon-auto-item">Project: {activeProgramId ?? '—'}</div>
+                </div>
+                <div className="recon-auto-actions">
+                  <button className="recon-btn" onClick={handleReloadAutoInput}>Reload auto selection</button>
+                  <span className="recon-auto-hint">Targets are pre-filled below; review or edit before running.</span>
+                </div>
               </>
             ) : (
               <div>No suitable previous reconnaissance data found. Enter targets manually below.</div>

@@ -60,11 +60,29 @@ def test_tlsx(fresh_db, program_id):
 
 
 def test_testssl(fresh_db, program_id):
+    from scanner.engine_ecosystem.contracts import StreamResult
     eng = _make(TestsslEngine, fresh_db, program_id, "testssl")
     fake = [{"target": "example.com", "source_engine": "testssl",
              "discovery_method": "tls_security_test", "result_id": "r1"}]
-    with mock.patch.object(eng, "_run_testssl", return_value=fake):
-        r = asyncio.run(eng.execute(_ctx(program_id, ["example.com"])))
+
+    async def _fake_stream(context, targets):
+        yield StreamResult(
+            execution_id=context.execution_id,
+            engine_id="testssl",
+            sequence=1,
+            kind="finding",
+            data=fake[0],
+        )
+        yield StreamResult(
+            execution_id=context.execution_id,
+            engine_id="testssl",
+            sequence=2,
+            kind="status",
+            data={"final": True, "targets_scanned": 1},
+        )
+
+    eng._run_targets_stream = lambda context, targets: _fake_stream(context, targets)
+    r = asyncio.run(eng.execute(_ctx(program_id, ["example.com"])))
     assert r.status == "completed"
     assert len(r.raw_results) == 1
     assert r.raw_results[0]["source_engine"] == "testssl"

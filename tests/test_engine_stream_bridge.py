@@ -116,8 +116,10 @@ def test_stream_result_maps_to_status_output_and_finding_events() -> None:
 def test_real_testssl_engine_streams_through_buffered_scheduler(
     tmp_path: Path,
 ) -> None:
-    if shutil.which("bash.exe") is None and shutil.which("bash") is None:
-        pytest.skip("bash is not available")
+    if sys.platform == "win32" or (
+        shutil.which("bash.exe") is None and shutil.which("bash") is None
+    ):
+        pytest.skip("bash is not available / .sh scripts need a POSIX host")
     script = _write_script(
         tmp_path,
         "fake_testssl.sh",
@@ -173,8 +175,10 @@ def test_real_testssl_engine_streams_through_buffered_scheduler(
 
 
 def test_streaming_engine_does_not_block_other_runs(tmp_path: Path) -> None:
-    if shutil.which("bash.exe") is None and shutil.which("bash") is None:
-        pytest.skip("bash is not available")
+    if sys.platform == "win32" or (
+        shutil.which("bash.exe") is None and shutil.which("bash") is None
+    ):
+        pytest.skip("bash is not available / .sh scripts need a POSIX host")
     slow_script = _write_script(
         tmp_path,
         "slow_testssl.sh",

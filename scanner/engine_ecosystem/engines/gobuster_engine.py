@@ -22,7 +22,7 @@ _REDIRECT_RE = re.compile(r"\[-->\s*([^\]]+?)\]")
 
 class GobusterEngine(ExternalCliEngine):
     key = "gobuster"
-    binary_names = (("gobuster",))
+    binary_names = ("gobuster",)
     output_format = "text"
     version_args = ("version",)
     default_timeout_seconds = 300.0

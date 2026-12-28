@@ -30,7 +30,7 @@ from ..contracts import (
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.alterx")
 
-_ALTERX_BINARY_NAMES = [("alterx",)]
+_ALTERX_BINARY_NAMES = ["alterx"]
 
 
 @dataclass

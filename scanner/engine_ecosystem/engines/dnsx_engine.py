@@ -46,7 +46,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.dnsx")
 
 # Default dnsx binary names / common install locations.
-_DNSX_BINARY_NAMES = [("dnsx",)]
+_DNSX_BINARY_NAMES = ["dnsx"]
 _DNSX_COMMON_LOCATIONS = [
     "/usr/local/bin/dnsx",
     "/usr/bin/dnsx",

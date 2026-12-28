@@ -15,7 +15,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.asnmap")
 
 class AsnmapEngine(ExternalCliEngine):
     key = "asnmap"
-    binary_names = (("asnmap",))
+    binary_names = ("asnmap",)
     output_format = "json"
     version_args = ("-version",)
     default_timeout_seconds = 300.0

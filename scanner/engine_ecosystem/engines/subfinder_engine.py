@@ -45,7 +45,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.subfinder")
 
 # Default Subfinder binary names / common install locations.
-_SUBFINDER_BINARY_NAMES = [("subfinder",)]
+_SUBFINDER_BINARY_NAMES = ["subfinder"]
 _SUBFINDER_COMMON_LOCATIONS = [
     "/usr/local/bin/subfinder",
     "/usr/bin/subfinder",
@@ -105,10 +105,10 @@ class SubfinderEngineConfig:
         max_time = int(values.get("subfinder_max_time", 10) or 10)
         source_timeout = int(values.get("subfinder_timeout", 30) or 30)
         explicit_total = values.get("subfinder_timeout_seconds")
-        total_timeout = max(
-            float(explicit_total) if explicit_total is not None else 0.0,
-            max_time * 60,
-        ) + 60
+        if explicit_total is not None:
+            total_timeout = float(explicit_total)
+        else:
+            total_timeout = max(0.0, max_time * 60) + 60
         threads_raw = values.get("subfinder_threads", _DEFAULT_SUBFINDER_THREADS)
         try:
             threads_val = int(threads_raw)

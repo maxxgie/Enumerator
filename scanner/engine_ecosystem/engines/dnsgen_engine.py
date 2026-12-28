@@ -24,7 +24,7 @@ from ..contracts import (
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.dnsgen")
 
-_DNSGEN_BINARY_NAMES = [("dnsgen",)]
+_DNSGEN_BINARY_NAMES = ["dnsgen"]
 
 
 @dataclass

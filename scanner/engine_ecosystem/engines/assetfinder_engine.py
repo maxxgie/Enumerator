@@ -10,7 +10,7 @@ from .cli_base import ExternalCliEngine
 
 class AssetfinderEngine(ExternalCliEngine):
     key = "assetfinder"
-    binary_names = (("assetfinder",))
+    binary_names = ("assetfinder",)
     output_format = "text"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

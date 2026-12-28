@@ -62,7 +62,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/subfinder",
-        binary_names=(("subfinder",)),
+        binary_names=("subfinder",),
         default_config={
             "subfinder_timeout_seconds": 300,
             "subfinder_threads": 10,
@@ -87,7 +87,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="github_release",
         repo="owasp-amass/amass",
-        binary_names=(("amass",)),
+        binary_names=("amass",),
         default_config={
             "amass_timeout_seconds": 600,
             "amass_passive": True,
@@ -110,7 +110,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="go_install",
         repo="tomnomnom/assetfinder",
-        binary_names=(("assetfinder",)),
+        binary_names=("assetfinder",),
         default_config={
             "assetfinder_timeout_seconds": 300,
             "assetfinder_subs_only": False,
@@ -131,7 +131,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/dnsx",
-        binary_names=(("dnsx",)),
+        binary_names=("dnsx",),
         default_config={
             "dnsx_timeout_seconds": 30,
             "dnsx_retries": 2,
@@ -162,7 +162,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         # It must be compiled (make) or placed on PATH manually.
         install_method="manual",
         repo=None,
-        binary_names=(("massdns",)),
+        binary_names=("massdns",),
         version_args=("-h",),
         default_config={
             "massdns_timeout_seconds": 300,
@@ -185,7 +185,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/httpx",
-        binary_names=(("httpx",)),
+        binary_names=("httpx",),
         default_config={
             "httpx_timeout_seconds": 30,
             "httpx_retries": 2,
@@ -218,7 +218,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/katana",
-        binary_names=(("katana",)),
+        binary_names=("katana",),
         default_config={
             "katana_timeout_seconds": 60,
             "katana_retries": 2,
@@ -251,7 +251,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="github_release",
         repo="lc/gau",
-        binary_names=(("gau",)),
+        binary_names=("gau",),
         version_args=("--version",),
         default_config={
             "gau_timeout_seconds": 300,
@@ -274,7 +274,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="github_release",
         repo="tomnomnom/waybackurls",
-        binary_names=(("waybackurls",)),
+        binary_names=("waybackurls",),
         version_args=("-h",),
         default_config={
             "waybackurls_timeout_seconds": 300,
@@ -296,7 +296,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/naabu",
-        binary_names=(("naabu",)),
+        binary_names=("naabu",),
         default_config={
             "naabu_timeout_seconds": 300.0,
             "naabu_top_ports": 100,
@@ -324,7 +324,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="winget",
         repo="nmap/nmap",
-        binary_names=(("nmap",)),
+        binary_names=("nmap",),
         version_args=("--version",),
         default_config={
             "nmap_timeout_seconds": 600,
@@ -355,7 +355,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="github_release",
         repo="ffuf/ffuf",
-        binary_names=(("ffuf",)),
+        binary_names=("ffuf",),
         version_args=("-V",),
         default_config={
             "ffuf_timeout_seconds": 300,
@@ -378,7 +378,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="github_release",
         repo="projectdiscovery/nuclei",
-        binary_names=(("nuclei",)),
+        binary_names=("nuclei",),
         default_config={
             "nuclei_timeout_seconds": 900,
             "nuclei_severity": ["critical", "high", "medium"],
@@ -430,7 +430,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/tlsx",
-        binary_names=(("tlsx",)),
+        binary_names=("tlsx",),
         default_config={
             "tlsx_timeout_seconds": 30.0,
             "tlsx_json": True,
@@ -473,7 +473,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="projectdiscovery",
         repo="projectdiscovery/alterx",
-        binary_names=(("alterx",)),
+        binary_names=("alterx",),
         default_config={
             "alterx_timeout_seconds": 300.0,
             "alterx_json": True,
@@ -494,7 +494,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="pip",
         repo="ProjectAnte/dnsgen",
-        binary_names=(("dnsgen",)),
+        binary_names=("dnsgen",),
         version_args=("--help",),
         default_config={
             "dnsgen_timeout_seconds": 300.0,
@@ -515,7 +515,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=True,
         install_method="github_release",
         repo="d3mondev/puredns",
-        binary_names=(("puredns",)),
+        binary_names=("puredns",),
         version_args=("--version",),
         default_config={
             "puredns_timeout_seconds": 300.0,
@@ -674,7 +674,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=False,
         install_method="projectdiscovery",
         repo="projectdiscovery/shuffledns",
-        binary_names=(("shuffledns",)),
+        binary_names=("shuffledns",),
         version_args=("-version",),
         default_config={
             "shuffledns_timeout_seconds": 300,
@@ -698,7 +698,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=False,
         install_method="github_release",
         repo="epi052/feroxbuster",
-        binary_names=(("feroxbuster",)),
+        binary_names=("feroxbuster",),
         version_args=("--version",),
         default_config={
             "feroxbuster_timeout_seconds": 300,
@@ -722,7 +722,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         adapter=False,
         install_method="github_release",
         repo="sensepost/gowitness",
-        binary_names=(("gowitness",)),
+        binary_names=("gowitness",),
         version_args=("version",),
         default_config={
             "gowitness_timeout_seconds": 60,
@@ -746,7 +746,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         pip_spec="arjun",
         repo="s0md3v/Arjun",
         version_args=("-h",),
-        binary_names=(("arjun",)),
+        binary_names=("arjun",),
         default_config={
             "arjun_timeout_seconds": 300,
             "arjun_threads": 10,
@@ -770,7 +770,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         pip_spec="git+https://github.com/GerbenJavado/LinkFinder.git",
         repo="GerbenJavado/LinkFinder",
         version_args=("-h",),
-        binary_names=("linkfinder.py", ("linkfinder",)),
+        binary_names=("linkfinder.py", "linkfinder"),
         default_config={"record_to_db": True, "confidence": 0.75},
         optional_config_keys=("linkfinder_binary",),
         install_hint="pip install git+https://github.com/GerbenJavado/LinkFinder.git",

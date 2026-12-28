@@ -10,7 +10,7 @@ from .cli_base import ExternalCliEngine, host_from
 
 class GauEngine(ExternalCliEngine):
     key = "gau"
-    binary_names = (("gau",))
+    binary_names = ("gau",)
     output_format = "text"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

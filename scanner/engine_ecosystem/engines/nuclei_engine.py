@@ -21,7 +21,7 @@ _PLAIN_RE = re.compile(
 
 class NucleiEngine(ExternalCliEngine):
     key = "nuclei"
-    binary_names = (("nuclei",))
+    binary_names = ("nuclei",)
     output_format = "jsonl"
     version_args = ("-version",)
     default_timeout_seconds = 900.0

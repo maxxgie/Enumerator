@@ -35,7 +35,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.tlsx")
 
 # Default tlsx binary names / common install locations.
-_TLSX_BINARY_NAMES = [("tlsx",)]
+_TLSX_BINARY_NAMES = ["tlsx"]
 _TLSX_COMMON_LOCATIONS = [
     "/usr/local/bin/tlsx",
     "/usr/bin/tlsx",

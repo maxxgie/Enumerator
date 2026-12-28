@@ -126,7 +126,7 @@ class PortsEngine(Engine):
 
         binary = self._config.naabu_binary
         if not binary:
-            for name in (("naabu",)):
+            for name in ("naabu",):
                 found = shutil.which(name)
                 if found:
                     binary = found

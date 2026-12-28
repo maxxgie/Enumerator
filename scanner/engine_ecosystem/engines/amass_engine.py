@@ -14,7 +14,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.amass")
 
 class AmassEngine(ExternalCliEngine):
     key = "amass"
-    binary_names = (("amass",))
+    binary_names = ("amass",)
     output_format = "text"
     version_args = ("-version",)
     default_timeout_seconds = 600.0

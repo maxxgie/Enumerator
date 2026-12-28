@@ -9,7 +9,7 @@ from .cli_base import ExternalCliEngine, host_from
 
 class WaybackurlsEngine(ExternalCliEngine):
     key = "waybackurls"
-    binary_names = (("waybackurls",))
+    binary_names = ("waybackurls",)
     output_format = "text"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

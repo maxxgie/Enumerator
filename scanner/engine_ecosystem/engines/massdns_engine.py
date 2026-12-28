@@ -25,7 +25,7 @@ DEFAULT_RESOLVERS = (
 
 class MassdnsEngine(ExternalCliEngine):
     key = "massdns"
-    binary_names = (("massdns",))
+    binary_names = ("massdns",)
     output_format = "jsonl"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

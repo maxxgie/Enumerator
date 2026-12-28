@@ -49,7 +49,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.katana")
 
 # Default Katana binary names / common install locations.
-_KATANA_BINARY_NAMES = [("katana",)]
+_KATANA_BINARY_NAMES = ["katana"]
 _KATANA_COMMON_LOCATIONS = [
     "/usr/local/bin/katana",
     "/usr/bin/katana",

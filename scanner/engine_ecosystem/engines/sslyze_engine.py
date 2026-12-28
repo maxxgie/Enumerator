@@ -39,24 +39,22 @@ _VULN_FLAGS: tuple[tuple[str, str, str], ...] = (
 
 
 def _load_json(output: str) -> dict[str, Any] | None:
+    """Return the first JSON object in mixed stdout (log lines before/after)."""
     text = (output or "").strip()
     if not text:
         return None
-    start = text.find("{")
-    if start == -1:
-        return None
-    candidate = text[start:]
-    try:
-        data = json.loads(candidate)
-    except Exception:
-        end = candidate.rfind("}")
-        if end == -1:
-            return None
+    decoder = json.JSONDecoder()
+    index = text.find("{")
+    while index != -1:
         try:
-            data = json.loads(candidate[:end + 1])
-        except Exception:
-            return None
-    return data if isinstance(data, dict) else None
+            data, _end = decoder.raw_decode(text, index)
+        except ValueError:
+            index = text.find("{", index + 1)
+            continue
+        if isinstance(data, dict):
+            return data
+        index = text.find("{", index + 1)
+    return None
 
 
 def _name(value: Any) -> str:
@@ -221,6 +219,9 @@ class SslyzeEngine(ExternalCliEngine):
                 description_parts.append(
                     "issues: " + ", ".join(vulnerabilities)
                 )
+            tls_subject = str(certificate.get("subject") or "")
+            tls_issuer = str(certificate.get("issuer") or "")
+            sans = list(certificate.get("sans") or [])
             item = self._base_result(
                 title=f"SSLyze TLS scan: {target}:{port}",
                 description="; ".join(description_parts),
@@ -241,6 +242,7 @@ class SslyzeEngine(ExternalCliEngine):
                 "tls_versions": tls_versions,
                 "accepted_cipher_count": cipher_count,
                 "certificate": certificate,
+                "certificate_sans": sans,
                 "vulnerabilities": vulnerabilities,
                 "port_details": [{
                     "port": port,
@@ -250,6 +252,11 @@ class SslyzeEngine(ExternalCliEngine):
                     "product": "",
                     "version": version_text,
                     "extrainfo": "",
+                    "tls_enabled": bool(tls_versions or certificate),
+                    "tls_subject": tls_subject,
+                    "tls_issuer": tls_issuer,
+                    "sans": sans,
+                    "tls_versions": tls_versions,
                 }],
                 "timestamp": datetime.now(UTC).isoformat(),
             })
@@ -400,6 +407,7 @@ class SslyzeEngine(ExternalCliEngine):
                 logger.debug("sslyze record_service_fingerprint failed: %s", exc)
             if certificate and (
                 subject or issuer or certificate.get("serial")
+                or certificate.get("sans")
             ):
                 try:
                     self._db.record_cert(

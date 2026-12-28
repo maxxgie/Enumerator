@@ -22,6 +22,7 @@ from scanner.engine_ecosystem.engines.amass_engine import AmassEngine
 from scanner.engine_ecosystem.engines.assetfinder_engine import (
     AssetfinderEngine,
 )
+from scanner.engine_ecosystem.engines.cloudfox_engine import CloudfoxEngine
 from scanner.engine_ecosystem.engines.ffuf_engine import FfufEngine
 from scanner.engine_ecosystem.engines.gau_engine import GauEngine
 from scanner.engine_ecosystem.engines.masscan_engine import MasscanEngine
@@ -33,6 +34,7 @@ from scanner.engine_ecosystem.engines.sslyze_engine import SslyzeEngine
 from scanner.engine_ecosystem.engines.waybackurls_engine import (
     WaybackurlsEngine,
 )
+from scanner.engine_ecosystem.engines.zmap_engine import ZmapEngine
 from scanner.engine_ecosystem.recon_pipeline import ReconPipeline
 from scanner.gui.workspace import load as load_workspace
 
@@ -760,4 +762,235 @@ def test_new_engines_run_through_scheduler_and_gui_loads(
     )
     assert any(
         r.get("check_name") == "nuclei" for r in sec_tabs["evidence"]
+    )
+
+
+def test_sslyze_parses_json_with_prefix_and_suffix(fresh_db, program_id):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(SslyzeEngine, fresh_db, program_id, tmp)
+    output = (
+        "[INFO] starting scan {phase=1}\n"
+        "WARNING: {noise} text before json\n"
+        + _sslyze_output()
+        + "\n[INFO] done {ok} }\n"
+    )
+    engine._run_command = _stdout_runner(output)
+    res = asyncio.run(
+        engine.execute(_context(["app.example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    assert len(res.raw_results) == 1
+    item = res.raw_results[0]
+    sans = ["app.example.com", "www.example.com"]
+    assert item["certificate"]["sans"] == sans
+    assert item["certificate_sans"] == sans
+    detail = item["port_details"][0]
+    assert detail["tls_enabled"] is True
+    assert detail["tls_subject"] == "CN=app.example.com"
+    assert detail["tls_issuer"] == "CN=Example CA"
+    assert detail["sans"] == sans
+    assert detail["tls_versions"] == ["TLS 1.2", "TLS 1.3"]
+
+    observations = fresh_db.list_port_observations(program_id)
+    obs = next(o for o in observations if o["port"] == 443)
+    assert obs["tls_enabled"] is True
+    assert obs["tls_subject"] == "CN=app.example.com"
+    assert obs["tls_issuer"] == "CN=Example CA"
+    assert obs["raw_data"]["certificate"]["sans"] == sans
+    certs = fresh_db.list_certs("app.example.com")
+    assert certs and certs[0]["sans"] == sans
+
+
+def test_zmap_parses_csv_rows_and_quiet_output(fresh_db, program_id):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(
+        ZmapEngine, fresh_db, program_id, tmp, extra={"zmap_port": 80}
+    )
+    output = (
+        "saddr,dport\r\n"
+        '"93.184.216.34","443"\r\n'
+        "93.184.216.34,443\r\n"
+        "\n"
+        "198.51.100.7\r\n"
+        "# ignored comment\r\n"
+        " 0:00 0%; 0 PPS\n"
+        "2001:db8::1,8443\n"
+        '"93.184.216.34","443",extra\r\n'
+    )
+    engine._run_command = _stdout_runner(output)
+    res = asyncio.run(
+        engine.execute(_context(["example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    by_ip = {item["ip"]: item for item in res.raw_results}
+    assert by_ip["93.184.216.34"]["open_ports"] == [443]
+    assert by_ip["198.51.100.7"]["open_ports"] == [80]
+    assert by_ip["2001:db8::1"]["open_ports"] == [8443]
+    assert by_ip["93.184.216.34"]["target"] == "example.com"
+    assert by_ip["93.184.216.34"]["port_details"][0]["service"] == "https"
+    assert by_ip["93.184.216.34"]["port_details"][0]["tls_enabled"] is True
+    assert by_ip["198.51.100.7"]["port_details"][0]["tls_enabled"] is False
+
+    scans = fresh_db.list_port_scans(program_id)
+    scan_443 = next(s for s in scans if s["port"] == 443)
+    assert scan_443["service"] == "https"
+    assert scan_443["tls_enabled"] is True
+    observations = fresh_db.list_port_observations(program_id)
+    obs_443 = next(o for o in observations if o["port"] == 443)
+    assert obs_443["tls_enabled"] is True
+
+
+def test_rustscan_mixes_open_lines_and_nmap_output(fresh_db, program_id):
+    tmp = Path(fresh_db.path).parent
+    output = (
+        "Open app.example.com:22\n"
+        "Nmap scan report for app.example.com (93.184.216.34)\n"
+        "Host is up (0.0010s latency).\n"
+        "PORT     STATE SERVICE VERSION\n"
+        "22/tcp   open  ssh     OpenSSH 9.0\n"
+        "443/tcp  open  https   nginx 1.18.0\n"
+        "Open 93.184.216.34:8443\n"
+        "Open 93.184.216.34:22\n"
+    )
+    nmap_section = (
+        "Nmap scan report for app.example.com (93.184.216.34)\n"
+        "Host is up (0.0010s latency).\n"
+        "PORT     STATE SERVICE VERSION\n"
+        "22/tcp   open  ssh     OpenSSH 9.0\n"
+        "443/tcp  open  https   nginx 1.18.0\n"
+    )
+    for text in (
+        output,
+        "Open 93.184.216.34:8443\nOpen 93.184.216.34:22\n"
+        + nmap_section
+        + "Open app.example.com:22\n",
+    ):
+        engine = _make(RustscanEngine, fresh_db, program_id, tmp)
+        engine._run_command = _stdout_runner(text)
+        res = asyncio.run(
+            engine.execute(
+                _context(["app.example.com"], fresh_db, program_id)
+            )
+        )
+        assert res.status == "completed", res.errors
+        assert len(res.raw_results) == 1
+        item = res.raw_results[0]
+        assert item["target"] == "app.example.com"
+        assert item["ip"] == "93.184.216.34"
+        assert item["open_ports"] == [22, 443, 8443]
+        assert set(item["services"]) >= {"ssh", "https", "https-alt"}
+        details = {
+            (d["port"], d["protocol"]): d
+            for d in item["port_details"]
+        }
+        assert details[(22, "tcp")]["version"] == "OpenSSH 9.0"
+        assert details[(443, "tcp")]["version"] == "nginx 1.18.0"
+
+    fingerprints = fresh_db.list_service_fingerprints(program_id)
+    assert any(
+        "OpenSSH" in (f["version"] or "") for f in fingerprints
+    )
+    scans = fresh_db.list_port_scans(program_id)
+    assert any(
+        s["port"] == 443 and s["service"] == "https"
+        and s["tls_enabled"]
+        for s in scans
+    )
+
+
+def test_cloudfox_parses_pipe_table_rows(fresh_db, program_id):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(CloudfoxEngine, fresh_db, program_id, tmp)
+    output = (
+        "┌────────────┬─────────────────────────────────────────┐\n"
+        "│ Role Name  │ Role ARN                                │\n"
+        "├────────────┼─────────────────────────────────────────┤\n"
+        "│ admin      │ arn:aws:iam::123456789012:role/admin    │\n"
+        "│ app        │ app.example.com                         │\n"
+        "└────────────┴─────────────────────────────────────────┘\n"
+        "| Instance ID | Public IP |\n"
+        "|-------------|-----------|\n"
+        "| i-0abc123   | 198.51.100.7 |\n"
+        "| owner       | platform team |\n"
+        "Name: api.example.com\n"
+        "Account ID: 123456789012\n"
+    )
+    engine._run_command = _stdout_runner(output)
+    res = asyncio.run(
+        engine.execute(_context(["example.com"], fresh_db, program_id))
+    )
+    assert res.status == "completed", res.errors
+    by_value = {r["value"]: r for r in res.raw_results}
+    arn = "arn:aws:iam::123456789012:role/admin"
+    assert by_value[arn]["finding_type"] == "arn"
+    assert by_value[arn]["key"] == "admin"
+    assert by_value[arn]["provider"] == "aws"
+    assert by_value["app.example.com"]["finding_type"] == "host"
+    assert by_value["app.example.com"]["key"] == "app"
+    assert by_value["198.51.100.7"]["finding_type"] == "ip"
+    assert by_value["198.51.100.7"]["key"] == "i-0abc123"
+    assert by_value["platform team"]["finding_type"] == "attribute"
+    assert by_value["platform team"]["key"] == "owner"
+    assert by_value["api.example.com"]["key"] == "Name"
+    assert by_value["123456789012"]["key"] == "Account ID"
+    values = {r["value"] for r in res.raw_results}
+    assert "Role ARN" not in values and "Public IP" not in values
+
+    assets = fresh_db.list_network_assets(program_id)
+    assert any(
+        a["asset_value"] == arn and a["asset_type"] == "cloud_resource"
+        and a["cloud"] == "aws"
+        for a in assets
+    )
+    assert any(
+        a["asset_value"] == "app.example.com" and a["asset_type"] == "host"
+        for a in assets
+    )
+
+
+def test_port_scan_persistence_keeps_tls_and_san_metadata(
+    fresh_db, program_id
+):
+    tmp = Path(fresh_db.path).parent
+    engine = _make(RustscanEngine, fresh_db, program_id, tmp)
+    sans = ["app.example.com", "www.example.com"]
+    results = [{
+        "target": "app.example.com",
+        "ip": "93.184.216.34",
+        "open_ports": [443],
+        "services": ["https"],
+        "port_details": [{
+            "port": 443,
+            "protocol": "tcp",
+            "state": "open",
+            "service": "https",
+            "product": "nginx",
+            "version": "1.18",
+            "extrainfo": "",
+            "tls_enabled": True,
+            "tls_subject": "CN=app.example.com",
+            "tls_issuer": "CN=Example CA",
+            "sans": sans,
+            "tls_versions": ["TLS 1.3"],
+        }],
+    }]
+    metrics = engine._persist(["app.example.com"], results, program_id)
+    assert metrics["ports"] == 1
+    scan = next(
+        s for s in fresh_db.list_port_scans(program_id) if s["port"] == 443
+    )
+    assert scan["tls_enabled"] is True
+    obs = next(
+        o for o in fresh_db.list_port_observations(program_id)
+        if o["port"] == 443
+    )
+    assert obs["tls_enabled"] is True
+    assert obs["tls_subject"] == "CN=app.example.com"
+    assert obs["tls_issuer"] == "CN=Example CA"
+    assert obs["raw_data"]["sans"] == sans
+    assert obs["raw_data"]["tls_versions"] == ["TLS 1.3"]
+    fingerprints = fresh_db.list_service_fingerprints(program_id)
+    assert any(
+        f["port"] == 443 and "nginx" in (f["fingerprint"] or "").lower()
+        for f in fingerprints
     )

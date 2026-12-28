@@ -29,9 +29,27 @@ _INDICATORS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _KEY_VALUE_RE = re.compile(
-    r"^\s*([A-Za-z][A-Za-z0-9 _./-]{1,40}?)\s*[:=]\s*(.+?)\s*$"
+    r"^\s*([A-Za-z][A-Za-z0-9 _-]{1,40}?)\s*[:=]\s*(.+?)\s*$"
 )
-_DECORATION_RE = re.compile(r"^[\s\-=+*_|│┌┐└┘├┤┬┴┼─]+$")
+_DECORATION_RE = re.compile(
+    r"^[\s\-=+*_|│┌┐└┘├┤┬┴┼─╒╤╕╘╧╛╔╦╗╠╬╣╚╩╝┬┴]+$"
+)
+_TABLE_SEPARATOR_RE = re.compile(r"^[-=:_. ]+$")
+_HEADER_WORDS = {
+    "id", "name", "arn", "region", "account", "account id", "resource",
+    "resource type", "resource id", "resource name", "role", "role name",
+    "role arn", "user", "user name", "policy", "policy name", "instance",
+    "instance id", "type", "value", "details", "service", "services",
+    "endpoint", "endpoints", "uri", "url", "status", "state", "bucket",
+    "key", "path", "domain", "ip", "ip address", "public ip",
+    "private ip", "description", "date", "permissions", "action",
+    "actions", "principal", "target", "source", "profile", "severity",
+    "finding", "findings", "resource arn", "resource url",
+}
+_KV_SKIP_KEYS = {
+    "progress", "error", "warning", "info", "note", "status",
+    "http", "https", "arn",
+}
 _FILE_EXTENSIONS = {
     "txt", "json", "csv", "log", "html", "htm", "xml", "js", "css", "md",
     "py", "sh", "yaml", "yml", "zip", "gz", "tar", "exe", "dll",
@@ -149,50 +167,62 @@ class CloudfoxEngine(ExternalCliEngine):
             })
             results.append(item)
 
+        def _emit_cell_indicators(
+            cell: str, line: str, key: str = ""
+        ) -> bool:
+            matches: list[tuple[str, str]] = []
+            for finding_type, pattern in _INDICATORS:
+                for match in pattern.finditer(cell):
+                    value = match.group(0)
+                    # Avoid duplicate nested matches (e.g. host inside a URL).
+                    if any(value in existing for _, existing in matches):
+                        continue
+                    matches.append((finding_type, value))
+            for finding_type, value in matches:
+                _emit(finding_type, value, line, key=key)
+            return bool(matches)
+
         for raw_line in (output or "").splitlines():
             line = raw_line.strip()
             if not line or _DECORATION_RE.match(line):
                 continue
-            line_matches: list[tuple[str, str]] = []
-            for finding_type, pattern in _INDICATORS:
-                for match in pattern.finditer(line):
-                    value = match.group(0)
-                    # Avoid duplicate nested matches (e.g. host inside a URL).
-                    if any(value in existing for _, existing in line_matches):
+            if "│" in line or line.count("|") >= 2:
+                cells = [
+                    cell.strip()
+                    for cell in re.split(r"[│|]", line.strip("│|"))
+                    if cell.strip()
+                ]
+                if len(cells) >= 2:
+                    if all(_TABLE_SEPARATOR_RE.match(c) for c in cells):
                         continue
-                    line_matches.append((finding_type, value))
-            for finding_type, value in line_matches:
-                _emit(finding_type, value, line)
-            if line_matches:
-                continue
+                    lowered = [c.lower() for c in cells]
+                    if (
+                        lowered[0] in _HEADER_WORDS
+                        or all(c in _HEADER_WORDS for c in lowered)
+                        or any(c in ("account id", "resource type") for c in lowered)
+                    ):
+                        continue
+                    key = cells[0]
+                    plain_cells: list[str] = []
+                    for cell in cells[1:]:
+                        if not _emit_cell_indicators(cell, line, key=key):
+                            plain_cells.append(cell)
+                    if plain_cells:
+                        _emit("attribute", " | ".join(plain_cells), line, key=key)
+                    continue
             kv = _KEY_VALUE_RE.match(line)
             if kv:
                 key = kv.group(1).strip()
                 value = kv.group(2).strip()
-                if key.lower() in (
-                    "progress", "error", "warning", "info", "note", "status",
-                ):
+                if key.lower() in _KV_SKIP_KEYS:
+                    if key.lower() not in ("http", "https", "arn"):
+                        continue
+                else:
+                    if not _emit_cell_indicators(value, line, key=key):
+                        if value and len(value) <= 200:
+                            _emit("attribute", value, line, key=key)
                     continue
-                if value and len(value) <= 200:
-                    _emit("attribute", value, line, key=key)
-                continue
-            cells = [
-                cell.strip()
-                for cell in re.split(r"[│|]", line.strip("│|"))
-                if cell.strip()
-            ]
-            if len(cells) >= 2:
-                header_words = {
-                    "id", "name", "arn", "region", "account", "resource",
-                    "account id", "resource type", "role name", "policy name",
-                }
-                first_lower = cells[0].lower()
-                if first_lower in header_words or any(
-                    c.lower() in ("account id", "resource type") for c in cells
-                ):
-                    continue
-                value = " | ".join(cells[1:])
-                _emit("attribute", value, line, key=cells[0])
+            _emit_cell_indicators(line, line)
         return results
 
     async def _collect(self, targets, context):

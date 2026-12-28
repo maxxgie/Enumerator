@@ -713,6 +713,24 @@ class ExternalCliEngine(Engine):
                 full_version = " ".join(
                     x for x in (product, version, extrainfo) if x
                 ).strip()
+                tls_meta = detail.get("tls") if isinstance(detail.get("tls"), dict) else {}
+                tls_subject = str(
+                    detail.get("tls_subject") or detail.get("subject")
+                    or tls_meta.get("subject") or ""
+                )
+                tls_issuer = str(
+                    detail.get("tls_issuer") or detail.get("issuer")
+                    or tls_meta.get("issuer") or ""
+                )
+                tls_enabled = bool(
+                    detail.get("tls_enabled") or detail.get("tls")
+                    or detail.get("sans") or detail.get("tls_versions")
+                    or tls_subject or tls_issuer
+                    or service.lower() in (
+                        "https", "https-alt", "ssl", "tls", "smtps", "imaps",
+                        "pop3s", "ldaps",
+                    )
+                )
                 try:
                     self._db.record_port_scan(
                         program_id=program_id,
@@ -723,6 +741,7 @@ class ExternalCliEngine(Engine):
                         state="open",
                         service=service,
                         version=full_version,
+                        tls_enabled=tls_enabled,
                     )
                 except Exception as exc:
                     logger.debug("%s record_port_scan failed: %s", self.key, exc)
@@ -736,6 +755,9 @@ class ExternalCliEngine(Engine):
                         service=service,
                         banner=full_version,
                         version=full_version,
+                        tls_enabled=tls_enabled,
+                        tls_subject=tls_subject,
+                        tls_issuer=tls_issuer,
                         source=self.key,
                         raw_data=detail,
                     )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import ipaddress
 import logging
 import uuid
@@ -30,34 +31,51 @@ class ZmapEngine(ExternalCliEngine):
 
     def _parse_output(self, output: str, targets: list[str]) -> list[dict[str, Any]]:
         confidence = self._float("confidence", 0.85)
-        port = self._int("zmap_port", 80)
-        if port <= 0 or port > 65535:
-            port = 80
-        ips: list[str] = []
-        seen: set[str] = set()
-        for line in (output or "").splitlines():
-            text = line.strip()
-            if not text or text.startswith("#"):
+        configured_port = self._int("zmap_port", 80)
+        if configured_port <= 0 or configured_port > 65535:
+            configured_port = 80
+        entries: list[tuple[str, int]] = []
+        seen: set[tuple[str, int]] = set()
+        for raw_line in (output or "").splitlines():
+            line = raw_line.strip().lstrip("\ufeff")
+            if not line or line.startswith("#"):
                 continue
-            candidate = text.split(",")[0].strip().strip('"').strip("'")
-            if not candidate:
-                continue
+            fields: list[str] = []
             try:
-                ip = str(ipaddress.ip_address(candidate))
-            except ValueError:
-                continues = candidate.split()[0] if candidate.split() else ""
+                row = next(csv.reader([line], skipinitialspace=True))
+                for cell in row:
+                    fields.extend(part for part in cell.split() if part)
+            except Exception:
+                fields = [part for part in line.split() if part]
+            ip = ""
+            port = configured_port
+            for field in fields:
+                candidate = field.strip("\"'")
+                if not candidate:
+                    continue
                 try:
-                    ip = str(ipaddress.ip_address(continues))
+                    ip = str(ipaddress.ip_address(candidate))
                 except ValueError:
                     continue
-            if ip in seen:
+                break
+            if not ip:
                 continue
-            seen.add(ip)
-            ips.append(ip)
+            for field in fields:
+                candidate = field.strip("\"'")
+                if not candidate.isdigit():
+                    continue
+                value = int(candidate)
+                if 1 <= value <= 65535:
+                    port = value
+                    break
+            key = (ip, port)
+            if key in seen:
+                continue
+            seen.add(key)
+            entries.append(key)
 
-        service = service_for_port(port)
         results: list[dict[str, Any]] = []
-        for ip in ips:
+        for ip, port in entries:
             target = ip
             if len(targets) == 1:
                 single = str(targets[0]).strip().lower()
@@ -68,6 +86,7 @@ class ZmapEngine(ExternalCliEngine):
                     is_block = False
                 if single and not is_block and not self._is_ip(single):
                     target = single
+            service = service_for_port(port)
             detail = {
                 "port": port,
                 "protocol": "tcp",
@@ -76,6 +95,9 @@ class ZmapEngine(ExternalCliEngine):
                 "product": "",
                 "version": "",
                 "extrainfo": "zmap response",
+                "tls_enabled": service.lower() in (
+                    "https", "https-alt", "ssl", "tls",
+                ),
             }
             results.append({
                 "result_id": str(uuid.uuid4()),

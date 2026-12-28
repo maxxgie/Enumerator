@@ -12,7 +12,9 @@ from .cli_base import ExternalCliEngine, host_from, service_for_port
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.rustscan")
 
-_OPEN_RE = re.compile(r"\bOpen\s+([^\s:]+):(\d+)", re.IGNORECASE)
+_OPEN_RE = re.compile(
+    r"\bOpen\s+(\[[0-9A-Fa-f:.]+\]|[^\s:]+):(\d+)", re.IGNORECASE
+)
 _GREP_RE = re.compile(r"^\s*(\S+)\s*->\s*\[([0-9,\s]+)\]")
 _NMAP_HOST_RE = re.compile(
     r"Nmap scan report for\s+(\S+?)(?:\s+\(([^)]+)\))?\s*$"
@@ -62,24 +64,41 @@ class RustscanEngine(ExternalCliEngine):
                 return
             bucket = _bucket(name, ip)
             key = (port, protocol)
-            if key in bucket["seen"]:
-                return
-            bucket["seen"].add(key)
-            service = service or service_for_port(port)
-            bucket["ports"].append(port)
-            if service:
-                bucket["services"].append(service)
-            detail = {
-                "port": port,
-                "protocol": protocol,
-                "state": "open",
-                "service": service,
+            incoming = {
+                "service": service or service_for_port(port),
                 "product": "",
                 "version": "",
                 "extrainfo": "",
             }
             if details:
-                detail.update(details)
+                for field, value in details.items():
+                    if value not in ("", None):
+                        incoming[field] = value
+            if key in bucket["seen"]:
+                # A later Nmap row can enrich a bare "Open host:port" row
+                # (or the other way round). Keep the richer metadata.
+                existing = next(
+                    (d for d in bucket["details"]
+                     if (d["port"], d["protocol"]) == key),
+                    None,
+                )
+                if existing is not None:
+                    for field in ("service", "product", "version", "extrainfo"):
+                        if incoming.get(field) and not existing.get(field):
+                            existing[field] = incoming[field]
+                    if existing.get("service"):
+                        bucket["services"].append(existing["service"])
+                return
+            bucket["seen"].add(key)
+            bucket["ports"].append(port)
+            if incoming["service"]:
+                bucket["services"].append(incoming["service"])
+            detail = {
+                "port": port,
+                "protocol": protocol,
+                "state": "open",
+                **incoming,
+            }
             bucket["details"].append(detail)
 
         current_name = ""
@@ -150,13 +169,19 @@ class RustscanEngine(ExternalCliEngine):
                     dest["ports"].append(port)
             dest["services"].extend(source["services"])
             existing = {
-                (d["port"], d["protocol"]) for d in dest["details"]
+                (d["port"], d["protocol"]): d for d in dest["details"]
             }
             for detail in source["details"]:
                 key = (detail["port"], detail["protocol"])
-                if key not in existing:
+                if key in existing:
+                    target = existing[key]
+                    for field in ("service", "product", "version", "extrainfo"):
+                        if detail.get(field) and not target.get(field):
+                            target[field] = detail[field]
+                else:
                     dest["details"].append(detail)
-                    existing.add(key)
+                    existing[key] = detail
+            dest["seen"].update(source["seen"])
 
         results: list[dict[str, Any]] = []
         for bucket in buckets.values():
@@ -174,7 +199,10 @@ class RustscanEngine(ExternalCliEngine):
             details = sorted(
                 bucket["details"], key=lambda d: (d["port"], d["protocol"])
             )
-            services = list(dict.fromkeys(bucket["services"]))
+            services = list(dict.fromkeys(
+                bucket["services"]
+                + [d["service"] for d in details if d.get("service")]
+            ))
             results.append({
                 "result_id": str(uuid.uuid4()),
                 "title": f"RustScan scan: {target}",

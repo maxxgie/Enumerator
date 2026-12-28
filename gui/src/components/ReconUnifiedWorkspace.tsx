@@ -77,13 +77,11 @@ const LEGACY_FEED_MAP: Record<string, string> = {
 
 
 
+import { capForRunKind } from '../utils/reconRunKindMap'
+
 const FEED_PREFIX = 'fedTargets:'
 
-const RUN_KIND_TO_CAP: Record<string, string> = {
-  'subfinder': 'passive-subdomain-discovery',
-}
-
-const capForRunKind = (kind: string) => RUN_KIND_TO_CAP[kind] || kind
+export { RUN_KIND_TO_CAP, _RUN_KIND_TO_CAP, RUN_KIND_TO_CAPABILITY, RUN_KIND_TO_CAPABILITY_MAP, capForRunKind } from '../utils/reconRunKindMap'
 
 const AUTO_INPUT_TYPES: Record<string, string[]> = {
   'active-subdomain-discovery': ['subdomain', 'domain'],

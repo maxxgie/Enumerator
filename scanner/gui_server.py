@@ -6185,7 +6185,7 @@ def create_gui_app(
             if not pid:
                 pid = _resolve_default_program_id()
             if pid is not None:
-                _RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
+                from .platform.recon.recon_capabilities import RUN_KIND_TO_CAP as _RUN_KIND_TO_CAP
                 runs_by_cap: dict[str, list[dict]] = {}
                 for s in database.list_recon_sources(pid, limit=500):
                     kind = str(s.get("kind") or "")
@@ -6324,7 +6324,7 @@ def create_gui_app(
         pid = _recon_program_id(program_id)
         runs = []
         try:
-            _RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
+            from .platform.recon.recon_capabilities import RUN_KIND_TO_CAP as _RUN_KIND_TO_CAP
             for s in database.list_recon_sources(pid, limit=100):
                 mapped = _RUN_KIND_TO_CAP.get(str(s.get("kind") or ""), str(s.get("kind") or ""))
                 if mapped != cap_id:
@@ -6342,7 +6342,7 @@ def create_gui_app(
         valid = set(capability_ids())
         runs = []
         try:
-            _RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
+            from .platform.recon.recon_capabilities import RUN_KIND_TO_CAP as _RUN_KIND_TO_CAP
             for s in database.list_recon_sources(pid, limit=200):
                 kind = s.get("kind") or ""
                 mapped = _RUN_KIND_TO_CAP.get(kind, kind)
@@ -6954,3 +6954,15 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+# Shared mapping from recon run kinds to capability ids (re-exported).
+try:
+    from .platform.recon.recon_capabilities import RUN_KIND_TO_CAP as RUN_KIND_TO_CAP
+except Exception:
+    RUN_KIND_TO_CAP = {"subfinder": "passive-subdomain-discovery"}
+_RUN_KIND_TO_CAP = RUN_KIND_TO_CAP
+
+def cap_for_run_kind(kind: str) -> str:
+    from .platform.recon.recon_capabilities import cap_for_run_kind as _cap_for_run_kind
+    return _cap_for_run_kind(kind)

@@ -165,6 +165,33 @@ def _invalidate_after(func):
     return wrapper
 
 
+def _genuine_cached(engine_id: str, path: str) -> bool:
+    key = (engine_id, str(path))
+    cached = _GENUINE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if engine_id not in _MANAGED_BINARIES:
+        ok = Path(path).exists()
+        _GENUINE_CACHE[key] = ok
+        return ok
+    try:
+        res = subprocess.run(
+            [path, "-version"],
+            capture_output=True,
+            text=True,
+            timeout=_VERSION_TIMEOUT,
+        )
+    except Exception:
+        _GENUINE_CACHE[key] = False
+        return False
+    text = (res.stdout or "") + "\n" + (res.stderr or "")
+    text = text.lower()
+    ok = ("projectdiscovery" in text
+          or bool(re.search(r"version[:\s]+v?\d+\.\d+", text)))
+    _GENUINE_CACHE[key] = ok
+    return ok
+
+
 class EngineInstaller:
     """Manages installation, updates, validation, and metadata for external engines."""
 
@@ -254,7 +281,7 @@ class EngineInstaller:
 
     # -- binary discovery -------------------------------------------------
 
-    def _locate_in(self, engine_id: str, *, create_dir: bool) -> str | None:
+    def _locate_in(self, engine_id: str, *, create_dir: bool, include_path: bool = True) -> str | None:
         entry = catalog_entry(engine_id)
         base_names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
         names = list(base_names)
@@ -296,6 +323,8 @@ class EngineInstaller:
                     return str(spec.origin)
             except Exception:
                 pass
+        if not include_path:
+            return None
         # Search common Linux installation directories (PATH may be incomplete).
         for name in names:
             for d in _LINUX_SEARCH_DIRS:
@@ -307,17 +336,17 @@ class EngineInstaller:
                 cand = Path(d) / name
                 if cand.is_file():
                     if engine_id in _MANAGED_BINARIES:
-                        if self.is_genuine_binary(engine_id, str(cand)):
+                        if _genuine_cached(engine_id, str(cand)):
                             return str(cand)
                     else:
                         return str(cand)
-        if engine_id in _MANAGED_BINARIES:
+        if include_path and engine_id in _MANAGED_BINARIES:
             for name in names:
                 found = _cached_which(name)
                 if found and self.is_genuine_binary(engine_id, found):
                     return found
             return None
-        if entry is not None:
+        if include_path and entry is not None:
             for name in names:
                 found = _cached_which(name)
                 if found:
@@ -352,7 +381,7 @@ class EngineInstaller:
                     meta = loaded
             except Exception:
                 meta = {}
-        binary = self._locate_in(engine_id, create_dir=False)
+        binary = self._locate_in(engine_id, create_dir=False, include_path=False)
         if binary is None:
             recorded = str(meta.get("path") or "")
             if recorded:

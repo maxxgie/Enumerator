@@ -11,6 +11,7 @@ import signal
 import uuid
 import socket
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -70,6 +71,9 @@ from .version import VERSION
 
 
 logger = logging.getLogger("enumerator.gui_server")
+
+_ENGINE_CATALOG_CACHE: dict[str, Any] = {"ts": 0.0, "rows": None}
+_ENGINE_CATALOG_CACHE_TTL = 10.0
 
 
 def _utcnow() -> str:
@@ -2830,19 +2834,34 @@ def create_gui_app(
         return EngineInstaller()
 
     def _engine_catalog_rows() -> list[dict[str, Any]]:
+        now = time.monotonic()
+        cached = _ENGINE_CATALOG_CACHE
+        if cached.get("rows") is not None and (now - float(cached.get("ts", 0.0))) < _ENGINE_CATALOG_CACHE_TTL:
+            return cached["rows"]  # type: ignore[return-value]
         inst = _engine_installer()
         rows: list[dict[str, Any]] = []
         for catalog_rec in ENGINE_CATALOG:
             row = catalog_row(catalog_rec.engine_id) or {}
-            try:
-                status = inst.inspect(catalog_rec.engine_id)
-            except Exception:
-                status = {}
+            meta_path = inst.engines_dir / catalog_rec.engine_id / "metadata.json"
+            managed_dir = inst.engines_dir / catalog_rec.engine_id
+            has_local = meta_path.is_file() or (
+                managed_dir.is_dir() and any(managed_dir.iterdir())
+            )
+            if has_local:
+                try:
+                    status = inst.inspect(catalog_rec.engine_id)
+                except Exception:
+                    status = {}
+            else:
+                status = {"installed": False, "validated": False,
+                         "version": "", "path": "", "last_error": ""}
             merged = {**row, **status}
             merged["capabilities"] = ", ".join(row.get("capabilities") or [])
             # Expose the last error so the catalog can flag broken installs.
             merged["last_error"] = str(status.get("last_error") or "")
             rows.append(merged)
+        _ENGINE_CATALOG_CACHE["ts"] = now
+        _ENGINE_CATALOG_CACHE["rows"] = rows
         return rows
 
     @api_app.get("/gui/engines")
@@ -2910,6 +2929,7 @@ def create_gui_app(
 
         ok, steps, err = await asyncio.to_thread(_do_install)
         status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+        _ENGINE_CATALOG_CACHE["rows"] = None
         if audit:
             audit.write("gui_engine_install", engine=engine_id, ok=bool(ok),
                         actor="gui")
@@ -2943,6 +2963,7 @@ def create_gui_app(
 
         ok, steps, err = await asyncio.to_thread(_do_update)
         status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+        _ENGINE_CATALOG_CACHE["rows"] = None
         if audit:
             audit.write("gui_engine_update", engine=engine_id, ok=bool(ok),
                         actor="gui")
@@ -2961,6 +2982,7 @@ def create_gui_app(
         result = await asyncio.to_thread(inst.validate_engine, engine_id)
         ok = bool(result.get("valid"))
         status = await asyncio.to_thread(_engine_installer().inspect, engine_id)
+        _ENGINE_CATALOG_CACHE["rows"] = None
         if audit:
             audit.write("gui_engine_validate", engine=engine_id, ok=bool(ok),
                         actor="gui")
@@ -5509,12 +5531,17 @@ def create_gui_app(
     async def get_passive_subdomain_settings(request: Request):
         """Return capability settings for Passive Subdomain Discovery."""
         user = _require(request, "scan:read")
-        from .platform.recon.passive_subdomain_capability import (
-            SOURCE_ID_ALIASES,
-            _sanitize_source_ids,
-            get_capability_settings,
-            get_provider_list,
-        )
+        import importlib.util
+
+        _cap_path = Path(__file__).resolve().parent / "platform" / "recon" / "passive_subdomain_capability.py"
+        _spec = importlib.util.spec_from_file_location(
+            "passive_subdomain_capability", _cap_path)
+        _mod = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(_mod)
+        SOURCE_ID_ALIASES = _mod.SOURCE_ID_ALIASES
+        _sanitize_source_ids = _mod._sanitize_source_ids
+        get_capability_settings = _mod.get_capability_settings
+        get_provider_list = _mod.get_provider_list
         saved = _load_passive_subdomain_user_settings(user)
         saved_values = dict(saved.get("settings") or {})
         # Normalize legacy provider IDs (e.g. zoomeye -> zoomeyeapi) so the UI

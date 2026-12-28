@@ -534,9 +534,9 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="Cloud provider and service detection via DNS/CNAME/headers/TLS/IP.",
         capabilities=("cloud_detect",),
         adapter=True,
-        install_method="manual",
+        install_method="builtin",
         repo=None,
-        binary_names=("cloud-fingerprint", "cloudfingerprint", "cloud_fp"),
+        binary_names=(),
         default_config={
             "cloud_fp_timeout_seconds": 300.0,
             "record_to_db": True,
@@ -785,7 +785,8 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
         description="Gather publicly exposed email addresses and related OSINT.",
         capabilities=("email_intelligence", "osint"),
         adapter=False,
-        install_method="manual",
+        install_method="pip",
+        pip_spec="git+https://github.com/larose/theHarvester.git",
         repo="larose/theHarvester",
         binary_names=("theHarvester", "theHarvester.exe", "theharvester.exe"),
         version_args=("-h",),
@@ -798,7 +799,7 @@ ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
 )
 
 _NETWORK_EXTRA_SPECS = (
-    ('masscan', 'Masscan', 'robertdavidgraham', 'network', 'Fast asynchronous TCP port scanner.', 'manual', ('masscan', 'masscan.exe'), None, 'https://github.com/robertdavidgraham/masscan', ('port_scan',), ''),
+    ('masscan', 'Masscan', 'robertdavidgraham', 'network', 'Fast asynchronous TCP port scanner.', 'github_release', ('masscan', 'masscan.exe'), 'robertdavidgraham/masscan', 'https://github.com/robertdavidgraham/masscan', ('port_scan',), ''),
     ('rustscan', 'RustScan', 'RustScan', 'network', 'Fast port scanner with scripting support.', 'github_release', ('rustscan', 'rustscan.exe'), 'RustScan/RustScan', 'https://github.com/RustScan/RustScan', ('port_scan',), ''),
     ('zmap', 'ZMap', 'ZMap Project', 'network', 'High-speed Internet-wide scanner.', 'github_release', ('zmap', 'zmap.exe'), 'zmap/zmap', 'https://github.com/zmap/zmap', ('port_scan',), ''),
     ('arp-scan', 'arp-scan', 'Roy Hills', 'network', 'ARP-based LAN host discovery.', 'manual', ('arp-scan', 'arp-scan.exe'), None, 'https://github.com/royhills/arp-scan', ('host_discovery',), ''),

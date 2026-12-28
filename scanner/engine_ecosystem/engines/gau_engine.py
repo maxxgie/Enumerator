@@ -29,7 +29,7 @@ class GauEngine(ExternalCliEngine):
 
     def _build_command(self, target: str) -> list[str]:
         cmd = [
-            str(self._binary_path),
+            str(self._resolve_binary()),
             "--threads",
             str(max(1, self._int("gau_threads", 5))),
             "--timeout",
@@ -142,6 +142,6 @@ class GauEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<GauEngine {self.engine_id} binary={self._binary_path} "
+            f"<GauEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

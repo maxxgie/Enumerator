@@ -135,7 +135,7 @@ class DnsxEngine(Engine):
         self._config = DnsxEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._dnsx_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._scan_logs: list[str] = []
         self._background_tasks: set[asyncio.Task[None]] = set()
@@ -146,7 +146,7 @@ class DnsxEngine(Engine):
     async def install_check(self) -> bool:
         """Return True if a dnsx binary is discoverable."""
         self._dnsx_binary_path = self._discover_dnsx_binary()
-        if self._dnsx_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy(
                 "dnsx binary not found",
                 binary=None,
@@ -157,7 +157,7 @@ class DnsxEngine(Engine):
             )
             return False
         self._health.mark_healthy(
-            "dnsx binary found", binary=self._dnsx_binary_path
+            "dnsx binary found", binary=self._resolve_binary()
         )
         return True
 
@@ -167,15 +167,15 @@ class DnsxEngine(Engine):
         self._config = DnsxEngineConfig.from_engine_config(config)
         if self._config.dnsx_binary:
             self._dnsx_binary_path = self._config.dnsx_binary
-        elif not self._dnsx_binary_path:
+        elif not self._resolve_binary():
             self._dnsx_binary_path = self._discover_dnsx_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
         """dnsx is CLI-based; start is a no-op beyond validation."""
-        if not self._dnsx_binary_path:
+        if not self._resolve_binary():
             self._dnsx_binary_path = self._discover_dnsx_binary()
-        if not self._dnsx_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError(
                 "dnsx binary not found; run install_check first"
             )
@@ -183,7 +183,7 @@ class DnsxEngine(Engine):
 
     async def health_check(self) -> EngineHealth:
         """Probe dnsx via its version flag."""
-        if not self._dnsx_binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("dnsx not configured")
             return self._health
         try:
@@ -247,7 +247,7 @@ class DnsxEngine(Engine):
                 errors=["no targets provided"],
             )
 
-        if not self._dnsx_binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -351,7 +351,7 @@ class DnsxEngine(Engine):
     def _build_command(self) -> list[str]:
         """Build the dnsx command line (targets are fed via stdin)."""
         cmd = [
-            self._dnsx_binary_path,
+            self._resolve_binary(),
             "-timeout",
             str(int(self._config.dnsx_timeout_seconds)),
             "-rl",
@@ -379,11 +379,11 @@ class DnsxEngine(Engine):
 
     async def _run_version(self) -> str | None:
         """Return dnsx's version string, or None if unavailable."""
-        if not self._dnsx_binary_path:
+        if not self._resolve_binary():
             return None
         try:
             proc = await asyncio.create_subprocess_exec(
-                self._dnsx_binary_path,
+                self._resolve_binary(),
                 "-version",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -668,6 +668,6 @@ class DnsxEngine(Engine):
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
             f"<DnsxEngine {self.engine_id} "
-            f"binary={self._dnsx_binary_path} "
+            f"binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

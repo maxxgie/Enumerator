@@ -22,7 +22,7 @@ class AsnmapEngine(ExternalCliEngine):
 
     def _build_command(self, targets: list[str]) -> list[str]:
         hosts = [host_from(t) or str(t).strip() for t in targets]
-        cmd = [str(self._binary_path), "-d", ",".join(hosts), "-json"]
+        cmd = [str(self._resolve_binary()), "-d", ",".join(hosts), "-json"]
         return cmd
 
     def _parse_output(self, output: str, targets: list[str]) -> list[dict[str, Any]]:
@@ -261,4 +261,4 @@ class AsnmapEngine(ExternalCliEngine):
         }
 
     def __repr__(self) -> str:
-        return f"<AsnmapEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<AsnmapEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

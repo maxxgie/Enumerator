@@ -101,7 +101,7 @@ class MasscanEngine(ExternalCliEngine):
         if rate <= 0:
             rate = 1000
         cmd = [
-            str(self._binary_path), *hosts,
+            str(self._resolve_binary()), *hosts,
             "-p", ports, "--rate", str(rate), "-oJ", "-",
         ]
         return cmd
@@ -214,4 +214,4 @@ class MasscanEngine(ExternalCliEngine):
         )
 
     def __repr__(self) -> str:
-        return f"<MasscanEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<MasscanEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

@@ -176,7 +176,7 @@ class ZapEngine(Engine):
         self._zap_config = ZapEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._zap_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._client: httpx.AsyncClient | None = None
         self._base_url: str | None = None
@@ -191,10 +191,10 @@ class ZapEngine(Engine):
     async def install_check(self) -> bool:
         """Return True if a ZAP binary is discoverable."""
         self._zap_binary_path = self._discover_zap_binary()
-        if self._zap_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy("ZAP binary not found")
             return False
-        self._health.mark_healthy("ZAP binary found", binary=self._zap_binary_path)
+        self._health.mark_healthy("ZAP binary found", binary=self._resolve_binary())
         return True
 
     async def configure(self, config: EngineConfig) -> None:
@@ -203,7 +203,7 @@ class ZapEngine(Engine):
         self._zap_config = ZapEngineConfig.from_engine_config(config)
         if self._zap_config.zap_binary:
             self._zap_binary_path = self._zap_config.zap_binary
-        elif not self._zap_binary_path:
+        elif not self._resolve_binary():
             self._zap_binary_path = self._discover_zap_binary()
         self._health.mark_healthy("Configured")
 
@@ -212,21 +212,21 @@ class ZapEngine(Engine):
         if self._process is not None:
             return  # already running
 
-        if not self._zap_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("ZAP binary not found; run install_check first")
 
         host = self._zap_config.zap_host
         port = self._zap_config.zap_port
         self._base_url = f"http://{host}:{port}"
 
-        zap_dir = str(Path(self._zap_binary_path).parent)
+        zap_dir = str(Path(self._resolve_binary()).parent)
         # Use a unique ZAP home directory per engine instance to avoid
         # "home directory already in use" conflicts between runs.
         zap_home = self._project_root() / "workspaces" / f"zap-home-{self.engine_id}"
         zap_home.mkdir(parents=True, exist_ok=True)
 
         cmd = [
-            self._zap_binary_path,
+            self._resolve_binary(),
             "-daemon",
             "-host",
             host,
@@ -881,5 +881,5 @@ class ZapEngine(Engine):
         return None
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
-        return (f"<ZapEngine {self.engine_id} binary={self._zap_binary_path} "
+        return (f"<ZapEngine {self.engine_id} binary={self._resolve_binary()} "
                 f"status={self.status.value}>")

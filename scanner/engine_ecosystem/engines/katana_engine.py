@@ -156,7 +156,7 @@ class KatanaEngine(Engine):
         self._config = KatanaEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._katana_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._scan_logs: list[str] = []
         self._background_tasks: set[asyncio.Task[None]] = set()
@@ -167,7 +167,7 @@ class KatanaEngine(Engine):
     async def install_check(self) -> bool:
         """Return True if a Katana binary is discoverable."""
         self._katana_binary_path = self._discover_katana_binary()
-        if self._katana_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy(
                 "Katana binary not found",
                 binary=None,
@@ -179,7 +179,7 @@ class KatanaEngine(Engine):
             )
             return False
         self._health.mark_healthy(
-            "Katana binary found", binary=self._katana_binary_path
+            "Katana binary found", binary=self._resolve_binary()
         )
         return True
 
@@ -189,15 +189,15 @@ class KatanaEngine(Engine):
         self._config = KatanaEngineConfig.from_engine_config(config)
         if self._config.katana_binary:
             self._katana_binary_path = self._config.katana_binary
-        elif not self._katana_binary_path:
+        elif not self._resolve_binary():
             self._katana_binary_path = self._discover_katana_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
         """Katana is CLI-based; start validates the binary path."""
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             self._katana_binary_path = self._discover_katana_binary()
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError(
                 "Katana binary not found; run install_check first"
             )
@@ -205,7 +205,7 @@ class KatanaEngine(Engine):
 
     async def health_check(self) -> EngineHealth:
         """Probe Katana via its version flag."""
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("Katana not configured")
             return self._health
         try:
@@ -269,7 +269,7 @@ class KatanaEngine(Engine):
                 errors=["no targets provided"],
             )
 
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -354,9 +354,9 @@ class KatanaEngine(Engine):
             )
             return
 
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             self._katana_binary_path = self._discover_katana_binary()
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             yield StreamResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -453,7 +453,7 @@ class KatanaEngine(Engine):
     ) -> list[str]:
         """Build the Katana command line (URLs are fed via stdin)."""
         cmd = [
-            self._katana_binary_path,
+            self._resolve_binary(),
             "-d",
             str(depth),
             "-c",
@@ -495,11 +495,11 @@ class KatanaEngine(Engine):
 
     async def _run_version(self) -> str | None:
         """Return Katana's version string, or None if unavailable."""
-        if not self._katana_binary_path:
+        if not self._resolve_binary():
             return None
         try:
             proc = await asyncio.create_subprocess_exec(
-                self._katana_binary_path,
+                self._resolve_binary(),
                 "-version",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -1147,6 +1147,6 @@ class KatanaEngine(Engine):
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
             f"<KatanaEngine {self.engine_id} "
-            f"binary={self._katana_binary_path} "
+            f"binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

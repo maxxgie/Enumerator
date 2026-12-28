@@ -146,7 +146,7 @@ class HttpxEngine(Engine):
         self._config = HttpxEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._httpx_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._scan_logs: list[str] = []
         self._background_tasks: set[asyncio.Task[None]] = set()
@@ -157,7 +157,7 @@ class HttpxEngine(Engine):
     async def install_check(self) -> bool:
         """Return True if an httpx binary is discoverable."""
         self._httpx_binary_path = self._discover_httpx_binary()
-        if self._httpx_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy(
                 "httpx binary not found",
                 binary=None,
@@ -169,7 +169,7 @@ class HttpxEngine(Engine):
             )
             return False
         self._health.mark_healthy(
-            "httpx binary found", binary=self._httpx_binary_path
+            "httpx binary found", binary=self._resolve_binary()
         )
         return True
 
@@ -179,15 +179,15 @@ class HttpxEngine(Engine):
         self._config = HttpxEngineConfig.from_engine_config(config)
         if self._config.httpx_binary:
             self._httpx_binary_path = self._config.httpx_binary
-        elif not self._httpx_binary_path:
+        elif not self._resolve_binary():
             self._httpx_binary_path = self._discover_httpx_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
         """httpx is CLI-based; start is a no-op beyond validation."""
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             self._httpx_binary_path = self._discover_httpx_binary()
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError(
                 "httpx binary not found; run install_check first"
             )
@@ -195,7 +195,7 @@ class HttpxEngine(Engine):
 
     async def health_check(self) -> EngineHealth:
         """Probe httpx via its version flag."""
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("httpx not configured")
             return self._health
         try:
@@ -259,7 +259,7 @@ class HttpxEngine(Engine):
                 errors=["no targets provided"],
             )
 
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -338,9 +338,9 @@ class HttpxEngine(Engine):
             )
             return
 
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             self._httpx_binary_path = self._discover_httpx_binary()
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             yield StreamResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -428,7 +428,7 @@ class HttpxEngine(Engine):
     def _build_command(self) -> list[str]:
         """Build the httpx command line (targets are fed via stdin)."""
         cmd = [
-            self._httpx_binary_path,
+            self._resolve_binary(),
             "-timeout",
             str(int(self._config.httpx_timeout_seconds)),
             "-retries",
@@ -470,11 +470,11 @@ class HttpxEngine(Engine):
 
     async def _run_version(self) -> str | None:
         """Return httpx's version string, or None if unavailable."""
-        if not self._httpx_binary_path:
+        if not self._resolve_binary():
             return None
         try:
             proc = await asyncio.create_subprocess_exec(
-                self._httpx_binary_path,
+                self._resolve_binary(),
                 "-version",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -932,6 +932,6 @@ class HttpxEngine(Engine):
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
             f"<HttpxEngine {self.engine_id} "
-            f"binary={self._httpx_binary_path} "
+            f"binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

@@ -188,7 +188,7 @@ class SubfinderEngine(Engine):
         self._config = SubfinderEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._subfinder_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._scan_logs: list[str] = []
         self._background_tasks: set[asyncio.Task[None]] = set()
@@ -200,7 +200,7 @@ class SubfinderEngine(Engine):
     async def install_check(self) -> bool:
         """Return True if a Subfinder binary is discoverable."""
         self._subfinder_binary_path = self._discover_subfinder_binary()
-        if self._subfinder_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy(
                 "Subfinder binary not found",
                 binary=None,
@@ -213,7 +213,7 @@ class SubfinderEngine(Engine):
             return False
         self._health.mark_healthy(
             "Subfinder binary found",
-            binary=self._subfinder_binary_path,
+            binary=self._resolve_binary(),
         )
         return True
 
@@ -223,15 +223,15 @@ class SubfinderEngine(Engine):
         self._config = SubfinderEngineConfig.from_engine_config(config)
         if self._config.subfinder_binary:
             self._subfinder_binary_path = self._config.subfinder_binary
-        elif not self._subfinder_binary_path:
+        elif not self._resolve_binary():
             self._subfinder_binary_path = self._discover_subfinder_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
         """Subfinder is CLI-based; start is a no-op beyond validation."""
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             self._subfinder_binary_path = self._discover_subfinder_binary()
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError(
                 "Subfinder binary not found; run install_check first"
             )
@@ -239,7 +239,7 @@ class SubfinderEngine(Engine):
 
     async def health_check(self) -> EngineHealth:
         """Probe Subfinder via its version flag."""
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("Subfinder not configured")
             return self._health
         try:
@@ -301,7 +301,7 @@ class SubfinderEngine(Engine):
                 errors=["no targets provided"],
             )
 
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -407,7 +407,7 @@ class SubfinderEngine(Engine):
     def _build_command(self, target: str) -> list[str]:
         """Build the Subfinder command line for a target."""
         cmd = [
-            self._subfinder_binary_path,
+            self._resolve_binary(),
             "-d",
             target,
             "-timeout",
@@ -461,11 +461,11 @@ class SubfinderEngine(Engine):
 
     async def _run_version(self) -> str | None:
         """Return Subfinder's version string, or None if unavailable."""
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             return None
         try:
             proc = await asyncio.create_subprocess_exec(
-                self._subfinder_binary_path,
+                self._resolve_binary(),
                 "-version",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -563,9 +563,9 @@ class SubfinderEngine(Engine):
         for the whole scan to finish. Persists each finding to the database
         when a database handle and program id are available.
         """
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             self._subfinder_binary_path = self._discover_subfinder_binary()
-        if not self._subfinder_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("Subfinder binary not found")
 
         # Track raw output and source_id for this scan target.
@@ -893,6 +893,6 @@ class SubfinderEngine(Engine):
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
             f"<SubfinderEngine {self.engine_id} "
-            f"binary={self._subfinder_binary_path} "
+            f"binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

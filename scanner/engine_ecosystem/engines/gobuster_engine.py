@@ -39,7 +39,7 @@ class GobusterEngine(ExternalCliEngine):
         if base and "://" not in base and "." in base:
             base = f"http://{base}"
         cmd = [
-            str(self._binary_path), "dir",
+            str(self._resolve_binary()), "dir",
             "-u", base,
             "-w", self._wordlist(),
         ]
@@ -237,4 +237,4 @@ class GobusterEngine(ExternalCliEngine):
         }
 
     def __repr__(self) -> str:
-        return f"<GobusterEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<GobusterEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

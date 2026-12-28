@@ -15,7 +15,7 @@ class WaybackurlsEngine(ExternalCliEngine):
     default_timeout_seconds = 300.0
 
     def _build_command(self, domain: str) -> list[str]:
-        return [str(self._binary_path), domain]
+        return [str(self._resolve_binary()), domain]
 
     def _parse_output(
         self, output: str, target: str
@@ -90,5 +90,5 @@ class WaybackurlsEngine(ExternalCliEngine):
     def __repr__(self) -> str:  # pragma: no cover
         return (
             f"<WaybackurlsEngine {self.engine_id} "
-            f"binary={self._binary_path} status={self.status.value}>"
+            f"binary={self._resolve_binary()} status={self.status.value}>"
         )

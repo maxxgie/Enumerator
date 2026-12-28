@@ -174,7 +174,7 @@ class NaabuEngine(Engine):
         self._config = NaabuEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._naabu_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._scan_logs: list[str] = []
         self._background_tasks: set[asyncio.Task[None]] = set()
@@ -185,7 +185,7 @@ class NaabuEngine(Engine):
     async def install_check(self) -> bool:
         """Return True if a Naabu binary is discoverable."""
         self._naabu_binary_path = self._discover_nabu_binary()
-        if self._naabu_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy(
                 "Naabu binary not found",
                 binary=None,
@@ -198,7 +198,7 @@ class NaabuEngine(Engine):
             )
             return False
         self._health.mark_healthy(
-            "Naabu binary found", binary=self._naabu_binary_path
+            "Naabu binary found", binary=self._resolve_binary()
         )
         return True
 
@@ -208,15 +208,15 @@ class NaabuEngine(Engine):
         self._config = NaabuEngineConfig.from_engine_config(config)
         if self._config.naabu_binary:
             self._naabu_binary_path = self._config.naabu_binary
-        elif not self._naabu_binary_path:
+        elif not self._resolve_binary():
             self._naabu_binary_path = self._discover_nabu_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
         """Naabu is CLI-based; start is a no-op beyond validation."""
-        if not self._naabu_binary_path:
+        if not self._resolve_binary():
             self._naabu_binary_path = self._discover_nabu_binary()
-        if not self._naabu_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError(
                 "Naabu binary not found; run install_check first"
             )
@@ -224,7 +224,7 @@ class NaabuEngine(Engine):
 
     async def health_check(self) -> EngineHealth:
         """Probe Naabu via its version flag."""
-        if not self._naabu_binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("Naabu not configured")
             return self._health
         try:
@@ -288,7 +288,7 @@ class NaabuEngine(Engine):
                 errors=["no targets provided"],
             )
 
-        if not self._naabu_binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -445,7 +445,7 @@ class NaabuEngine(Engine):
 
     def _build_command(self, target: str) -> list[str]:
         """Build the Naabu command line for a target."""
-        cmd = [self._naabu_binary_path or "naabu", "-host", target]
+        cmd = [self._resolve_binary() or "naabu", "-host", target]
 
         if self._config.naabu_ports:
             cmd.extend(["-ports", ",".join(str(p) for p in self._config.naabu_ports)])
@@ -474,7 +474,7 @@ class NaabuEngine(Engine):
     async def _run_version(self) -> str | None:
         try:
             proc = await asyncio.create_subprocess_exec(
-                self._naabu_binary_path or "naabu",
+                self._resolve_binary() or "naabu",
                 "-version",
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -808,6 +808,6 @@ class NaabuEngine(Engine):
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
             f"<NaabuEngine {self.engine_id} "
-            f"binary={self._naabu_binary_path} "
+            f"binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

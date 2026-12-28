@@ -92,7 +92,7 @@ class CloudfoxEngine(ExternalCliEngine):
 
     def _build_command(self, targets: list[str]) -> list[str]:
         hosts = [host_from(t) or str(t).strip() for t in targets]
-        cmd = [str(self._binary_path), "all-checks", "--outdir", ".", *hosts]
+        cmd = [str(self._resolve_binary()), "all-checks", "--outdir", ".", *hosts]
         return cmd
 
     def _parse_output(self, output: str, targets: list[str]) -> list[dict[str, Any]]:
@@ -335,4 +335,4 @@ class CloudfoxEngine(ExternalCliEngine):
         return {"source_id": source_id, "recorded": count}
 
     def __repr__(self) -> str:
-        return f"<CloudfoxEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<CloudfoxEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

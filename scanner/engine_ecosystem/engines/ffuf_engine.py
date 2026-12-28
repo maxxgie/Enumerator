@@ -43,7 +43,7 @@ class FfufEngine(ExternalCliEngine):
     def _build_command(self, target: str, wordlist: str, out_file: str):
         timeout = self._float("ffuf_timeout_seconds", 300)
         cmd = [
-            str(self._binary_path),
+            str(self._resolve_binary()),
             "-u",
             self._fuzz_url(target),
             "-w",
@@ -280,6 +280,6 @@ class FfufEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<FfufEngine {self.engine_id} binary={self._binary_path} "
+            f"<FfufEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

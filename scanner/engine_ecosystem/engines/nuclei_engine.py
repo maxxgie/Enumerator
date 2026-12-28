@@ -54,7 +54,7 @@ class NucleiEngine(ExternalCliEngine):
 
     def _build_command(self) -> list[str]:
         cmd = [
-            str(self._binary_path),
+            str(self._resolve_binary()),
             "-jsonl",
             "-silent",
             "-no-color",
@@ -451,6 +451,6 @@ class NucleiEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<NucleiEngine {self.engine_id} binary={self._binary_path} "
+            f"<NucleiEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

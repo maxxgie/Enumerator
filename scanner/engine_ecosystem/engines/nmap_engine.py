@@ -24,7 +24,7 @@ class NmapEngine(ExternalCliEngine):
         timing = self._int("nmap_timing", 4)
         if timing < 0 or timing > 5:
             timing = 4
-        cmd = [str(self._binary_path), f"-T{timing}", "-oX", "-"]
+        cmd = [str(self._resolve_binary()), f"-T{timing}", "-oX", "-"]
         scan_type = str(self._value("nmap_scan_type") or "syn").lower()
         if scan_type == "connect":
             cmd.append("-sT")
@@ -307,7 +307,7 @@ class NmapEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<NmapEngine {self.engine_id} binary={self._binary_path} "
+            f"<NmapEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )
 

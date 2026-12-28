@@ -69,10 +69,10 @@ class AlterxEngine(Engine):
 
     async def install_check(self):
         self._binary_path = self._discover_binary()
-        if self._binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy("alterx binary not found")
             return False
-        self._health.mark_healthy("alterx binary found", binary=self._binary_path)
+        self._health.mark_healthy("alterx binary found", binary=self._resolve_binary())
         return True
 
     async def configure(self, config):
@@ -80,19 +80,19 @@ class AlterxEngine(Engine):
         self._config = AlterxEngineConfig.from_engine_config(config)
         if self._config.alterx_binary:
             self._binary_path = self._config.alterx_binary
-        elif not self._binary_path:
+        elif not self._resolve_binary():
             self._binary_path = self._discover_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("alterx binary not found")
         self._health.mark_healthy("alterx ready")
 
     async def health_check(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("alterx not configured")
             return self._health
         self._health.mark_healthy("alterx healthy")
@@ -116,9 +116,9 @@ class AlterxEngine(Engine):
                 started_at=started_at,
                 errors=["no targets provided"],
             )
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -205,7 +205,7 @@ class AlterxEngine(Engine):
         return None
 
     async def _run_alterx(self, target):
-        cmd = [self._binary_path]
+        cmd = [self._resolve_binary()]
         if self._config.alterx_silent:
             cmd.append("-silent")
         if self._config.alterx_json:
@@ -294,4 +294,4 @@ class AlterxEngine(Engine):
         logger.info(message)
 
     def __repr__(self):
-        return f"<AlterxEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<AlterxEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

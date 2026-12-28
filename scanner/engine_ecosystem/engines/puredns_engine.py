@@ -65,10 +65,10 @@ class PurednsEngine(Engine):
 
     async def install_check(self):
         self._binary_path = self._discover_binary()
-        if self._binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy("puredns binary not found")
             return False
-        self._health.mark_healthy("puredns binary found", binary=self._binary_path)
+        self._health.mark_healthy("puredns binary found", binary=self._resolve_binary())
         return True
 
     async def configure(self, config):
@@ -76,19 +76,19 @@ class PurednsEngine(Engine):
         self._config = PurednsEngineConfig.from_engine_config(config)
         if self._config.puredns_binary:
             self._binary_path = self._config.puredns_binary
-        elif not self._binary_path:
+        elif not self._resolve_binary():
             self._binary_path = self._discover_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("puredns binary not found")
         self._health.mark_healthy("puredns ready")
 
     async def health_check(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("puredns not configured")
             return self._health
         self._health.mark_healthy("puredns healthy")
@@ -112,9 +112,9 @@ class PurednsEngine(Engine):
                 started_at=started_at,
                 errors=["no targets provided"],
             )
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -239,7 +239,7 @@ class PurednsEngine(Engine):
         with tempfile.TemporaryDirectory(prefix="puredns-") as tmp:
             dom_path = Path(tmp) / "domains.txt"
             dom_path.write_text(domains + "\n", encoding="utf-8")
-            cmd = [self._binary_path, "resolve", str(dom_path),
+            cmd = [self._resolve_binary(), "resolve", str(dom_path),
                    "-r", resolvers, "-b", massdns, "--quiet"]
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -315,4 +315,4 @@ class PurednsEngine(Engine):
         return list(self._scan_logs)
 
     def __repr__(self):
-        return f"<PurednsEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<PurednsEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

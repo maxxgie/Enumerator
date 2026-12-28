@@ -132,7 +132,7 @@ class ExternalCliEngine(Engine):
     # -- lifecycle -------------------------------------------------------
     async def install_check(self) -> bool:
         self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy(
                 f"{self.key} binary not found",
                 binary=None,
@@ -142,7 +142,7 @@ class ExternalCliEngine(Engine):
             )
             return False
         self._health.mark_healthy(
-            f"{self.key} binary found", binary=self._binary_path
+            f"{self.key} binary found", binary=self._resolve_binary()
         )
         return True
 
@@ -157,21 +157,21 @@ class ExternalCliEngine(Engine):
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             raise RuntimeError(
                 f"{self.key} binary not found; run install_check first"
             )
         self._health.mark_healthy(f"{self.key} ready")
 
     async def health_check(self) -> EngineHealth:
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy(f"{self.key} not configured")
             return self._health
         try:
             rc, out, err = await self._run_command(
-                [self._binary_path, *self.version_args], timeout=30.0
+                [self._resolve_binary(), *self.version_args], timeout=30.0
             )
             text = (out or err or "").strip()
             if text:
@@ -223,9 +223,9 @@ class ExternalCliEngine(Engine):
                 started_at=started_at,
                 errors=["no targets provided"],
             )
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -298,9 +298,9 @@ class ExternalCliEngine(Engine):
                 data={"status": "failed", "targets_scanned": 0},
             )
             return
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             yield StreamResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -1020,11 +1020,11 @@ class ExternalCliEngine(Engine):
         }
 
     async def _run_version(self) -> str | None:
-        if not self._binary_path:
+        if not self._resolve_binary():
             return None
         try:
             _rc, out, err = await self._run_command(
-                [self._binary_path, *self.version_args], timeout=30.0
+                [self._resolve_binary(), *self.version_args], timeout=30.0
             )
             text = (out or err or "").strip()
             return text or None

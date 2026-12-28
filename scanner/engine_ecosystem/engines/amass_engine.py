@@ -25,7 +25,7 @@ class AmassEngine(ExternalCliEngine):
     def _build_command(self, domain: str) -> list[str]:
         timeout = max(1, int(self._float("amass_timeout_seconds", 600) // 60))
         cmd = [
-            str(self._binary_path),
+            str(self._resolve_binary()),
             "enum",
             "-d",
             domain,
@@ -120,7 +120,7 @@ class AmassEngine(ExternalCliEngine):
                     )
                 # Collect discovered names from the OAM database.
                 rc2, out2, err2 = await self._run_command(
-                    [str(self._binary_path), "subs", "-d", domain, "-names", "-nocolor"],
+                    [str(self._resolve_binary()), "subs", "-d", domain, "-names", "-nocolor"],
                     timeout=60.0,
                 )
                 if rc2 not in (0, None) and not (out2 or "").strip():
@@ -146,6 +146,6 @@ class AmassEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<AmassEngine {self.engine_id} binary={self._binary_path} "
+            f"<AmassEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

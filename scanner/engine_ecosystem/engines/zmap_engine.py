@@ -26,7 +26,7 @@ class ZmapEngine(ExternalCliEngine):
         if port <= 0 or port > 65535:
             port = 80
         hosts = [str(t).strip() for t in targets if str(t).strip()]
-        cmd = [str(self._binary_path), "-p", str(port), "-q", *hosts]
+        cmd = [str(self._resolve_binary()), "-p", str(port), "-q", *hosts]
         return cmd
 
     def _parse_output(self, output: str, targets: list[str]) -> list[dict[str, Any]]:
@@ -144,4 +144,4 @@ class ZmapEngine(ExternalCliEngine):
         )
 
     def __repr__(self) -> str:
-        return f"<ZmapEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<ZmapEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

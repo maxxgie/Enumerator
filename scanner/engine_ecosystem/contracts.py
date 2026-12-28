@@ -346,90 +346,63 @@ class Engine(ABC):
                 )
 
     # -- Helpers --------------------------------------------------------
-    def __getattribute__(self, name):
-        if (
-            isinstance(name, str)
-            and name.endswith("_binary_path")
-            and not name.startswith("__")
-        ):
-            # Config overrides take priority.
-            override = None
-            try:
-                values = super().__getattribute__("_values")
-            except AttributeError:
-                values = None
-            if isinstance(values, dict):
-                key = None
-                try:
-                    key = super().__getattribute__("key")
-                except AttributeError:
-                    key = None
-                if key:
-                    override = values.get(f"{key}_binary")
-                if override is None:
-                    prefix = name[:-len("_binary_path")].lstrip("_")
-                    if prefix:
-                        override = values.get(f"{prefix}_binary")
-            try:
-                config = super().__getattribute__("_config")
-            except AttributeError:
-                config = None
-            if override is None and config is not None:
-                prefixes = [name[:-len("_binary_path")].lstrip("_")]
-                try:
-                    key = super().__getattribute__("key")
-                except AttributeError:
-                    key = None
-                if key and "" in prefixes:
-                    pass
-                if key:
-                    prefixes.append(key)
-                for prefix in prefixes:
-                    if not prefix:
-                        continue
-                    candidate = getattr(config, f"{prefix}_binary", None)
-                    if candidate:
-                        override = candidate
+    def _resolve_binary(self) -> str | None:
+        """Resolve the engine binary through config, manager, then cache."""
+        override = None
+        values = getattr(self, "_values", None)
+        if isinstance(values, dict):
+            key = getattr(self, "key", None)
+            if key:
+                override = values.get(f"{key}_binary")
+            if override is None:
+                for name, value in values.items():
+                    if name.endswith("_binary") and value:
+                        override = value
                         break
-            if override is not None:
-                try:
-                    if Path(str(override)).exists():
-                        return str(override)
-                except Exception:
-                    pass
-            # Resolve through EngineManager instead of cached fields.
+        config = getattr(self, "_config", None)
+        if override is None and config is not None:
+            for attr in getattr(config, "__dict__", {}):
+                if attr.endswith("_binary"):
+                    value = getattr(config, attr, None)
+                    if value:
+                        override = value
+                        break
+            if override is None:
+                for attr in dir(config):
+                    if attr.endswith("_binary") and not attr.startswith("_"):
+                        value = getattr(config, attr, None)
+                        if value:
+                            override = value
+                            break
+        if override is not None:
             try:
-                engine_id = super().__getattribute__("engine_id")
+                if Path(str(override)).exists():
+                    return str(override)
             except Exception:
-                engine_id = None
-            manager = None
-            for attr in ("_manager", "engine_manager", "manager"):
-                try:
-                    manager = super().__getattribute__(attr)
-                except AttributeError:
-                    manager = None
-                if manager is not None:
-                    break
-            if manager is None:
-                try:
-                    from . import manager as _manager_mod
+                pass
+        manager = None
+        for attr in ("_manager", "engine_manager", "manager"):
+            manager = getattr(self, attr, None)
+            if manager is not None:
+                break
+        if manager is None:
+            try:
+                from .manager import EngineManager
 
-                    manager = _manager_mod.EngineManager()
-                except Exception:
-                    manager = None
-            if manager is not None and engine_id is not None:
-                try:
-                    resolved = manager.get_binary(engine_id)
-                except Exception:
-                    resolved = None
+                manager = EngineManager()
+            except Exception:
+                manager = None
+        if manager is not None:
+            try:
+                resolved = manager.get_binary(self.engine_id)
                 if resolved:
                     return resolved
-            # Backward-compatible fallback for tests and cached values.
-            try:
-                return super().__getattribute__(name)
-            except AttributeError:
-                return None
-        return super().__getattribute__(name)
+            except Exception:
+                pass
+        for attr, value in getattr(self, "__dict__", {}).items():
+            if attr.endswith("_binary_path") and isinstance(value, str) and value:
+                return value
+        return None
 
     def _run_parser(
         self, raw: str, output_format: str | None = None, *,

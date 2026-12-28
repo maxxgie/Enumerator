@@ -58,10 +58,10 @@ class DnsgenEngine(Engine):
 
     async def install_check(self):
         self._binary_path = self._discover_binary()
-        if self._binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy("dnsgen binary not found")
             return False
-        self._health.mark_healthy("dnsgen binary found", binary=self._binary_path)
+        self._health.mark_healthy("dnsgen binary found", binary=self._resolve_binary())
         return True
 
     async def configure(self, config):
@@ -69,19 +69,19 @@ class DnsgenEngine(Engine):
         self._config = DnsgenEngineConfig.from_engine_config(config)
         if self._config.dnsgen_binary:
             self._binary_path = self._config.dnsgen_binary
-        elif not self._binary_path:
+        elif not self._resolve_binary():
             self._binary_path = self._discover_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("dnsgen binary not found")
         self._health.mark_healthy("dnsgen ready")
 
     async def health_check(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("dnsgen not configured")
             return self._health
         self._health.mark_healthy("dnsgen healthy")
@@ -105,9 +105,9 @@ class DnsgenEngine(Engine):
                 started_at=started_at,
                 errors=["no targets provided"],
             )
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -194,7 +194,7 @@ class DnsgenEngine(Engine):
         return None
 
     async def _run_dnsgen(self, target):
-        cmd = [self._binary_path, "-"]
+        cmd = [self._resolve_binary(), "-"]
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -271,4 +271,4 @@ class DnsgenEngine(Engine):
         return list(self._scan_logs)
 
     def __repr__(self):
-        return f"<DnsgenEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<DnsgenEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

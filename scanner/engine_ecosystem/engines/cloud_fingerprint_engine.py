@@ -59,10 +59,10 @@ class CloudFingerprintEngine(Engine):
 
     async def install_check(self):
         self._binary_path = self._discover_binary()
-        if self._binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy("cloud fingerprint binary not found")
             return False
-        self._health.mark_healthy("cloud fingerprint binary found", binary=self._binary_path)
+        self._health.mark_healthy("cloud fingerprint binary found", binary=self._resolve_binary())
         return True
 
     async def configure(self, config):
@@ -70,19 +70,19 @@ class CloudFingerprintEngine(Engine):
         self._config = CloudFingerprintEngineConfig.from_engine_config(config)
         if self._config.cloud_fp_binary:
             self._binary_path = self._config.cloud_fp_binary
-        elif not self._binary_path:
+        elif not self._resolve_binary():
             self._binary_path = self._discover_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("cloud fingerprint binary not found")
         self._health.mark_healthy("cloud fingerprint ready")
 
     async def health_check(self):
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("cloud fingerprint not configured")
             return self._health
         self._health.mark_healthy("cloud fingerprint healthy")
@@ -106,9 +106,9 @@ class CloudFingerprintEngine(Engine):
                 started_at=started_at,
                 errors=["no targets provided"],
             )
-        if not self._binary_path:
+        if not self._resolve_binary():
             self._binary_path = self._discover_binary()
-        if not self._binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -195,7 +195,7 @@ class CloudFingerprintEngine(Engine):
         return None
 
     async def _run_cloud_fp(self, target):
-        cmd = [self._binary_path]
+        cmd = [self._resolve_binary()]
         if True:
             cmd.append("-json")
         cmd.extend(["-target", target])
@@ -275,4 +275,4 @@ class CloudFingerprintEngine(Engine):
         return list(self._scan_logs)
 
     def __repr__(self):
-        return f"<CloudFingerprintEngine {self.engine_id} binary={self._binary_path} status={self.status.value}>"
+        return f"<CloudFingerprintEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

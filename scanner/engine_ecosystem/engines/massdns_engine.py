@@ -34,7 +34,7 @@ class MassdnsEngine(ExternalCliEngine):
         self, resolvers_path: str, domains_path: str
     ) -> list[str]:
         return [
-            str(self._binary_path),
+            str(self._resolve_binary()),
             "-r",
             resolvers_path,
             "-t",
@@ -214,6 +214,6 @@ class MassdnsEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<MassdnsEngine {self.engine_id} binary={self._binary_path} "
+            f"<MassdnsEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

@@ -16,7 +16,7 @@ class AssetfinderEngine(ExternalCliEngine):
     default_timeout_seconds = 300.0
 
     def _build_command(self, domain: str) -> list[str]:
-        cmd = [str(self._binary_path)]
+        cmd = [str(self._resolve_binary())]
         if self._bool("assetfinder_subs_only", False):
             cmd.append("--subs-only")
         cmd.append(domain)
@@ -98,6 +98,6 @@ class AssetfinderEngine(ExternalCliEngine):
 
     def __repr__(self) -> str:  # pragma: no cover
         return (
-            f"<AssetfinderEngine {self.engine_id} binary={self._binary_path} "
+            f"<AssetfinderEngine {self.engine_id} binary={self._resolve_binary()} "
             f"status={self.status.value}>"
         )

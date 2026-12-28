@@ -85,16 +85,16 @@ class TlsxEngine(Engine):
         self._config = TlsxEngineConfig.from_engine_config(self.config)
         self._db = db
         self._program_id = program_id
-        self._tlsx_binary_path: str | None = None
+        self._binary_path: str | None = None
         self._process = None
         self._scan_logs: list[str] = []
 
     async def install_check(self) -> bool:
         self._tlsx_binary_path = self._discover_binary()
-        if self._tlsx_binary_path is None:
+        if self._resolve_binary() is None:
             self._health.mark_unhealthy("tlsx binary not found")
             return False
-        self._health.mark_healthy("tlsx binary found", binary=self._tlsx_binary_path)
+        self._health.mark_healthy("tlsx binary found", binary=self._resolve_binary())
         return True
 
     async def configure(self, config: EngineConfig) -> None:
@@ -102,19 +102,19 @@ class TlsxEngine(Engine):
         self._config = TlsxEngineConfig.from_engine_config(config)
         if self._config.tlsx_binary:
             self._tlsx_binary_path = self._config.tlsx_binary
-        elif not self._tlsx_binary_path:
+        elif not self._resolve_binary():
             self._tlsx_binary_path = self._discover_binary()
         self._health.mark_healthy("Configured")
 
     async def start(self) -> None:
-        if not self._tlsx_binary_path:
+        if not self._resolve_binary():
             self._tlsx_binary_path = self._discover_binary()
-        if not self._tlsx_binary_path:
+        if not self._resolve_binary():
             raise RuntimeError("tlsx binary not found; run install_check first")
         self._health.mark_healthy("tlsx ready")
 
     async def health_check(self) -> EngineHealth:
-        if not self._tlsx_binary_path:
+        if not self._resolve_binary():
             self._health.mark_unhealthy("tlsx not configured")
             return self._health
         self._health.mark_healthy("tlsx healthy")
@@ -150,9 +150,9 @@ class TlsxEngine(Engine):
                 started_at=started_at,
                 errors=["no targets provided"],
             )
-        if not self._tlsx_binary_path:
+        if not self._resolve_binary():
             self._tlsx_binary_path = self._discover_binary()
-        if not self._tlsx_binary_path:
+        if not self._resolve_binary():
             return EngineExecutionResult(
                 execution_id=context.execution_id,
                 engine_id=self.engine_id,
@@ -248,7 +248,7 @@ class TlsxEngine(Engine):
         return None
 
     async def _run_tlsx(self, target: str) -> list[dict[str, Any]]:
-        cmd = [self._tlsx_binary_path]
+        cmd = [self._resolve_binary()]
         if self._config.tlsx_json:
             cmd.append("-json")
         if self._config.tlsx_silent:
@@ -343,4 +343,4 @@ class TlsxEngine(Engine):
         logger.info(message)
 
     def __repr__(self) -> str:
-        return f"<TlsxEngine {self.engine_id} binary={self._tlsx_binary_path} status={self.status.value}>"
+        return f"<TlsxEngine {self.engine_id} binary={self._resolve_binary()} status={self.status.value}>"

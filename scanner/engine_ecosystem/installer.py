@@ -82,6 +82,8 @@ _APT_PACKAGES: dict[str, list[str]] = {
     "hping3": ["hping3"],
     "p0f": ["p0f"],
     "xprobe2": ["xprobe"],
+    "unicornscan": ["unicornscan"],
+    "p0f": ["p0f"],
     "whatweb": ["whatweb"],
 }
 
@@ -91,6 +93,11 @@ _SOURCE_BUILDS: dict[str, dict[str, str]] = {
         "repo": "https://github.com/blechschmidt/massdns.git",
         "build": "make",
         "binary": "bin/massdns",
+    },
+    "rdp-sec-check": {
+        "repo": "https://github.com/portcullislabs/rdp-sec-check.git",
+        "build": "",
+        "binary": "rdp-sec-check.pl",
     },
 }
 
@@ -1291,11 +1298,12 @@ class EngineInstaller:
                 [git, "clone", "--depth", "1", spec["repo"], str(src_dir)],
                 capture_output=True, text=True, timeout=300, check=True,
             )
-            build_cmd = spec["build"].split()
-            subprocess.run(
-                build_cmd, cwd=str(src_dir), capture_output=True, text=True,
-                timeout=600, check=True,
-            )
+            build_cmd = spec.get("build", "").split()
+            if build_cmd:
+                subprocess.run(
+                    build_cmd, cwd=str(src_dir), capture_output=True, text=True,
+                    timeout=600, check=True,
+                )
         except Exception as exc:  # noqa: BLE001
             self._fail(f"{engine_id}: source build failed: {exc}")
             return False

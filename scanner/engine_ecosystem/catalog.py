@@ -813,7 +813,7 @@ _NETWORK_EXTRA_SPECS = (
     ('netcat', 'netcat', 'Various', 'network', 'TCP/UDP connection and banner tool.', 'manual', ('nc', 'netcat', 'ncat'), None, 'https://nmap.org/ncat/', ('banner_grab',), ''),
     ('openssl', 'OpenSSL', 'OpenSSL Project', 'network', 'TLS/SSL toolkit and certificate inspection.', 'manual', ('openssl'), None, 'https://www.openssl.org', ('tls', 'certificate_inspection'), ''),
     ('curl', 'curl', 'Daniel Stenberg', 'network', 'HTTP client and banner collector.', 'manual', ('curl'), None, 'https://curl.se', ('http_probe',), ''),
-    ('enum4linux-ng', 'enum4linux-ng', 'cddmp', 'network', 'SMB/Windows enumeration tool.', 'manual', ('enum4linux-ng', 'enum4linux-ng.py', 'enum4linux'), None, 'https://github.com/cddmp/enum4linux-ng', ('smb_enum',), ''),
+    ('enum4linux-ng', 'enum4linux-ng', 'cddmp', 'network', 'SMB/Windows enumeration tool.', 'pip', ('enum4linux-ng', 'enum4linux-ng.py', 'enum4linux'), 'cddmp/enum4linux-ng', 'https://github.com/cddmp/enum4linux-ng', ('smb_enum',), 'git+https://github.com/cddmp/enum4linux-ng.git'),
     ('smbclient', 'smbclient', 'Samba', 'network', 'SMB client and enumeration.', 'manual', ('smbclient'), None, 'https://www.samba.org', ('smb_enum',), ''),
     ('snmpwalk', 'snmpwalk', 'Net-SNMP', 'network', 'SNMP enumeration tool.', 'manual', ('snmpwalk'), None, 'http://www.net-snmp.org', ('snmp_enum',), ''),
     ('ldapsearch', 'ldapsearch', 'OpenLDAP', 'network', 'LDAP query and enumeration tool.', 'manual', ('ldapsearch'), None, 'https://www.openldap.org', ('ldap_enum',), ''),

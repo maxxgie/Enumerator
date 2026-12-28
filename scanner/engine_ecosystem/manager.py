@@ -40,6 +40,14 @@ _BINARY_CACHE_TTL_SECONDS = 5.0
 _BINARY_CACHE: dict[str, tuple[float, str | None]] = {}
 
 
+def invalidate_binary_cache(engine_id: str | None = None) -> None:
+    """Clear cached binary paths, optionally for one engine."""
+    if engine_id is None:
+        _BINARY_CACHE.clear()
+    else:
+        _BINARY_CACHE.pop(engine_id, None)
+
+
 @dataclass
 class EngineManagerConfig:
     """Configuration for the EngineManager itself."""
@@ -152,6 +160,9 @@ class EngineManager:
         value = self.discovery.get_binary(engine_id)
         _BINARY_CACHE[engine_id] = (now, value)
         return value
+
+    def invalidate_binary_cache(self, engine_id: str | None = None) -> None:
+        invalidate_binary_cache(engine_id)
 
     def discover_engines(self) -> dict[str, dict]:
         """Scan the system for all catalogued engines."""

@@ -152,6 +152,19 @@ def _cached_which(name: str) -> str | None:
     except Exception:
         return None
 
+def _invalidate_after(func):
+    """Invalidate binary caches after install/update/validate calls."""
+    def wrapper(self, engine_id, *args, **kwargs):
+        try:
+            return func(self, engine_id, *args, **kwargs)
+        finally:
+            try:
+                self._invalidate_caches(engine_id)
+            except Exception:
+                pass
+    return wrapper
+
+
 class EngineInstaller:
     """Manages installation, updates, validation, and metadata for external engines."""
 
@@ -1319,6 +1332,24 @@ class EngineInstaller:
         self._fail(f"{engine_id}: {v.get('error') or 'bundled binary invalid'}")
         return False
 
+    def _invalidate_caches(self, engine_id: str | None = None) -> None:
+        """Clear cached binary lookups after a change."""
+        try:
+            _cached_which.cache_clear()
+        except Exception:
+            pass
+        try:
+            _GENUINE_CACHE.clear()
+        except Exception:
+            pass
+        try:
+            from .manager import invalidate_binary_cache
+
+            invalidate_binary_cache(engine_id)
+        except Exception:
+            pass
+
+    @_invalidate_after
     def install_engine(self, engine_id: str) -> bool:
         """Install (or reinstall) any catalog engine via its declared method.
 
@@ -1375,6 +1406,7 @@ class EngineInstaller:
         self._fail(f"{engine_id}: no automated installer configured ({method})")
         return False
 
+    @_invalidate_after
     def update_engine(self, engine_id: str) -> bool:
         """Update an engine to the latest upstream version.
 
@@ -1406,6 +1438,7 @@ class EngineInstaller:
             return self._install_github(engine_id, force=True)
         return self.install_engine(engine_id)
 
+    @_invalidate_after
     def validate_engine(self, engine_id: str) -> dict[str, Any]:
         """Validate the installed binary and persist the validation flags."""
         entry = catalog_entry(engine_id)

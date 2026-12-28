@@ -72,6 +72,7 @@ export function ReconCapabilityScreen({
   const [compareResult, setCompareResult] = useState<any>(null)
   const [artifacts, setArtifacts] = useState<any>(null)
   const [activeTab, setActiveTab] = useState<'configuration' | 'execution' | 'findings' | 'history'>('execution')
+  const [lastRun, setLastRun] = useState<ReconRun | null>(null)
 
   const abortRef = useRef<AbortController | null>(null)
   const startTimeRef = useRef(0)
@@ -154,6 +155,46 @@ export function ReconCapabilityScreen({
       setHistoryLoading(false)
     }
   }, [capability.id, programQS])
+
+  const loadLatestRun = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/gui/recon/capabilities/${capability.id}/history${programQS}`)
+      const data = await res.json()
+      const runs = Array.isArray(data.runs) ? data.runs : []
+      setHistory(runs)
+      const completed = runs
+        .filter((r: any) => r && (r.status === 'completed' || r.status === 'done'))
+        .sort((a: any, b: any) => Number(b?.id || 0) - Number(a?.id || 0))
+      if (!completed.length) { setLastRun(null); return }
+      const latest: any = completed[0]
+      setLastRun(latest)
+      if (!latest.run_id) return
+      const dr = await fetch(`/api/gui/recon/runs/details?run_id=${encodeURIComponent(latest.run_id)}${activeProgramId != null ? `&program_id=${activeProgramId}` : ''}`)
+      const dd = await dr.json()
+      const raw = Array.isArray(dd.findings) ? dd.findings : []
+      const mapped: ReconFinding[] = raw.map((f: any, i: number) => ({
+        id: f?.id || `${latest.id}-${i}`,
+        value: f?.value ?? '',
+        kind: f?.kind || f?.type || 'asset',
+        type: f?.type || f?.kind || 'asset',
+        target: f?.target || '',
+        source: f?.source || capability.id,
+        confidence: f?.confidence,
+        time: f?.time || latest.started_at || '',
+        summary: f?.summary || '',
+        details: (f?.details && typeof f.details === 'object') ? f.details : (f?.raw || {}),
+      }))
+      setFindings(mapped)
+      findingsRef.current = mapped
+      setStatus('completed')
+    } catch {
+      // Keep the page usable even if history cannot be loaded.
+    }
+  }, [capability.id, programQS, activeProgramId])
+
+  useEffect(() => {
+    loadLatestRun()
+  }, [loadLatestRun])
 
   const log = useCallback((line: string) => {
     setLogs(prev => [...prev, `[${new Date().toISOString()}] ${line}`])
@@ -285,6 +326,7 @@ export function ReconCapabilityScreen({
                 setLogs(prev => [...prev, `[${now}] Completed. ${data.count ?? findingsRef.current.length} finding(s).`])
                 setStatus('completed')
                 loadHistory()
+                loadLatestRun()
                 onRefresh?.()
               }
             } catch {
@@ -511,6 +553,14 @@ export function ReconCapabilityScreen({
       </>)}
 
       {activeTab === 'execution' && (<> 
+          {lastRun && (
+            <div className="panel" style={{ background: '#1a2a1a', borderColor: '#2a4a2a' }}>
+              <div className="panel-b" style={{ fontSize: 12, color: '#9f9', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span>Previously scanned: run #{lastRun.id} — {lastRun.result_count ?? findings.length} finding(s), status {lastRun.status}, started {lastRun.started_at}.</span>
+                <span style={{ color: '#888' }}>Findings loaded below. Start a new scan to re-run.</span>
+              </div>
+            </div>
+          )}
           <div className="panel">
             <div className="panel-h">
               <span>Target / Input</span>

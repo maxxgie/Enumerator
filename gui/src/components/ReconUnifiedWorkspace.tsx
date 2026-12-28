@@ -445,7 +445,18 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
       })
 
-      setRuns(Array.isArray(histRes.runs) ? histRes.runs : [])
+      const loadedRuns = Array.isArray(histRes.runs) ? histRes.runs : []
+      setRuns(loadedRuns)
+      setScanStates(prev => {
+        const next = { ...prev }
+        for (const r of loadedRuns) {
+          if (!r?.kind) continue
+          if (r.status === 'completed' || r.status === 'done') {
+            if (!next[r.kind] || next[r.kind] !== 'running') next[r.kind] = 'completed'
+          }
+        }
+        return next
+      })
 
       setTimeline(Array.isArray(tlRes.timeline) ? tlRes.timeline : [])
 

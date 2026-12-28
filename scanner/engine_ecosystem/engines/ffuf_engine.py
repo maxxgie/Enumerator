@@ -17,7 +17,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.ffuf")
 
 class FfufEngine(ExternalCliEngine):
     key = "ffuf"
-    binary_names = ("ffuf", "ffuf.exe")
+    binary_names = (("ffuf",))
     output_format = "json"
     version_args = ("-V",)
     default_timeout_seconds = 300.0

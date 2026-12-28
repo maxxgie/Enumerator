@@ -111,7 +111,7 @@ class AsnEngine(Engine):
 
         binary = self._config.amass_binary
         if not binary:
-            for name in ("amass", "amass.exe"):
+            for name in (("amass",)):
                 found = shutil.which(name)
                 if found:
                     binary = found

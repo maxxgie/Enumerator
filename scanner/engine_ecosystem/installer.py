@@ -234,8 +234,12 @@ class EngineInstaller:
 
     def _locate_in(self, engine_id: str, *, create_dir: bool) -> str | None:
         entry = catalog_entry(engine_id)
-        names = entry.binary_names if entry and entry.binary_names else (
-            f"{engine_id}.exe", engine_id)
+        base_names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
+        names = list(base_names)
+        if "win" in platform.system().lower():
+            for n in base_names:
+                if not str(n).lower().endswith(".exe"):
+                    names.append(f"{n}.exe")
         edir = (self.get_engine_dir(engine_id) if create_dir
                 else self.engines_dir / engine_id)
         if engine_id == "zap":
@@ -866,10 +870,9 @@ class EngineInstaller:
         base = f"{engine_id}.exe" if os_name == "windows" else engine_id
         result = [base]
         for name in names:
-            if os_name == "windows" and name.lower() == f"{engine_id}.exe":
-                result.insert(0, name)
-            else:
-                result.append(name)
+            result.append(name)
+            if os_name == "windows" and not name.lower().endswith(".exe"):
+                result.append(f"{name}.exe")
         # The binary shipped inside archives is generally the plain tool name.
         plain = engine_id
         result.append(f"{plain}.exe" if os_name == "windows" else plain)

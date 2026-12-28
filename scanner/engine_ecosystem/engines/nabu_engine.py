@@ -49,7 +49,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.nabu")
 
 # Default Naabu binary names / common install locations.
-_NAABU_BINARY_NAMES = ["naabu", "naabu.exe"]
+_NAABU_BINARY_NAMES = [("naabu",)]
 _NAABU_COMMON_LOCATIONS = [
     "/usr/local/bin/naabu",
     "/usr/bin/naabu",

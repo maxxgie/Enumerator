@@ -48,7 +48,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.httpx")
 
 # Default httpx binary names / common install locations.
-_HTTPX_BINARY_NAMES = ["httpx", "httpx.exe"]
+_HTTPX_BINARY_NAMES = [("httpx",)]
 _HTTPX_COMMON_LOCATIONS = [
     "/usr/local/bin/httpx",
     "/usr/bin/httpx",

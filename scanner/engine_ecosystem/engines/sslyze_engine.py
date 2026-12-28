@@ -98,7 +98,7 @@ def _block_result(scan: dict[str, Any], key: str) -> dict[str, Any]:
 
 class SslyzeEngine(ExternalCliEngine):
     key = "sslyze"
-    binary_names = ("sslyze", "sslyze.exe")
+    binary_names = (("sslyze",))
     output_format = "json"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

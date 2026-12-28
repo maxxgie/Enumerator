@@ -118,7 +118,7 @@ class TlsEngine(Engine):
 
         binary = self._tlsx_binary
         if not binary:
-            for name in ("tlsx", "tlsx.exe"):
+            for name in ("tlsx",):
                 found = shutil.which(name)
                 if found:
                     binary = found

@@ -25,7 +25,7 @@ from ..contracts import (
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.puredns")
 
-_PUREDNS_BINARY_NAMES = ["puredns", "puredns.exe"]
+_PUREDNS_BINARY_NAMES = [("puredns",)]
 
 
 @dataclass

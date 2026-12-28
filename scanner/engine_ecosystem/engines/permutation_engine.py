@@ -174,7 +174,7 @@ class PermutationEngine(Engine):
     async def _run_alterx(self, host: str) -> list[str]:
         """Run alterx binary to generate subdomain permutations."""
         binary = None
-        for name in ("alterx", "alterx.exe"):
+        for name in ("alterx",):
             found = shutil.which(name)
             if found:
                 binary = found
@@ -223,7 +223,7 @@ class PermutationEngine(Engine):
     async def _run_dnsgen(self, host: str) -> list[str]:
         """Run dnsgen binary to generate domain combinations."""
         binary = None
-        for name in ("dnsgen", "dnsgen.exe"):
+        for name in ("dnsgen",):
             found = shutil.which(name)
             if found:
                 binary = found

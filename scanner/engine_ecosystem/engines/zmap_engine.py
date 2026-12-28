@@ -16,7 +16,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.zmap")
 
 class ZmapEngine(ExternalCliEngine):
     key = "zmap"
-    binary_names = ("zmap", "zmap.exe")
+    binary_names = (("zmap",))
     output_format = "csv"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

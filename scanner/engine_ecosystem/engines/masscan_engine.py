@@ -89,7 +89,7 @@ def _iter_json_objects(text: str) -> Iterator[dict[str, Any]]:
 
 class MasscanEngine(ExternalCliEngine):
     key = "masscan"
-    binary_names = ("masscan", "masscan.exe")
+    binary_names = (("masscan",))
     output_format = "json"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

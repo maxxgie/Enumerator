@@ -15,7 +15,7 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.nmap")
 
 class NmapEngine(ExternalCliEngine):
     key = "nmap"
-    binary_names = ("nmap", "nmap.exe")
+    binary_names = (("nmap",))
     output_format = "xml"
     version_args = ("--version",)
     default_timeout_seconds = 600.0

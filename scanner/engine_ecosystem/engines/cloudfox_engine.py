@@ -85,7 +85,7 @@ def _provider(line: str, value: str) -> str:
 
 class CloudfoxEngine(ExternalCliEngine):
     key = "cloudfox"
-    binary_names = ("cloudfox", "cloudfox.exe")
+    binary_names = (("cloudfox",))
     output_format = "text"
     version_args = ("version",)
     default_timeout_seconds = 300.0

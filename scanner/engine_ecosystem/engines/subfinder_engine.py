@@ -45,7 +45,7 @@ from ..contracts import (
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.subfinder")
 
 # Default Subfinder binary names / common install locations.
-_SUBFINDER_BINARY_NAMES = ["subfinder", "subfinder.exe"]
+_SUBFINDER_BINARY_NAMES = [("subfinder",)]
 _SUBFINDER_COMMON_LOCATIONS = [
     "/usr/local/bin/subfinder",
     "/usr/bin/subfinder",

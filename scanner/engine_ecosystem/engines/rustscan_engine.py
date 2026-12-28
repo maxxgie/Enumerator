@@ -27,7 +27,7 @@ _NMAP_PORT_RE = re.compile(
 
 class RustscanEngine(ExternalCliEngine):
     key = "rustscan"
-    binary_names = ("rustscan", "rustscan.exe")
+    binary_names = (("rustscan",))
     output_format = "text"
     version_args = ("--version",)
     default_timeout_seconds = 300.0

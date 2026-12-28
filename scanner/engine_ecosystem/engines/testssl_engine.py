@@ -38,8 +38,8 @@ logger = logging.getLogger("enumerator.engine_ecosystem.engines.testssl")
 
 # testssl.sh is always executed under bash.exe for Windows/Cygwin support.
 # Direct `testssl.sh` discovery is intentionally no longer used.
-_TESTSSL_SCRIPT_NAMES = ["testssl.sh", "testssl.sh.exe", "testssl"]
-_BASH_NAMES = ["bash.exe", "bash"]
+_TESTSSL_SCRIPT_NAMES = ["testssl.sh", "testssl"]
+_BASH_NAMES = ["bash"]
 
 
 @dataclass
@@ -763,7 +763,7 @@ class TestsslEngine(Engine):
                 return _resolved
         except Exception:
             pass
-        return shutil.which("bash.exe") or shutil.which("bash") or None
+        return shutil.which("bash") or shutil.which("bash.exe") or None
 
     def _discover_testssl_script(self) -> str | None:
         """Locate the testssl.sh script."""

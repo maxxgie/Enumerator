@@ -15,6 +15,7 @@ scope filtering, streaming, and audit logging.
 from __future__ import annotations
 
 import asyncio
+import os
 import contextlib
 import hashlib
 import json
@@ -494,7 +495,12 @@ class ExternalCliEngine(Engine):
         except Exception:
             pass
         root = Path(__file__).resolve().parent.parent.parent.parent
-        for name in self.binary_names:
+        _names = list(self.binary_names)
+        if os.name == "nt":
+            for _n in list(self.binary_names):
+                if not str(_n).lower().endswith(".exe"):
+                    _names.append(f"{_n}.exe")
+        for name in _names:
             cand = root / "engines" / self.key / name
             if cand.exists():
                 return str(cand)

@@ -44,7 +44,12 @@ class EngineDiscoveryService:
 
     def _find_binary(self, engine_id: str) -> str | None:
         entry = catalog_entry(engine_id)
-        names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
+        base_names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
+        names = list(base_names)
+        if "win" in __import__("platform").system().lower():
+            for n in base_names:
+                if not str(n).lower().endswith(".exe"):
+                    names.append(f"{n}.exe")
         # PATH first
         for name in names:
             found = shutil.which(name)

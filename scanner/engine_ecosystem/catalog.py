@@ -856,7 +856,10 @@ _NETWORK_EXTRA_ENGINES = tuple(
         version_args=('-version',) if s[5] in ('projectdiscovery', 'github_release') else ('-h',),
         default_config={'record_to_db': True, 'confidence': 0.8},
         optional_config_keys=(),
-        install_hint=f'Install {s[1]} and place it on PATH or under engines/{s[0]}/.',
+        install_hint=(
+            f'Install {s[1]} and place it on PATH or under engines/{s[0]}/.'
+            + (f' Source/docs: {s[8]}.' if s[5] == 'manual' and s[8] else '')
+        ),
         docs_url=s[8],
         pip_spec=s[10],
         mandatory=False,

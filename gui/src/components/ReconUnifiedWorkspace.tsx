@@ -1128,7 +1128,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   const sectionGroups = useMemo(() => {
     const themes = [
       { title: 'Discovery', ids: ['asset-discovery', 'network-discovery', 'dns-intelligence', 'web-discovery'] },
-      { title: 'Network', ids: ['net-ip-discovery', 'net-live-hosts', 'net-port-discovery', 'net-service-discovery', 'net-banner-grabbing', 'net-protocol-analysis', 'net-infrastructure', 'net-tls', 'net-topology', 'net-response-analysis', 'net-virtual-hosts', 'net-fingerprints', 'net-screenshots', 'net-historical', 'net-statistics'] },
+      { title: 'Network', ids: ['net-ip-discovery', 'net-live-hosts', 'net-port-discovery', 'net-service-discovery', 'net-banner-grabbing', 'net-protocol-analysis', 'net-os-detection', 'net-fingerprints', 'net-tls', 'net-certificate-enumeration', 'net-http-enumeration', 'net-virtual-hosts', 'net-reverse-dns', 'net-infrastructure', 'net-routing', 'net-response-analysis', 'net-service-enumeration', 'net-topology', 'net-screenshots', 'net-historical', 'net-statistics'] },
       { title: 'Intelligence', ids: ['technology-intelligence', 'fingerprinting', 'infrastructure-intelligence', 'certificate-intelligence', 'email-intelligence', 'domain-metadata', 'historical-intelligence', 'cloud-intelligence', 'source-code-intelligence', 'osint-intelligence', 'external-intelligence'] },
       { title: 'Attack Surface', ids: ['attack-surface', 'visual-recon'] },
     ]

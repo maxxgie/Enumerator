@@ -766,7 +766,7 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-port-discovery',
     title: 'Port Discovery',
     subtitle: 'TCP and UDP ports, port states and port statistics.',
-    capabilityIds: ['network-discovery', 'service-discovery'],
+    capabilityIds: ['network-discovery', 'service-discovery', 'udp-port-discovery'],
     match: (item) => typeIn(item, ['port', 'service']) || hasAnyMeta(item, ['ports', 'port']),
     emptyHint: 'No port data yet. Run Network Discovery.',
   },
@@ -774,7 +774,7 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-service-discovery',
     title: 'Service Discovery',
     subtitle: 'Service names, versions, banners, fingerprints and protocols.',
-    capabilityIds: ['network-discovery', 'service-discovery'],
+    capabilityIds: ['network-discovery', 'service-discovery', 'version-detection'],
     match: (item) => typeIn(item, ['service']) || hasAnyMeta(item, ['services', 'protocol', 'banner', 'product_version']),
     emptyHint: 'No services yet. Run Network Discovery or Service Discovery.',
   },
@@ -782,7 +782,7 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-banner-grabbing',
     title: 'Banner Grabbing',
     subtitle: 'HTTP, HTTPS, SSH, FTP, SMTP, POP3, IMAP, DNS, SNMP, LDAP, SMB, RDP and database banners.',
-    capabilityIds: ['network-discovery', 'service-discovery'],
+    capabilityIds: ['network-discovery', 'service-discovery', 'banner-grabbing'],
     match: (item) => hasAnyMeta(item, ['banner', 'banners']) || /banner/i.test(blobOf(item)),
     emptyHint: 'No banners yet. Run Network Discovery with banner collection enabled.',
   },
@@ -790,9 +790,18 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-protocol-analysis',
     title: 'Protocol Analysis',
     subtitle: 'HTTP, HTTPS, DNS, SSH, FTP, SMTP, SMB, RDP, LDAP, SNMP, NTP, MQTT, SIP and RPC.',
-    capabilityIds: ['network-discovery', 'service-discovery', 'tls-analysis'],
+    capabilityIds: ['network-discovery', 'service-discovery', 'tls-analysis', 'protocol-detection'],
     match: (item) => hasAnyMeta(item, ['protocol', 'protocols']) || typeIn(item, ['service', 'tls', 'tls_finding']),
     emptyHint: 'No protocol data yet. Run Network Discovery or Service Discovery.',
+  },
+  {
+    id: 'net-os-detection',
+    title: 'OS Detection',
+    subtitle: 'Operating systems, OS versions, device types, TTL values and TCP/IP stack hints.',
+    capabilityIds: ['os-detection', 'network-discovery', 'service-discovery'],
+    match: (item) => hasAnyMeta(item, ['os', 'os_family', 'os_version', 'operating_system', 'tcp_fingerprint', 'device_type'])
+      || /operating system|os detection|os match/i.test(blobOf(item)),
+    emptyHint: 'No OS data yet. Run Network Discovery with OS detection enabled.',
   },
   {
     id: 'net-infrastructure',
@@ -803,12 +812,50 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     emptyHint: 'No infrastructure data yet. Run Cloud & Infrastructure or Network Discovery.',
   },
   {
+    id: 'net-reverse-dns',
+    title: 'Reverse DNS',
+    subtitle: 'PTR records, hostnames for IPs, forward-confirmed reverse DNS and shared hosting names.',
+    capabilityIds: ['reverse-dns', 'dns-resolution', 'network-discovery'],
+    match: (item) => hasAnyMeta(item, ['reverse_dns', 'ptr', 'rdns'])
+      || (typeIn(item, ['dns_record']) && /(^|\s)PTR(\s|$)/i.test(item.value))
+      || /reverse dns|ptr record|rdns/i.test(blobOf(item)),
+    emptyHint: 'No reverse DNS data yet. Run DNS Resolution or Network Discovery.',
+  },
+  {
+    id: 'net-routing',
+    title: 'Routing / Traceroute',
+    subtitle: 'Traceroute hops, routing paths, AS paths, TTL values and network distance.',
+    capabilityIds: ['routing-traceroute', 'network-discovery'],
+    match: (item) => typeIn(item, ['route', 'hop', 'traceroute'])
+      || hasAnyMeta(item, ['hops', 'hop', 'traceroute', 'route', 'routing', 'as_path'])
+      || /traceroute|tracepath|\bhops?\b|as[ _-]?path/i.test(blobOf(item)),
+    emptyHint: 'No routing data yet. Run Routing / Traceroute.',
+  },
+  {
     id: 'net-tls',
     title: 'TLS / SSL',
     subtitle: 'Certificates, protocols, cipher suites, ALPN, OCSP, chains, expiration and SANs.',
     capabilityIds: ['certificate-intelligence', 'tls-analysis'],
     match: (item) => typeIn(item, ['certificate', 'tls', 'tls_finding', 'wildcard_certificate']) || hasAnyMeta(item, ['issuer', 'sans', 'not_after', 'not_before', 'cipher', 'signature_algorithm', 'chain_length']),
     emptyHint: 'No TLS data yet. Run TLS Analysis or Certificate Intelligence.',
+  },
+  {
+    id: 'net-certificate-enumeration',
+    title: 'Certificate Enumeration',
+    subtitle: 'Certificate subjects, SANs, issuers, serial numbers, key types, expiration and chains.',
+    capabilityIds: ['certificate-enumeration', 'certificate-intelligence', 'tls-analysis'],
+    match: (item) => typeIn(item, ['certificate', 'wildcard_certificate'])
+      || hasAnyMeta(item, ['issuer', 'sans', 'subject', 'serial', 'not_after', 'not_before', 'chain_length', 'signature_algorithm']),
+    emptyHint: 'No certificates yet. Run TLS Analysis or Certificate Intelligence.',
+  },
+  {
+    id: 'net-http-enumeration',
+    title: 'HTTP Service Enumeration',
+    subtitle: 'HTTP and HTTPS services, status codes, page titles, headers, servers and web technologies.',
+    capabilityIds: ['http-service-enumeration', 'service-discovery', 'technology-detection'],
+    match: (item) => hasAnyMeta(item, ['http_status', 'webserver', 'headers', 'title', 'content_type', 'scheme'])
+      || (typeIn(item, ['service', 'url', 'endpoint', 'hostname', 'domain', 'subdomain']) && hasAnyMeta(item, ['status_code', 'status', 'server', 'technologies'])),
+    emptyHint: 'No HTTP services yet. Run Service Discovery or Technology Detection.',
   },
   {
     id: 'net-topology',
@@ -822,7 +869,7 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-response-analysis',
     title: 'Response Analysis',
     subtitle: 'RTT, latency, packet loss, timeouts, availability and response consistency.',
-    capabilityIds: ['network-discovery', 'service-discovery'],
+    capabilityIds: ['network-discovery', 'service-discovery', 'latency-analysis'],
     match: (item) => hasAnyMeta(item, ['response_time_ms', 'rtt', 'latency', 'timeout', 'status_code', 'status', 'availability']),
     emptyHint: 'No response data yet. Run Network Discovery or Service Discovery.',
   },
@@ -830,7 +877,7 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-virtual-hosts',
     title: 'Virtual Hosts',
     subtitle: 'Virtual host discovery, name-based hosts and host-header results.',
-    capabilityIds: ['service-discovery', 'content-discovery'],
+    capabilityIds: ['service-discovery', 'content-discovery', 'vhost-discovery'],
     match: (item) => /vhost|virtual host|host-header|host_header/i.test(blobOf(item)) || hasAnyMeta(item, ['vhost', 'virtual_host', 'host_header']),
     emptyHint: 'No virtual hosts yet. Run Service Discovery or Content Discovery.',
   },
@@ -838,7 +885,7 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
     id: 'net-fingerprints',
     title: 'Network Fingerprints',
     subtitle: 'Operating systems, TCP/IP fingerprints, service and device fingerprints.',
-    capabilityIds: ['network-discovery', 'technology-detection'],
+    capabilityIds: ['network-discovery', 'technology-detection', 'network-fingerprinting', 'service-fingerprinting'],
     match: (item) => hasAnyMeta(item, ['os', 'operating_system', 'fingerprint', 'tcp_fingerprint', 'device', 'product_version']) || /fingerprint|operating system/i.test(blobOf(item)),
     emptyHint: 'No fingerprints yet. Run Network Discovery or Technology Detection.',
   },
@@ -853,10 +900,20 @@ export const WORKSPACE_SECTIONS: SectionDef[] = [
   {
     id: 'net-historical',
     title: 'Historical Network Data',
-    subtitle: 'Previous IPs, ports, services, certificates and historical infrastructure.',
-    capabilityIds: ['historical-data', 'network-discovery'],
+    subtitle: 'Previous IPs, ports, services, certificates, historical infrastructure and passive data.',
+    capabilityIds: ['historical-data', 'network-discovery', 'passive-network-intelligence'],
     match: (item) => has(item.metadata?.historical) || item.sources.some(s => /historical|gau|wayback/i.test(s)) || String(item.metadata?.intel_kind || '').toLowerCase() === 'historical_url',
     emptyHint: 'No historical network data yet. Run Historical Data.',
+  },
+  {
+    id: 'net-service-enumeration',
+    title: 'SMB / SNMP / LDAP / RPC / DB / Remote Access Enumeration',
+    subtitle: 'SMB shares and users, SNMP OIDs, LDAP entries, RPC endpoints, database services, SSH, RDP, VNC and WinRM.',
+    capabilityIds: ['smb-enumeration', 'snmp-enumeration', 'ldap-enumeration', 'rpc-enumeration', 'database-enumeration', 'remote-access-enumeration', 'service-discovery'],
+    match: (item) => typeIn(item, ['share', 'smb_share', 'snmp', 'ldap_entry', 'rpc_service', 'database'])
+      || hasAnyMeta(item, ['smb', 'snmp', 'ldap', 'rpc', 'database', 'rdp', 'ssh', 'vnc', 'winrm', 'remote_access', 'shares'])
+      || /\bsmb\b|\bsnmp\b|\bldap\b|\brpc\b|\brdp\b|\bmysql\b|\bpostgres|\bmssql\b|\bredis\b|\bmongodb\b|\bwinrm\b|\bvnc\b/i.test(blobOf(item)),
+    emptyHint: 'No service enumeration data yet. Run Network Discovery or Service Discovery.',
   },
   {
     id: 'net-statistics',

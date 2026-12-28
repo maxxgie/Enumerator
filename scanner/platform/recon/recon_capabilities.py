@@ -664,6 +664,18 @@ def capability_ids() -> list[str]:
     return [c["id"] for c in CAPABILITIES]
 
 
+# Shared mapping from recon run kinds (engine names persisted as source kind)
+# to capability ids. A run kind not present maps to itself.
+RUN_KIND_TO_CAP: dict[str, str] = {"subfinder": "passive-subdomain-discovery"}
+_RUN_KIND_TO_CAP = RUN_KIND_TO_CAP
+RUN_KIND_TO_CAPABILITY = RUN_KIND_TO_CAP
+RUN_KIND_TO_CAPABILITY_MAP = RUN_KIND_TO_CAP
+
+
+def cap_for_run_kind(kind: str) -> str:
+    return RUN_KIND_TO_CAP.get(str(kind or ""), str(kind or ""))
+
+
 # ---------------------------------------------------------------------------
 # Small parsing helpers
 # ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ import { Panel } from './Panel'
    matching entry here. Keys containing a dot (notify.*) address the nested
    notification-webhook dict. */
 
-type FieldType = 'toggle' | 'number' | 'text' | 'password' | 'select' | 'list'
+type FieldType = 'toggle' | 'number' | 'text' | 'password' | 'select' | 'list' | 'json'
 
 interface FieldDef {
   key: string
@@ -61,6 +61,8 @@ const SECTIONS: SectionDef[] = [
           { key: 'speed', label: 'Speed profile', type: 'select', help: 'Preset bundle of concurrency, delays and depth.',
             options: [{ value: 'fast', label: 'Fast' }, { value: 'normal', label: 'Normal' }, { value: 'deep', label: 'Deep' }] },
           num('concurrency', 'Concurrency', { help: 'Hosts probed in parallel (1–10000).' }),
+          num('concurrency_limit', 'Concurrency limit', { help: 'Max concurrent operations (1–1000).' }),
+          { key: 'per_engine_limits', label: 'Per-engine concurrency limits', type: 'json', wide: true, help: 'JSON object mapping engine id to concurrency limit.' },
           tog('passive_only', 'Passive only', 'Public sources only — no direct probing of targets.'),
           tog('resume', 'Resume', 'Resume interrupted scans from checkpoints.'),
           num('checkpoint_every', 'Checkpoint every', { unit: 'hosts', help: 'Persist scan state after this many hosts.' }),
@@ -126,6 +128,14 @@ const SECTIONS: SectionDef[] = [
           num('max_retry_after', 'Max Retry-After wait', { unit: 'seconds', help: 'Largest server-provided Retry-After the scanner will honour.' }),
           num('circuit_threshold', 'Circuit breaker threshold', { help: 'Consecutive failures before a host is circuit-broken.' }),
           num('circuit_cooldown', 'Circuit breaker cooldown', { unit: 'seconds', help: 'How long a broken host stays skipped.' }),
+        ],
+      },
+      {
+        title: 'Automation schedule retries',
+        fields: [
+          num('auto_schedule_max_retries', 'Auto-schedule max retries', { help: 'Retries for failed scheduled runs (0–10).' }),
+          num('auto_schedule_retry_backoff_seconds', 'Auto-schedule retry backoff', { unit: 'seconds' }),
+          tog('auto_schedule_notify_on_failure', 'Notify on schedule failure', 'Send notification when a scheduled run fails.'),
         ],
       },
     ],
@@ -652,6 +662,22 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
         </div>
       )
     }
+    if (field.type === 'json') {
+      return (
+        <div key={key} className={`settings-field ${field.wide ? 'wide' : ''}`}>
+          <label htmlFor={key}>{field.label}</label>
+          <textarea
+            id={key}
+            rows={4}
+            value={JSON.stringify(value ?? {}, null, 2)}
+            onChange={(e) => {
+              try { set(JSON.parse(e.target.value)) } catch { /* keep previous until valid JSON */ }
+            }}
+          />
+          {field.help && <span className="field-help">{field.help}</span>}
+        </div>
+      )
+    }
     if (field.type === 'select') {
       return (
         <div key={key} className="settings-field">
@@ -721,6 +747,15 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
               </button>
             ))}
           </nav>
+          <button
+            type="button"
+            className="settings-nav-item"
+            onClick={() => navigate('/system/engines')}
+            title="Install, validate and configure security engines"
+          >
+            <span className="nav-icon">🔧</span>
+            <span className="nav-label">Engines</span>
+          </button>
           <div className="settings-sidebar-note">
             Secrets are stored server-side and never sent back to the browser.
           </div>
@@ -743,6 +778,20 @@ function SettingsScreen({ subtabId }: { subtabId?: string }) {
 
           {saveStatus === 'success' && <div className="save-notification success">Settings saved successfully</div>}
           {saveStatus === 'error' && <div className="save-notification error">{saveError || 'Failed to save settings'}</div>}
+
+          <Panel title="Engines" subtitle="Engine management and configuration" className="settings-panel">
+            <p className="settings-group-desc">
+              Install, validate, configure and health-check the external security engines used by Enumerator.
+            </p>
+            <div className="settings-actions" style={{ justifyContent: 'flex-start' }}>
+              <button className="primary" type="button" onClick={() => navigate('/system/engines')}>
+                Manage Engines
+              </button>
+              <button className="ghost" type="button" onClick={() => navigate('/system/engines')}>
+                Engine Configuration
+              </button>
+            </div>
+          </Panel>
 
           {section.groups.map((group) => (
             <Panel key={group.title} title={group.title} className="settings-panel">

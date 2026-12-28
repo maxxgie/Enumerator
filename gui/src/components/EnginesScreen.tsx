@@ -226,7 +226,26 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
   useEffect(() => { load() }, [load, refreshKey])
   useEffect(() => { if (selected) loadConfig(selected) }, [selected, loadConfig])
 
-  const visibleRows = rows.filter((r) => engineMatches(r, filter, typeFilter))
+  const adapterMap = new Map(adapters.map((a) => [String(a.engine_id), a]))
+  const mergedRows = rows.length || adapters.length
+    ? Array.from(new Set([...rows.map((r) => String(r.engine_id)), ...adapters.map((a) => String(a.engine_id))]))
+        .map((id) => {
+          const r = rows.find((x) => String(x.engine_id) === id) || ({} as EngineRow)
+          const a = (adapterMap.get(id) || {}) as EngineRow
+          return {
+            ...r,
+            engine_id: id,
+            name: r.name || a.name,
+            adapter_status: a.status,
+            adapter_type: a.engine_type,
+            adapter_binary: a.binary_name,
+            adapter_capabilities: Array.isArray(a.capabilities)
+              ? (a.capabilities as unknown[]).join(', ')
+              : String(a.capabilities ?? ''),
+          } as EngineRow
+        })
+    : []
+  const visibleRows = mergedRows.filter((r) => engineMatches(r, filter, typeFilter))
   // Keep the detail panel in sync with the filter: when the selected engine is
   // hidden by a filter, select the first visible match (or hide details).
   useEffect(() => {
@@ -236,7 +255,7 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, filter, typeFilter, selected])
   const engineTypes = Array.from(new Set(rows.map((r) => String(r.type || '')).filter(Boolean))).sort()
-  const selectedRow = rows.find((r) => String(r.engine_id) === selected) || {}
+  const selectedRow = mergedRows.find((r) => String(r.engine_id) === selected) || {}
   const capabilities = Array.isArray(selectedRow.capabilities_list)
     ? selectedRow.capabilities_list
     : String(selectedRow.capabilities || '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -314,7 +333,7 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           </>
         }
       />
-      <Panel title="Engine Catalog" subtitle="Installation and adapter status">
+      <Panel title="Engines" subtitle="Installation, adapter status and health">
         <div className="rowfoot" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
           <input
             value={filter}
@@ -331,34 +350,6 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           <button className="ghost" onClick={validateAll} disabled={checking || busy}>
             {checking ? `Validating ${busyAction.replace('validate:', '')}…` : 'Validate All Installed'}
           </button>
-        </div>
-        <DataTable
-          columns={[
-            { key: 'engine_id', label: 'Engine' },
-            { key: 'name', label: 'Name' },
-            { key: 'vendor', label: 'Vendor' },
-            { key: 'type', label: 'Type' },
-            { key: 'installed_display', label: 'Installed' },
-            { key: 'validated_display', label: 'Validated' },
-            { key: 'version', label: 'Version' },
-            { key: 'latest_version', label: 'Latest' },
-            { key: 'adapter', label: 'Adapter' },
-            { key: 'capabilities', label: 'Capabilities' },
-            { key: 'path', label: 'Binary Path' },
-          ]}
-          data={visibleRows.map((row) => ({
-            ...row,
-            installed_display: <StatusBadge ok={Boolean(row.installed)} labelOk="yes" labelNo="no" />,
-            validated_display: <StatusBadge ok={Boolean(row.validated) && Boolean(row.installed)} labelOk="yes" labelNo="no" />,
-          }))}
-          loading={loading}
-          emptyText={filter.trim() || typeFilter !== 'all' ? 'No engines match the filter' : undefined}
-          onRowClick={(row) => setSelected(String(row.engine_id))}
-        />
-      </Panel>
-
-      <Panel title="Platform Adapter Registry" subtitle="Engines registered with the platform workflow engine and task scheduler">
-        <div className="rowfoot" style={{ marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
           <span className="tag">total={String(registrySummary.total_engines ?? adapters.length)}</span>
           <span className="tag">ready={String(registrySummary.ready ?? 0)}</span>
           <span className="tag">not_installed={String(registrySummary.not_installed ?? 0)}</span>
@@ -373,19 +364,26 @@ export function EnginesScreen({ refreshKey = 0 }: { refreshKey?: number }) {
           columns={[
             { key: 'engine_id', label: 'Engine' },
             { key: 'name', label: 'Name' },
-            { key: 'engine_type', label: 'Adapter Type' },
-            { key: 'status', label: 'Status' },
-            { key: 'binary_name', label: 'Binary' },
+            { key: 'vendor', label: 'Vendor' },
+            { key: 'type', label: 'Type' },
+            { key: 'installed_display', label: 'Installed' },
+            { key: 'validated_display', label: 'Validated' },
+            { key: 'version', label: 'Version' },
+            { key: 'latest_version', label: 'Latest' },
+            { key: 'adapter', label: 'Adapter' },
             { key: 'capabilities', label: 'Capabilities' },
+            { key: 'path', label: 'Binary Path' },
+            { key: 'adapter_type', label: 'Adapter Type' },
+            { key: 'adapter_status', label: 'Status' },
+            { key: 'adapter_binary', label: 'Binary' },
           ]}
-          data={adapters.map((row) => ({
+          data={visibleRows.map((row) => ({
             ...row,
-            capabilities: Array.isArray(row.capabilities)
-              ? (row.capabilities as unknown[]).join(', ')
-              : String(row.capabilities ?? ''),
+            installed_display: <StatusBadge ok={Boolean(row.installed)} labelOk="yes" labelNo="no" />,
+            validated_display: <StatusBadge ok={Boolean(row.validated) && Boolean(row.installed)} labelOk="yes" labelNo="no" />,
           }))}
           loading={loading}
-          emptyText="No adapters registered"
+          emptyText={filter.trim() || typeFilter !== 'all' ? 'No engines match the filter' : undefined}
           onRowClick={(row) => setSelected(String(row.engine_id))}
         />
       </Panel>

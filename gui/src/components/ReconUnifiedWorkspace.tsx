@@ -77,7 +77,11 @@ const LEGACY_FEED_MAP: Record<string, string> = {
 
 
 
+import { capForRunKind } from '../utils/reconRunKindMap'
+
 const FEED_PREFIX = 'fedTargets:'
+
+export { RUN_KIND_TO_CAP, _RUN_KIND_TO_CAP, RUN_KIND_TO_CAPABILITY, RUN_KIND_TO_CAPABILITY_MAP, capForRunKind } from '../utils/reconRunKindMap'
 
 const AUTO_INPUT_TYPES: Record<string, string[]> = {
   'active-subdomain-discovery': ['subdomain', 'domain'],
@@ -482,7 +486,8 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
         for (const r of loadedRuns) {
           if (!r?.kind) continue
           if (r.status === 'completed' || r.status === 'done') {
-            if (!next[r.kind] || next[r.kind] !== 'running') next[r.kind] = 'completed'
+            const capId = capForRunKind(r.kind)
+            if (!next[capId] || next[capId] !== 'running') next[capId] = 'completed'
           }
         }
         return next
@@ -697,7 +702,8 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
     for (const r of runs) {
       if (!r?.kind) continue
       if (r.status !== 'completed' && r.status !== 'done') continue
-      if (!map[r.kind]) map[r.kind] = r.started_at || r.finished_at || ''
+      const capId = capForRunKind(r.kind)
+      if (!map[capId]) map[capId] = r.started_at || r.finished_at || ''
     }
     return map
   }, [capabilities, runs])

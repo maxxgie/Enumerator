@@ -958,3 +958,5 @@ export function capabilityLabel(caps: ReconCapability[], id: string): string {
   if (id === 'passive-subdomain-discovery') return 'Passive Subdomain Discovery'
   return caps.find(c => c.id === id)?.label || id
 }
+
+export { RUN_KIND_TO_CAP, _RUN_KIND_TO_CAP, RUN_KIND_TO_CAPABILITY, RUN_KIND_TO_CAPABILITY_MAP, capForRunKind } from '../utils/reconRunKindMap'

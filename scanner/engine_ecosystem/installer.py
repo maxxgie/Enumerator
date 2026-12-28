@@ -81,8 +81,6 @@ _APT_PACKAGES: dict[str, list[str]] = {
     "redis-cli": ["redis-tools"],
     "hping3": ["hping3"],
     "p0f": ["p0f"],
-    "xprobe2": ["xprobe"],
-    "unicornscan": ["unicornscan"],
     "p0f": ["p0f"],
     "whatweb": ["whatweb"],
 }
@@ -1184,11 +1182,16 @@ class EngineInstaller:
         """Install a Python-based engine through pip (package name or VCS URL)."""
         spec = entry.pip_spec or entry.repo or engine_id
         self._step(f"Installing {entry.name} with pip ({spec})")
+        cmd = [sys.executable, "-m", "pip", "install", "--upgrade", spec]
         try:
-            res = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--upgrade", spec],
-                capture_output=True, text=True, timeout=600,
-            )
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            if res.returncode != 0 and "externally-managed-environment" in (res.stderr or ""):
+                # Modern Debian/Ubuntu Python is externally managed (PEP 668);
+                # retry with the override flag.
+                res = subprocess.run(
+                    cmd + ["--break-system-packages"],
+                    capture_output=True, text=True, timeout=600,
+                )
             if res.returncode != 0:
                 self._fail(f"{engine_id}: pip install failed: {(res.stderr or res.stdout or '')[-400:]}")
                 return False
@@ -1228,16 +1231,25 @@ class EngineInstaller:
         if not apt:
             self._fail(f"{engine_id}: apt/apt-get not found (not a Debian/Ubuntu system)")
             return False
+        # Privilege escalation on systems where the caller is not root.
+        prefix: list[str] = []
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            sudo = shutil.which("sudo")
+            if sudo:
+                prefix = [sudo]
+            else:
+                self._fail(f"{engine_id}: apt requires root (no sudo found)")
+                return False
         self._step(f"Installing {engine_id} via apt: {' '.join(packages)}")
         env = dict(os.environ)
         env["DEBIAN_FRONTEND"] = "noninteractive"
         try:
             # Refresh package index (best effort).
             subprocess.run(
-                [apt, "update"], capture_output=True, text=True, timeout=300, env=env,
+                [*prefix, apt, "update"], capture_output=True, text=True, timeout=30, env=env,
             )
             res = subprocess.run(
-                [apt, "install", "-y", *packages],
+                [*prefix, apt, "install", "-y", *packages],
                 capture_output=True, text=True, timeout=600, env=env,
             )
             if res.returncode != 0:
@@ -1298,10 +1310,20 @@ class EngineInstaller:
                 [git, "clone", "--depth", "1", spec["repo"], str(src_dir)],
                 capture_output=True, text=True, timeout=300, check=True,
             )
-            build_cmd = spec.get("build", "").split()
-            if build_cmd:
+            build = spec.get("build", "")
+            if isinstance(build, list):
+                build_cmds = [b for b in build if b]
+            else:
+                build_cmds = [build] if build else []
+            for cmd in build_cmds:
+                if isinstance(cmd, str):
+                    parts = cmd.split()
+                else:
+                    parts = list(cmd)
+                if not parts:
+                    continue
                 subprocess.run(
-                    build_cmd, cwd=str(src_dir), capture_output=True, text=True,
+                    parts, cwd=str(src_dir), capture_output=True, text=True,
                     timeout=600, check=True,
                 )
         except Exception as exc:  # noqa: BLE001

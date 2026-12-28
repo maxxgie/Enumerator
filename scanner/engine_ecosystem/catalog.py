@@ -845,6 +845,8 @@ _NETWORK_EXTRA_INSTALL_HINTS: dict[str, str] = {
     "arp-scan": "No automated installer: install via your OS package manager (apt install arp-scan, brew install arp-scan) or build from source at https://github.com/royhills/arp-scan, then place arp-scan on PATH or under engines/arp-scan/.",
     "fping": "No automated installer: install via your OS package manager (apt install fping, brew install fping) or build from source at https://github.com/schweikert/fping, then place fping on PATH or under engines/fping/.",
     "mtr": "No automated installer: install via your OS package manager (apt install mtr, brew install mtr) or build from source at https://github.com/traviscross/mtr, then place mtr on PATH or under engines/mtr/.",
+    "unicornscan": "No automated installer: unicornscan is not packaged for Debian/Ubuntu. Install it on Kali Linux (apt install unicornscan) or build from source at https://github.com/unicornscan/unicornscan (requires libpcap-dev, flex, bison, postgresql), then place unicornscan on PATH or under engines/unicornscan/.",
+    "xprobe2": "No automated installer: xprobe2 is not packaged for Debian/Ubuntu. Install it on Kali Linux (apt install xprobe) or build from source, then place xprobe2/xprobe on PATH or under engines/xprobe2/.",
 }
 
 _NETWORK_EXTRA_ENGINES = tuple(

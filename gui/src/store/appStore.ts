@@ -16,6 +16,20 @@ type Theme = 'light' | 'dark'
 
 export function savedTheme(): Theme {
   try {
+    // One-time migration: make dark the default for existing installs that
+    // were created under the old light default, without wiping other state.
+    if (!localStorage.getItem('theme-default-dark-v1')) {
+      try {
+        localStorage.setItem('theme', 'dark')
+        const raw = localStorage.getItem('app-storage')
+        if (raw) {
+          const parsed = JSON.parse(raw) as { state?: { theme?: unknown } }
+          if (parsed?.state?.theme === 'light') parsed.state.theme = 'dark'
+          localStorage.setItem('app-storage', JSON.stringify(parsed))
+        }
+      } catch { /* ignore migration errors */ }
+      localStorage.setItem('theme-default-dark-v1', '1')
+    }
     const plain = localStorage.getItem('theme')
     if (plain === 'dark' || plain === 'light') return plain
     const raw = localStorage.getItem('app-storage')

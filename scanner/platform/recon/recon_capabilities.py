@@ -4329,6 +4329,15 @@ def detect_target_type(value: str) -> tuple[str, bool]:
             return "url", bool(host)
         except Exception:
             return "url", False
+    low = v.lower()
+    if low.startswith("asn:") or low.startswith("as") and low[2:].isdigit():
+        return "asn", True
+    if low.startswith("org:") or low.startswith("organization:"):
+        return "org", True
+    if "github.com/" in low or low.startswith("github:"):
+        return "github_org", True
+    if low.startswith("cloud:") or low.startswith("aws:") or low.startswith("azure:") or low.startswith("gcp:"):
+        return "cloud_account", True
     if v.startswith("*."):
         return "wildcard", valid_hostname(v)
     host = v.split("/")[0].split(":")[0].lower()

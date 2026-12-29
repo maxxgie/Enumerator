@@ -198,6 +198,10 @@ export function ReconTargetsScreen() {
               <option value="cidr">CIDR range</option>
               <option value="url">URL</option>
               <option value="wildcard">Wildcard</option>
+              <option value="asn">ASN</option>
+              <option value="org">Organization</option>
+              <option value="github_org">GitHub Org</option>
+              <option value="cloud_account">Cloud Account</option>
             </select>
             <input type="number" value={criticality} onChange={e => setCriticality(Number(e.target.value))} placeholder="Criticality" style={{ width: 90, padding: 5, fontSize: 12 }} />
           </div>
@@ -240,6 +244,10 @@ export function ReconTargetsScreen() {
               <option value="url">URL</option>
               <option value="wildcard">Wildcard</option>
               <option value="hostname">Hostname</option>
+              <option value="asn">ASN</option>
+              <option value="org">Organization</option>
+              <option value="github_org">GitHub Org</option>
+              <option value="cloud_account">Cloud Account</option>
             </select>
             <button onClick={load} style={{ padding: '2px 8px', fontSize: 11 }}>Refresh</button>
             <button onClick={exportTargets} style={{ padding: '2px 8px', fontSize: 11 }}>Export</button>

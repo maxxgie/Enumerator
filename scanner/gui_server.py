@@ -6593,7 +6593,7 @@ def create_gui_app(
             raise HTTPException(status_code=400, detail=str(exc))
         if body.get("add_to_scope"):
             try:
-                scope_type = "cidr" if ttype == "cidr" else ("ip" if ttype == "ip" else "domain")
+                scope_type = ttype if ttype in ("asn", "org", "github_org", "cloud_account", "url") else ("cidr" if ttype == "cidr" else ("ip" if ttype == "ip" else "domain"))
                 kind = "deny" if body.get("excluded") else "allow"
                 database.add_scope_rule(pid, kind, scope_type, value, source="target_management")
             except Exception:
@@ -6658,7 +6658,7 @@ def create_gui_app(
                 else:
                     added += 1
                 if add_scope:
-                    st = "cidr" if ttype == "cidr" else ("ip" if ttype == "ip" else "domain")
+                    st = ttype if ttype in ("asn", "org", "github_org", "cloud_account", "url") else ("cidr" if ttype == "cidr" else ("ip" if ttype == "ip" else "domain"))
                     database.add_scope_rule(pid, "allow", st, value, source="import")
             except Exception:
                 invalid.append(base)

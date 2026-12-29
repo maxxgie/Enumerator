@@ -7,14 +7,40 @@ interface SubTabsProps {
   activeId: string
   onChange: (id: string) => void
   moduleId?: string
+  variant?: 'default' | 'recon'
 }
 
-export function SubTabs({ subtabs, activeId, onChange, moduleId }: SubTabsProps) {
+export function SubTabs({ subtabs, activeId, onChange, moduleId, variant = 'default' }: SubTabsProps) {
   const role = useAppStore((s) => s.user?.role)
   const allowedSubtabs = subtabs.filter((subtab) => canAccess(role, undefined, moduleId, subtab.id))
   if (allowedSubtabs.length <= 1 && subtabs.length <= 1) {
     // Nothing to choose between; render nothing to reclaim space.
     return null
+  }
+  if (variant === 'recon') {
+    return (
+      <div className="recon-subnav">
+        <div className="recon-subtabs" role="tablist" aria-label="Target subtabs">
+          {allowedSubtabs.map((subtab) => {
+            const allowed = canAccess(role, undefined, moduleId, subtab.id)
+            const active = subtab.id === activeId
+            return (
+              <button
+                key={subtab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={!allowed}
+                className={`recon-subtab-btn ${active ? 'active' : ''}`}
+                onClick={() => allowed && onChange(subtab.id)}
+              >
+                {subtab.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
   }
   return (
     <div className="subtabs" role="tablist" style={{ padding: '3px 4px' }}>

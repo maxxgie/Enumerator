@@ -432,20 +432,35 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
       )
     : '—'
   const evidence: RowData[] = Array.isArray(meta?.evidence) ? meta.evidence : []
+  const isTargetModule = moduleId === 'target'
   return (
-    <div>
-      <PageHeader
-        title={module.label}
-        description={meta?.description || module.description}
-        meta={
-          <>
-            <div>Program: {activeProgramName || '—'}</div>
-            <div>Target: {config.target || '—'}</div>
-          </>
-        }
-      />
+    <div className={isTargetModule ? 'recon-workspace' : undefined}>
+      {isTargetModule ? (
+        <div className="recon-sticky">
+          <div className="recon-header">
+            <div>
+              <h3 className="recon-workspace-title-sm">{module.label}</h3>
+              <div className="recon-subtitle">{meta?.description || module.description}</div>
+            </div>
+            <div className="recon-header-actions">
+              <button className="recon-btn" onClick={() => loadData(activeSubtab)}>Refresh</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <PageHeader
+          title={module.label}
+          description={meta?.description || module.description}
+          meta={
+            <>
+              <div>Program: {activeProgramName || '—'}</div>
+              <div>Target: {config.target || '—'}</div>
+            </>
+          }
+        />
+      )}
       {subtabs.length > 0 && (
-        <SubTabs subtabs={subtabs} activeId={activeSubtab} onChange={selectSubtab} moduleId={moduleId} />
+        <SubTabs subtabs={subtabs} activeId={activeSubtab} onChange={selectSubtab} moduleId={moduleId} variant={isTargetModule ? 'recon' : 'default'} />
       )}
       {cards.length > 0 && <Metrics metrics={cards} />}
       {moduleId === 'target' && activeSubtab === 'scope' && <ScopeEditor onRefresh={() => loadData(activeSubtab)} />}
@@ -508,7 +523,7 @@ export function ModuleScreen({ moduleId, subtabId, mainTabId, refreshKey = 0, in
         <AuthorizationPanel programId={activeProgramId} onStatus={setAuthorized} />
       )}
       {moduleId === 'target' && activeSubtab === 'targets' ? (
-        <div className="recon-workspace"><ReconTargetsScreen /></div>
+        <ReconTargetsScreen />
       ) : currentSubtab && (
         <div className="panel">
           <div className="panel-h">

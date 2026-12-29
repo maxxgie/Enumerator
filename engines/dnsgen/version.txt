@@ -1,4 +1,4 @@
-Usage: dnsgen.EXE [OPTIONS] FILENAME
+Usage: dnsgen [OPTIONS] FILENAME
 
 Options:
   -l, --wordlen INTEGER RANGE  Min length of custom words extracted from

@@ -1,0 +1,13 @@
+{
+  "name": "rustscan",
+  "vendor": "RustScan",
+  "type": "network",
+  "version": "error: unexpected argument '-v' found",
+  "path": "/home/maxwell/.cargo/bin/rustscan",
+  "platform": "",
+  "architecture": "",
+  "installed": false,
+  "validated": false,
+  "last_checked": "2026-12-29T08:38:43.158799+00:00",
+  "last_error": "Binary exited with code 2: error: unexpected argument '-v' found\n\n  tip: to pass '-v' as a value, use '-- -v'\n\nUsage: rustscan [OPTIONS] [-- <COMMAND>...]\n\nFor more information, try '--help'.\n"
+}

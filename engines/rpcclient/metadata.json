@@ -1,0 +1,13 @@
+{
+  "name": "rpcclient",
+  "vendor": "Samba",
+  "type": "network",
+  "version": "installed",
+  "path": "/usr/bin/rpcclient",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:52.631868+00:00",
+  "last_error": ""
+}

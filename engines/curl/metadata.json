@@ -1,0 +1,13 @@
+{
+  "name": "curl",
+  "vendor": "Daniel Stenberg",
+  "type": "network",
+  "version": "installed",
+  "path": "/usr/bin/curl",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:45.972376+00:00",
+  "last_error": ""
+}

@@ -1,0 +1,13 @@
+{
+  "name": "redis-cli",
+  "vendor": "Redis",
+  "type": "network",
+  "version": "8.0.5",
+  "path": "/usr/bin/redis-cli",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:53.584773+00:00",
+  "last_error": ""
+}

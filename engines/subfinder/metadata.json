@@ -3,13 +3,13 @@
   "vendor": "ProjectDiscovery",
   "type": "recon",
   "version": "2.17.0",
-  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\subfinder\\subfinder.exe",
-  "platform": "windows",
+  "path": "/home/maxwell/Projects/Enumerator/engines/subfinder/subfinder",
+  "platform": "linux",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-24T09:43:40.912494+00:00",
+  "last_checked": "2026-12-29T08:38:26.848629+00:00",
   "last_error": "",
-  "download_url": "https://github.com/projectdiscovery/subfinder/releases/download/v2.17.0/subfinder_2.17.0_windows_amd64.zip",
+  "download_url": "https://github.com/projectdiscovery/subfinder/releases/download/v2.17.0/subfinder_2.17.0_linux_amd64.zip",
   "latest_version": "2.17.0"
 }

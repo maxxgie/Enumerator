@@ -3,13 +3,13 @@
   "vendor": "ffuf",
   "type": "web",
   "version": "2.3.0",
-  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\ffuf\\ffuf.exe",
-  "platform": "windows",
+  "path": "/home/maxwell/Projects/Enumerator/engines/ffuf/ffuf",
+  "platform": "linux",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-25T05:36:41.952842+00:00",
+  "last_checked": "2026-12-29T08:38:29.969115+00:00",
   "last_error": "",
-  "download_url": "https://github.com/ffuf/ffuf/releases/download/v2.3.0/ffuf_2.3.0_windows_amd64.zip",
+  "download_url": "https://github.com/ffuf/ffuf/releases/download/v2.3.0/ffuf_2.3.0_linux_amd64.tar.gz",
   "latest_version": "2.3.0"
 }

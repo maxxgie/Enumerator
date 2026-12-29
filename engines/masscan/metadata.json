@@ -1,0 +1,17 @@
+{
+  "name": "Masscan",
+  "vendor": "robertdavidgraham",
+  "type": "network",
+  "version": "10.0.0",
+  "path": "/home/maxwell/Projects/Enumerator/engines/masscan/masscan",
+  "platform": "linux",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:42.979022+00:00",
+  "last_error": "",
+  "last_steps": [
+    "masscan: no release asset for linux/amd64 in 1.3.2 (repo robertdavidgraham/masscan)",
+    "masscan copied from PATH (/usr/bin/masscan)"
+  ]
+}

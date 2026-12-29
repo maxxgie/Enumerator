@@ -1,0 +1,20 @@
+{
+  "name": "theHarvester",
+  "vendor": "theHarvester",
+  "type": "intel",
+  "version": "5.0.0",
+  "path": "/home/maxwell/Projects/Enumerator/engines/theharvester/venv/bin/theHarvester",
+  "platform": "linux",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:49:09.344679+00:00",
+  "last_steps": [
+    "Installing theHarvester with pip (git+https://github.com/laramies/theHarvester.git)",
+    "Using virtualenv python: /home/maxwell/Projects/Enumerator/engines/theharvester/venv/bin/python",
+    "theharvester v5.0.0 installed with pip into virtualenv"
+  ],
+  "last_error": "",
+  "last_output_tail": "Running command git clone --filter=blob:none --quiet https://github.com/laramies/theHarvester.git /tmp/pip-req-build-gbbiwsmd",
+  "latest_version": "5.0.0"
+}

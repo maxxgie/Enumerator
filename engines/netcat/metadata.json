@@ -1,0 +1,13 @@
+{
+  "name": "netcat",
+  "vendor": "Various",
+  "type": "network",
+  "version": "1.234",
+  "path": "/usr/bin/nc",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:45.604125+00:00",
+  "last_error": ""
+}

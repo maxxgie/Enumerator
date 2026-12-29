@@ -1,0 +1,13 @@
+{
+  "name": "whatweb",
+  "vendor": "urbanadventurer",
+  "type": "network",
+  "version": "installed",
+  "path": "/home/maxwell/Projects/Enumerator/engines/whatweb/whatweb",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:58.342988+00:00",
+  "last_error": ""
+}

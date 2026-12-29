@@ -12,6 +12,7 @@ from .dnsgen_engine import DnsgenEngine, DnsgenEngineConfig
 from .dnsx_engine import DnsxEngine, DnsxEngineConfig
 from .ffuf_engine import FfufEngine
 from .gau_engine import GauEngine
+from .generic_engine import GenericEngine
 from .gobuster_engine import GobusterEngine
 from .httpx_engine import HttpxEngine, HttpxEngineConfig
 from .katana_engine import KatanaEngine, KatanaEngineConfig
@@ -47,6 +48,7 @@ __all__ = [
     "DnsxEngine", "DnsxEngineConfig",
     "FfufEngine",
     "GauEngine",
+    "GenericEngine",
     "GobusterEngine",
     "HttpxEngine", "HttpxEngineConfig",
     "KatanaEngine", "KatanaEngineConfig",

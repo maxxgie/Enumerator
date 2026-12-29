@@ -1,0 +1,13 @@
+{
+  "name": "hping3",
+  "vendor": "Salvatore Sanfilippo",
+  "type": "network",
+  "version": "0.0.0",
+  "path": "/usr/sbin/hping3",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:44.154083+00:00",
+  "last_error": ""
+}

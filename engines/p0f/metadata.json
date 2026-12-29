@@ -1,0 +1,13 @@
+{
+  "name": "p0f",
+  "vendor": "Michal Zalewski",
+  "type": "network",
+  "version": "3.09",
+  "path": "/usr/sbin/p0f",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:44.341873+00:00",
+  "last_error": ""
+}

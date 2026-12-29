@@ -3,13 +3,13 @@
   "vendor": "OJ",
   "type": "network",
   "version": "3.8.2",
-  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\gobuster\\gobuster.exe",
-  "platform": "windows",
+  "path": "/home/maxwell/Projects/Enumerator/engines/gobuster/gobuster",
+  "platform": "linux",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-28T08:22:28.818943+00:00",
+  "last_checked": "2026-12-29T08:39:01.111898+00:00",
   "last_error": "",
-  "download_url": "https://github.com/OJ/gobuster/releases/download/v3.8.2/gobuster_Windows_x86_64.zip",
+  "download_url": "https://github.com/OJ/gobuster/releases/download/v3.8.2/gobuster_Linux_x86_64.tar.gz",
   "latest_version": "3.8.2"
 }

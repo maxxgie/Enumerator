@@ -1,0 +1,13 @@
+{
+  "name": "rdp-sec-check",
+  "vendor": "Portcullis Labs",
+  "type": "network",
+  "version": "5.40.1",
+  "path": "/home/maxwell/.local/bin/rdp-sec-check.pl",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:54.853251+00:00",
+  "last_error": ""
+}

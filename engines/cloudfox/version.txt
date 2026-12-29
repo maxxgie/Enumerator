@@ -1,6 +1,6 @@
 Error: unknown shorthand flag: 'e' in -ersion
 Usage:
-  C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe [command]
+  /home/maxwell/Projects/Enumerator/engines/cloudfox/cloudfox [command]
 
 Available Commands:
   aws         See "Available Commands" for AWS Modules
@@ -10,7 +10,7 @@ Available Commands:
   help        Help about any command
 
 Flags:
-  -h, --help      help for C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe
-  -v, --version   version for C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe
+  -h, --help      help for /home/maxwell/Projects/Enumerator/engines/cloudfox/cloudfox
+  -v, --version   version for /home/maxwell/Projects/Enumerator/engines/cloudfox/cloudfox
 
-Use "C:\Users\maxwe\Downloads\projo\Enumerator\engines\cloudfox\cloudfox.exe [command] --help" for more information about a command.
+Use "/home/maxwell/Projects/Enumerator/engines/cloudfox/cloudfox [command] --help" for more information about a command.

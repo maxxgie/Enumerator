@@ -3,12 +3,19 @@
   "vendor": "s0md3v",
   "type": "web",
   "version": "127.0.0",
-  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\venv\\Scripts\\arjun.EXE",
-  "platform": "windows",
+  "path": "/home/maxwell/Projects/Enumerator/engines/arjun/venv/bin/arjun",
+  "platform": "linux",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-27T06:43:01.877209+00:00",
+  "last_checked": "2026-12-29T08:46:48.866657+00:00",
   "last_error": "",
-  "latest_version": "127.0.0"
+  "latest_version": "127.0.0",
+  "last_steps": [
+    "Installing Arjun with pip (arjun)",
+    "Creating virtualenv at engines/arjun/venv",
+    "Using virtualenv python: /home/maxwell/Projects/Enumerator/engines/arjun/venv/bin/python",
+    "arjun v127.0.0 installed with pip into virtualenv"
+  ],
+  "last_output_tail": "whl (24 kB)\nUsing cached requests-2.34.2-py3-none-any.whl (73 kB)\nUsing cached charset_normalizer-3.5.3-cp314-cp314-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (257 kB)\nUsing cached idna-3.22-py3-none-any.whl (70 kB)\nUsing cached urllib3-2.8.1-py3-none-any.whl (137 kB)\nUsing cached certifi-2026.11.20-py3-none-any.whl (127 kB)\nBuilding wheels for collected packages: arjun, ratelimit\n  Building wheel for arjun (pyproject.toml): started\n  Building wheel for arjun (pyproject.toml): finished with status 'done'\n  Created wheel for arjun: filename=arjun-2.2.7-py3-none-any.whl size=143521 sha256=1bd0075a48cd7924d1944a4c10df1e3c23e75f44e0b7d13dc28cc7277ddc8d30\n  Stored in directory: /home/maxwell/.cache/pip/wheels/1d/01/ff/da8ca77912294fd31b9cd3899110999907414d8eae7bc42b44\n  Building wheel for ratelimit (pyproject.toml): started\n  Building wheel for ratelimit (pyproject.toml): finished with status 'done'\n  Created wheel for ratelimit: filename=ratelimit-2.2.1-py3-none-any.whl size=5972 sha256=d537946476011c8fff9754095c6745fce58942506064f846ab69859d7bd2ecdc\n  Stored in directory: /home/maxwell/.cache/pip/wheels/ec/d0/66/d70019df2b8d57693e052641433ee6346bee1a862b9ca7d34a\nSuccessfully built arjun ratelimit\nInstalling collected packages: ratelimit, urllib3, idna, dicttoxml, charset_normalizer, certifi, requests, arjun\n\nSuccessfully installed arjun-2.2.7 certifi-2026.11.20 charset_normalizer-3.5.3 dicttoxml-1.7.16 idna-3.22 ratelimit-2.2.1 requests-2.34.2 urllib3-2.8.1"
 }

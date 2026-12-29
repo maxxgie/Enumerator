@@ -1,0 +1,13 @@
+{
+  "name": "enum4linux-ng",
+  "vendor": "cddmp",
+  "type": "network",
+  "version": "1.3.10",
+  "path": "/usr/local/bin/enum4linux-ng",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:50.215957+00:00",
+  "last_error": ""
+}

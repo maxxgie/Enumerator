@@ -1,0 +1,13 @@
+{
+  "name": "openssl",
+  "vendor": "OpenSSL Project",
+  "type": "network",
+  "version": "installed",
+  "path": "/usr/bin/openssl",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:45.758458+00:00",
+  "last_error": ""
+}

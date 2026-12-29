@@ -3,11 +3,11 @@
   "vendor": "OWASP",
   "type": "web",
   "version": "2.17.1",
-  "path": "C:\\Users\\maxwe\\Downloads\\projo\\Enumerator\\engines\\zap\\ZAP_2.17.1\\zap.bat",
+  "path": "/home/maxwell/Projects/Enumerator/engines/zap/ZAP_2.17.1/zap.bat",
   "platform": "windows",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-24T10:27:13.383587+00:00",
+  "last_checked": "2026-12-29T08:38:33.524512+00:00",
   "last_error": ""
 }

@@ -1,0 +1,13 @@
+{
+  "name": "fping",
+  "vendor": "fping",
+  "type": "network",
+  "version": "1.5",
+  "path": "/usr/bin/fping",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:43.782651+00:00",
+  "last_error": ""
+}

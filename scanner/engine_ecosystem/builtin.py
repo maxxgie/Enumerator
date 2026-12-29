@@ -50,6 +50,8 @@ from .engines import (
     ZapEngine,
     ZmapEngine,
 )
+from .engines.generic_engine import GenericEngine
+from .catalog import ENGINE_CATALOG
 
 
 @dataclass(frozen=True)
@@ -932,3 +934,38 @@ class BuiltinEngines:
     @classmethod
     def ids(cls) -> tuple[str, ...]:
         return tuple(eng.descriptor.engine_id for eng in cls.ALL)
+
+
+# Register a generic adapter for every remaining catalog engine that declares
+# ``adapter=True`` so all catalog entries have an adapter.
+_EXPLICIT_IDS = {eng.descriptor.engine_id for eng in BuiltinEngines.ALL}
+_GENERIC_BUILTINS = tuple(
+    BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id=entry.engine_id,
+            name=entry.name,
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description=entry.description,
+            capabilities=frozenset(),
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset(),
+            default_config={"record_to_db": True, "confidence": 0.75},
+            external_dependencies=[],
+        ),
+        engine_cls=type(
+            f"GenericEngine_{entry.engine_id.replace('-', '_')}",
+            (GenericEngine,),
+            {
+                "key": entry.engine_id,
+                "binary_names": tuple(entry.binary_names) or (entry.engine_id,),
+                "version_args": tuple(entry.version_args) or ("-h",),
+            },
+        ),
+        tags=frozenset({entry.kind}) if entry.kind else frozenset(),
+        priority=1000,
+    )
+    for entry in ENGINE_CATALOG
+    if entry.adapter and entry.engine_id not in _EXPLICIT_IDS
+)
+BuiltinEngines.ALL = BuiltinEngines.ALL + _GENERIC_BUILTINS

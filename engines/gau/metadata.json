@@ -3,11 +3,13 @@
   "vendor": "lc",
   "type": "recon",
   "version": "2.2.4",
-  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\gau\\gau.exe",
-  "platform": "windows",
+  "path": "/home/maxwell/Projects/Enumerator/engines/gau/gau",
+  "platform": "linux",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-24T09:43:55.596913+00:00",
-  "last_error": ""
+  "last_checked": "2026-12-29T08:38:29.150674+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/lc/gau/releases/download/v2.2.4/gau_2.2.4_linux_amd64.tar.gz",
+  "latest_version": "2.2.4"
 }

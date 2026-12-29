@@ -127,6 +127,12 @@ _GO_INSTALL_SPECS: dict[str, str] = {
 }
 
 # Seconds an apt package index refresh is trusted before running apt update again.
+# Extra pip packages that specific engines need to run on new Python versions.
+_PIP_EXTRA_PACKAGES: dict[str, list[str]] = {
+    # VHostScan imports pkg_resources, which setuptools removed in v81.
+    "vhostscan": ["setuptools<81"],
+}
+
 _APT_UPDATE_TTL = int(os.environ.get("ENUMERATOR_APT_UPDATE_TTL", "3600"))
 # A per-engine install lock older than this is treated as stale.
 _LOCK_STALE_SECONDS = 900.0
@@ -536,20 +542,30 @@ class EngineInstaller:
             for sub in sorted(edir.rglob("*")):
                 if sub.is_file() and sub.name.lower() in lower:
                     return str(sub)
-        # Python console scripts installed by pip live next to the interpreter.
-        scripts_dir = Path(sys.executable).resolve().parent / "Scripts"
-        for name in names:
-            for cand in (scripts_dir / name, scripts_dir / f"{name}.exe"):
-                if cand.is_file():
-                    return str(cand)
-        if engine_id == "linkfinder":
-            # LinkFinder installs as an importable python module (no console script).
-            try:
-                spec = importlib.util.find_spec("linkfinder")
+        # Python console scripts installed by pip live next to the interpreter
+        # executable (the same directory on both POSIX and Windows venvs).
+        interp_dir = Path(sys.executable).resolve().parent
+        script_dirs = [interp_dir]
+        if os.name == "nt":
+            # Some Windows layouts keep scripts in a sibling Scripts dir.
+            script_dirs.append(interp_dir / "Scripts")
+        for scripts_dir in script_dirs:
+            for name in names:
+                for cand in (scripts_dir / name, scripts_dir / f"{name}.exe"):
+                    if cand.is_file():
+                        return str(cand)
+        # Pip-installed engines that ship as an importable module with no
+        # console script (e.g. LinkFinder, theHarvester). Probe the engine id
+        # and each declared binary name as a top-level importable module.
+        try:
+            for probe_name in (engine_id,) + tuple(names):
+                if probe_name.lower().endswith((".py", ".exe")):
+                    continue
+                spec = importlib.util.find_spec(probe_name)
                 if spec and spec.origin and Path(spec.origin).is_file():
                     return str(spec.origin)
-            except Exception:
-                pass
+        except Exception:
+            pass
         if not include_path:
             return None
         # Search common Linux installation directories (PATH may be incomplete).
@@ -578,6 +594,12 @@ class EngineInstaller:
                 found = _cached_which(name)
                 if found:
                     return found
+        # Pip-installed engines may live in the host interpreter's
+        # site-packages / bin without a PATH entry or managed dir copy.
+        if entry is not None and entry.install_method == "pip":
+            found = self._discover_pip_binary(engine_id)
+            if found:
+                return found
         return None
 
     def _locate_system_binary(self, engine_id: str) -> str | None:
@@ -1788,6 +1810,15 @@ class EngineInstaller:
             if res.returncode != 0:
                 self._fail(f"{engine_id}: pip install failed: {(res.stderr or res.stdout or '')[-400:]}")
                 return False
+            for extra in _PIP_EXTRA_PACKAGES.get(engine_id, []):
+                self._step(f"Installing extra pip package {extra} for {entry.name}")
+                eres = self._pip_install(python, extra, system_fallback=not use_venv)
+                if eres.returncode != 0:
+                    self._fail(
+                        f"{engine_id}: pip install failed for {extra}: "
+                        f"{(eres.stderr or eres.stdout or '')[-400:]}"
+                    )
+                    return False
         except Exception as exc:  # noqa: BLE001
             self._fail(f"{engine_id}: pip install error: {exc}")
             return False
@@ -1795,12 +1826,13 @@ class EngineInstaller:
         binary = self.locate_binary(engine_id)
         if not binary:
             # A package may install a differently named script or only a
-            # Python module inside the virtualenv (e.g. LinkFinder).
+            # Python module inside the virtualenv or the host interpreter
+            # (e.g. LinkFinder).
             binary = self._discover_pip_binary(engine_id)
         if not binary:
             self._fail(
                 f"{engine_id}: pip install finished, but no executable or module "
-                f"was found under engines/{engine_id}/venv"
+                f"was found"
             )
             return False
         os_name, arch_name = self._detect_platform()
@@ -1838,15 +1870,13 @@ class EngineInstaller:
         return {n for n in names if n}
 
     def _discover_pip_binary(self, engine_id: str) -> str | None:
-        """Find a script or module that pip installed into the engine venv.
+        """Find a script or module that pip installed, in the per-engine venv
+        or the host interpreter.
 
         Exact name matches are accepted from any installed distribution.
         Prefix matches are only accepted from the engine's own distribution
         (so an unrelated module such as ``digest`` is not taken for ``dig``).
         """
-        python = self._venv_python(engine_id)
-        if python is None:
-            return None
         entry = catalog_entry(engine_id)
         names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
         stems = {self._norm_pkg(engine_id)}
@@ -1856,7 +1886,17 @@ class EngineInstaller:
                 low = low[:-3]
             stems.add(low)
         target_dists = self._pip_target_names(engine_id)
-        scripts_dir = self._venv_bin_dir(engine_id)
+
+        # Candidate interpreters: per-engine venv first, then the host python
+        # (pip may have installed outside the venv as a fallback).
+        interpreters: list[Path] = []
+        venv_python = self._venv_python(engine_id)
+        if venv_python is not None:
+            interpreters.append(venv_python)
+        host = Path(sys.executable).resolve()
+        if host not in interpreters:
+            interpreters.append(host)
+
         probe = (
             "import json\n"
             "from importlib import metadata\n"
@@ -1883,68 +1923,85 @@ class EngineInstaller:
             "    out.append({'name': name, 'entry_points': eps, 'files': files})\n"
             "print(json.dumps(out))\n"
         )
-        try:
-            res = subprocess.run(
-                [str(python), "-c", probe], capture_output=True, text=True,
-                timeout=30,
+
+        for python in interpreters:
+            interp_dir = python.parent
+            is_windows = os.name == "nt"
+            scripts_dir = interp_dir / ("Scripts" if is_windows else "bin")
+            site_dirs = (
+                sorted(interp_dir.glob("lib/python*/site-packages"))
+                + sorted(interp_dir.glob("Lib/site-packages"))
             )
-            lines = [ln for ln in (res.stdout or "").splitlines() if ln.strip()]
-            items = json.loads(lines[-1]) if lines else []
-        except Exception:
-            items = []
-        exact: list[tuple[int, str]] = []
-        prefixed: list[tuple[int, str]] = []
-        for dist in items:
-            if not isinstance(dist, dict):
+            try:
+                res = subprocess.run(
+                    [str(python), "-c", probe], capture_output=True, text=True,
+                    timeout=30,
+                )
+                lines = [ln for ln in (res.stdout or "").splitlines() if ln.strip()]
+                items = json.loads(lines[-1]) if lines else []
+            except Exception:
                 continue
-            owned = self._norm_pkg(dist.get("name") or "") in target_dists
-            # Console scripts declared by the distribution.
-            for ep_name in dist.get("entry_points") or []:
-                if scripts_dir is None or not ep_name:
+            exact: list[tuple[int, str]] = []
+            prefixed: list[tuple[int, str]] = []
+            for dist in items:
+                if not isinstance(dist, dict):
                     continue
-                ep_norm = self._norm_pkg(ep_name)
-                if ep_norm.endswith(".py"):
-                    ep_norm = ep_norm[:-3]
-                for cand in (scripts_dir / str(ep_name),
-                             scripts_dir / f"{ep_name}.exe",
-                             scripts_dir / f"{ep_name}.py"):
+                owned = self._norm_pkg(dist.get("name") or "") in target_dists
+                # Console scripts declared by the distribution.
+                for ep_name in dist.get("entry_points") or []:
+                    if not ep_name:
+                        continue
+                    ep_norm = self._norm_pkg(ep_name)
+                    if ep_norm.endswith(".py"):
+                        ep_norm = ep_norm[:-3]
+                    for cand in (
+                        scripts_dir / str(ep_name),
+                        scripts_dir / f"{ep_name}.exe",
+                        scripts_dir / f"{ep_name}.py",
+                    ):
+                        try:
+                            if not cand.is_file():
+                                continue
+                        except Exception:
+                            continue
+                        if ep_norm in stems:
+                            exact.append((0, str(cand)))
+                        elif (
+                            owned
+                            and len(ep_norm) >= 3
+                            and any(ep_norm.startswith(s) for s in stems if len(s) >= 3)
+                        ):
+                            prefixed.append((2, str(cand)))
+                        break
+                # Files that belong to the distribution (.py modules / packages).
+                for raw in dist.get("files") or []:
+                    path = Path(str(raw))
                     try:
-                        if not cand.is_file():
+                        if not path.is_file():
                             continue
                     except Exception:
                         continue
-                    if ep_norm in stems:
-                        exact.append((0, str(cand)))
-                    elif owned and len(ep_norm) >= 3 and any(
-                            ep_norm.startswith(s) for s in stems if len(s) >= 3):
-                        prefixed.append((2, str(cand)))
-                    break
-            # Files that belong to the distribution (.py modules / packages).
-            for raw in dist.get("files") or []:
-                path = Path(str(raw))
-                try:
-                    if not path.is_file():
+                    base = path.name.lower()
+                    if not (base.endswith(".py") or base == "__init__.py"):
                         continue
-                except Exception:
-                    continue
-                base = path.name.lower()
-                if not (base.endswith(".py") or base == "__init__.py"):
-                    continue
-                if base == "__init__.py":
-                    stem = self._norm_pkg(path.parent.name)
-                else:
-                    stem = self._norm_pkg(base[:-3])
-                in_scripts = scripts_dir is not None and path.parent == scripts_dir
-                score = 0 if in_scripts else 1
-                if stem in stems:
-                    exact.append((score, str(path)))
-                elif owned and len(stem) >= 3 and any(
-                        stem.startswith(s) for s in stems if len(s) >= 3):
-                    prefixed.append((score + 2, str(path)))
-        for bucket in (exact, prefixed):
-            if bucket:
-                bucket.sort()
-                return bucket[0][1]
+                    if base == "__init__.py":
+                        stem = self._norm_pkg(path.parent.name)
+                    else:
+                        stem = self._norm_pkg(base[:-3])
+                    in_scripts = scripts_dir is not None and path.parent == scripts_dir
+                    score = 0 if in_scripts else 1
+                    if stem in stems:
+                        exact.append((score, str(path)))
+                    elif (
+                        owned
+                        and len(stem) >= 3
+                        and any(stem.startswith(s) for s in stems if len(s) >= 3)
+                    ):
+                        prefixed.append((score + 2, str(path)))
+            for bucket in (exact, prefixed):
+                if bucket:
+                    bucket.sort()
+                    return bucket[0][1]
         return None
 
     def _install_via_apt(self, engine_id: str) -> bool:
@@ -2382,6 +2439,75 @@ class EngineInstaller:
             self._fail(f"nmap install failed: {exc}")
             return False
 
+
+    def _install_mongosh(self, *, refresh: bool = False) -> bool:
+        os_name, arch_name = self._detect_platform()
+        repo = "mongodb-js/mongosh"
+        info = self._release_info(repo, refresh=refresh)
+        if info is None:
+            self._fail(f"mongosh: could not query GitHub releases for {repo}")
+            return False
+        tag = str(info.get("tag_name") or "")
+        version = tag.lstrip("vV")
+        arch_tok = {"amd64": "x64", "arm64": "arm64"}.get(arch_name)
+        if os_name == "windows":
+            suffix = f"-win32-{arch_tok}.zip"
+        elif os_name == "darwin":
+            suffix = f"-darwin-{arch_tok}.zip"
+        else:
+            suffix = f"-linux-{arch_tok}.tgz"
+        asset_url = ""
+        if arch_tok:
+            wanted = f"mongosh-{version}{suffix}"
+            for a in info.get("assets") or []:
+                if str(a.get("name") or "") == wanted:
+                    asset_url = str(a.get("browser_download_url") or "")
+                    break
+        if not asset_url:
+            self._fail(f"mongosh: no release asset for {os_name}/{arch_name} in {tag}")
+            return False
+        edir = self.get_engine_dir("mongosh")
+        target = edir / ("mongosh.exe" if os_name == "windows" else "mongosh")
+        tmp_root = Path(tempfile.mkdtemp(prefix="enumerator-mongosh-"))
+        self._temp_dirs.append(tmp_root)
+        archive = tmp_root / asset_url.rsplit("/", 1)[-1]
+        self._step(f"Downloading {asset_url}")
+        try:
+            self._download_file(asset_url, archive)
+            self._step(f"Extracting {archive.name}")
+            extract_dir = tmp_root / "extract"
+            self._extract_archive(archive, extract_dir)
+            names = ["mongosh.exe", "mongosh"] if os_name == "windows" else ["mongosh"]
+            found = self._find_binary_in(extract_dir, names)
+            if found is None:
+                self._fail("mongosh: binary not found in release archive")
+                return False
+            staging = tmp_root / "staging"
+            staging.mkdir(parents=True, exist_ok=True)
+            for item in found.parent.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, staging / item.name)
+            staged_bin = staging / found.name
+            if os_name != "windows":
+                staged_bin.chmod(0o755)
+            validation = self.validate_installation("mongosh", str(staged_bin))
+            if not validation.get("valid"):
+                self._fail(f"mongosh: validation failed: {validation.get('error')}")
+                return False
+            for item in staging.iterdir():
+                dest = edir / item.name
+                shutil.copy2(item, dest)
+                if os_name != "windows" and item.name == found.name:
+                    dest.chmod(0o755)
+            self._write_meta("mongosh", target=target, validation=validation,
+                             installed=True, os_name=os_name, arch_name=arch_name,
+                             download_url=asset_url, latest_version=version)
+            self._step(f"mongosh v{version} installed from {archive.name}")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"mongosh: {exc}")
+            return False
+
     def _install_github(self, engine_id: str, *, force: bool = False) -> bool:
         """Install/update a GitHub-release engine (ProjectDiscovery or other)."""
         entry = catalog_entry(engine_id)
@@ -2580,6 +2706,9 @@ class EngineInstaller:
             if self._install_nmap_windows():
                 return True
             # fall through to generic methods (winget / PATH)
+        if engine_id == "mongosh":
+            if self._install_mongosh():
+                return True
         if (platform.system().lower() != "windows"
                 and engine_id in _APT_PACKAGES
                 and shutil.which("apt-get")):
@@ -2647,6 +2776,9 @@ class EngineInstaller:
             return self._install_bundled(engine_id)
         if engine_id == "nmap" and platform.system().lower() == "windows":
             if self._install_nmap_windows():
+                return True
+        if engine_id == "mongosh":
+            if self._install_mongosh(refresh=True):
                 return True
         if (platform.system().lower() != "windows"
                 and engine_id in _APT_PACKAGES

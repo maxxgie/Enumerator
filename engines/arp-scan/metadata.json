@@ -1,0 +1,13 @@
+{
+  "name": "arp-scan",
+  "vendor": "Roy Hills",
+  "type": "network",
+  "version": "10.0.0",
+  "path": "/usr/sbin/arp-scan",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:43.601310+00:00",
+  "last_error": ""
+}

@@ -1,0 +1,13 @@
+{
+  "name": "psql",
+  "vendor": "PostgreSQL",
+  "type": "network",
+  "version": "installed",
+  "path": "/usr/bin/psql",
+  "platform": "",
+  "architecture": "",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T08:38:53.437379+00:00",
+  "last_error": ""
+}

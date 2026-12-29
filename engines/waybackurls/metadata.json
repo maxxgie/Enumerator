@@ -3,13 +3,13 @@
   "vendor": "tomnomnom",
   "type": "recon",
   "version": "0.1.0",
-  "path": "C:\\Users\\maxwe\\Downloads\\freebluff\\Enumerator\\engines\\waybackurls\\waybackurls.exe",
-  "platform": "windows",
+  "path": "/home/maxwell/Projects/Enumerator/engines/waybackurls/waybackurls",
+  "platform": "linux",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-24T09:55:43.968316+00:00",
+  "last_checked": "2026-12-29T08:38:29.248181+00:00",
   "last_error": "",
-  "download_url": "https://github.com/tomnomnom/waybackurls/releases/download/v0.1.0/waybackurls-windows-amd64-0.1.0.zip",
+  "download_url": "https://github.com/tomnomnom/waybackurls/releases/download/v0.1.0/waybackurls-linux-amd64-0.1.0.tgz",
   "latest_version": "0.1.0"
 }

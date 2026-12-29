@@ -1,270 +1,120 @@
-"""VHostScan engine adapter — vhost discovery.
-
-Specialized adapter (replaces the generic fallback) for the VHostScan engine.
-"""
+"""VHostScan engine adapter - vhost discovery."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import uuid
+import re
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
-from ...core.db import Database
-from ..contracts import (
-    Engine,
-    EngineConfig,
-    EngineDescriptor,
-    EngineExecutionContext,
-    EngineExecutionResult,
-    EngineHealth,
-    StreamResult,
-)
+from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.vhostscan")
 
-_BINARY_NAMES = ["vhostscan"]
+_FOUND_RE = re.compile(r"^\[#\]\s*Found:\s*(\S+)\s*\(code:\s*(\d+),\s*length:\s*(\S*),\s*hash:\s*([0-9a-fA-F]+)\)")
+_LIKELY_RE = re.compile(r"^\t\[>\]\s*(\S+)\s*$")
 
 
-class VhostscanEngine(Engine):
-    def __init__(self, descriptor, config=None, *, db=None, program_id=None):
-        super().__init__(descriptor, config or EngineConfig(engine_id=descriptor.engine_id))
-        self._db = db
-        self._program_id = program_id
-        self._binary_path = None
-        self._scan_logs = []
-        self._values = dict((self.config.values or {}))
+class VhostscanEngine(ExternalCliEngine):
+    key = "vhostscan"
+    binary_names = ("VHostScan", "vhostscan")
+    output_format = "text"
+    version_args = ("--version",)
+    default_timeout_seconds = 300.0
 
-    def _value(self, name, default=None):
-        return self._values.get(name, default)
+    def _build_command(self, targets):
+        hosts = [host_from(t) or str(t).strip() for t in targets]
+        target = hosts[0] if hosts else ""
+        cmd = [str(self._resolve_binary()), "-t", target]
+        if self._bool("vhostscan_ssl", False):
+            cmd.append("--ssl")
+        return cmd
 
-    def _float(self, name, default=0.0):
-        try:
-            return float(self._values.get(name, default))
-        except (TypeError, ValueError):
-            return default
-
-    async def install_check(self):
-        self._binary_path = self._discover_binary()
-        if self._resolve_binary() is None:
-            if self._health is not None:
-                self._health.mark_unhealthy("vhostscan binary not found")
-            return False
-        if self._health is not None:
-            self._health.mark_healthy("vhostscan binary found", binary=self._resolve_binary())
-        return True
-
-    async def configure(self, config):
-        self.config = config
-        self._values = dict(config.values or {})
-        self._health.mark_healthy("Configured") if self._health else None
-
-    async def start(self):
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            raise RuntimeError("vhostscan binary not found")
-        if self._health:
-            self._health.mark_healthy("vhostscan ready")
-
-    async def health_check(self):
-        if not self._resolve_binary():
-            if self._health:
-                self._health.mark_unhealthy("vhostscan not configured")
-            return self._health
-        if self._health:
-            self._health.mark_healthy("vhostscan healthy")
-        return self._health
-
-    async def stop(self, timeout_seconds=30):
-        if self._health:
-            self._health.mark_unhealthy("vhostscan stopped")
-
-    async def shutdown(self):
-        await self.stop()
-        if self._health:
-            self._health.mark_unhealthy("vhostscan shut down", errors=[])
-
-    async def execute(self, context):
-        started_at = datetime.now(UTC)
-        targets = [str(t).strip() for t in (context.targets or []) if str(t or "").strip()]
-        if not targets:
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["no targets provided"],
-            )
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["vhostscan not installed"],
-            )
-
-        program_id = context.program_id or self._program_id
-        discovered = []
-        errors = []
-        targets_scanned = 0
-
-        for target in targets:
-            try:
-                targets_scanned += 1
-                results = await self._run_vhostscan(target)
-                discovered.extend(results or [])
-            except Exception as exc:
-                logger.exception("vhostscan failed for %s: %s", target, exc)
-                errors.append(f"{target}: {exc}")
-
-        source_id = None
-        if self._db is not None and program_id is not None and discovered:
-            try:
-                source_id = await self._record_to_database(targets, discovered, program_id)
-            except Exception as exc:
-                logger.warning("failed to record vhostscan results to DB: %s", exc)
-                errors.append(f"database: {exc}")
-
-        completed_at = datetime.now(UTC)
-        status = "completed" if not errors else ("partial" if discovered else "failed")
-        return EngineExecutionResult(
-            execution_id=context.execution_id,
-            engine_id=self.engine_id,
-            status=status,
-            started_at=started_at,
-            completed_at=completed_at,
-            duration_ms=(completed_at - started_at).total_seconds() * 1000,
-            targets_scanned=targets_scanned,
-            raw_results=discovered,
-            errors=errors,
-            metrics={"results": len(discovered), "source_id": source_id},
-        )
-
-    async def execute_stream(self, context):
-        result = await self.execute(context)
-        yield StreamResult(
-            execution_id=result.execution_id,
-            engine_id=self.engine_id,
-            sequence=0,
-            kind="status",
-            data={"status": result.status, "targets_scanned": result.targets_scanned},
-        )
-        if result.raw_results:
-            for idx, item in enumerate(result.raw_results, start=1):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="finding",
-                    data=item,
-                )
-
-    def _discover_binary(self):
-        explicit = self._values.get("vhostscan_binary")
-        if explicit:
-            from pathlib import Path
-            if Path(str(explicit)).exists():
-                return str(explicit)
-        for name in _BINARY_NAMES:
-            import shutil
-            found = shutil.which(name)
-            if found:
-                return found
-        return None
-
-    def _resolve_binary(self):
-        if self._binary_path:
-            return self._binary_path
-        return self._discover_binary()
-
-    async def _run_vhostscan(self, target):
-        binary = self._resolve_binary()
-        if not binary:
-            raise RuntimeError("vhostscan not installed")
-        import asyncio
-        proc = await asyncio.create_subprocess_exec(
-            binary, str(target),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=self._float("vhostscan_timeout_seconds", 300.0)
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            raise
+    def _parse_output(self, output, targets):
+        confidence = self._float("confidence", 0.75)
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets if targets else ""
+        base_host = host_from(str(target)) or str(target).strip()
         results = []
-        text = (stdout or b"").decode("utf-8", errors="replace")
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
+        seen = set()
+        for line in (output or "").splitlines():
+            m = _FOUND_RE.match(line.strip())
+            if m:
+                host = m.group(1).strip().lower().rstrip(".")
+                if host in seen:
+                    continue
+                seen.add(host)
+                try:
+                    status = int(m.group(2))
+                except ValueError:
+                    status = 0
+                length = m.group(3)
+                vhash = m.group(4)
+                item = self._base_result(
+                    title="VHostScan: " + host,
+                    description="Virtual host discovered: " + host,
+                    target=host,
+                    endpoint=host,
+                    asset_type="subdomain",
+                    scope_host=host,
+                    confidence_label="medium",
+                )
+                item.update({
+                    "confidence_score": confidence,
+                    "source_engine": "vhostscan",
+                    "discovery_method": "vhost_discovery",
+                    "hostname": host,
+                    "status_code": status,
+                    "content_length": length,
+                    "hash": vhash,
+                    "parent": base_host,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                })
+                results.append(item)
                 continue
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"VHostScan: {target}",
-                "description": line[:200],
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
-                "source_engine": "vhostscan",
-                "discovery_method": "vhost_discovery",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-            })
-        if not results:
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"VHostScan: {target}",
-                "description": "VHostScan completed",
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
-                "source_engine": "vhostscan",
-                "discovery_method": "vhost_discovery",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-            })
+            m2 = _LIKELY_RE.match(line)
+            if m2:
+                host = m2.group(1).strip().lower().rstrip(".")
+                if host in seen:
+                    continue
+                seen.add(host)
+                item = self._base_result(
+                    title="VHostScan: " + host,
+                    description="Likely virtual host: " + host,
+                    target=host,
+                    endpoint=host,
+                    asset_type="subdomain",
+                    scope_host=host,
+                    confidence_label="medium",
+                )
+                item.update({
+                    "confidence_score": confidence,
+                    "source_engine": "vhostscan",
+                    "discovery_method": "vhost_discovery",
+                    "hostname": host,
+                    "parent": base_host,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                })
+                results.append(item)
         return results
 
-    async def _record_to_database(self, targets, results, program_id):
-        if self._db is None:
-            return None
-        source_id = self._db.create_recon_source(
-            program_id=program_id,
-            kind="vhostscan",
-            query=f"vhostscan " + " ".join(targets),
-            status="completed",
-        )
-        count = 0
-        for item in results:
-            host = str(item.get("target") or "").strip().lower().rstrip(".")
-            if not host:
-                continue
-            try:
-                self._db.record_recon_result(
-                    source_id=source_id,
-                    asset_value=host,
-                    confidence=self._float("confidence", 0.75),
-                    raw=item,
-                )
-            except Exception:
-                pass
-            count += 1
-        self._db.finish_recon_source(source_id=source_id, status="completed", result_count=count)
-        return source_id
+    async def _collect(self, targets, context):
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
+        if not cleaned:
+            return [], ["no valid vhostscan targets"], 0
+        timeout = self._float("vhostscan_timeout_seconds", 300.0)
+        cmd = self._build_command(cleaned)
+        try:
+            rc, out, err = await self._run_command(cmd, timeout=timeout + 30)
+        except Exception as exc:
+            return [], [str(exc)], len(cleaned)
+        results = self._parse_output(out or "", cleaned)
+        errors = []
+        if rc not in (0, None) and not results:
+            errors.append("vhostscan exited with code " + str(rc) + ": " + (err or "")[:300])
+        return results, errors, len(cleaned)
+
+    def _persist(self, targets, results, program_id):
+        return self._persist_host_discovery(targets, results, program_id, discovery_method="vhost_discovery")
+
+    def __repr__(self):
+        return "<VhostscanEngine " + str(self.engine_id) + " binary=" + str(self._resolve_binary()) + " status=" + str(self.status.value) + ">"

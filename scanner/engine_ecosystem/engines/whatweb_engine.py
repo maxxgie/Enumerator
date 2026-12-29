@@ -1,270 +1,174 @@
-"""WhatWeb engine adapter — tech detect.
-
-Specialized adapter (replaces the generic fallback) for the WhatWeb engine.
-"""
+"""WhatWeb engine adapter - tech detect."""
 
 from __future__ import annotations
 
-import asyncio
+import json
 import logging
-import uuid
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ...core.db import Database
-from ..contracts import (
-    Engine,
-    EngineConfig,
-    EngineDescriptor,
-    EngineExecutionContext,
-    EngineExecutionResult,
-    EngineHealth,
-    StreamResult,
-)
+from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.whatweb")
 
-_BINARY_NAMES = ["whatweb"]
 
+class WhatwebEngine(ExternalCliEngine):
+    key = "whatweb"
+    binary_names = ("whatweb",)
+    output_format = "json"
+    version_args = ("--version",)
+    default_timeout_seconds = 300.0
 
-class WhatwebEngine(Engine):
-    def __init__(self, descriptor, config=None, *, db=None, program_id=None):
-        super().__init__(descriptor, config or EngineConfig(engine_id=descriptor.engine_id))
-        self._db = db
-        self._program_id = program_id
-        self._binary_path = None
-        self._scan_logs = []
-        self._values = dict((self.config.values or {}))
+    def _target_url(self, target):
+        base = str(target).strip()
+        if not base.lower().startswith(("http://", "https://")):
+            base = "http://" + base
+        return base
 
-    def _value(self, name, default=None):
-        return self._values.get(name, default)
+    def _build_command(self, targets, *extra):
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets
+        url = self._target_url(target)
+        out_file = None
+        if extra:
+            for e in extra:
+                if isinstance(e, str) and e.endswith(".json"):
+                    out_file = e
+        if out_file is None:
+            out_file = str(Path(tempfile.gettempdir()) / "whatweb_result.json")
+        return [str(self._resolve_binary()), "-a", "3", "--color=never", "--no-errors", "--quiet", "--log-json=" + out_file, url]
 
-    def _float(self, name, default=0.0):
-        try:
-            return float(self._values.get(name, default))
-        except (TypeError, ValueError):
-            return default
-
-    async def install_check(self):
-        self._binary_path = self._discover_binary()
-        if self._resolve_binary() is None:
-            if self._health is not None:
-                self._health.mark_unhealthy("whatweb binary not found")
-            return False
-        if self._health is not None:
-            self._health.mark_healthy("whatweb binary found", binary=self._resolve_binary())
-        return True
-
-    async def configure(self, config):
-        self.config = config
-        self._values = dict(config.values or {})
-        self._health.mark_healthy("Configured") if self._health else None
-
-    async def start(self):
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            raise RuntimeError("whatweb binary not found")
-        if self._health:
-            self._health.mark_healthy("whatweb ready")
-
-    async def health_check(self):
-        if not self._resolve_binary():
-            if self._health:
-                self._health.mark_unhealthy("whatweb not configured")
-            return self._health
-        if self._health:
-            self._health.mark_healthy("whatweb healthy")
-        return self._health
-
-    async def stop(self, timeout_seconds=30):
-        if self._health:
-            self._health.mark_unhealthy("whatweb stopped")
-
-    async def shutdown(self):
-        await self.stop()
-        if self._health:
-            self._health.mark_unhealthy("whatweb shut down", errors=[])
-
-    async def execute(self, context):
-        started_at = datetime.now(UTC)
-        targets = [str(t).strip() for t in (context.targets or []) if str(t or "").strip()]
-        if not targets:
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["no targets provided"],
-            )
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["whatweb not installed"],
-            )
-
-        program_id = context.program_id or self._program_id
-        discovered = []
-        errors = []
-        targets_scanned = 0
-
-        for target in targets:
-            try:
-                targets_scanned += 1
-                results = await self._run_whatweb(target)
-                discovered.extend(results or [])
-            except Exception as exc:
-                logger.exception("whatweb failed for %s: %s", target, exc)
-                errors.append(f"{target}: {exc}")
-
-        source_id = None
-        if self._db is not None and program_id is not None and discovered:
-            try:
-                source_id = await self._record_to_database(targets, discovered, program_id)
-            except Exception as exc:
-                logger.warning("failed to record whatweb results to DB: %s", exc)
-                errors.append(f"database: {exc}")
-
-        completed_at = datetime.now(UTC)
-        status = "completed" if not errors else ("partial" if discovered else "failed")
-        return EngineExecutionResult(
-            execution_id=context.execution_id,
-            engine_id=self.engine_id,
-            status=status,
-            started_at=started_at,
-            completed_at=completed_at,
-            duration_ms=(completed_at - started_at).total_seconds() * 1000,
-            targets_scanned=targets_scanned,
-            raw_results=discovered,
-            errors=errors,
-            metrics={"results": len(discovered), "source_id": source_id},
-        )
-
-    async def execute_stream(self, context):
-        result = await self.execute(context)
-        yield StreamResult(
-            execution_id=result.execution_id,
-            engine_id=self.engine_id,
-            sequence=0,
-            kind="status",
-            data={"status": result.status, "targets_scanned": result.targets_scanned},
-        )
-        if result.raw_results:
-            for idx, item in enumerate(result.raw_results, start=1):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="finding",
-                    data=item,
-                )
-
-    def _discover_binary(self):
-        explicit = self._values.get("whatweb_binary")
-        if explicit:
-            from pathlib import Path
-            if Path(str(explicit)).exists():
-                return str(explicit)
-        for name in _BINARY_NAMES:
-            import shutil
-            found = shutil.which(name)
-            if found:
-                return found
-        return None
-
-    def _resolve_binary(self):
-        if self._binary_path:
-            return self._binary_path
-        return self._discover_binary()
-
-    async def _run_whatweb(self, target):
-        binary = self._resolve_binary()
-        if not binary:
-            raise RuntimeError("whatweb not installed")
-        import asyncio
-        proc = await asyncio.create_subprocess_exec(
-            binary, str(target),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=self._float("whatweb_timeout_seconds", 300.0)
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            raise
+    def _parse_output(self, output, targets):
+        confidence = self._float("confidence", 0.75)
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets if targets else ""
         results = []
-        text = (stdout or b"").decode("utf-8", errors="replace")
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
+        try:
+            data = json.loads(output or "[]")
+        except Exception:
+            data = []
+        if isinstance(data, dict):
+            data = [data]
+        if not isinstance(data, list):
+            data = []
+        for entry in data:
+            if not isinstance(entry, dict):
                 continue
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"WhatWeb: {target}",
-                "description": line[:200],
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
+            url = str(entry.get("target") or target or "").strip()
+            if not url:
+                continue
+            http_status = 0
+            try:
+                http_status = int(entry.get("http_status") or entry.get("status") or 0)
+            except (TypeError, ValueError):
+                http_status = 0
+            plugins = entry.get("plugins") or {}
+            if not isinstance(plugins, dict):
+                plugins = {}
+            techs = []
+            for name, info in plugins.items():
+                techs.append(str(name))
+            host = host_from(url) or host_from(str(target))
+            item = self._base_result(
+                title="WhatWeb: " + (host or url),
+                description="Technologies detected by WhatWeb for " + url,
+                target=host or url,
+                endpoint=url,
+                asset_type="host",
+                scope_host=host,
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
                 "source_engine": "whatweb",
                 "discovery_method": "tech_detect",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "url": url,
+                "http_status": http_status,
+                "technologies": techs,
+                "plugins": plugins,
+                "asset": {"asset_type": "host", "value": host or url},
+                "timestamp": datetime.now(UTC).isoformat(),
             })
-        if not results:
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"WhatWeb: {target}",
-                "description": "WhatWeb completed",
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
+            results.append(item)
+        if not results and target:
+            url = self._target_url(target)
+            host = host_from(url)
+            item = self._base_result(
+                title="WhatWeb: " + (host or url),
+                description="WhatWeb completed for " + url,
+                target=host or url,
+                endpoint=url,
+                asset_type="host",
+                scope_host=host,
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
                 "source_engine": "whatweb",
                 "discovery_method": "tech_detect",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "url": url,
+                "technologies": [],
+                "plugins": {},
+                "asset": {"asset_type": "host", "value": host or url},
+                "timestamp": datetime.now(UTC).isoformat(),
             })
+            results.append(item)
         return results
 
-    async def _record_to_database(self, targets, results, program_id):
+    async def _collect(self, targets, context):
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
+        if not cleaned:
+            return [], ["no valid whatweb targets"], 0
+        timeout = self._float("whatweb_timeout_seconds", 300.0)
+        results = []
+        errors = []
+        scanned = 0
+        for target in cleaned:
+            scanned += 1
+            with tempfile.TemporaryDirectory(prefix="whatweb-") as tmp:
+                out_file = Path(tmp) / "result.json"
+                cmd = [str(self._resolve_binary()), "-a", "3", "--color=never", "--no-errors", "--quiet", "--log-json=" + str(out_file), self._target_url(target)]
+                try:
+                    rc, out, err = await self._run_command(cmd, timeout=timeout + 30)
+                except Exception as exc:
+                    errors.append(str(target) + ": " + str(exc))
+                    continue
+                text = ""
+                if out_file.exists():
+                    text = out_file.read_text(encoding="utf-8", errors="replace")
+                if not text.strip():
+                    text = out or ""
+                parsed = self._parse_output(text, [target])
+                results.extend(parsed)
+                if rc not in (0, None) and not parsed:
+                    errors.append("whatweb exited with code " + str(rc) + ": " + (err or "")[:300])
+        return results, errors, scanned
+
+    def _persist(self, targets, results, program_id):
         if self._db is None:
-            return None
-        source_id = self._db.create_recon_source(
-            program_id=program_id,
-            kind="whatweb",
-            query=f"whatweb " + " ".join(targets),
-            status="completed",
-        )
+            return {}
+        confidence = self._float("confidence", 0.75)
+        conf_int = int(confidence * 100)
+        query = "whatweb " + " ".join(targets)
+        source_id = self._db.create_recon_source(program_id=program_id, kind="whatweb", query=query, status="running")
         count = 0
         for item in results:
             host = str(item.get("target") or "").strip().lower().rstrip(".")
             if not host:
                 continue
+            raw = {"kind": "whatweb", "url": item.get("url"), "technologies": item.get("technologies", []), "plugins": item.get("plugins", {}), "source_engine": "whatweb"}
             try:
-                self._db.record_recon_result(
-                    source_id=source_id,
-                    asset_value=host,
-                    confidence=self._float("confidence", 0.75),
-                    raw=item,
-                )
-            except Exception:
-                pass
+                self._db.record_recon_result(source_id=source_id, asset_value=host, confidence=confidence, raw=raw)
+            except Exception as exc:
+                logger.debug("whatweb record_recon_result failed: %s", exc)
+            try:
+                self._db.record_intel(program_id=program_id, asset_value=host, kind="technology", source="whatweb", confidence=conf_int, data=raw)
+            except Exception as exc:
+                logger.debug("whatweb record_intel failed: %s", exc)
             count += 1
         self._db.finish_recon_source(source_id=source_id, status="completed", result_count=count)
-        return source_id
+        self._audit().write("tech_detect", kind="whatweb", query=query, found=count, confidence=confidence)
+        return {"source_id": source_id, "recorded": count}
+
+    def __repr__(self):
+        return "<WhatwebEngine " + str(self.engine_id) + " binary=" + str(self._resolve_binary()) + " status=" + str(self.status.value) + ">"

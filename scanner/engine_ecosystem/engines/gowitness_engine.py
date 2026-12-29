@@ -1,270 +1,144 @@
-"""Gowitness engine adapter — screenshot.
-
-Specialized adapter (replaces the generic fallback) for the Gowitness engine.
-"""
+"""Gowitness engine adapter - screenshot."""
 
 from __future__ import annotations
 
-import asyncio
+import json
 import logging
-import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from ...core.db import Database
-from ..contracts import (
-    Engine,
-    EngineConfig,
-    EngineDescriptor,
-    EngineExecutionContext,
-    EngineExecutionResult,
-    EngineHealth,
-    StreamResult,
-)
+from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.gowitness")
 
-_BINARY_NAMES = ["gowitness"]
 
+class GowitnessEngine(ExternalCliEngine):
+    key = "gowitness"
+    binary_names = ("gowitness",)
+    output_format = "json"
+    version_args = ("version",)
+    default_timeout_seconds = 300.0
 
-class GowitnessEngine(Engine):
-    def __init__(self, descriptor, config=None, *, db=None, program_id=None):
-        super().__init__(descriptor, config or EngineConfig(engine_id=descriptor.engine_id))
-        self._db = db
-        self._program_id = program_id
-        self._binary_path = None
-        self._scan_logs = []
-        self._values = dict((self.config.values or {}))
+    def _target_url(self, target):
+        base = str(target).strip()
+        if not base.lower().startswith(("http://", "https://")):
+            base = "https://" + base
+        return base
 
-    def _value(self, name, default=None):
-        return self._values.get(name, default)
+    def _build_command(self, targets, *extra):
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets
+        url = self._target_url(target)
+        return [str(self._resolve_binary()), "scan", "single", "-u", url, "--write-jsonl", "--write-stdout"]
 
-    def _float(self, name, default=0.0):
-        try:
-            return float(self._values.get(name, default))
-        except (TypeError, ValueError):
-            return default
-
-    async def install_check(self):
-        self._binary_path = self._discover_binary()
-        if self._resolve_binary() is None:
-            if self._health is not None:
-                self._health.mark_unhealthy("gowitness binary not found")
-            return False
-        if self._health is not None:
-            self._health.mark_healthy("gowitness binary found", binary=self._resolve_binary())
-        return True
-
-    async def configure(self, config):
-        self.config = config
-        self._values = dict(config.values or {})
-        self._health.mark_healthy("Configured") if self._health else None
-
-    async def start(self):
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            raise RuntimeError("gowitness binary not found")
-        if self._health:
-            self._health.mark_healthy("gowitness ready")
-
-    async def health_check(self):
-        if not self._resolve_binary():
-            if self._health:
-                self._health.mark_unhealthy("gowitness not configured")
-            return self._health
-        if self._health:
-            self._health.mark_healthy("gowitness healthy")
-        return self._health
-
-    async def stop(self, timeout_seconds=30):
-        if self._health:
-            self._health.mark_unhealthy("gowitness stopped")
-
-    async def shutdown(self):
-        await self.stop()
-        if self._health:
-            self._health.mark_unhealthy("gowitness shut down", errors=[])
-
-    async def execute(self, context):
-        started_at = datetime.now(UTC)
-        targets = [str(t).strip() for t in (context.targets or []) if str(t or "").strip()]
-        if not targets:
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["no targets provided"],
-            )
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["gowitness not installed"],
-            )
-
-        program_id = context.program_id or self._program_id
-        discovered = []
-        errors = []
-        targets_scanned = 0
-
-        for target in targets:
-            try:
-                targets_scanned += 1
-                results = await self._run_gowitness(target)
-                discovered.extend(results or [])
-            except Exception as exc:
-                logger.exception("gowitness failed for %s: %s", target, exc)
-                errors.append(f"{target}: {exc}")
-
-        source_id = None
-        if self._db is not None and program_id is not None and discovered:
-            try:
-                source_id = await self._record_to_database(targets, discovered, program_id)
-            except Exception as exc:
-                logger.warning("failed to record gowitness results to DB: %s", exc)
-                errors.append(f"database: {exc}")
-
-        completed_at = datetime.now(UTC)
-        status = "completed" if not errors else ("partial" if discovered else "failed")
-        return EngineExecutionResult(
-            execution_id=context.execution_id,
-            engine_id=self.engine_id,
-            status=status,
-            started_at=started_at,
-            completed_at=completed_at,
-            duration_ms=(completed_at - started_at).total_seconds() * 1000,
-            targets_scanned=targets_scanned,
-            raw_results=discovered,
-            errors=errors,
-            metrics={"results": len(discovered), "source_id": source_id},
-        )
-
-    async def execute_stream(self, context):
-        result = await self.execute(context)
-        yield StreamResult(
-            execution_id=result.execution_id,
-            engine_id=self.engine_id,
-            sequence=0,
-            kind="status",
-            data={"status": result.status, "targets_scanned": result.targets_scanned},
-        )
-        if result.raw_results:
-            for idx, item in enumerate(result.raw_results, start=1):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="finding",
-                    data=item,
-                )
-
-    def _discover_binary(self):
-        explicit = self._values.get("gowitness_binary")
-        if explicit:
-            from pathlib import Path
-            if Path(str(explicit)).exists():
-                return str(explicit)
-        for name in _BINARY_NAMES:
-            import shutil
-            found = shutil.which(name)
-            if found:
-                return found
-        return None
-
-    def _resolve_binary(self):
-        if self._binary_path:
-            return self._binary_path
-        return self._discover_binary()
-
-    async def _run_gowitness(self, target):
-        binary = self._resolve_binary()
-        if not binary:
-            raise RuntimeError("gowitness not installed")
-        import asyncio
-        proc = await asyncio.create_subprocess_exec(
-            binary, str(target),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=self._float("gowitness_timeout_seconds", 300.0)
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            raise
+    def _parse_output(self, output, targets):
+        confidence = self._float("confidence", 0.75)
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets if targets else ""
         results = []
-        text = (stdout or b"").decode("utf-8", errors="replace")
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
+        seen = set()
+        for line in (output or "").splitlines():
+            text = line.strip()
+            if not text:
                 continue
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"Gowitness: {target}",
-                "description": line[:200],
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
+            try:
+                data = json.loads(text)
+            except Exception:
+                continue
+            if not isinstance(data, dict):
+                continue
+            url = str(data.get("url") or data.get("final_url") or target).strip()
+            if url in seen:
+                continue
+            seen.add(url)
+            host = host_from(url) or host_from(str(target))
+            try:
+                status = int(data.get("response_code") or data.get("status_code") or 0)
+            except (TypeError, ValueError):
+                status = 0
+            title = str(data.get("title") or "")
+            screenshot = str(data.get("file_name") or data.get("screenshot") or "")
+            item = self._base_result(
+                title="Gowitness: " + (title or url),
+                description="Screenshot captured for " + url,
+                target=host or url,
+                endpoint=url,
+                asset_type="url",
+                scope_host=host,
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
                 "source_engine": "gowitness",
                 "discovery_method": "screenshot",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "url": url,
+                "final_url": str(data.get("final_url") or url),
+                "status_code": status,
+                "title": title,
+                "screenshot": screenshot,
+                "asset": {"asset_type": "url", "value": url},
+                "timestamp": datetime.now(UTC).isoformat(),
             })
-        if not results:
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"Gowitness: {target}",
-                "description": "Gowitness completed",
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
+            results.append(item)
+        if not results and target:
+            url = self._target_url(target)
+            host = host_from(url)
+            item = self._base_result(
+                title="Gowitness: " + url,
+                description="Gowitness completed for " + url,
+                target=host or url,
+                endpoint=url,
+                asset_type="url",
+                scope_host=host,
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
                 "source_engine": "gowitness",
                 "discovery_method": "screenshot",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "url": url,
+                "asset": {"asset_type": "url", "value": url},
+                "timestamp": datetime.now(UTC).isoformat(),
             })
+            results.append(item)
         return results
 
-    async def _record_to_database(self, targets, results, program_id):
+    async def _collect(self, targets, context):
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
+        if not cleaned:
+            return [], ["no valid gowitness targets"], 0
+        timeout = self._float("gowitness_timeout_seconds", 300.0)
+        cmd = self._build_command(cleaned)
+        try:
+            rc, out, err = await self._run_command(cmd, timeout=timeout + 30)
+        except Exception as exc:
+            return [], [str(exc)], len(cleaned)
+        results = self._parse_output(out or "", cleaned)
+        errors = []
+        if rc not in (0, None) and not results:
+            errors.append("gowitness exited with code " + str(rc) + ": " + (err or "")[:300])
+        return results, errors, len(cleaned)
+
+    def _persist(self, targets, results, program_id):
         if self._db is None:
-            return None
-        source_id = self._db.create_recon_source(
-            program_id=program_id,
-            kind="gowitness",
-            query=f"gowitness " + " ".join(targets),
-            status="completed",
-        )
+            return {}
+        confidence = self._float("confidence", 0.75)
+        query = "gowitness " + " ".join(targets)
+        source_id = self._db.create_recon_source(program_id=program_id, kind="gowitness", query=query, status="running")
         count = 0
         for item in results:
-            host = str(item.get("target") or "").strip().lower().rstrip(".")
-            if not host:
+            url = str(item.get("url") or item.get("endpoint") or "").strip()
+            if not url:
                 continue
+            host = str(item.get("scope_host") or "") or host_from(url)
             try:
-                self._db.record_recon_result(
-                    source_id=source_id,
-                    asset_value=host,
-                    confidence=self._float("confidence", 0.75),
-                    raw=item,
-                )
-            except Exception:
-                pass
+                self._db.record_recon_result(source_id=source_id, asset_value=host or url, confidence=confidence, raw=item)
+            except Exception as exc:
+                logger.debug("gowitness record_recon_result failed: %s", exc)
             count += 1
         self._db.finish_recon_source(source_id=source_id, status="completed", result_count=count)
-        return source_id
+        self._audit().write("screenshot", kind="gowitness", query=query, found=count, confidence=confidence)
+        return {"source_id": source_id, "recorded": count}
+
+    def __repr__(self):
+        return "<GowitnessEngine " + str(self.engine_id) + " binary=" + str(self._resolve_binary()) + " status=" + str(self.status.value) + ">"

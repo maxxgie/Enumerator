@@ -1,270 +1,212 @@
-"""Feroxbuster engine adapter — content discovery.
-
-Specialized adapter (replaces the generic fallback) for the Feroxbuster engine.
-"""
+"""Feroxbuster engine adapter - content discovery."""
 
 from __future__ import annotations
 
-import asyncio
+import json
 import logging
-import uuid
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from ...core.db import Database
-from ..contracts import (
-    Engine,
-    EngineConfig,
-    EngineDescriptor,
-    EngineExecutionContext,
-    EngineExecutionResult,
-    EngineHealth,
-    StreamResult,
-)
+from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.feroxbuster")
 
-_BINARY_NAMES = ["feroxbuster"]
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_TEXT_RE = re.compile(r"^(?P<status>\d{3})\s+\S+\s+\S+\s+\S+\s+\S+\s+(?P<url>\S+?)(?:\s*=>\s*(?P<redirect>\S+))?\s*$")
 
 
-class FeroxbusterEngine(Engine):
-    def __init__(self, descriptor, config=None, *, db=None, program_id=None):
-        super().__init__(descriptor, config or EngineConfig(engine_id=descriptor.engine_id))
-        self._db = db
-        self._program_id = program_id
-        self._binary_path = None
-        self._scan_logs = []
-        self._values = dict((self.config.values or {}))
+class FeroxbusterEngine(ExternalCliEngine):
+    key = "feroxbuster"
+    binary_names = ("feroxbuster",)
+    output_format = "json"
+    version_args = ("--version",)
+    default_timeout_seconds = 300.0
 
-    def _value(self, name, default=None):
-        return self._values.get(name, default)
-
-    def _float(self, name, default=0.0):
-        try:
-            return float(self._values.get(name, default))
-        except (TypeError, ValueError):
-            return default
-
-    async def install_check(self):
-        self._binary_path = self._discover_binary()
-        if self._resolve_binary() is None:
-            if self._health is not None:
-                self._health.mark_unhealthy("feroxbuster binary not found")
-            return False
-        if self._health is not None:
-            self._health.mark_healthy("feroxbuster binary found", binary=self._resolve_binary())
-        return True
-
-    async def configure(self, config):
-        self.config = config
-        self._values = dict(config.values or {})
-        self._health.mark_healthy("Configured") if self._health else None
-
-    async def start(self):
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            raise RuntimeError("feroxbuster binary not found")
-        if self._health:
-            self._health.mark_healthy("feroxbuster ready")
-
-    async def health_check(self):
-        if not self._resolve_binary():
-            if self._health:
-                self._health.mark_unhealthy("feroxbuster not configured")
-            return self._health
-        if self._health:
-            self._health.mark_healthy("feroxbuster healthy")
-        return self._health
-
-    async def stop(self, timeout_seconds=30):
-        if self._health:
-            self._health.mark_unhealthy("feroxbuster stopped")
-
-    async def shutdown(self):
-        await self.stop()
-        if self._health:
-            self._health.mark_unhealthy("feroxbuster shut down", errors=[])
-
-    async def execute(self, context):
-        started_at = datetime.now(UTC)
-        targets = [str(t).strip() for t in (context.targets or []) if str(t or "").strip()]
-        if not targets:
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["no targets provided"],
-            )
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["feroxbuster not installed"],
-            )
-
-        program_id = context.program_id or self._program_id
-        discovered = []
-        errors = []
-        targets_scanned = 0
-
-        for target in targets:
-            try:
-                targets_scanned += 1
-                results = await self._run_feroxbuster(target)
-                discovered.extend(results or [])
-            except Exception as exc:
-                logger.exception("feroxbuster failed for %s: %s", target, exc)
-                errors.append(f"{target}: {exc}")
-
-        source_id = None
-        if self._db is not None and program_id is not None and discovered:
-            try:
-                source_id = await self._record_to_database(targets, discovered, program_id)
-            except Exception as exc:
-                logger.warning("failed to record feroxbuster results to DB: %s", exc)
-                errors.append(f"database: {exc}")
-
-        completed_at = datetime.now(UTC)
-        status = "completed" if not errors else ("partial" if discovered else "failed")
-        return EngineExecutionResult(
-            execution_id=context.execution_id,
-            engine_id=self.engine_id,
-            status=status,
-            started_at=started_at,
-            completed_at=completed_at,
-            duration_ms=(completed_at - started_at).total_seconds() * 1000,
-            targets_scanned=targets_scanned,
-            raw_results=discovered,
-            errors=errors,
-            metrics={"results": len(discovered), "source_id": source_id},
-        )
-
-    async def execute_stream(self, context):
-        result = await self.execute(context)
-        yield StreamResult(
-            execution_id=result.execution_id,
-            engine_id=self.engine_id,
-            sequence=0,
-            kind="status",
-            data={"status": result.status, "targets_scanned": result.targets_scanned},
-        )
-        if result.raw_results:
-            for idx, item in enumerate(result.raw_results, start=1):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="finding",
-                    data=item,
-                )
-
-    def _discover_binary(self):
-        explicit = self._values.get("feroxbuster_binary")
-        if explicit:
-            from pathlib import Path
-            if Path(str(explicit)).exists():
-                return str(explicit)
-        for name in _BINARY_NAMES:
-            import shutil
-            found = shutil.which(name)
-            if found:
-                return found
+    def _wordlist(self):
+        value = self._value("feroxbuster_wordlist")
+        if value and Path(str(value)).is_file():
+            return str(value)
         return None
 
-    def _resolve_binary(self):
-        if self._binary_path:
-            return self._binary_path
-        return self._discover_binary()
+    def _target_url(self, target):
+        base = str(target).strip()
+        if not base.lower().startswith(("http://", "https://")):
+            base = "http://" + base
+        return base
 
-    async def _run_feroxbuster(self, target):
-        binary = self._resolve_binary()
-        if not binary:
-            raise RuntimeError("feroxbuster not installed")
-        import asyncio
-        proc = await asyncio.create_subprocess_exec(
-            binary, str(target),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=self._float("feroxbuster_timeout_seconds", 300.0)
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            raise
+    def _build_command(self, targets, *extra):
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets
+        url = self._target_url(target)
+        cmd = [str(self._resolve_binary()), "-u", url, "--json", "--silent"]
+        wordlist = None
+        if extra and isinstance(extra[0], str) and Path(extra[0]).is_file():
+            wordlist = extra[0]
+        if wordlist is None:
+            wordlist = self._wordlist()
+        if wordlist:
+            cmd.extend(["-w", wordlist])
+        return cmd
+
+    def _parse_output(self, output, targets):
+        confidence = self._float("confidence", 0.75)
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets if targets else ""
+        base = self._target_url(target) if target else ""
         results = []
-        text = (stdout or b"").decode("utf-8", errors="replace")
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
+        seen = set()
+        for line in (output or "").splitlines():
+            text = line.strip()
+            if not text:
                 continue
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"Feroxbuster: {target}",
-                "description": line[:200],
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
+            parsed_json = None
+            try:
+                parsed_json = json.loads(text)
+            except Exception:
+                parsed_json = None
+            if isinstance(parsed_json, dict):
+                if parsed_json.get("type") not in (None, "response"):
+                    continue
+                url = str(parsed_json.get("url") or "").strip()
+                if not url:
+                    continue
+                if url in seen:
+                    continue
+                seen.add(url)
+                try:
+                    status = int(parsed_json.get("status") or 0)
+                except (TypeError, ValueError):
+                    status = 0
+                try:
+                    length = int(parsed_json.get("content_length") or parsed_json.get("length") or 0)
+                except (TypeError, ValueError):
+                    length = 0
+                content_type = str(parsed_json.get("content_type") or "")
+                redirect = str(parsed_json.get("redirectlocation") or parsed_json.get("redirect") or "")
+                host = host_from(url)
+                item = self._base_result(
+                    title="Feroxbuster found: " + url,
+                    description=url + " returned HTTP " + str(status),
+                    target=host or url,
+                    endpoint=url,
+                    asset_type="url",
+                    scope_host=host,
+                    confidence_label="medium",
+                )
+                item.update({
+                    "confidence_score": confidence,
+                    "source_engine": "feroxbuster",
+                    "discovery_method": "content_discovery",
+                    "url": url,
+                    "path": urlparse(url).path or "/",
+                    "status_code": status,
+                    "content_length": length,
+                    "content_type": content_type,
+                    "redirect": redirect,
+                    "asset": {"asset_type": "url", "value": url},
+                    "timestamp": datetime.now(UTC).isoformat(),
+                })
+                results.append(item)
+                continue
+            clean = _ANSI_RE.sub("", text)
+            m = _TEXT_RE.match(clean)
+            if not m:
+                continue
+            try:
+                status = int(m.group("status"))
+            except ValueError:
+                continue
+            url = m.group("url").strip()
+            redirect = (m.group("redirect") or "").strip()
+            if url in seen:
+                continue
+            seen.add(url)
+            host = host_from(url)
+            item = self._base_result(
+                title="Feroxbuster found: " + url,
+                description=url + " returned HTTP " + str(status),
+                target=host or url,
+                endpoint=url,
+                asset_type="url",
+                scope_host=host,
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
                 "source_engine": "feroxbuster",
                 "discovery_method": "content_discovery",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "url": url,
+                "path": urlparse(url).path or "/",
+                "status_code": status,
+                "content_length": 0,
+                "content_type": "",
+                "redirect": redirect,
+                "asset": {"asset_type": "url", "value": url},
+                "timestamp": datetime.now(UTC).isoformat(),
             })
-        if not results:
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"Feroxbuster: {target}",
-                "description": "Feroxbuster completed",
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
-                "source_engine": "feroxbuster",
-                "discovery_method": "content_discovery",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-            })
+            results.append(item)
         return results
 
-    async def _record_to_database(self, targets, results, program_id):
+    async def _collect(self, targets, context):
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
+        if not cleaned:
+            return [], ["no valid feroxbuster targets"], 0
+        timeout = self._float("feroxbuster_timeout_seconds", 300.0)
+        cmd = self._build_command(cleaned)
+        try:
+            rc, out, err = await self._run_command(cmd, timeout=timeout + 30)
+        except Exception as exc:
+            return [], [str(exc)], len(cleaned)
+        results = self._parse_output(out or "", cleaned)
+        errors = []
+        if rc not in (0, None) and not results:
+            errors.append("feroxbuster exited with code " + str(rc) + ": " + (err or "")[:300])
+        return results, errors, len(cleaned)
+
+    def _persist(self, targets, results, program_id):
         if self._db is None:
-            return None
-        source_id = self._db.create_recon_source(
-            program_id=program_id,
-            kind="feroxbuster",
-            query=f"feroxbuster " + " ".join(targets),
-            status="completed",
-        )
+            return {}
+        confidence = self._float("confidence", 0.75)
+        conf_int = int(confidence * 100)
+        query = "feroxbuster " + " ".join(targets)
+        source_id = self._db.create_recon_source(program_id=program_id, kind="feroxbuster", query=query, status="running")
         count = 0
+        param_count = 0
         for item in results:
-            host = str(item.get("target") or "").strip().lower().rstrip(".")
-            if not host:
+            url = str(item.get("url") or item.get("endpoint") or "").strip()
+            if not url:
                 continue
+            host = str(item.get("scope_host") or "") or host_from(url)
+            from urllib.parse import parse_qs
+            parsed = urlparse(url)
+            qparams = parse_qs(parsed.query)
+            names = list(qparams)
+            content_type = str(item.get("content_type") or "")
             try:
-                self._db.record_recon_result(
-                    source_id=source_id,
-                    asset_value=host,
-                    confidence=self._float("confidence", 0.75),
-                    raw=item,
-                )
-            except Exception:
-                pass
+                self._db.add_web_url(program_id, url, method="GET", status=int(item.get("status_code") or 0), content_type=content_type, depth=1, params=names, forms=[], headers={}, source="feroxbuster")
+            except Exception as exc:
+                logger.debug("feroxbuster add_web_url failed: %s", exc)
+            try:
+                self._db.add_endpoint(program_id=program_id, method="GET", path=parsed.path or "/", params=names, auth="unknown", response_types=[content_type] if content_type else [], source="feroxbuster")
+            except Exception as exc:
+                logger.debug("feroxbuster add_endpoint failed: %s", exc)
+            for name, values in qparams.items():
+                try:
+                    self._db.record_web_parameter(program_id, host, url, "GET", name, "query", "other", sample=(
+values[0] if values else "")[:200], source="feroxbuster")
+                    param_count += 1
+                except Exception as exc:
+                    logger.debug("feroxbuster record_web_parameter failed: %s", exc)
+            raw = {"kind": "feroxbuster", "url": url, "status_code": item.get("status_code", 0), "source_engine": "feroxbuster"}
+            try:
+                self._db.record_recon_result(source_id=source_id, asset_value=host or url, confidence=confidence, raw=raw)
+            except Exception as exc:
+                logger.debug("feroxbuster record_recon_result failed: %s", exc)
             count += 1
         self._db.finish_recon_source(source_id=source_id, status="completed", result_count=count)
-        return source_id
+        self._audit().write("content_discovery", kind="feroxbuster", query=query, found=count, confidence=confidence)
+        return {"source_id": source_id, "recorded": count, "parameters": param_count}
+
+    def __repr__(self):
+        return "<FeroxbusterEngine " + str(self.engine_id) + " binary=" + str(self._resolve_binary()) + " status=" + str(self.status.value) + ">"

@@ -1,270 +1,166 @@
-"""Arjun engine adapter — parameter discovery.
-
-Specialized adapter (replaces the generic fallback) for the Arjun engine.
-"""
+"""Arjun engine adapter - parameter discovery."""
 
 from __future__ import annotations
 
-import asyncio
+import json
 import logging
-import uuid
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from ...core.db import Database
-from ..contracts import (
-    Engine,
-    EngineConfig,
-    EngineDescriptor,
-    EngineExecutionContext,
-    EngineExecutionResult,
-    EngineHealth,
-    StreamResult,
-)
+from .cli_base import ExternalCliEngine, host_from
 
 logger = logging.getLogger("enumerator.engine_ecosystem.engines.arjun")
 
-_BINARY_NAMES = ["arjun"]
 
+class ArjunEngine(ExternalCliEngine):
+    key = "arjun"
+    binary_names = ("arjun",)
+    output_format = "json"
+    version_args = ("--version",)
+    default_timeout_seconds = 300.0
 
-class ArjunEngine(Engine):
-    def __init__(self, descriptor, config=None, *, db=None, program_id=None):
-        super().__init__(descriptor, config or EngineConfig(engine_id=descriptor.engine_id))
-        self._db = db
-        self._program_id = program_id
-        self._binary_path = None
-        self._scan_logs = []
-        self._values = dict((self.config.values or {}))
+    def _target_url(self, target):
+        base = str(target).strip()
+        if not base.lower().startswith(("http://", "https://")):
+            base = "http://" + base
+        return base
 
-    def _value(self, name, default=None):
-        return self._values.get(name, default)
+    def _build_command(self, targets, *extra):
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets
+        url = self._target_url(target)
+        out_file = None
+        if extra:
+            for e in extra:
+                if isinstance(e, str) and (e.endswith(".json") or e.endswith(".txt")):
+                    out_file = e
+        if out_file is None:
+            out_file = str(Path(tempfile.gettempdir()) / "arjun_result.json")
+        return [str(self._resolve_binary()), "-u", url, "-oJ", out_file]
 
-    def _float(self, name, default=0.0):
-        try:
-            return float(self._values.get(name, default))
-        except (TypeError, ValueError):
-            return default
-
-    async def install_check(self):
-        self._binary_path = self._discover_binary()
-        if self._resolve_binary() is None:
-            if self._health is not None:
-                self._health.mark_unhealthy("arjun binary not found")
-            return False
-        if self._health is not None:
-            self._health.mark_healthy("arjun binary found", binary=self._resolve_binary())
-        return True
-
-    async def configure(self, config):
-        self.config = config
-        self._values = dict(config.values or {})
-        self._health.mark_healthy("Configured") if self._health else None
-
-    async def start(self):
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            raise RuntimeError("arjun binary not found")
-        if self._health:
-            self._health.mark_healthy("arjun ready")
-
-    async def health_check(self):
-        if not self._resolve_binary():
-            if self._health:
-                self._health.mark_unhealthy("arjun not configured")
-            return self._health
-        if self._health:
-            self._health.mark_healthy("arjun healthy")
-        return self._health
-
-    async def stop(self, timeout_seconds=30):
-        if self._health:
-            self._health.mark_unhealthy("arjun stopped")
-
-    async def shutdown(self):
-        await self.stop()
-        if self._health:
-            self._health.mark_unhealthy("arjun shut down", errors=[])
-
-    async def execute(self, context):
-        started_at = datetime.now(UTC)
-        targets = [str(t).strip() for t in (context.targets or []) if str(t or "").strip()]
-        if not targets:
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["no targets provided"],
-            )
-        if not self._resolve_binary():
-            self._binary_path = self._discover_binary()
-        if not self._resolve_binary():
-            return EngineExecutionResult(
-                execution_id=context.execution_id,
-                engine_id=self.engine_id,
-                status="failed",
-                started_at=started_at,
-                errors=["arjun not installed"],
-            )
-
-        program_id = context.program_id or self._program_id
-        discovered = []
-        errors = []
-        targets_scanned = 0
-
-        for target in targets:
-            try:
-                targets_scanned += 1
-                results = await self._run_arjun(target)
-                discovered.extend(results or [])
-            except Exception as exc:
-                logger.exception("arjun failed for %s: %s", target, exc)
-                errors.append(f"{target}: {exc}")
-
-        source_id = None
-        if self._db is not None and program_id is not None and discovered:
-            try:
-                source_id = await self._record_to_database(targets, discovered, program_id)
-            except Exception as exc:
-                logger.warning("failed to record arjun results to DB: %s", exc)
-                errors.append(f"database: {exc}")
-
-        completed_at = datetime.now(UTC)
-        status = "completed" if not errors else ("partial" if discovered else "failed")
-        return EngineExecutionResult(
-            execution_id=context.execution_id,
-            engine_id=self.engine_id,
-            status=status,
-            started_at=started_at,
-            completed_at=completed_at,
-            duration_ms=(completed_at - started_at).total_seconds() * 1000,
-            targets_scanned=targets_scanned,
-            raw_results=discovered,
-            errors=errors,
-            metrics={"results": len(discovered), "source_id": source_id},
-        )
-
-    async def execute_stream(self, context):
-        result = await self.execute(context)
-        yield StreamResult(
-            execution_id=result.execution_id,
-            engine_id=self.engine_id,
-            sequence=0,
-            kind="status",
-            data={"status": result.status, "targets_scanned": result.targets_scanned},
-        )
-        if result.raw_results:
-            for idx, item in enumerate(result.raw_results, start=1):
-                yield StreamResult(
-                    execution_id=result.execution_id,
-                    engine_id=self.engine_id,
-                    sequence=idx,
-                    kind="finding",
-                    data=item,
-                )
-
-    def _discover_binary(self):
-        explicit = self._values.get("arjun_binary")
-        if explicit:
-            from pathlib import Path
-            if Path(str(explicit)).exists():
-                return str(explicit)
-        for name in _BINARY_NAMES:
-            import shutil
-            found = shutil.which(name)
-            if found:
-                return found
-        return None
-
-    def _resolve_binary(self):
-        if self._binary_path:
-            return self._binary_path
-        return self._discover_binary()
-
-    async def _run_arjun(self, target):
-        binary = self._resolve_binary()
-        if not binary:
-            raise RuntimeError("arjun not installed")
-        import asyncio
-        proc = await asyncio.create_subprocess_exec(
-            binary, str(target),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(), timeout=self._float("arjun_timeout_seconds", 300.0)
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-            raise
+    def _parse_output(self, output, targets):
+        confidence = self._float("confidence", 0.75)
+        target = targets[0] if isinstance(targets, (list, tuple)) else targets if targets else ""
+        base_url = self._target_url(target) if target else ""
         results = []
-        text = (stdout or b"").decode("utf-8", errors="replace")
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
+        try:
+            data = json.loads(output or "{}")
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        # data: { url: { params: [...], method: ..., headers: {...} } }
+        for url, info in data.items():
+            if not isinstance(info, dict):
                 continue
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"Arjun: {target}",
-                "description": line[:200],
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
+            params = info.get("params") or []
+            param_names = []
+            for p in params:
+                if isinstance(p, str):
+                    param_names.append(p)
+                elif isinstance(p, dict):
+                    name = p.get("name") or p.get("param") or p.get("parameter")
+                    if name:
+                        param_names.append(str(name))
+            method = str(info.get("method") or "GET")
+            headers = info.get("headers") or {}
+            item = self._base_result(
+                title="Arjun: " + str(url),
+                description="Parameters discovered by Arjun for " + str(url),
+                target=host_from(str(url)) or str(url),
+                endpoint=str(url),
+                asset_type="url",
+                scope_host=host_from(str(url)),
+                confidence_label="medium",
+            )
+            item.update({
+                "confidence_score": confidence,
                 "source_engine": "arjun",
                 "discovery_method": "parameter_discovery",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                "url": str(url),
+                "method": method,
+                "parameters": param_names,
+                "headers": headers,
+                "asset": {"asset_type": "url", "value": str(url)},
+                "timestamp": datetime.now(UTC).isoformat(),
             })
-        if not results:
-            results.append({
-                "result_id": str(__import__("uuid").uuid4()),
-                "title": f"Arjun: {target}",
-                "description": "Arjun completed",
-                "target": target,
-                "endpoint": target,
-                "scope_host": target,
-                "asset": {"asset_type": "host", "value": target},
-                "severity": "info",
-                "confidence": "medium",
-                "confidence_score": self._float("confidence", 0.75),
-                "source_engine": "arjun",
-                "discovery_method": "parameter_discovery",
-                "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
-            })
+            results.append(item)
+        if not results and base_url:
+            # fallback: no params found -> still record completion
+            pass
         return results
 
-    async def _record_to_database(self, targets, results, program_id):
+    async def _collect(self, targets, context):
+        cleaned = [str(t).strip() for t in targets if str(t).strip()]
+        if not cleaned:
+            return [], ["no valid arjun targets"], 0
+        timeout = self._float("arjun_timeout_seconds", 300.0)
+        results = []
+        errors = []
+        scanned = 0
+        for target in cleaned:
+            scanned += 1
+            with tempfile.TemporaryDirectory(prefix="arjun-") as tmp:
+                out_file = Path(tmp) / "result.json"
+                cmd = [str(self._resolve_binary()), "-u", self._target_url(target), "-oJ", str(out_file)]
+                try:
+                    rc, out, err = await self._run_command(cmd, timeout=timeout + 30)
+                except Exception as exc:
+                    errors.append(str(target) + ": " + str(exc))
+                    continue
+                text = ""
+                if out_file.exists():
+                    text = out_file.read_text(encoding="utf-8", errors="replace")
+                if not text.strip():
+                    text = out or ""
+                parsed = self._parse_output(text, [target])
+                results.extend(parsed)
+                if rc not in (0, None) and not parsed:
+                    errors.append("arjun exited with code " + str(rc) + ": " + (err or "")[:300])
+        return results, errors, scanned
+
+    def _persist(self, targets, results, program_id):
         if self._db is None:
-            return None
-        source_id = self._db.create_recon_source(
-            program_id=program_id,
-            kind="arjun",
-            query=f"arjun " + " ".join(targets),
-            status="completed",
-        )
+            return {}
+        confidence = self._float("confidence", 0.75)
+        conf_int = int(confidence * 100)
+        query = "arjun " + " ".join(targets)
+        source_id = self._db.create_recon_source(program_id=program_id, kind="arjun", query=query, status="running")
         count = 0
+        param_count = 0
         for item in results:
-            host = str(item.get("target") or "").strip().lower().rstrip(".")
-            if not host:
+            url = str(item.get("url") or item.get("endpoint") or "").strip()
+            if not url:
                 continue
+            host = str(item.get("scope_host") or "") or host_from(url)
+            from urllib.parse import parse_qs, urlparse
+            parsed = urlparse(url)
+            names = list(item.get("parameters") or [])
             try:
-                self._db.record_recon_result(
-                    source_id=source_id,
-                    asset_value=host,
-                    confidence=self._float("confidence", 0.75),
-                    raw=item,
-                )
-            except Exception:
-                pass
+                self._db.add_web_url(program_id, url, method=str(item.get("method") or "GET"), status=0, content_type="", depth=1, params=names, forms=[], headers={}, source="arjun")
+            except Exception as exc:
+                logger.debug("arjun add_web_url failed: %s", exc)
+            try:
+                self._db.add_endpoint(program_id=program_id, method=str(item.get("method") or "GET"), path=parsed.path or "/", params=names, auth="unknown", response_types=[], source="arjun")
+            except Exception as exc:
+                logger.debug("arjun add_endpoint failed: %s", exc)
+            for name in names:
+                try:
+                    self._db.record_web_parameter(program_id, host, url, str(item.get("method") or "GET"), name, "query", "other", sample="", source="arjun")
+                    param_count += 1
+                except Exception as exc:
+                    logger.debug("arjun record_web_parameter failed: %s", exc)
+            raw = {"kind": "arjun", "url": url, "parameters": names, "source_engine": "arjun"}
+            try:
+                self._db.record_recon_result(source_id=source_id, asset_value=host or url, confidence=confidence, raw=raw)
+            except Exception as exc:
+                logger.debug("arjun record_recon_result failed: %s", exc)
             count += 1
         self._db.finish_recon_source(source_id=source_id, status="completed", result_count=count)
-        return source_id
+        self._audit().write("parameter_discovery", kind="arjun", query=query, found=count, confidence=confidence)
+        return {"source_id": source_id, "recorded": count, "parameters": param_count}
+
+    def __repr__(self):
+        return "<ArjunEngine " + str(self.engine_id) + " binary=" + str(self._resolve_binary()) + " status=" + str(self.status.value) + ">"

@@ -342,6 +342,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   const [feedNonce, setFeedNonce] = useState(0)
 
   const [activeCapability, setActiveCapability] = useState(PASSIVE_CAP.id)
+  const [runnerOpen, setRunnerOpen] = useState(false)
   const [navSelection, setNavSelection] = useState<{ tabId: string; groupId: string; leafId: string } | null>(null)
 
   useEffect(() => {
@@ -1166,7 +1167,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
     setActiveCapability(target)
 
-    navigate(`/recon/${target}`)
+    setRunnerOpen(true)
 
     window.setTimeout(() => {
 
@@ -1174,7 +1175,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
     }, 80)
 
-  }, [navigate])
+  }, [])
 
 
 
@@ -1386,8 +1387,8 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
     [activeLeaf, sectionHasData, unifiedItems.length],
   )
 
-  const focusTitle = isCapabilityPage
-    ? (capabilities.find(c => c.id === focusCapId)?.label || capabilityLabel(capabilities, focusCapId) || 'Reconnaissance')
+  const focusTitle = (runnerOpen || isCapabilityPage)
+    ? (capabilities.find(c => c.id === activeCapability)?.label || capabilityLabel(capabilities, activeCapability) || 'Reconnaissance')
     : (activeLeaf.title || activeTab.title)
 
   const isOverviewTab = activeTab.id === 'overview'
@@ -1413,8 +1414,8 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
 
           <div className="recon-header-actions">
 
-            {isCapabilityPage && (
-              <button className="recon-btn" onClick={() => navigate(`/recon/${activeTab.id}`)}>← {activeTab.title}</button>
+            {(runnerOpen || isCapabilityPage) && (
+              <button className="recon-btn" onClick={() => setRunnerOpen(false)}>← {activeTab.title}</button>
             )}
 
             <button className="recon-btn" onClick={() => refreshWorkspace()}>Refresh</button>
@@ -1615,13 +1616,13 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
           </div>
         </div>
       )}
-      {(isCapabilityPage || runningCaps.length > 0) && (
+      {(runnerOpen || isCapabilityPage || runningCaps.length > 0) && (
 
-        <div className="recon-runner-wrap" style={isCapabilityPage ? undefined : { display: 'none' }}>
+        <div className="recon-runner-wrap" style={(runnerOpen || isCapabilityPage) ? undefined : { display: 'none' }}>
 
           {mountedRunnerIds.map(id => {
             const cap = id === PASSIVE_CAP.id ? PASSIVE_CAP : (capabilities.find(c => c.id === id) || activeDef)
-            const show = isCapabilityPage && activeDef.id === id
+            const show = (runnerOpen || isCapabilityPage) && activeDef.id === id
             return (
               <div key={id} style={show ? undefined : { display: 'none' }}>
                 {id === PASSIVE_CAP.id ? (

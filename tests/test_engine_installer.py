@@ -178,3 +178,54 @@ def test_pip_lookup_ignores_unrelated_prefix_modules(tmp_path, monkeypatch) -> N
         {"name": "dig", "entry_points": ["dig"], "files": []},
     ]))
     assert installer._discover_pip_binary("dig") == str(script)
+
+
+def test_go_install_targets_use_module_paths(tmp_path) -> None:
+    installer = EngineInstaller(project_root=tmp_path)
+    # Major-version and cmd/ paths must be exact; derived paths fail on go.dev.
+    assert installer._go_install_target("waybackurls") == "github.com/tomnomnom/waybackurls"
+    assert installer._go_install_target("assetfinder") == "github.com/tomnomnom/assetfinder"
+    assert installer._go_install_target("gau") == "github.com/lc/gau/v2/cmd/gau"
+    assert installer._go_install_target("gobuster") == "github.com/OJ/gobuster/v3"
+    assert installer._go_install_target("ffuf") == "github.com/ffuf/ffuf/v2"
+    assert installer._go_install_target("naabu") == "github.com/projectdiscovery/naabu/v2/cmd/naabu"
+    # Non-Go tools must not be sent to go install.
+    assert installer._go_install_target("masscan") is None
+    assert installer._go_install_target("massdns") is None
+
+
+def test_go_install_runs_correct_module_and_uses_gobin(tmp_path, monkeypatch) -> None:
+    from scanner.engine_ecosystem import installer as installer_mod
+
+    installer = EngineInstaller(project_root=tmp_path)
+    edir = installer.get_engine_dir("waybackurls")
+    fake_go = tmp_path / "go"
+    fake_go.write_text("# fake go\n", encoding="utf-8")
+    seen: dict[str, object] = {}
+
+    def fake_run(cmd, *args, **kwargs):
+        seen["cmd"] = cmd
+        seen["env"] = kwargs.get("env") or {}
+        # Simulate go install writing the binary into GOBIN.
+        gobin = Path(seen["env"]["GOBIN"])
+        target = gobin / ("waybackurls.exe" if os.name == "nt" else "waybackurls")
+        target.write_text("# built\n", encoding="utf-8")
+
+        class _Res:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return _Res()
+
+    monkeypatch.setattr(installer, "_ensure_go", lambda engine_id: str(fake_go))
+    monkeypatch.setattr(installer_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        installer, "validate_installation",
+        lambda engine_id, path: {"valid": True, "version": "1.0.0", "error": ""},
+    )
+    names = installer._binary_names_for("waybackurls", "windows" if os.name == "nt" else "linux")
+    assert installer._install_via_go("waybackurls", "windows" if os.name == "nt" else "linux", names) is True
+    assert seen["cmd"][1:3] == ["install", "github.com/tomnomnom/waybackurls@latest"]
+    assert seen["env"]["GOBIN"] == str(edir)
+    assert (edir / names[0]).exists()

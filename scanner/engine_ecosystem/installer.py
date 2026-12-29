@@ -102,6 +102,30 @@ _SOURCE_BUILDS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Go tools installed with `go install`. Values are the module path for the
+# package (without @latest). Tools with a /vN major-version path or a
+# cmd/<name> entry point need the exact path; deriving it from the repo fails.
+_GO_INSTALL_SPECS: dict[str, str] = {
+    "alterx": "github.com/projectdiscovery/alterx/cmd/alterx",
+    "amass": "github.com/owasp-amass/amass/v4/cmd/amass",
+    "asnmap": "github.com/projectdiscovery/asnmap/cmd/asnmap",
+    "assetfinder": "github.com/tomnomnom/assetfinder",
+    "cloudfox": "github.com/BishopFox/cloudfox",
+    "dnsx": "github.com/projectdiscovery/dnsx/cmd/dnsx",
+    "ffuf": "github.com/ffuf/ffuf/v2",
+    "gau": "github.com/lc/gau/v2/cmd/gau",
+    "gobuster": "github.com/OJ/gobuster/v3",
+    "httpx": "github.com/projectdiscovery/httpx/cmd/httpx",
+    "katana": "github.com/projectdiscovery/katana/cmd/katana",
+    "naabu": "github.com/projectdiscovery/naabu/v2/cmd/naabu",
+    "nuclei": "github.com/projectdiscovery/nuclei/v3/cmd/nuclei",
+    "puredns": "github.com/d3mondev/puredns/v2",
+    "shuffledns": "github.com/projectdiscovery/shuffledns/cmd/shuffledns",
+    "subfinder": "github.com/projectdiscovery/subfinder/v2/cmd/subfinder",
+    "tlsx": "github.com/projectdiscovery/tlsx/cmd/tlsx",
+    "waybackurls": "github.com/tomnomnom/waybackurls",
+}
+
 # Seconds an apt package index refresh is trusted before running apt update again.
 _APT_UPDATE_TTL = int(os.environ.get("ENUMERATOR_APT_UPDATE_TTL", "3600"))
 # A per-engine install lock older than this is treated as stale.
@@ -2058,32 +2082,174 @@ class EngineInstaller:
         self._step(f"{engine_id} built from source at {binary}")
         return True
 
-    def _install_via_go(self, engine_id: str, os_name: str, names: list[str]) -> bool:
-        """Fallback: build with ``go install`` when a Go toolchain is present."""
-        go = shutil.which("go")
+    def _find_go(self) -> str | None:
+        """Return the path to the Go compiler, if available."""
+        found = shutil.which("go")
+        if found:
+            return found
+        candidates = (
+            Path("/usr/local/go/bin/go"),
+            Path("/usr/lib/go/bin/go"),
+            Path("/snap/bin/go"),
+            Path.home() / ".enumerator" / "toolchains" / "go" / "bin" / "go",
+            Path("C:/Program Files/Go/bin/go.exe"),
+            Path.home() / "AppData" / "Local" / "go" / "bin" / "go.exe",
+        )
+        for cand in candidates:
+            try:
+                if cand.is_file():
+                    return str(cand)
+            except Exception:
+                continue
+        return None
+
+    def _install_go_tarball(self, engine_id: str) -> str | None:
+        """Download an official Go toolchain from go.dev into the user home."""
+        system = platform.system().lower()
+        machine = platform.machine().lower()
+        if system == "windows":
+            os_part = "windows"
+        elif system == "darwin":
+            os_part = "darwin"
+        else:
+            os_part = "linux"
+        if "arm" in machine or "aarch64" in machine:
+            arch_part = "arm64"
+        elif "386" in machine or "i386" in machine:
+            arch_part = "386"
+        else:
+            arch_part = "amd64"
+        try:
+            req = urllib.request.Request(
+                "https://go.dev/dl/?mode=json",
+                headers={"User-Agent": "Enumerator"},
+            )
+            with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
+                releases = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        except Exception as exc:  # noqa: BLE001
+            self._step(f"Could not query go.dev downloads: {exc}")
+            return None
+        file_info: dict[str, Any] | None = None
+        for rel in releases if isinstance(releases, list) else []:
+            for f in rel.get("files") or []:
+                if (f.get("os") == os_part and f.get("arch") == arch_part
+                        and f.get("kind") == "archive"):
+                    file_info = f
+                    break
+            if file_info:
+                break
+        if not file_info:
+            self._step(f"No Go download found for {os_part}/{arch_part}")
+            return None
+        filename = str(file_info.get("filename") or "")
+        url = f"https://go.dev/dl/{filename}"
+        sha = str(file_info.get("sha256") or "")
+        base = Path.home() / ".enumerator" / "toolchains"
+        base.mkdir(parents=True, exist_ok=True)
+        archive = base / filename
+        try:
+            self._step(f"Downloading Go toolchain {filename}")
+            self._download_file(url, archive, engine_id=engine_id)
+            if sha and _sha256_file(archive).lower() != sha.lower():
+                self._step("Go toolchain checksum mismatch")
+                return None
+            dest = base / "go"
+            if dest.exists():
+                shutil.rmtree(dest, ignore_errors=True)
+            self._step(f"Extracting {filename}")
+            self._extract_archive(archive, base)
+            exe = "go.exe" if os_part == "windows" else "go"
+            go_bin = dest / "bin" / exe
+            if not go_bin.is_file():
+                for bindir in base.rglob("bin"):
+                    if (bindir / exe).is_file():
+                        go_bin = bindir / exe
+                        break
+            if go_bin.is_file():
+                return str(go_bin)
+            self._step("Go binary not found after extracting the toolchain")
+            return None
+        except Exception as exc:  # noqa: BLE001
+            self._step(f"Go toolchain install failed: {exc}")
+            return None
+        finally:
+            try:
+                archive.unlink()
+            except Exception:
+                pass
+
+    def _ensure_go(self, engine_id: str) -> str | None:
+        """Return a usable ``go`` command; install Go when it is missing."""
+        go = self._find_go()
+        if go:
+            return go
+        self._step("Go compiler not found; installing a Go toolchain")
+        if platform.system().lower() == "linux" and (
+                shutil.which("apt-get") or shutil.which("apt")):
+            try:
+                prefix, _ = self._apt_sudo_prefix(engine_id)
+            except Exception:
+                prefix = None
+            if prefix is not None and self._apt_install_packages(engine_id, ["golang-go"]):
+                go = self._find_go()
+                if go:
+                    self._step(f"Go installed via apt: {go}")
+                    return go
+            self._step("apt Go install unavailable; trying the official tarball")
+            self.last_error = ""
+        go = self._install_go_tarball(engine_id)
+        if go:
+            self._step(f"Go installed at {go}")
+            return go
+        self._fail(f"{engine_id}: Go compiler not found and automatic Go install failed")
+        return None
+
+    def _go_install_target(self, engine_id: str) -> str | None:
+        """Return the Go package path for ``go install``, or None if not Go."""
+        if engine_id in _GO_INSTALL_SPECS:
+            return _GO_INSTALL_SPECS[engine_id]
         entry = catalog_entry(engine_id)
-        repo = entry.repo if entry is not None else None
-        if not go or not repo:
-            return False
-        edir = self.get_engine_dir(engine_id)
+        if entry is None or not entry.repo:
+            return None
+        if entry.install_method == "projectdiscovery":
+            return f"github.com/{entry.repo}/cmd/{engine_id}"
+        if entry.install_method == "go_install":
+            return f"github.com/{entry.repo}"
+        return None
+
+    def _install_via_go(self, engine_id: str, os_name: str, names: list[str]) -> bool:
+        """Build a Go tool with ``go install`` (installs Go when missing)."""
         # massdns is C (not Go) -> cannot go install
         if engine_id == "massdns":
             return False
-        sub = f"{repo}/cmd/{engine_id}" if engine_id in ("subfinder", "naabu", "dnsx", "httpx", "katana", "nuclei") else repo
+        target = self._go_install_target(engine_id)
+        if not target:
+            return False
+        go = self._ensure_go(engine_id)
+        if not go:
+            return False
+        edir = self.get_engine_dir(engine_id)
+        module = f"{target}@latest"
+        self._check_abort(engine_id)
         try:
             env = os.environ.copy()
             env["GOBIN"] = str(edir)
-            self._step(f"Attempting go install {sub}@latest")
+            env["GOTOOLCHAIN"] = env.get("GOTOOLCHAIN", "auto")
+            env["PATH"] = str(Path(go).parent) + os.pathsep + env.get("PATH", "")
+            self._step(f"Running go install {module}")
             res = subprocess.run(
-                [go, "install", f"{sub}@latest"],
-                capture_output=True, text=True, timeout=300, env=env,
+                [go, "install", module],
+                capture_output=True, text=True, timeout=900, env=env,
+                stdin=subprocess.DEVNULL,
             )
+            self.last_output = ((res.stderr or res.stdout or "").strip())[-1500:]
             if res.returncode != 0:
-                self._step(f"go install failed: {(res.stderr or '').strip()[:300]}")
+                self._step(f"go install failed: {(res.stderr or res.stdout or '').strip()[:400]}")
                 return False
         except Exception as exc:  # noqa: BLE001
             self._step(f"go install error: {exc}")
             return False
+        self._check_abort(engine_id)
         for n in names:
             cand = edir / n
             if cand.exists():
@@ -2094,7 +2260,12 @@ class EngineInstaller:
                     self._write_meta(engine_id, target=cand, validation=v,
                                      installed=True, os_name=os_name, arch_name="",
                                      latest_version=v.get("version", ""))
+                    self._step(f"{engine_id} built with go install at {cand}")
                     return True
+                self._step(
+                    f"{engine_id}: go binary failed validation: {v.get('error')}"
+                )
+        self._step(f"{engine_id}: go install finished but no binary was found in {edir}")
         return False
 
     def _install_via_winget(self, engine_id: str) -> bool:
@@ -2398,9 +2569,13 @@ class EngineInstaller:
             names = self._binary_names_for(engine_id, os_name)
             if self._install_via_go(engine_id, os_name, names):
                 return True
+            # Keep a clear toolchain error instead of retrying a release lookup.
+            if self.last_error:
+                return False
             # GitHub release fallback for go_install engines that publish assets
             if entry.repo:
                 return self._install_github(engine_id, force=False)
+            self._fail(f"{engine_id}: go install failed")
             return False
         if method == "winget":
             if self._install_via_winget(engine_id):
@@ -2456,6 +2631,14 @@ class EngineInstaller:
             return self._install_via_apt(engine_id)
         if entry.install_method == "source" or (entry.install_method == "manual" and engine_id in _SOURCE_BUILDS):
             return self._install_from_source(engine_id)
+        if entry.install_method == "go_install":
+            os_name, arch_name = self._detect_platform()
+            names = self._binary_names_for(engine_id, os_name)
+            if self._install_via_go(engine_id, os_name, names):
+                return True
+            if not self.last_error:
+                self._fail(f"{engine_id}: go install failed")
+            return False
         if entry.repo:
             return self._install_github(engine_id, force=True)
         return self.install_engine(engine_id)

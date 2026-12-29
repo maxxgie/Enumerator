@@ -98,7 +98,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-2-passive-discovery',
-    title: 'Phase 2 — Passive Discovery',
+    title: 'Passive Discovery',
     subtitle: 'Discover every publicly known asset without interacting directly with the target.',
     groups: [
       {
@@ -150,7 +150,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-3-dns-validation',
-    title: 'Phase 3 — DNS Validation',
+    title: 'DNS Validation',
     subtitle: 'Verify that discovered hostnames actually exist.',
     groups: [
       {
@@ -198,7 +198,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-4-dns-intelligence',
-    title: 'Phase 4 — DNS Intelligence',
+    title: 'DNS Intelligence',
     subtitle: 'Understand how the DNS infrastructure is built.',
     groups: [
       {
@@ -236,7 +236,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-5-active-discovery',
-    title: 'Phase 5 — Active Discovery',
+    title: 'Active Discovery',
     subtitle: 'Discover assets not visible in public datasets.',
     groups: [
       {
@@ -263,7 +263,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-6-expansion',
-    title: 'Phase 6 — Subdomain Expansion',
+    title: 'Subdomain Expansion',
     subtitle: 'Predict additional hostnames based on discovered naming conventions.',
     groups: [
       {
@@ -283,7 +283,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-7-network-infrastructure',
-    title: 'Phase 7 — Network Infrastructure',
+    title: 'Network Infrastructure',
     subtitle: 'Understand where the assets are hosted.',
     groups: [
       {
@@ -334,7 +334,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-8-live-hosts',
-    title: 'Phase 8 — Live Hosts & Services',
+    title: 'Live Hosts & Services',
     subtitle: 'Determine which assets are reachable and what network services they expose.',
     groups: [
       {
@@ -383,7 +383,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-9-web-services',
-    title: 'Phase 9 — Web Services',
+    title: 'Web Services',
     subtitle: 'Determine which services actually host web applications.',
     groups: [
       {
@@ -415,7 +415,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-10-technology-fingerprinting',
-    title: 'Phase 10 — Technology Fingerprinting',
+    title: 'Technology Fingerprinting',
     subtitle: 'Identify the technologies powering each web application.',
     groups: [
       {
@@ -463,7 +463,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-11-content-discovery',
-    title: 'Phase 11 — Content Discovery',
+    title: 'Content Discovery',
     subtitle: 'Discover reachable content that is not linked from the main site.',
     groups: [
       {
@@ -481,7 +481,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-12-crawling',
-    title: 'Phase 12 — Crawling & Links',
+    title: 'Crawling & Links',
     subtitle: 'Understand the application structure.',
     groups: [
       {
@@ -510,7 +510,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-13-javascript',
-    title: 'Phase 13 — JavaScript Intelligence',
+    title: 'JavaScript Intelligence',
     subtitle: 'Extract information hidden in JavaScript.',
     groups: [
       {
@@ -536,7 +536,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-14-api-discovery',
-    title: 'Phase 14 — API Discovery',
+    title: 'API Discovery',
     subtitle: 'Map every exposed API.',
     groups: [
       {
@@ -553,7 +553,7 @@ export const RECON_TABS: NavTab[] = [
   },
   {
     id: 'phase-15-parameters',
-    title: 'Phase 15 — Parameters',
+    title: 'Parameters',
     subtitle: 'Collect every possible user-controlled input.',
     groups: [
       {

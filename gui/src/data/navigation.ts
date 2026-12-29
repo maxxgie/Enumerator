@@ -74,16 +74,16 @@ export const navigation: NavItem[] = [
       { id: 'parameters', label: 'Parameters' }
     ],
     groups: [
-      { label: 'Phase 2 — Passive Discovery', modules: ['recon', 'discovery'] },
-      { label: 'Phase 3 — DNS Validation', modules: ['dns'] },
-      { label: 'Phase 4 — DNS Intelligence', modules: ['metadata', 'email'] },
-      { label: 'Phase 7 — Network Infrastructure', modules: ['network'] },
-      { label: 'Phase 9 — Web Services', modules: ['technologies'] },
-      { label: 'Phase 10 — Technology Fingerprinting', modules: ['fingerprints'] },
-      { label: 'Phase 12 — Crawling & Historical', modules: ['crawler', 'historical'] },
-      { label: 'Phase 13 — JavaScript Intelligence', modules: ['javascript'] },
-      { label: 'Phase 14 — API Discovery', modules: ['api', 'graphql'] },
-      { label: 'Phase 15 — Parameters', modules: ['parameters'] }
+      { label: 'Passive Discovery', modules: ['recon', 'discovery'] },
+      { label: 'DNS Validation', modules: ['dns'] },
+      { label: 'DNS Intelligence', modules: ['metadata', 'email'] },
+      { label: 'Network Infrastructure', modules: ['network'] },
+      { label: 'Web Services', modules: ['technologies'] },
+      { label: 'Technology Fingerprinting', modules: ['fingerprints'] },
+      { label: 'Crawling & Historical', modules: ['crawler', 'historical'] },
+      { label: 'JavaScript Intelligence', modules: ['javascript'] },
+      { label: 'API Discovery', modules: ['api', 'graphql'] },
+      { label: 'Parameters', modules: ['parameters'] }
     ]
   },
   {

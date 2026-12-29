@@ -126,6 +126,12 @@ _GO_INSTALL_SPECS: dict[str, str] = {
     "waybackurls": "github.com/tomnomnom/waybackurls",
 }
 
+# Extra pip packages that specific engines need to run on new Python versions.
+_PIP_EXTRA_PACKAGES: dict[str, list[str]] = {
+    # VHostScan imports pkg_resources, which setuptools removed in v81.
+    "vhostscan": ["setuptools<81"],
+}
+
 # Seconds an apt package index refresh is trusted before running apt update again.
 _APT_UPDATE_TTL = int(os.environ.get("ENUMERATOR_APT_UPDATE_TTL", "3600"))
 # A per-engine install lock older than this is treated as stale.
@@ -1788,6 +1794,15 @@ class EngineInstaller:
             if res.returncode != 0:
                 self._fail(f"{engine_id}: pip install failed: {(res.stderr or res.stdout or '')[-400:]}")
                 return False
+            for extra in _PIP_EXTRA_PACKAGES.get(engine_id, []):
+                self._step(f"Installing extra pip package {extra} for {entry.name}")
+                eres = self._pip_install(python, extra, system_fallback=not use_venv)
+                if eres.returncode != 0:
+                    self._fail(
+                        f"{engine_id}: pip install failed for {extra}: "
+                        f"{(eres.stderr or eres.stdout or '')[-400:]}"
+                    )
+                    return False
         except Exception as exc:  # noqa: BLE001
             self._fail(f"{engine_id}: pip install error: {exc}")
             return False
@@ -2382,6 +2397,79 @@ class EngineInstaller:
             self._fail(f"nmap install failed: {exc}")
             return False
 
+    def _install_mongosh(self, *, refresh: bool = False) -> bool:
+        """Install MongoDB Shell from its GitHub release archive.
+
+        The archive holds ``bin/mongosh`` plus a companion crypto plugin, so
+        both files are copied into ``engines/mongosh``.
+        """
+        os_name, arch_name = self._detect_platform()
+        repo = "mongodb-js/mongosh"
+        info = self._release_info(repo, refresh=refresh)
+        if info is None:
+            self._fail(f"mongosh: could not query GitHub releases for {repo}")
+            return False
+        tag = str(info.get("tag_name") or "")
+        version = tag.lstrip("vV")
+        arch_tok = {"amd64": "x64", "arm64": "arm64"}.get(arch_name)
+        if os_name == "windows":
+            suffix = f"-win32-{arch_tok}.zip"
+        elif os_name == "darwin":
+            suffix = f"-darwin-{arch_tok}.zip"
+        else:
+            suffix = f"-linux-{arch_tok}.tgz"
+        asset_url = ""
+        if arch_tok:
+            wanted = f"mongosh-{version}{suffix}"
+            for a in info.get("assets") or []:
+                if str(a.get("name") or "") == wanted:
+                    asset_url = str(a.get("browser_download_url") or "")
+                    break
+        if not asset_url:
+            self._fail(f"mongosh: no release asset for {os_name}/{arch_name} in {tag}")
+            return False
+        edir = self.get_engine_dir("mongosh")
+        target = edir / ("mongosh.exe" if os_name == "windows" else "mongosh")
+        tmp_root = Path(tempfile.mkdtemp(prefix="enumerator-mongosh-"))
+        self._temp_dirs.append(tmp_root)
+        archive = tmp_root / asset_url.rsplit("/", 1)[-1]
+        self._step(f"Downloading {asset_url}")
+        try:
+            self._download_file(asset_url, archive)
+            self._step(f"Extracting {archive.name}")
+            extract_dir = tmp_root / "extract"
+            self._extract_archive(archive, extract_dir)
+            names = ["mongosh.exe", "mongosh"] if os_name == "windows" else ["mongosh"]
+            found = self._find_binary_in(extract_dir, names)
+            if found is None:
+                self._fail("mongosh: binary not found in release archive")
+                return False
+            staging = tmp_root / "staging"
+            staging.mkdir(parents=True, exist_ok=True)
+            for item in found.parent.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, staging / item.name)
+            staged_bin = staging / found.name
+            if os_name != "windows":
+                staged_bin.chmod(0o755)
+            validation = self.validate_installation("mongosh", str(staged_bin))
+            if not validation.get("valid"):
+                self._fail(f"mongosh: validation failed: {validation.get('error')}")
+                return False
+            for item in staging.iterdir():
+                dest = edir / item.name
+                shutil.copy2(item, dest)
+                if os_name != "windows" and item.name == found.name:
+                    dest.chmod(0o755)
+            self._write_meta("mongosh", target=target, validation=validation,
+                             installed=True, os_name=os_name, arch_name=arch_name,
+                             download_url=asset_url, latest_version=version)
+            self._step(f"mongosh v{version} installed from {archive.name}")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"mongosh: {exc}")
+            return False
+
     def _install_github(self, engine_id: str, *, force: bool = False) -> bool:
         """Install/update a GitHub-release engine (ProjectDiscovery or other)."""
         entry = catalog_entry(engine_id)
@@ -2580,6 +2668,9 @@ class EngineInstaller:
             if self._install_nmap_windows():
                 return True
             # fall through to generic methods (winget / PATH)
+        if engine_id == "mongosh":
+            if self._install_mongosh():
+                return True
         if (platform.system().lower() != "windows"
                 and engine_id in _APT_PACKAGES
                 and shutil.which("apt-get")):
@@ -2647,6 +2738,9 @@ class EngineInstaller:
             return self._install_bundled(engine_id)
         if engine_id == "nmap" and platform.system().lower() == "windows":
             if self._install_nmap_windows():
+                return True
+        if engine_id == "mongosh":
+            if self._install_mongosh(refresh=True):
                 return True
         if (platform.system().lower() != "windows"
                 and engine_id in _APT_PACKAGES

@@ -128,3 +128,53 @@ def test_apt_validation_rejects_bad_binary(tmp_path) -> None:
     res = installer._validate_apt_binary("dig", str(good))
     assert res["valid"] is True
     assert res["version"] == "9.18.24"
+
+
+def test_pip_lookup_ignores_unrelated_prefix_modules(tmp_path, monkeypatch) -> None:
+    import json
+
+    from scanner.engine_ecosystem import installer as installer_mod
+
+    installer = EngineInstaller(project_root=tmp_path)
+    venv = tmp_path / "engines" / "dig" / "venv"
+    scripts = venv / ("Scripts" if os.name == "nt" else "bin")
+    scripts.mkdir(parents=True)
+    site = venv / "lib" / "site-packages"
+    site.mkdir(parents=True)
+    unrelated = site / "digest.py"
+    unrelated.write_text("# unrelated module\n", encoding="utf-8")
+    owned = site / "dig_helper.py"
+    owned.write_text("# owned module\n", encoding="utf-8")
+    script = scripts / ("dig.exe" if os.name == "nt" else "dig")
+    script.write_text("# script\n", encoding="utf-8")
+
+    fake_python = tmp_path / "venv-python"
+    fake_python.write_text("#", encoding="utf-8")
+    monkeypatch.setattr(installer, "_venv_python", lambda engine_id: fake_python)
+
+    def make_run(payload):
+        class _Res:
+            stdout = json.dumps(payload)
+            returncode = 0
+            stderr = ""
+        return lambda *a, **k: _Res()
+
+    # Only an unrelated module with a matching prefix is installed: reject it.
+    monkeypatch.setattr(installer_mod.subprocess, "run", make_run([
+        {"name": "digest", "entry_points": [], "files": [str(unrelated)]},
+    ]))
+    assert installer._discover_pip_binary("dig") is None
+
+    # Same module listed under the engine's own distribution can be used.
+    monkeypatch.setattr(installer_mod.subprocess, "run", make_run([
+        {"name": "digest", "entry_points": [], "files": [str(unrelated)]},
+        {"name": "dig", "entry_points": [], "files": [str(owned)]},
+    ]))
+    assert installer._discover_pip_binary("dig") == str(owned)
+
+    # An exact console script name is accepted.
+    monkeypatch.setattr(installer_mod.subprocess, "run", make_run([
+        {"name": "digest", "entry_points": [], "files": [str(unrelated)]},
+        {"name": "dig", "entry_points": ["dig"], "files": []},
+    ]))
+    assert installer._discover_pip_binary("dig") == str(script)

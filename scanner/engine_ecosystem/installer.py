@@ -1773,33 +1773,70 @@ class EngineInstaller:
         )
         return True
 
+    @staticmethod
+    def _norm_pkg(name: str) -> str:
+        """Normalize a package name the PEP 503 way (lowercase, dashes)."""
+        return re.sub(r"[-_.]+", "-", str(name or "")).strip("-").lower()
+
+    def _pip_target_names(self, engine_id: str) -> set[str]:
+        """Names of the distribution that this engine's pip install controls."""
+        entry = catalog_entry(engine_id)
+        names = {self._norm_pkg(engine_id)}
+        spec = (entry.pip_spec or entry.repo or "") if entry else ""
+        if spec:
+            tail = spec.split("#", 1)[0].rstrip("/").split("/")[-1]
+            if tail.lower().endswith(".git"):
+                tail = tail[:-4]
+            if "@" in tail:
+                tail = tail.split("@", 1)[0]
+            if tail:
+                names.add(self._norm_pkg(tail))
+        return {n for n in names if n}
+
     def _discover_pip_binary(self, engine_id: str) -> str | None:
-        """Find a script or module that pip installed into the engine venv."""
+        """Find a script or module that pip installed into the engine venv.
+
+        Exact name matches are accepted from any installed distribution.
+        Prefix matches are only accepted from the engine's own distribution
+        (so an unrelated module such as ``digest`` is not taken for ``dig``).
+        """
         python = self._venv_python(engine_id)
         if python is None:
             return None
         entry = catalog_entry(engine_id)
         names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
-        stems = {engine_id.lower()}
+        stems = {self._norm_pkg(engine_id)}
         for n in names:
-            low = n.lower()
-            stems.add(low)
+            low = self._norm_pkg(n)
             if low.endswith(".py"):
-                stems.add(low[:-3])
+                low = low[:-3]
+            stems.add(low)
+        target_dists = self._pip_target_names(engine_id)
+        scripts_dir = self._venv_bin_dir(engine_id)
         probe = (
-            "import json, pathlib, sysconfig\n"
+            "import json\n"
+            "from importlib import metadata\n"
             "out = []\n"
-            "for key in ('scripts', 'purelib', 'platlib'):\n"
-            "    path = sysconfig.get_path(key)\n"
-            "    if not path:\n"
-            "        continue\n"
-            "    root = pathlib.Path(path)\n"
-            "    if not root.is_dir():\n"
-            "        continue\n"
-            "    for child in root.iterdir():\n"
-            "        out.append(str(child))\n"
-            "    for child in root.glob('*/__init__.py'):\n"
-            "        out.append(str(child))\n"
+            "for dist in metadata.distributions():\n"
+            "    name = ''\n"
+            "    try:\n"
+            "        name = dist.metadata.get('Name') or ''\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "    eps = []\n"
+            "    try:\n"
+            "        for ep in dist.entry_points:\n"
+            "            if ep.group in ('console_scripts', 'gui_scripts'):\n"
+            "                eps.append(ep.name)\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "    files = []\n"
+            "    try:\n"
+            "        for f in (dist.files or []):\n"
+            "            files.append(str(dist.locate_file(f)))\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "    out.append({'name': name, 'entry_points': eps, 'files': files})\n"
             "print(json.dumps(out))\n"
         )
         try:
@@ -1813,21 +1850,53 @@ class EngineInstaller:
             items = []
         exact: list[tuple[int, str]] = []
         prefixed: list[tuple[int, str]] = []
-        for raw in items:
-            path = Path(str(raw))
-            base = path.name.lower()
-            if base == "__init__.py":
-                stem = path.parent.name.lower()
-            elif base.endswith(".py"):
-                stem = base[:-3]
-            else:
-                stem = base
-            in_scripts = path.parent.name in ("bin", "Scripts")
-            score = 0 if in_scripts else 1
-            if stem in stems:
-                exact.append((score, str(path)))
-            elif any(stem.startswith(s) for s in stems if len(s) >= 3):
-                prefixed.append((score, str(path)))
+        for dist in items:
+            if not isinstance(dist, dict):
+                continue
+            owned = self._norm_pkg(dist.get("name") or "") in target_dists
+            # Console scripts declared by the distribution.
+            for ep_name in dist.get("entry_points") or []:
+                if scripts_dir is None or not ep_name:
+                    continue
+                ep_norm = self._norm_pkg(ep_name)
+                if ep_norm.endswith(".py"):
+                    ep_norm = ep_norm[:-3]
+                for cand in (scripts_dir / str(ep_name),
+                             scripts_dir / f"{ep_name}.exe",
+                             scripts_dir / f"{ep_name}.py"):
+                    try:
+                        if not cand.is_file():
+                            continue
+                    except Exception:
+                        continue
+                    if ep_norm in stems:
+                        exact.append((0, str(cand)))
+                    elif owned and len(ep_norm) >= 3 and any(
+                            ep_norm.startswith(s) for s in stems if len(s) >= 3):
+                        prefixed.append((2, str(cand)))
+                    break
+            # Files that belong to the distribution (.py modules / packages).
+            for raw in dist.get("files") or []:
+                path = Path(str(raw))
+                try:
+                    if not path.is_file():
+                        continue
+                except Exception:
+                    continue
+                base = path.name.lower()
+                if not (base.endswith(".py") or base == "__init__.py"):
+                    continue
+                if base == "__init__.py":
+                    stem = self._norm_pkg(path.parent.name)
+                else:
+                    stem = self._norm_pkg(base[:-3])
+                in_scripts = scripts_dir is not None and path.parent == scripts_dir
+                score = 0 if in_scripts else 1
+                if stem in stems:
+                    exact.append((score, str(path)))
+                elif owned and len(stem) >= 3 and any(
+                        stem.startswith(s) for s in stems if len(s) >= 3):
+                    prefixed.append((score + 2, str(path)))
         for bucket in (exact, prefixed):
             if bucket:
                 bucket.sort()

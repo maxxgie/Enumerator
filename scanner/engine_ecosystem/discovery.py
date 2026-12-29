@@ -26,6 +26,9 @@ class EngineDiscoveryService:
     SEARCH_DIRS: tuple[str, ...] = (
         "/usr/bin",
         "/usr/local/bin",
+        "/usr/local/sbin",
+        "/usr/sbin",
+        "/sbin",
         "/opt/tools",
         "/opt",
         os.path.expanduser("~/go/bin"),

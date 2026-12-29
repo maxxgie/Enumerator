@@ -123,6 +123,9 @@ _MANAGED_BINARIES = tuple(_PD_REPOS)
 _LINUX_SEARCH_DIRS: tuple[str, ...] = (
     "/usr/bin",
     "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/sbin",
+    "/sbin",
     "/opt/tools",
     "/opt",
     os.path.expanduser("~/go/bin"),
@@ -465,13 +468,23 @@ class EngineInstaller:
             c = edir / name
             if c.exists() and c.is_file():
                 return str(c)
-        # Console scripts installed into a per-engine virtualenv.
+        # Console scripts and modules installed into a per-engine virtualenv.
         venv_bin = self._venv_bin_dir(engine_id)
         if venv_bin is not None and venv_bin.is_dir():
             for name in names:
                 for cand in (venv_bin / name, venv_bin / f"{name}.exe"):
                     if cand.is_file():
                         return str(cand)
+            venv_root = venv_bin.parent
+            site_dirs = sorted(venv_root.glob("lib/python*/site-packages")) + sorted(
+                venv_root.glob("Lib/site-packages")
+            )
+            for sp in site_dirs:
+                for name in names:
+                    stem = name[:-3] if name.lower().endswith(".py") else name
+                    for cand in (sp / name, sp / f"{stem}.py", sp / stem / "__init__.py"):
+                        if cand.is_file():
+                            return str(cand)
         # Binaries dropped into a nested folder under engines/<id>/ (e.g. an
         # extracted archive the operator copied by hand).
         if edir.is_dir():
@@ -1179,6 +1192,8 @@ class EngineInstaller:
         names = {engine_id.lower()}
         if entry and entry.binary_names:
             names.update(n.lower() for n in entry.binary_names)
+        exact: str | None = None
+        prefixed: str | None = None
         for pkg in packages:
             try:
                 res = subprocess.run(
@@ -1191,14 +1206,26 @@ class EngineInstaller:
                 continue
             for line in (res.stdout or "").splitlines():
                 cand = Path(line.strip())
-                if cand.name.lower() not in names:
-                    continue
                 try:
-                    if cand.is_file() and os.access(cand, os.X_OK):
-                        return str(cand)
+                    if not (cand.is_file() and os.access(cand, os.X_OK)):
+                        continue
                 except Exception:
                     continue
-        return None
+                parent = str(cand.parent)
+                if not any(parent.startswith(d) for d in (
+                    "/bin", "/sbin", "/usr/bin", "/usr/sbin",
+                    "/usr/local/bin", "/usr/local/sbin",
+                )):
+                    continue
+                base = cand.name.lower()
+                if base in names and exact is None:
+                    exact = str(cand)
+                elif prefixed is None and any(base.startswith(n) for n in names):
+                    # e.g. netcat-openbsd installs /usr/bin/nc.openbsd
+                    prefixed = str(cand)
+            if exact:
+                return exact
+        return prefixed
 
     def _validate_apt_binary(self, engine_id: str, binary_path: str) -> dict[str, Any]:
         """Run the tool's own version/usage check and reject bad binaries."""
@@ -1723,7 +1750,14 @@ class EngineInstaller:
         importlib.invalidate_caches()
         binary = self.locate_binary(engine_id)
         if not binary:
-            self._fail(f"{engine_id}: installed but no executable found")
+            # A package may install a differently named script or only a
+            # Python module inside the virtualenv (e.g. LinkFinder).
+            binary = self._discover_pip_binary(engine_id)
+        if not binary:
+            self._fail(
+                f"{engine_id}: pip install finished, but no executable or module "
+                f"was found under engines/{engine_id}/venv"
+            )
             return False
         os_name, arch_name = self._detect_platform()
         validation = self.validate_installation(engine_id, binary)
@@ -1738,6 +1772,67 @@ class EngineInstaller:
             + (" into virtualenv" if use_venv else " (system Python)")
         )
         return True
+
+    def _discover_pip_binary(self, engine_id: str) -> str | None:
+        """Find a script or module that pip installed into the engine venv."""
+        python = self._venv_python(engine_id)
+        if python is None:
+            return None
+        entry = catalog_entry(engine_id)
+        names = list(entry.binary_names) if entry and entry.binary_names else [engine_id]
+        stems = {engine_id.lower()}
+        for n in names:
+            low = n.lower()
+            stems.add(low)
+            if low.endswith(".py"):
+                stems.add(low[:-3])
+        probe = (
+            "import json, pathlib, sysconfig\n"
+            "out = []\n"
+            "for key in ('scripts', 'purelib', 'platlib'):\n"
+            "    path = sysconfig.get_path(key)\n"
+            "    if not path:\n"
+            "        continue\n"
+            "    root = pathlib.Path(path)\n"
+            "    if not root.is_dir():\n"
+            "        continue\n"
+            "    for child in root.iterdir():\n"
+            "        out.append(str(child))\n"
+            "    for child in root.glob('*/__init__.py'):\n"
+            "        out.append(str(child))\n"
+            "print(json.dumps(out))\n"
+        )
+        try:
+            res = subprocess.run(
+                [str(python), "-c", probe], capture_output=True, text=True,
+                timeout=30,
+            )
+            lines = [ln for ln in (res.stdout or "").splitlines() if ln.strip()]
+            items = json.loads(lines[-1]) if lines else []
+        except Exception:
+            items = []
+        exact: list[tuple[int, str]] = []
+        prefixed: list[tuple[int, str]] = []
+        for raw in items:
+            path = Path(str(raw))
+            base = path.name.lower()
+            if base == "__init__.py":
+                stem = path.parent.name.lower()
+            elif base.endswith(".py"):
+                stem = base[:-3]
+            else:
+                stem = base
+            in_scripts = path.parent.name in ("bin", "Scripts")
+            score = 0 if in_scripts else 1
+            if stem in stems:
+                exact.append((score, str(path)))
+            elif any(stem.startswith(s) for s in stems if len(s) >= 3):
+                prefixed.append((score, str(path)))
+        for bucket in (exact, prefixed):
+            if bucket:
+                bucket.sort()
+                return bucket[0][1]
+        return None
 
     def _install_via_apt(self, engine_id: str) -> bool:
         """Install a standard Linux utility through apt.

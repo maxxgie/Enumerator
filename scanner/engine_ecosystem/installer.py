@@ -420,6 +420,13 @@ class EngineInstaller:
             c = edir / name
             if c.exists() and c.is_file():
                 return str(c)
+        # Console scripts installed into a per-engine virtualenv.
+        venv_bin = self._venv_bin_dir(engine_id)
+        if venv_bin is not None and venv_bin.is_dir():
+            for name in names:
+                for cand in (venv_bin / name, venv_bin / f"{name}.exe"):
+                    if cand.is_file():
+                        return str(cand)
         # Binaries dropped into a nested folder under engines/<id>/ (e.g. an
         # extracted archive the operator copied by hand).
         if edir.is_dir():
@@ -477,6 +484,50 @@ class EngineInstaller:
             return _system_binary_for(engine_id)
         except Exception:
             return None
+
+    def _venv_dir(self, engine_id: str) -> Path:
+        """Return the per-engine virtualenv directory."""
+        return self.engines_dir / engine_id / "venv"
+
+    def _venv_bin_dir(self, engine_id: str) -> Path | None:
+        """Return the virtualenv binary dir (Scripts on Windows, bin elsewhere)."""
+        vdir = self._venv_dir(engine_id)
+        if not vdir.is_dir():
+            return None
+        return vdir / ("Scripts" if os.name == "nt" else "bin")
+
+    def _venv_python(self, engine_id: str) -> Path | None:
+        """Return the virtualenv interpreter, or None when it is missing."""
+        vdir = self._venv_dir(engine_id)
+        if not vdir.is_dir():
+            return None
+        for rel in (("Scripts", "python.exe"), ("bin", "python"), ("bin", "python3")):
+            cand = vdir.joinpath(*rel)
+            if cand.is_file():
+                return cand
+        return None
+
+    def _python_for_script(self, script_path: Path) -> str:
+        """Pick the interpreter for a ``.py`` engine.
+
+        A script inside ``engines/<id>/venv`` must run with that venv's
+        Python so its dependencies are importable. Everything else uses the
+        host interpreter.
+        """
+        if script_path.suffix.lower() != ".py":
+            return sys.executable
+        try:
+            parents = script_path.resolve().parents
+        except Exception:
+            parents = script_path.parents
+        for parent in parents:
+            if parent.name == "venv":
+                for rel in (("Scripts", "python.exe"), ("bin", "python"), ("bin", "python3")):
+                    cand = parent.joinpath(*rel)
+                    if cand.is_file():
+                        return str(cand)
+                break
+        return sys.executable
 
     def locate_binary(self, engine_id: str) -> str | None:
         """Locate the installed engine binary.
@@ -655,7 +706,7 @@ class EngineInstaller:
                 cmd = [binary_path, *args]
                 suffix = src_path.suffix.lower()
                 if suffix == ".py":
-                    cmd = [sys.executable, str(src_path), *args]
+                    cmd = [self._python_for_script(src_path), str(src_path), *args]
                 elif suffix == ".sh":
                     cmd = [str(src_path), *args]
                 res = subprocess.run(
@@ -743,7 +794,7 @@ class EngineInstaller:
                 val_cmd = [binary_path, *args]
                 val_suffix = val_path.suffix.lower()
                 if val_suffix == ".py":
-                    val_cmd = [sys.executable, str(val_path), *args]
+                    val_cmd = [self._python_for_script(val_path), str(val_path), *args]
                 elif val_suffix == ".sh":
                     val_cmd = [str(val_path), *args]
                 res = subprocess.run(
@@ -1178,20 +1229,92 @@ class EngineInstaller:
                     pass
             return False, validation, target, str(exc)
 
+    def _pip_install(
+        self, python: str, spec: str, *, system_fallback: bool
+    ) -> subprocess.CompletedProcess[str]:
+        """Run pip install for *spec*.
+
+        A virtualenv never needs the PEP 668 override. Only the system-pip
+        fallback retries with ``--break-system-packages``.
+        """
+        cmd = [python, "-m", "pip", "install", "--upgrade",
+               "--disable-pip-version-check", spec]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if (system_fallback and res.returncode != 0
+                and "externally-managed-environment" in (res.stderr or "")):
+            res = subprocess.run(
+                cmd + ["--break-system-packages"],
+                capture_output=True, text=True, timeout=600,
+            )
+        return res
+
+    def _ensure_pip_venv(self, engine_id: str) -> tuple[Path | None, str]:
+        """Create ``engines/<id>/venv`` when needed and return its Python."""
+        python = self._venv_python(engine_id)
+        if python is not None:
+            try:
+                probe = subprocess.run(
+                    [str(python), "-m", "pip", "--version"],
+                    capture_output=True, text=True, timeout=30,
+                )
+                if probe.returncode == 0:
+                    return python, ""
+            except Exception:
+                pass
+            # Broken/incomplete venv (for example python3-venv is missing):
+            # remove it so a clean fallback path can run.
+            shutil.rmtree(self._venv_dir(engine_id), ignore_errors=True)
+        vdir = self._venv_dir(engine_id)
+        self._step(f"Creating virtualenv at engines/{engine_id}/venv")
+        try:
+            res = subprocess.run(
+                [sys.executable, "-m", "venv", str(vdir)],
+                capture_output=True, text=True, timeout=300,
+            )
+            if res.returncode != 0:
+                shutil.rmtree(vdir, ignore_errors=True)
+                return None, (res.stderr or res.stdout or "venv creation failed").strip()[-300:]
+        except Exception as exc:  # noqa: BLE001
+            shutil.rmtree(vdir, ignore_errors=True)
+            return None, str(exc)
+        python = self._venv_python(engine_id)
+        if python is None:
+            shutil.rmtree(vdir, ignore_errors=True)
+            return None, "virtualenv interpreter not found"
+        try:
+            probe = subprocess.run(
+                [str(python), "-m", "pip", "--version"],
+                capture_output=True, text=True, timeout=30,
+            )
+            if probe.returncode != 0:
+                shutil.rmtree(vdir, ignore_errors=True)
+                return None, "pip is not available in the virtualenv (is python3-venv installed?)"
+        except Exception as exc:  # noqa: BLE001
+            shutil.rmtree(vdir, ignore_errors=True)
+            return None, str(exc)
+        return python, ""
+
     def _install_via_pip(self, engine_id: str, entry: Any, *, force: bool = False) -> bool:
-        """Install a Python-based engine through pip (package name or VCS URL)."""
+        """Install a Python engine into ``engines/<id>/venv``.
+
+        The virtualenv keeps the engine (and its dependencies) away from the
+        system Python, so PEP 668 systems (Debian/Ubuntu) need no override.
+        If a venv cannot be created, fall back to the host Python pip.
+        """
         spec = entry.pip_spec or entry.repo or engine_id
         self._step(f"Installing {entry.name} with pip ({spec})")
-        cmd = [sys.executable, "-m", "pip", "install", "--upgrade", spec]
+        venv_python, venv_error = self._ensure_pip_venv(engine_id)
+        use_venv = venv_python is not None
+        if use_venv:
+            python = str(venv_python)
+            self._step(f"Using virtualenv python: {python}")
+        else:
+            python = sys.executable
+            self._step(
+                f"Virtualenv unavailable ({venv_error or 'unknown error'}); falling back to system pip"
+            )
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-            if res.returncode != 0 and "externally-managed-environment" in (res.stderr or ""):
-                # Modern Debian/Ubuntu Python is externally managed (PEP 668);
-                # retry with the override flag.
-                res = subprocess.run(
-                    cmd + ["--break-system-packages"],
-                    capture_output=True, text=True, timeout=600,
-                )
+            res = self._pip_install(python, spec, system_fallback=not use_venv)
             if res.returncode != 0:
                 self._fail(f"{engine_id}: pip install failed: {(res.stderr or res.stdout or '')[-400:]}")
                 return False
@@ -1203,8 +1326,6 @@ class EngineInstaller:
         if not binary:
             self._fail(f"{engine_id}: installed but no executable found")
             return False
-        if not binary:
-            return False
         os_name, arch_name = self._detect_platform()
         validation = self.validate_installation(engine_id, binary)
         if not validation.get("valid"):
@@ -1213,7 +1334,10 @@ class EngineInstaller:
         self._write_meta(engine_id, target=Path(binary), validation=validation,
                          installed=True, os_name=os_name, arch_name=arch_name,
                          latest_version=validation.get("version", ""))
-        self._step(f"{engine_id} v{validation.get('version')} installed with pip")
+        self._step(
+            f"{engine_id} v{validation.get('version')} installed with pip"
+            + (" into virtualenv" if use_venv else " (system Python)")
+        )
         return True
 
     def _install_via_apt(self, engine_id: str) -> bool:

@@ -92,38 +92,39 @@ function TabRow({ tabs, active, onPick, groups }: { tabs: Array<{ id: string; la
     }))
     const activeGroup = resolved.find((g) => g.tabs.some((t) => t.id === active)) ?? resolved[0]
     return (
-      <div style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)' }}>
-          <span style={{ textTransform: 'uppercase', letterSpacing: '.4px', fontSize: 10 }}>Group</span>
-          <select
-            value={activeGroup.label}
-            aria-label="Tab group selector"
-            onChange={(e) => {
-              const g = resolved.find((x) => x.label === e.target.value)
-              if (g?.tabs[0]) onPick(g.tabs[0].id)
-            }}
-            style={{ minWidth: 160 }}
-          >
-            {resolved.map((g) => (
-              <option key={g.label} value={g.label}>
-                {g.label} ({g.tabs.length})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)' }}>
-          <span style={{ textTransform: 'uppercase', letterSpacing: '.4px', fontSize: 10 }}>Tab</span>
-          <select
-            value={active}
-            aria-label="Tab selector"
-            onChange={(e) => onPick(e.target.value)}
-            style={{ minWidth: 200 }}
-          >
-            {activeGroup.tabs.map((t) => (
-              <option key={t.id} value={t.id}>{t.label}</option>
-            ))}
-          </select>
-        </label>
+      <div style={{ marginBottom: 10 }}>
+        <div className="tabgroup-tabs" role="tablist" aria-label="Tab groups">
+          {resolved.map((g) => {
+            const isActive = g.label === activeGroup.label
+            const target = g.tabs[0]
+            return (
+              <button
+                key={g.label}
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => { if (!isActive && target) onPick(target.id) }}
+                className={isActive ? 'grouptab active' : 'grouptab'}
+                style={{ cursor: target ? 'pointer' : 'not-allowed' }}
+              >
+                {g.label}
+                <span className="n">{g.tabs.length}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="tabgroup-row" role="tablist" aria-label="Tabs">
+          {activeGroup.tabs.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={active === t.id}
+              onClick={() => onPick(t.id)}
+              className={active === t.id ? 'active' : ''}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
     )
   }

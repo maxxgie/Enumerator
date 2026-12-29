@@ -58,7 +58,31 @@ export const navigation: NavItem[] = [
     id: 'recon',
     label: 'Recon',
     modules: [
-      { id: 'recon', label: 'Recon' }
+      { id: 'recon', label: 'Recon' },
+      { id: 'discovery', label: 'Discovery' },
+      { id: 'dns', label: 'DNS' },
+      { id: 'metadata', label: 'Domain Metadata' },
+      { id: 'email', label: 'Email Intelligence' },
+      { id: 'network', label: 'Network' },
+      { id: 'technologies', label: 'Technologies' },
+      { id: 'fingerprints', label: 'Fingerprints' },
+      { id: 'crawler', label: 'Web Crawler' },
+      { id: 'historical', label: 'Historical Data' },
+      { id: 'javascript', label: 'JavaScript' },
+      { id: 'api', label: 'APIs' },
+      { id: 'graphql', label: 'GraphQL' },
+      { id: 'parameters', label: 'Parameters' }
+    ],
+    groups: [
+      { label: 'Phase 2 — Passive Discovery', modules: ['recon', 'discovery'] },
+      { label: 'Phase 3 — DNS Validation', modules: ['dns'] },
+      { label: 'Phase 4 — DNS Intelligence', modules: ['metadata', 'email'] },
+      { label: 'Phase 7 — Network Infrastructure', modules: ['network'] },
+      { label: 'Phase 9 — Web Services', modules: ['technologies', 'fingerprints'] },
+      { label: 'Phase 12 — Crawling & Historical', modules: ['crawler', 'historical'] },
+      { label: 'Phase 13 — JavaScript Intelligence', modules: ['javascript'] },
+      { label: 'Phase 14 — API Discovery', modules: ['api', 'graphql'] },
+      { label: 'Phase 15 — Parameters', modules: ['parameters'] }
     ]
   },
   {
@@ -67,12 +91,6 @@ export const navigation: NavItem[] = [
     modules: [
       { id: 'attack-surface', label: 'Attack Surface' },
       { id: 'attack-paths', label: 'Attack Path Records' },
-      { id: 'crawler', label: 'Web Crawler' },
-      { id: 'api', label: 'APIs' },
-      { id: 'graphql', label: 'GraphQL' },
-      { id: 'parameters', label: 'Parameters' },
-      { id: 'javascript', label: 'JavaScript' },
-      { id: 'network', label: 'Network' },
       { id: 'cloud', label: 'Cloud' },
       { id: 'storage', label: 'Storage' },
       { id: 'apiexplorer', label: 'API Explorer' },
@@ -81,8 +99,8 @@ export const navigation: NavItem[] = [
       { id: 'http-obs', label: 'HTTP Observations' }
     ],
     groups: [
-      { label: 'Surface Mapping', modules: ['attack-surface', 'attack-paths', 'crawler', 'network', 'cloud', 'storage'] },
-      { label: 'APIs & Content', modules: ['api', 'graphql', 'parameters', 'javascript', 'apiexplorer'] },
+      { label: 'Surface Mapping', modules: ['attack-surface', 'attack-paths', 'cloud', 'storage'] },
+      { label: 'APIs & Content', modules: ['apiexplorer'] },
       { label: 'Observation', modules: ['screenshots', 'browser-runs', 'http-obs'] }
     ]
   },
@@ -172,7 +190,7 @@ export const navigation: NavItem[] = [
       { id: 'reference', label: 'CLI Reference' }
     ],
     groups: [
-      { label: 'Execution', modules: ['execution', 'workflows', 'workflow-builder', 'tasks', 'schedule', 'workers'] },
+      { label: 'Execution', modules: ['jobs', 'workflows', 'workflow-builder', 'tasks', 'schedule', 'workers'] },
       { label: 'Operator Library', modules: ['console', 'runstore', 'catalog', 'reference'] }
     ]
   },
@@ -700,8 +718,8 @@ export const modules: Module[] = [
     id: 'crawler',
     route: 'crawler.html',
     label: 'Web Crawler',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
+    nav: 'recon',
+    nav_label: 'Recon',
     description: 'Crawl jobs, URLs, endpoints and forms.',
     primary_action: 'Start Crawl',
     has_charts: false,
@@ -770,8 +788,8 @@ export const modules: Module[] = [
     id: 'api',
     route: 'api.html',
     label: 'APIs',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
+    nav: 'recon',
+    nav_label: 'Recon',
     description: 'API specs, REST/GraphQL endpoints, and test evidence.',
     primary_action: 'Run Crawl',
     has_charts: false,
@@ -858,8 +876,8 @@ export const modules: Module[] = [
     id: 'graphql',
     route: 'graphql.html',
     label: 'GraphQL',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
+    nav: 'recon',
+    nav_label: 'Recon',
     description: 'GraphQL endpoint candidates from stored APIs.',
     primary_action: 'Run Crawl',
     has_charts: false,
@@ -893,8 +911,8 @@ export const modules: Module[] = [
     id: 'parameters',
     route: 'parameters.html',
     label: 'Parameters',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
+    nav: 'recon',
+    nav_label: 'Recon',
     description: 'Parameters discovered in URLs and forms.',
     primary_action: 'Run Crawl',
     has_charts: false,
@@ -917,8 +935,8 @@ export const modules: Module[] = [
     id: 'javascript',
     route: 'javascript.html',
     label: 'JavaScript',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
+    nav: 'recon',
+    nav_label: 'Recon',
     description: 'JavaScript files and extracted secrets.',
     primary_action: 'Run Crawl',
     has_charts: false,
@@ -970,8 +988,8 @@ export const modules: Module[] = [
     id: 'network',
     route: 'network.html',
     label: 'Network',
-    nav: 'surface',
-    nav_label: 'Attack Surface',
+    nav: 'recon',
+    nav_label: 'Recon',
     description: 'Ports, services and network exposures.',
     primary_action: 'Run Network',
     has_charts: false,

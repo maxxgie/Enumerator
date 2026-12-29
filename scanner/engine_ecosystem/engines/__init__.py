@@ -1,6 +1,13 @@
 """Concrete engine implementations."""
 
 from .alterx_engine import AlterxEngine, AlterxEngineConfig
+from .arjun_engine import ArjunEngine
+from .feroxbuster_engine import FeroxbusterEngine
+from .gowitness_engine import GowitnessEngine
+from .shuffledns_engine import ShufflednsEngine
+from .theharvester_engine import TheharvesterEngine
+from .vhostscan_engine import VhostscanEngine
+from .whatweb_engine import WhatwebEngine
 from .amass_engine import AmassEngine
 from .asn_engine import AsnEngine, AsnEngineConfig
 from .asnmap_engine import AsnmapEngine
@@ -37,6 +44,13 @@ from .zap_engine import ZapEngine, ZapEngineConfig
 
 __all__ = [
     "AlterxEngine", "AlterxEngineConfig",
+    "ArjunEngine",
+    "FeroxbusterEngine",
+    "GowitnessEngine",
+    "ShufflednsEngine",
+    "TheharvesterEngine",
+    "VhostscanEngine",
+    "WhatwebEngine",
     "AmassEngine",
     "AsnEngine", "AsnEngineConfig",
     "AsnmapEngine",

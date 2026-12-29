@@ -50,7 +50,14 @@ from .engines import (
     ZapEngine,
     ZmapEngine,
 )
+from .engines.arjun_engine import ArjunEngine
+from .engines.feroxbuster_engine import FeroxbusterEngine
 from .engines.generic_engine import GenericEngine
+from .engines.gowitness_engine import GowitnessEngine
+from .engines.shuffledns_engine import ShufflednsEngine
+from .engines.theharvester_engine import TheharvesterEngine
+from .engines.vhostscan_engine import VhostscanEngine
+from .engines.whatweb_engine import WhatwebEngine
 from .catalog import ENGINE_CATALOG
 
 
@@ -936,9 +943,43 @@ class BuiltinEngines:
         return tuple(eng.descriptor.engine_id for eng in cls.ALL)
 
 
+# Specialized adapters for high-value engines that previously used the
+# generic fallback.
+_SPECIALIZED_ADAPTERS: dict[str, type] = {
+    "shuffledns": ShufflednsEngine,
+    "feroxbuster": FeroxbusterEngine,
+    "gowitness": GowitnessEngine,
+    "arjun": ArjunEngine,
+    "vhostscan": VhostscanEngine,
+    "whatweb": WhatwebEngine,
+    "theharvester": TheharvesterEngine,
+}
+
 # Register a generic adapter for every remaining catalog engine that declares
 # ``adapter=True`` so all catalog entries have an adapter.
 _EXPLICIT_IDS = {eng.descriptor.engine_id for eng in BuiltinEngines.ALL}
+_SPECIALIZED_BUILTINS = tuple(
+    BuiltinEngine(
+        descriptor=EngineDescriptor(
+            engine_id=entry.engine_id,
+            name=entry.name,
+            version="1.0.0",
+            engine_type=EngineType.RECON,
+            description=entry.description,
+            capabilities=frozenset(),
+            required_config_keys=frozenset(),
+            optional_config_keys=frozenset(),
+            default_config={"record_to_db": True, "confidence": 0.75},
+            external_dependencies=[],
+        ),
+        engine_cls=_SPECIALIZED_ADAPTERS[entry.engine_id],
+        tags=frozenset({entry.kind}) if entry.kind else frozenset(),
+        priority=900,
+    )
+    for entry in ENGINE_CATALOG
+    if entry.adapter and entry.engine_id in _SPECIALIZED_ADAPTERS
+    and entry.engine_id not in _EXPLICIT_IDS
+)
 _GENERIC_BUILTINS = tuple(
     BuiltinEngine(
         descriptor=EngineDescriptor(
@@ -967,5 +1008,6 @@ _GENERIC_BUILTINS = tuple(
     )
     for entry in ENGINE_CATALOG
     if entry.adapter and entry.engine_id not in _EXPLICIT_IDS
+    and entry.engine_id not in _SPECIALIZED_ADAPTERS
 )
-BuiltinEngines.ALL = BuiltinEngines.ALL + _GENERIC_BUILTINS
+BuiltinEngines.ALL = BuiltinEngines.ALL + _SPECIALIZED_BUILTINS + _GENERIC_BUILTINS

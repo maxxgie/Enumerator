@@ -691,8 +691,17 @@ def _host_of(value: str) -> str:
             return ""
     if "/" in v:
         v = v.split("/", 1)[0]
-    if v.count(":") == 1:
+    if v.startswith("["):
+        end = v.find("]")
+        if end != -1:
+            v = v[1:end]
+    elif v.count(":") == 1:
         v = v.split(":", 1)[0]
+    elif ":" in v:
+        # IPv6 with an explicit port, e.g. ::1:8080
+        head, _, tail = v.rpartition(":")
+        if tail.isdigit() and head and ":" in head:
+            v = head
     return v.lower().rstrip(".")
 
 

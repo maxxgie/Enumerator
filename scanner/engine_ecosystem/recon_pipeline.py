@@ -1274,7 +1274,7 @@ class ReconPipeline:
             sched.submit(engine.engine_id, {})
 
         await asyncio.to_thread(sched.run)
-        sched.shutdown(wait=False)
+        sched.shutdown(wait=True)
 
         ordered_ids = ["subfinder", "amass", "assetfinder", "dnsx",
                        "massdns", "httpx", "technology_intel", "naabu",

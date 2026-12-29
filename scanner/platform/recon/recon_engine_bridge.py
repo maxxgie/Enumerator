@@ -338,14 +338,10 @@ async def run_amass(binary: str, domain: str, *, active: bool = True,
         args.append("-active")
     budget = min(float(timeout_seconds) + 15.0, 300.0)
     rc, out, err = await run_engine_command("amass", binary, args, timeout=budget)
-    rc2, out2, err2 = await run_engine_command(
-        "amass", binary, ["subs", "-d", domain, "-names", "-nocolor"],
-        timeout=60.0,
-    )
     hosts: list[str] = []
     seen: set[str] = set()
     root = domain.strip().lower().rstrip(".")
-    for line in (out2 or "").splitlines():
+    for line in (out or "").splitlines():
         token = line.strip().lower().rstrip(".")
         if not token or " " in token or token.startswith("["):
             continue
@@ -360,8 +356,6 @@ async def run_amass(binary: str, domain: str, *, active: bool = True,
     note = ""
     if rc not in (0, None):
         note = f"amass exited with code {rc}: {(err or out).strip()[:300]}"
-    elif rc2 not in (0, None):
-        note = f"amass subs exited with code {rc2}: {(err2 or out2).strip()[:300]}"
     return hosts, note
 
 
@@ -608,10 +602,9 @@ async def run_feroxbuster(binary: str, base_url: str, paths: list[str],
             status_val = item.get("status")
             if not url:
                 continue
-            if interesting and status_val not in interesting and item.get("wildcard") is not False:
+            if interesting and status_val not in interesting and not item.get("wildcard"):
                 # feroxbuster JSON reports filtered responses too; keep only matches.
-                if status_val not in interesting:
-                    continue
+                continue
             rows.append({
                 "url": url,
                 "status": status_val,

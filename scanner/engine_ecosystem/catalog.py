@@ -49,6 +49,16 @@ class EngineCatalogEntry:
     # pinned tag (e.g. Amass v5 stopped shipping Windows binaries).
     fallback_tag: str = ""
 
+    def __post_init__(self) -> None:
+        # A single name written as "name" (not ("name",)) is iterated
+        # character by character. That never matches the real binary.
+        for field_name in (
+            "binary_names", "capabilities", "version_args", "optional_config_keys",
+        ):
+            value = getattr(self, field_name)
+            if isinstance(value, str):
+                object.__setattr__(self, field_name, (value,))
+
 
 ENGINE_CATALOG: tuple[EngineCatalogEntry, ...] = (
     # --- Passive subdomain / DNS discovery ---------------------------------

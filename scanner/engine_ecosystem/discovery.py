@@ -31,8 +31,14 @@ class EngineDiscoveryService:
         "/sbin",
         "/opt/tools",
         "/opt",
+        "/snap/bin",
+        "/usr/local/cargo/bin",
         os.path.expanduser("~/go/bin"),
         os.path.expanduser("~/.local/bin"),
+        os.path.expanduser("~/.cargo/bin"),
+        "/root/go/bin",
+        "/root/.local/bin",
+        "/root/.cargo/bin",
     )
 
     def __init__(self, installer: EngineInstaller | None = None) -> None:

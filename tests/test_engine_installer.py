@@ -180,6 +180,25 @@ def test_pip_lookup_ignores_unrelated_prefix_modules(tmp_path, monkeypatch) -> N
     assert installer._discover_pip_binary("dig") == str(script)
 
 
+def test_catalog_binary_names_are_never_strings() -> None:
+    from scanner.engine_ecosystem.catalog import ENGINE_CATALOG
+
+    for entry in ENGINE_CATALOG:
+        assert not isinstance(entry.binary_names, str), entry.engine_id
+        for name in entry.binary_names:
+            # A plain string was split into single characters.
+            assert len(str(name)) > 1, (entry.engine_id, name)
+
+
+def test_search_dirs_cover_cargo_and_user_bins(tmp_path, monkeypatch) -> None:
+    from scanner.engine_ecosystem import installer as installer_mod
+
+    dirs = list(installer_mod._LINUX_SEARCH_DIRS)
+    assert any(d.replace("\\", "/").endswith(".cargo/bin") for d in dirs)
+    assert any(d.replace("\\", "/").endswith("/go/bin") for d in dirs)
+    assert any(d.replace("\\", "/").endswith(".local/bin") for d in dirs)
+
+
 def test_pip_catalog_entries_have_pip_spec() -> None:
     from scanner.engine_ecosystem.catalog import ENGINE_CATALOG
 

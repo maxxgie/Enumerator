@@ -143,18 +143,38 @@ _PD_REPOS: dict[str, str] = {
 }
 _MANAGED_BINARIES = tuple(_PD_REPOS)
 
-# Common Linux locations scanned for installed security engines.
-_LINUX_SEARCH_DIRS: tuple[str, ...] = (
-    "/usr/bin",
-    "/usr/local/bin",
-    "/usr/local/sbin",
-    "/usr/sbin",
-    "/sbin",
-    "/opt/tools",
-    "/opt",
-    os.path.expanduser("~/go/bin"),
-    os.path.expanduser("~/.local/bin"),
-)
+def _user_scripts_dir() -> str:
+    """User-level pip script directory (``pip install --user``)."""
+    try:
+        import site
+
+        return str(Path(site.getusersitepackages()).parent / "Scripts")
+    except Exception:
+        return ""
+
+
+# Common locations scanned for installed security engines. Covers apt, go,
+# cargo and pip (--user) installs on Linux and Windows.
+_LINUX_SEARCH_DIRS: tuple[str, ...] = tuple(dict.fromkeys(
+    d for d in (
+        "/usr/bin",
+        "/usr/local/bin",
+        "/usr/local/sbin",
+        "/usr/sbin",
+        "/sbin",
+        "/opt/tools",
+        "/opt",
+        "/snap/bin",
+        "/usr/local/cargo/bin",
+        os.path.expanduser("~/go/bin"),
+        os.path.expanduser("~/.local/bin"),
+        os.path.expanduser("~/.cargo/bin"),
+        "/root/go/bin",
+        "/root/.local/bin",
+        "/root/.cargo/bin",
+        _user_scripts_dir(),
+    ) if d
+))
 
 
 def _version_tuple(value: str) -> tuple[int, ...]:
@@ -2560,6 +2580,12 @@ class EngineInstaller:
             if self._install_nmap_windows():
                 return True
             # fall through to generic methods (winget / PATH)
+        if (platform.system().lower() != "windows"
+                and engine_id in _APT_PACKAGES
+                and shutil.which("apt-get")):
+            # Standard Linux utility: apt is the reliable source even when the
+            # catalog lists a GitHub release (for example masscan, whatweb).
+            return self._install_via_apt(engine_id)
         if method == "pip":
             return self._install_via_pip(engine_id, entry, force=False)
         if method in ("projectdiscovery", "github_release"):
@@ -2622,6 +2648,10 @@ class EngineInstaller:
         if engine_id == "nmap" and platform.system().lower() == "windows":
             if self._install_nmap_windows():
                 return True
+        if (platform.system().lower() != "windows"
+                and engine_id in _APT_PACKAGES
+                and shutil.which("apt-get")):
+            return self._install_via_apt(engine_id)
         if entry.install_method == "winget":
             if self._install_via_winget(engine_id):
                 return True

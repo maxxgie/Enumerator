@@ -638,15 +638,10 @@ export function findNavByCapability(capId: string): NavLocation | null {
 }
 
 export function leafCapabilityIds(l: NavLeaf): string[] {
-  const ids = [...(l.capabilityIds || [])]
-  for (const sid of l.sectionIds || []) {
-    const sec = sectionById(sid)
-    if (!sec) continue
-    for (const cid of sec.capabilityIds) {
-      if (!ids.includes(cid)) ids.push(cid)
-    }
-  }
-  return ids
+  // Only the capabilities explicitly assigned to this leaf run here.
+  // Section-level capabilities are inherited by every leaf in that section,
+  // which surfaces run tags in phases where their data is not yet available.
+  return [...(l.capabilityIds || [])]
 }
 
 export function leafItems(

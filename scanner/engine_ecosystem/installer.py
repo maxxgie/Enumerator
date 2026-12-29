@@ -1749,7 +1749,7 @@ class EngineInstaller:
         system Python, so PEP 668 systems (Debian/Ubuntu) need no override.
         If a venv cannot be created, fall back to the host Python pip.
         """
-        spec = entry.pip_spec or entry.repo or engine_id
+        spec = entry.pip_spec or engine_id
         self._step(f"Installing {entry.name} with pip ({spec})")
         venv_python, venv_error = self._ensure_pip_venv(engine_id)
         use_venv = venv_python is not None
@@ -2560,7 +2560,7 @@ class EngineInstaller:
             if self._install_nmap_windows():
                 return True
             # fall through to generic methods (winget / PATH)
-        if method == "pip" and entry.pip_spec:
+        if method == "pip":
             return self._install_via_pip(engine_id, entry, force=False)
         if method in ("projectdiscovery", "github_release"):
             return self._install_github(engine_id, force=False)
@@ -2625,7 +2625,7 @@ class EngineInstaller:
         if entry.install_method == "winget":
             if self._install_via_winget(engine_id):
                 return True
-        if entry.install_method == "pip" and entry.pip_spec:
+        if entry.install_method == "pip":
             return self._install_via_pip(engine_id, entry, force=True)
         if entry.install_method == "apt" or (entry.install_method == "manual" and engine_id in _APT_PACKAGES):
             return self._install_via_apt(engine_id)

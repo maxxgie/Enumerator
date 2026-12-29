@@ -180,6 +180,19 @@ def test_pip_lookup_ignores_unrelated_prefix_modules(tmp_path, monkeypatch) -> N
     assert installer._discover_pip_binary("dig") == str(script)
 
 
+def test_pip_catalog_entries_have_pip_spec() -> None:
+    from scanner.engine_ecosystem.catalog import ENGINE_CATALOG
+
+    pip_entries = [e for e in ENGINE_CATALOG if e.install_method == "pip"]
+    assert pip_entries
+    for entry in pip_entries:
+        # The pip installer needs a package name or VCS URL, not a repo slug.
+        assert entry.pip_spec, entry.engine_id
+    assert next(e for e in pip_entries if e.engine_id == "dnsgen").pip_spec == "dnsgen"
+    harvester = next(e for e in pip_entries if e.engine_id == "theharvester")
+    assert "github.com/laramies/theHarvester" in harvester.pip_spec
+
+
 def test_go_install_targets_use_module_paths(tmp_path) -> None:
     installer = EngineInstaller(project_root=tmp_path)
     # Major-version and cmd/ paths must be exact; derived paths fail on go.dev.

@@ -1232,25 +1232,43 @@ class EngineInstaller:
             self._fail(f"{engine_id}: apt/apt-get not found (not a Debian/Ubuntu system)")
             return False
         # Privilege escalation on systems where the caller is not root.
+        # Use non-interactive sudo (-n) and check first, so we fail fast
+        # instead of hanging on a password prompt.
         prefix: list[str] = []
         if hasattr(os, "geteuid") and os.geteuid() != 0:
             sudo = shutil.which("sudo")
-            if sudo:
-                prefix = [sudo]
-            else:
+            if not sudo:
                 self._fail(f"{engine_id}: apt requires root (no sudo found)")
                 return False
+            try:
+                probe = subprocess.run(
+                    [sudo, "-n", "true"], capture_output=True, text=True,
+                    timeout=10, stdin=subprocess.DEVNULL,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._fail(f"{engine_id}: sudo check failed: {exc}")
+                return False
+            if probe.returncode != 0:
+                self._fail(
+                    f"{engine_id}: apt needs root or passwordless sudo. "
+                    "Run this install as root, or configure sudo without a password "
+                    "(NOPASSWD), or install the package manually."
+                )
+                return False
+            prefix = [sudo, "-n"]
         self._step(f"Installing {engine_id} via apt: {' '.join(packages)}")
         env = dict(os.environ)
         env["DEBIAN_FRONTEND"] = "noninteractive"
         try:
             # Refresh package index (best effort).
             subprocess.run(
-                [*prefix, apt, "update"], capture_output=True, text=True, timeout=30, env=env,
+                [*prefix, apt, "update"], capture_output=True, text=True,
+                timeout=30, env=env, stdin=subprocess.DEVNULL,
             )
             res = subprocess.run(
                 [*prefix, apt, "install", "-y", *packages],
                 capture_output=True, text=True, timeout=600, env=env,
+                stdin=subprocess.DEVNULL,
             )
             if res.returncode != 0:
                 self._fail(

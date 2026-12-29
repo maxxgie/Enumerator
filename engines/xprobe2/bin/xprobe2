@@ -1,0 +1,4 @@
+#!/bin/bash
+rm -rf /tmp/xp
+ln -s /home/maxwell/Projects/Enumerator/engines/xprobe2 /tmp/xp
+exec -a xprobe2 /home/maxwell/Projects/Enumerator/engines/xprobe2/bin/xprobe2.real "$@"

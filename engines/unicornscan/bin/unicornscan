@@ -1,0 +1,4 @@
+#!/bin/bash
+rm -rf /tmp/us
+ln -s /home/maxwell/Projects/Enumerator/engines/unicornscan /tmp/us
+exec -a unicornscan /home/maxwell/Projects/Enumerator/engines/unicornscan/bin/unicornscan.real "$@"

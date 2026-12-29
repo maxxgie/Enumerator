@@ -1,0 +1,20 @@
+{
+  "name": "mongosh",
+  "vendor": "MongoDB",
+  "type": "network",
+  "version": "2.14.4",
+  "path": "/home/maxwell/Projects/Enumerator/engines/mongosh/mongosh",
+  "platform": "linux",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T09:35:14.558370+00:00",
+  "last_error": "",
+  "download_url": "https://github.com/mongodb-js/mongosh/releases/download/v2.14.4/mongosh-2.14.4-linux-x64.tgz",
+  "latest_version": "2.14.4",
+  "last_steps": [
+    "Downloading https://github.com/mongodb-js/mongosh/releases/download/v2.14.4/mongosh-2.14.4-linux-x64.tgz",
+    "Extracting mongosh-2.14.4-linux-x64.tgz",
+    "mongosh v2.14.4 installed from mongosh-2.14.4-linux-x64.tgz"
+  ]
+}

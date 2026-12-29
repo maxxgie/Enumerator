@@ -1,0 +1,14 @@
+{
+  "name": "Unicornscan",
+  "vendor": "Unicornscan",
+  "type": "network",
+  "version": "0.4.7",
+  "path": "/home/maxwell/Projects/Enumerator/engines/unicornscan/bin/unicornscan",
+  "platform": "linux",
+  "architecture": "amd64",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T09:31:12.254780+00:00",
+  "last_error": "",
+  "latest_version": "0.4.7"
+}

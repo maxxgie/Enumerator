@@ -11,6 +11,7 @@ directories (e.g. ``engines/subfinder/subfinder.exe``) — never into system
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import logging
@@ -81,23 +82,31 @@ _APT_PACKAGES: dict[str, list[str]] = {
     "redis-cli": ["redis-tools"],
     "hping3": ["hping3"],
     "p0f": ["p0f"],
-    "p0f": ["p0f"],
     "whatweb": ["whatweb"],
 }
 
 # Engines built from source via git clone + make on Linux.
-_SOURCE_BUILDS: dict[str, dict[str, str]] = {
+# `deps` lists apt build dependencies installed before the build.
+_SOURCE_BUILDS: dict[str, dict[str, Any]] = {
     "massdns": {
         "repo": "https://github.com/blechschmidt/massdns.git",
         "build": "make",
         "binary": "bin/massdns",
+        "deps": ["build-essential", "libldns-dev"],
     },
     "rdp-sec-check": {
         "repo": "https://github.com/portcullislabs/rdp-sec-check.git",
         "build": "",
         "binary": "rdp-sec-check.pl",
+        "deps": [],
     },
 }
+
+# Seconds an apt package index refresh is trusted before running apt update again.
+_APT_UPDATE_TTL = int(os.environ.get("ENUMERATOR_APT_UPDATE_TTL", "3600"))
+# A per-engine install lock older than this is treated as stale.
+_LOCK_STALE_SECONDS = 900.0
+_SHA256_RE = re.compile(r"\b([a-fA-F0-9]{64})\b")
 
 # Engines downloaded from ProjectDiscovery GitHub releases.
 _PD_REPOS: dict[str, str] = {
@@ -204,17 +213,51 @@ _GENUINE_CACHE: dict[tuple[str, str], bool] = {}
 _SYSTEM_BINARY_INDEX_TTL = 60.0
 _SYSTEM_BINARY_INDEX: dict[str, Any] = {"ts": 0.0, "paths": None}
 
+class InstallCancelled(Exception):
+    """Raised when a running install sees its abort flag."""
+
+
 def _invalidate_after(func):
-    """Invalidate binary caches after install/update/validate calls."""
+    """Run install/update under a lock, persist diagnostics, and clear caches."""
     def wrapper(self, engine_id, *args, **kwargs):
+        managed = func.__name__ in ("install_engine", "update_engine")
+        if managed:
+            ok, message = self._acquire_lock(engine_id)
+            if not ok:
+                self.last_error = message
+                self.last_steps = [message]
+                try:
+                    self._persist_diagnostics(engine_id)
+                except Exception:
+                    pass
+                return False
+            self._clear_abort(engine_id)
+            self.last_output = ""
         try:
-            return func(self, engine_id, *args, **kwargs)
+            try:
+                return func(self, engine_id, *args, **kwargs)
+            except InstallCancelled as exc:
+                self._fail(str(exc))
+                return False
         finally:
             try:
                 self._invalidate_caches(engine_id)
             except Exception:
                 pass
+            if managed:
+                try:
+                    self._persist_diagnostics(engine_id)
+                except Exception:
+                    pass
+                self._release_lock(engine_id)
     return wrapper
+def _sha256_file(path: Path) -> str:
+    """Return the hex SHA256 digest of *path*."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _genuine_cached(engine_id: str, path: str) -> bool:
@@ -328,6 +371,8 @@ class EngineInstaller:
         # Diagnostics from the last install/update attempt (GUI displays this).
         self.last_error: str = ""
         self.last_steps: list[str] = []
+        # Tail of the last apt/pip output (persisted to metadata.json).
+        self.last_output: str = ""
         # engine_id -> (fetched_at_epoch, release_json)
         self._release_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         # temp dirs created by this installer (cleaned up by finish_cleanup)
@@ -649,6 +694,8 @@ class EngineInstaller:
             ),
             "can_update": method not in ("builtin", "bundled", "manual"),
             "last_error": str(meta.get("last_error") or ""),
+            "last_steps": list(meta.get("last_steps") or []),
+            "last_output_tail": str(meta.get("last_output_tail") or ""),
         }
 
     def is_genuine_binary(self, engine_id: str, path: str) -> bool:
@@ -758,6 +805,17 @@ class EngineInstaller:
         if not bin_path.is_file():
             result["error"] = f"Path is not a file: {binary_path}"
             return result
+
+        if engine_id in _APT_PACKAGES and engine_id not in _MANAGED_BINARIES:
+            apt_result = self._validate_apt_binary(engine_id, binary_path)
+            return {
+                "valid": bool(apt_result.get("valid")),
+                "version": str(apt_result.get("version") or "unknown"),
+                "exit_code": int(apt_result.get("exit_code", -1)),
+                "stdout": str(apt_result.get("stdout") or ""),
+                "stderr": str(apt_result.get("stderr") or ""),
+                "error": str(apt_result.get("error") or ""),
+            }
 
         try:
             if engine_id == "zap":
@@ -929,6 +987,340 @@ class EngineInstaller:
         self.last_error = message
         self._step(message)
 
+    # -- per-engine lock, abort flag, diagnostics ---------------------------
+
+    def _lock_path(self, engine_id: str) -> Path:
+        return self.engines_dir / engine_id / ".install.lock"
+
+    def _abort_path(self, engine_id: str) -> Path:
+        return self.engines_dir / engine_id / ".abort"
+
+    def _acquire_lock(self, engine_id: str) -> tuple[bool, str]:
+        """Create a per-engine lock file. Fail fast when one is held."""
+        if catalog_entry(engine_id) is None:
+            return True, ""
+        lock = self._lock_path(engine_id)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(f"{os.getpid()} {int(time.time())}\n")
+                return True, ""
+            except FileExistsError:
+                try:
+                    age = time.time() - lock.stat().st_mtime
+                except Exception:
+                    age = 0.0
+                if age > _LOCK_STALE_SECONDS:
+                    try:
+                        lock.unlink()
+                    except Exception:
+                        pass
+                    continue
+                return False, (
+                    f"{engine_id}: another install is already running "
+                    f"(lock file engines/{engine_id}/.install.lock). "
+                    "Wait for it to finish, or remove the lock file when the other install stopped."
+                )
+            except Exception as exc:  # noqa: BLE001
+                return False, f"{engine_id}: could not create install lock: {exc}"
+        return False, f"{engine_id}: could not acquire install lock"
+
+    def _release_lock(self, engine_id: str) -> None:
+        try:
+            path = self._lock_path(engine_id)
+            if path.exists():
+                path.unlink()
+        except Exception:
+            pass
+
+    def _clear_abort(self, engine_id: str) -> None:
+        try:
+            path = self._abort_path(engine_id)
+            if path.exists():
+                path.unlink()
+        except Exception:
+            pass
+
+    def request_cancel(self, engine_id: str) -> None:
+        """Write the abort flag so a running install stops at its next step."""
+        path = self._abort_path(engine_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("cancel requested\n", encoding="utf-8")
+        logger.info("Cancel requested for %s", engine_id)
+
+    def _check_abort(self, engine_id: str | None) -> None:
+        if not engine_id:
+            return
+        try:
+            if self._abort_path(engine_id).exists():
+                raise InstallCancelled(f"{engine_id}: install cancelled")
+        except InstallCancelled:
+            raise
+        except Exception:
+            pass
+
+    def _persist_diagnostics(self, engine_id: str) -> None:
+        """Save last steps, error and apt/pip output tail to metadata.json."""
+        if catalog_entry(engine_id) is None:
+            return
+        meta_path = self.engines_dir / engine_id / "metadata.json"
+        meta: dict[str, Any] = {}
+        if meta_path.is_file():
+            try:
+                loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    meta = loaded
+            except Exception:
+                meta = {}
+        if not meta:
+            meta = self.load_metadata(engine_id)
+        meta["last_steps"] = list(self.last_steps[-60:])
+        meta["last_error"] = self.last_error
+        if self.last_output:
+            meta["last_output_tail"] = self.last_output[-2000:]
+        self.save_metadata(engine_id, meta)
+
+    # -- apt helpers --------------------------------------------------------
+
+    def _apt_sudo_prefix(self, engine_id: str) -> tuple[list[str] | None, str]:
+        """Return the sudo prefix for apt calls, or (None, error)."""
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            sudo = shutil.which("sudo")
+            if not sudo:
+                return None, f"{engine_id}: apt requires root (no sudo found)"
+            try:
+                probe = subprocess.run(
+                    [sudo, "-n", "true"], capture_output=True, text=True,
+                    timeout=10, stdin=subprocess.DEVNULL,
+                )
+            except Exception as exc:  # noqa: BLE001
+                return None, f"{engine_id}: sudo check failed: {exc}"
+            if probe.returncode != 0:
+                return None, (
+                    f"{engine_id}: apt needs root or passwordless sudo. "
+                    "Run this install as root, or configure sudo without a password "
+                    "(NOPASSWD), or install the package manually."
+                )
+            return [sudo, "-n"], ""
+        return [], ""
+
+    def _apt_update_if_needed(
+        self, engine_id: str, apt: str, prefix: list[str], env: dict[str, str]
+    ) -> None:
+        """Run apt update only when the cached package index is stale."""
+        stamp = Path(tempfile.gettempdir()) / "enumerator-apt-update.stamp"
+        try:
+            last = stamp.stat().st_mtime
+        except Exception:
+            last = 0.0
+        if last and (time.time() - last) < _APT_UPDATE_TTL:
+            self._step("apt package index is recent; skipping apt update")
+            return
+        self._check_abort(engine_id)
+        try:
+            res = subprocess.run(
+                [*prefix, apt, "update"], capture_output=True, text=True,
+                timeout=30, env=env, stdin=subprocess.DEVNULL,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("apt update failed for %s: %s", engine_id, exc)
+            self._step(f"apt update failed; using existing package lists ({exc})")
+            return
+        if res.returncode == 0:
+            try:
+                stamp.write_text(str(int(time.time())), encoding="utf-8")
+            except Exception:
+                pass
+            return
+        tail = ((res.stderr or res.stdout or "").strip() or "no output")[-200:]
+        logger.warning("apt update failed for %s: %s", engine_id, tail)
+        self._step(f"apt update failed; using existing package lists ({tail})")
+
+    def _apt_install_packages(self, engine_id: str, packages: list[str]) -> bool:
+        """Install *packages* with apt (non-interactive, fail-fast sudo)."""
+        apt = shutil.which("apt-get") or shutil.which("apt")
+        if not apt:
+            self._fail(f"{engine_id}: apt/apt-get not found (not a Debian/Ubuntu system)")
+            return False
+        prefix, err = self._apt_sudo_prefix(engine_id)
+        if prefix is None:
+            self._fail(err)
+            return False
+        self._step(f"Installing via apt: {' '.join(packages)}")
+        env = dict(os.environ)
+        env["DEBIAN_FRONTEND"] = "noninteractive"
+        self._apt_update_if_needed(engine_id, apt, prefix, env)
+        self._check_abort(engine_id)
+        try:
+            res = subprocess.run(
+                [*prefix, apt, "install", "-y", *packages],
+                capture_output=True, text=True, timeout=600, env=env,
+                stdin=subprocess.DEVNULL,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._fail(f"{engine_id}: apt error: {exc}")
+            return False
+        self.last_output = ((res.stderr or res.stdout or "").strip())[-1500:]
+        if res.returncode != 0:
+            self._fail(
+                f"{engine_id}: apt install failed: {(res.stderr or res.stdout or '')[-400:]}"
+            )
+            return False
+        return True
+
+    def _apt_package_binary(self, engine_id: str, packages: list[str]) -> str | None:
+        """Find the executable owned by the apt package (rejects shadowed names)."""
+        dpkg = shutil.which("dpkg-query") or shutil.which("dpkg")
+        if not dpkg:
+            return None
+        entry = catalog_entry(engine_id)
+        names = {engine_id.lower()}
+        if entry and entry.binary_names:
+            names.update(n.lower() for n in entry.binary_names)
+        for pkg in packages:
+            try:
+                res = subprocess.run(
+                    [dpkg, "-L", pkg], capture_output=True, text=True,
+                    timeout=20, stdin=subprocess.DEVNULL,
+                )
+            except Exception:
+                continue
+            if res.returncode != 0:
+                continue
+            for line in (res.stdout or "").splitlines():
+                cand = Path(line.strip())
+                if cand.name.lower() not in names:
+                    continue
+                try:
+                    if cand.is_file() and os.access(cand, os.X_OK):
+                        return str(cand)
+                except Exception:
+                    continue
+        return None
+
+    def _validate_apt_binary(self, engine_id: str, binary_path: str) -> dict[str, Any]:
+        """Run the tool's own version/usage check and reject bad binaries."""
+        entry = catalog_entry(engine_id)
+        args = list(entry.version_args) if entry and entry.version_args else ["--version"]
+        if not args:
+            args = ["--version"]
+        result: dict[str, Any] = {
+            "valid": False, "version": "unknown", "exit_code": -1,
+            "stdout": "", "stderr": "", "error": "",
+        }
+        path = Path(binary_path)
+        cmd = [str(path), *args]
+        if path.suffix.lower() == ".py":
+            cmd = [self._python_for_script(path), str(path), *args]
+        try:
+            res = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=15,
+                stdin=subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            result["error"] = f"binary not executable: {binary_path}"
+            return result
+        except subprocess.TimeoutExpired:
+            result["error"] = f"version check timed out: {binary_path}"
+            return result
+        except Exception as exc:  # noqa: BLE001
+            result["error"] = str(exc)
+            return result
+        result["exit_code"] = res.returncode
+        result["stdout"] = res.stdout or ""
+        result["stderr"] = res.stderr or ""
+        text = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+        low = text.lower()
+        if res.returncode in (126, 127):
+            result["error"] = f"binary exited with code {res.returncode}: {text[:120]}"
+            return result
+        if not text:
+            result["error"] = f"no version or usage output from {binary_path}"
+            return result
+        if any(bad in low for bad in ("command not found", "cannot execute", "no such file or directory")) \
+                and not re.search(r"\d+\.\d+", low):
+            result["error"] = f"unexpected output from {binary_path}: {text[:120]}"
+            return result
+        names = {path.name.lower(), engine_id.lower()}
+        if entry and entry.binary_names:
+            names.update(n.lower() for n in entry.binary_names)
+        name_ok = any(n in low for n in names)
+        usage_ok = any(word in low for word in ("usage", "options:", "help"))
+        match = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", text)
+        if not (match or usage_ok or name_ok):
+            result["error"] = f"output is not a version or usage banner: {text[:120]}"
+            return result
+        result["valid"] = True
+        result["version"] = match.group(1) if match else "installed"
+        return result
+
+    # -- checksum verification ----------------------------------------------
+
+    def _verify_checksum(
+        self, url: str, archive: Path, assets: list[dict[str, Any]] | None
+    ) -> None:
+        """Verify *archive* against a published SHA256 digest when available."""
+        asset_name = url.rsplit("/", 1)[-1]
+        expected = ""
+        for asset in assets or []:
+            if not isinstance(asset, dict):
+                continue
+            same = (str(asset.get("browser_download_url") or "") == url
+                    or str(asset.get("name") or "") == asset_name)
+            if same:
+                digest = str(asset.get("digest") or "")
+                if digest.lower().startswith("sha256:"):
+                    expected = digest.split(":", 1)[1].strip().lower()
+                break
+        if not expected:
+            checksum_assets: list[tuple[str, str]] = []
+            for asset in assets or []:
+                if not isinstance(asset, dict):
+                    continue
+                nm = str(asset.get("name") or "")
+                low = nm.lower()
+                if (low.endswith((".sha256", ".sha256sum", ".sha256sums", ".checksums", ".checksums.txt"))
+                        or "checksum" in low or "sha256sum" in low):
+                    u = str(asset.get("browser_download_url") or "")
+                    if u:
+                        checksum_assets.append((nm, u))
+            for nm, u in checksum_assets:
+                try:
+                    req = urllib.request.Request(
+                        u, headers={"User-Agent": "Enumerator-EngineInstaller"}
+                    )
+                    with urllib.request.urlopen(req, timeout=_API_TIMEOUT) as resp:
+                        body = resp.read(262144).decode("utf-8", errors="ignore")
+                except Exception as exc:  # noqa: BLE001
+                    logger.info("Could not fetch checksum file %s: %s", nm, exc)
+                    continue
+                for line in body.splitlines():
+                    if asset_name.lower() in line.lower():
+                        match = _SHA256_RE.search(line)
+                        if match:
+                            expected = match.group(1).lower()
+                            break
+                if not expected and nm.lower().startswith(asset_name.lower()):
+                    match = _SHA256_RE.search(body)
+                    if match:
+                        expected = match.group(1).lower()
+                if expected:
+                    break
+        if not expected:
+            logger.info("No published SHA256 checksum for %s; skipping verification", asset_name)
+            self._step(f"No published checksum for {asset_name}; skipping checksum verification")
+            return
+        actual = _sha256_file(archive)
+        if actual != expected:
+            raise RuntimeError(
+                f"checksum mismatch for {asset_name}: "
+                f"expected {expected[:16]}..., got {actual[:16]}..."
+            )
+        logger.info("Checksum verified for %s (sha256 %s...)", asset_name, actual[:16])
+        self._step(f"Verified SHA256 checksum for {asset_name}")
+
     def _release_info(self, repo: str, refresh: bool = False) -> dict[str, Any] | None:
         """Latest GitHub release JSON for *repo* (cached for a few minutes)."""
         now = time.time()
@@ -1030,11 +1422,14 @@ class EngineInstaller:
                 best = (score, name, url)
         return (best[1], best[2]) if best else None
 
-    def _download_file(self, url: str, dest: Path, *, retries: int = 2) -> None:
+    def _download_file(
+        self, url: str, dest: Path, *, retries: int = 2, engine_id: str | None = None
+    ) -> None:
         """Download a file from URL to dest with retries and logging."""
         dest.parent.mkdir(parents=True, exist_ok=True)
         last_exc: Exception | None = None
         for attempt in range(retries + 1):
+            self._check_abort(engine_id)
             try:
                 logger.info("Downloading %s (attempt %d)", url, attempt + 1)
                 req = urllib.request.Request(
@@ -1165,7 +1560,8 @@ class EngineInstaller:
         (edir / "version.txt").write_text(version, encoding="utf-8")
 
     def _install_from_archive(
-        self, engine_id: str, url: str, os_name: str, arch_name: str, names: list[str]
+        self, engine_id: str, url: str, os_name: str, arch_name: str, names: list[str],
+        assets: list[dict[str, Any]] | None = None,
     ) -> tuple[bool, dict[str, Any], Path, str]:
         """Download+extract an archive and place the binary in engines/<id>/."""
         edir = self.get_engine_dir(engine_id)
@@ -1174,7 +1570,8 @@ class EngineInstaller:
         self._temp_dirs.append(tmp_root)
         archive = tmp_root / (url.rsplit("/", 1)[-1] or f"{engine_id}.zip")
         self._step(f"Downloading {url}")
-        self._download_file(url, archive)
+        self._download_file(url, archive, engine_id=engine_id)
+        self._verify_checksum(url, archive, assets)
         if archive.suffix.lower() in (".exe", ".bin") or not archive.name.lower().endswith((".zip", ".tar.gz", ".tgz", ".tar")):
             # Release asset is a direct executable (e.g. gowitness ships a raw .exe).
             extract_dir = tmp_root / "extract"
@@ -1313,8 +1710,10 @@ class EngineInstaller:
             self._step(
                 f"Virtualenv unavailable ({venv_error or 'unknown error'}); falling back to system pip"
             )
+        self._check_abort(engine_id)
         try:
             res = self._pip_install(python, spec, system_fallback=not use_venv)
+            self.last_output = ((res.stderr or res.stdout or "").strip())[-1500:]
             if res.returncode != 0:
                 self._fail(f"{engine_id}: pip install failed: {(res.stderr or res.stdout or '')[-400:]}")
                 return False
@@ -1341,71 +1740,22 @@ class EngineInstaller:
         return True
 
     def _install_via_apt(self, engine_id: str) -> bool:
-        """Install a standard Linux utility through apt/apt-get.
+        """Install a standard Linux utility through apt.
 
-        Runs non-interactively (DEBIAN_FRONTEND=noninteractive) and then
-        locates the binary through the usual managed/PATH search. Returns
-        False on non-Debian systems or when apt is unavailable.
+        Uses non-interactive apt (fail-fast sudo), then finds the binary owned
+        by the package and runs its real version/usage check.
         """
         packages = _APT_PACKAGES.get(engine_id) or []
         if not packages:
             self._fail(f"{engine_id}: no apt package mapping")
             return False
-        apt = shutil.which("apt-get") or shutil.which("apt")
-        if not apt:
-            self._fail(f"{engine_id}: apt/apt-get not found (not a Debian/Ubuntu system)")
-            return False
-        # Privilege escalation on systems where the caller is not root.
-        # Use non-interactive sudo (-n) and check first, so we fail fast
-        # instead of hanging on a password prompt.
-        prefix: list[str] = []
-        if hasattr(os, "geteuid") and os.geteuid() != 0:
-            sudo = shutil.which("sudo")
-            if not sudo:
-                self._fail(f"{engine_id}: apt requires root (no sudo found)")
-                return False
-            try:
-                probe = subprocess.run(
-                    [sudo, "-n", "true"], capture_output=True, text=True,
-                    timeout=10, stdin=subprocess.DEVNULL,
-                )
-            except Exception as exc:  # noqa: BLE001
-                self._fail(f"{engine_id}: sudo check failed: {exc}")
-                return False
-            if probe.returncode != 0:
-                self._fail(
-                    f"{engine_id}: apt needs root or passwordless sudo. "
-                    "Run this install as root, or configure sudo without a password "
-                    "(NOPASSWD), or install the package manually."
-                )
-                return False
-            prefix = [sudo, "-n"]
-        self._step(f"Installing {engine_id} via apt: {' '.join(packages)}")
-        env = dict(os.environ)
-        env["DEBIAN_FRONTEND"] = "noninteractive"
-        try:
-            # Refresh package index (best effort).
-            subprocess.run(
-                [*prefix, apt, "update"], capture_output=True, text=True,
-                timeout=30, env=env, stdin=subprocess.DEVNULL,
-            )
-            res = subprocess.run(
-                [*prefix, apt, "install", "-y", *packages],
-                capture_output=True, text=True, timeout=600, env=env,
-                stdin=subprocess.DEVNULL,
-            )
-            if res.returncode != 0:
-                self._fail(
-                    f"{engine_id}: apt install failed: {(res.stderr or res.stdout or '')[-400:]}"
-                )
-                return False
-        except Exception as exc:  # noqa: BLE001
-            self._fail(f"{engine_id}: apt error: {exc}")
+        if not self._apt_install_packages(engine_id, packages):
             return False
         importlib.invalidate_caches()
-        binary = self.locate_binary(engine_id)
-        if not binary:
-            # apt may have installed under a different name; try the first package.
+        binary = self._apt_package_binary(engine_id, packages)
+        if binary is None:
+            binary = self.locate_binary(engine_id)
+        if binary is None:
             for name in packages:
                 found = shutil.which(name)
                 if found:
@@ -1414,11 +1764,14 @@ class EngineInstaller:
         if not binary:
             self._fail(f"{engine_id}: installed but no executable found")
             return False
-        os_name, arch_name = self._detect_platform()
-        validation = self.validate_installation(engine_id, binary)
+        validation = self._validate_apt_binary(engine_id, binary)
         if not validation.get("valid"):
-            # Many system utilities only print usage; accept existence.
-            validation = {"valid": True, "version": "installed"}
+            self._fail(
+                f"{engine_id}: binary at {binary} failed its version check: "
+                f"{validation.get('error')}"
+            )
+            return False
+        os_name, arch_name = self._detect_platform()
         self._write_meta(
             engine_id, target=Path(binary), validation=validation,
             installed=True, os_name=os_name, arch_name=arch_name,
@@ -1427,12 +1780,23 @@ class EngineInstaller:
         self._step(f"{engine_id} installed via apt at {binary}")
         return True
 
+    def _install_build_deps(self, engine_id: str, deps: list[str]) -> bool:
+        """Install apt build dependencies for a source build (best effort)."""
+        if not deps:
+            return True
+        apt = shutil.which("apt-get") or shutil.which("apt")
+        if not apt:
+            self._step(f"apt not available; skipping build deps: {' '.join(deps)}")
+            return True
+        self._step(f"Installing build deps: {' '.join(deps)}")
+        return self._apt_install_packages(engine_id, deps)
+
     def _install_from_source(self, engine_id: str) -> bool:
         """Clone and build an engine from its upstream source repository.
 
-        Used for C/Go tools that publish no prebuilt binary (e.g. massdns).
-        The built binary is placed in engines/<id>/ and symlinked onto PATH
-        (~/.local/bin) so later lookups succeed.
+        Installs apt build dependencies first, builds inside a temporary
+        directory (removed afterwards), copies the binary to engines/<id>/,
+        and re-points the ~/.local/bin symlink on every run.
         """
         spec = _SOURCE_BUILDS.get(engine_id)
         if not spec:
@@ -1442,63 +1806,80 @@ class EngineInstaller:
         if not git:
             self._fail(f"{engine_id}: git not found")
             return False
+        self._check_abort(engine_id)
+        deps = [str(d) for d in (spec.get("deps") or [])]
+        if deps and not self._install_build_deps(engine_id, deps):
+            return False
         edir = self.get_engine_dir(engine_id)
-        src_dir = edir / "src"
-        self._step(f"Cloning {spec['repo']} for {engine_id}")
+        # Old installs kept the source tree in engines/<id>/src; remove it.
+        legacy_src = edir / "src"
+        if legacy_src.exists():
+            shutil.rmtree(legacy_src, ignore_errors=True)
+        tmp_root = Path(tempfile.mkdtemp(prefix=f"enumerator-build-{engine_id}-"))
+        self._temp_dirs.append(tmp_root)
+        src_dir = tmp_root / "src"
         try:
-            if src_dir.exists():
-                shutil.rmtree(src_dir, ignore_errors=True)
-            subprocess.run(
-                [git, "clone", "--depth", "1", spec["repo"], str(src_dir)],
-                capture_output=True, text=True, timeout=300, check=True,
-            )
-            build = spec.get("build", "")
-            if isinstance(build, list):
-                build_cmds = [b for b in build if b]
-            else:
-                build_cmds = [build] if build else []
-            for cmd in build_cmds:
-                if isinstance(cmd, str):
-                    parts = cmd.split()
-                else:
-                    parts = list(cmd)
-                if not parts:
-                    continue
+            self._step(f"Cloning {spec['repo']} for {engine_id}")
+            try:
+                self._check_abort(engine_id)
                 subprocess.run(
-                    parts, cwd=str(src_dir), capture_output=True, text=True,
-                    timeout=600, check=True,
+                    [git, "clone", "--depth", "1", spec["repo"], str(src_dir)],
+                    capture_output=True, text=True, timeout=300, check=True,
                 )
-        except Exception as exc:  # noqa: BLE001
-            self._fail(f"{engine_id}: source build failed: {exc}")
-            return False
-        built = src_dir / spec["binary"]
-        if not built.is_file():
-            # Fall back to searching for the binary name.
-            for cand in src_dir.rglob(engine_id):
-                if cand.is_file() and cand.name == engine_id:
-                    built = cand
-                    break
-        if not built.is_file():
-            self._fail(f"{engine_id}: built binary not found")
-            return False
-        target = edir / Path(spec["binary"]).name
-        try:
-            shutil.copy2(built, target)
-            if os.name != "nt":
-                target.chmod(0o755)
-        except Exception as exc:  # noqa: BLE001
-            self._fail(f"{engine_id}: copy failed: {exc}")
-            return False
-        # Put the binary on PATH for convenience.
+                build = spec.get("build", "")
+                if isinstance(build, list):
+                    build_cmds = [b for b in build if b]
+                else:
+                    build_cmds = [build] if build else []
+                for cmd in build_cmds:
+                    self._check_abort(engine_id)
+                    if isinstance(cmd, str):
+                        parts = cmd.split()
+                    else:
+                        parts = list(cmd)
+                    if not parts:
+                        continue
+                    subprocess.run(
+                        parts, cwd=str(src_dir), capture_output=True, text=True,
+                        timeout=600, check=True,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                self._fail(f"{engine_id}: source build failed: {exc}")
+                return False
+            built = src_dir / spec["binary"]
+            if not built.is_file():
+                for cand in src_dir.rglob(engine_id):
+                    if cand.is_file() and cand.name == engine_id:
+                        built = cand
+                        break
+            if not built.is_file():
+                self._fail(f"{engine_id}: built binary not found")
+                return False
+            target = edir / Path(spec["binary"]).name
+            try:
+                shutil.copy2(built, target)
+                if os.name != "nt":
+                    target.chmod(0o755)
+            except Exception as exc:  # noqa: BLE001
+                self._fail(f"{engine_id}: copy failed: {exc}")
+                return False
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            try:
+                self._temp_dirs.remove(tmp_root)
+            except ValueError:
+                pass
+        # Always re-point the PATH symlink (old links may point at stale paths).
         try:
             local_bin = Path.home() / ".local" / "bin"
             local_bin.mkdir(parents=True, exist_ok=True)
             link = local_bin / target.name
-            if not link.exists():
-                try:
-                    link.symlink_to(target)
-                except Exception:
-                    shutil.copy2(target, link)
+            if link.is_symlink() or link.exists():
+                link.unlink()
+            try:
+                link.symlink_to(target)
+            except Exception:
+                shutil.copy2(target, link)
         except Exception:
             pass
         importlib.invalidate_caches()
@@ -1705,7 +2086,8 @@ class EngineInstaller:
                 prev_validation = self.validate_installation(engine_id, str(target)) if target.exists() else {}
                 try:
                     ok, validation, target, err = self._install_from_archive(
-                        engine_id, asset_url, os_name, arch_name, names
+                        engine_id, asset_url, os_name, arch_name, names,
+                        assets=info.get("assets") or [],
                     )
                     if ok:
                         self._write_meta(

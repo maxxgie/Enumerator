@@ -2937,6 +2937,21 @@ def create_gui_app(
                 "steps": steps,
                 "error": "" if ok else (err or entry.install_hint or "install failed")}
 
+    @api_app.post("/gui/engines/{engine_id}/cancel")
+    async def gui_engine_cancel(engine_id: str, request: Request):
+        _require(request, "config:write")
+        entry = catalog_entry(engine_id)
+        if entry is None:
+            return {"status": "error", "error": "unknown engine"}
+        try:
+            await asyncio.to_thread(_engine_installer().request_cancel, engine_id)
+        except Exception as exc:
+            return {"status": "error", "error": str(exc)}
+        if audit:
+            audit.write("gui_engine_cancel", engine=engine_id, actor="gui")
+        return {"status": "ok", "engine_id": engine_id,
+                "message": "cancel requested; the running install stops at the next step"}
+
     @api_app.post("/gui/engines/{engine_id}/update")
     async def gui_engine_update(engine_id: str, request: Request):
         _require(request, "config:write")

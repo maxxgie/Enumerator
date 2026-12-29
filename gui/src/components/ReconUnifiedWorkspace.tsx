@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useAppStore } from '../store/appStore'
 
@@ -344,6 +344,7 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   const [activeCapability, setActiveCapability] = useState(PASSIVE_CAP.id)
   const [runnerOpen, setRunnerOpen] = useState(false)
   const [navSelection, setNavSelection] = useState<{ tabId: string; groupId: string; leafId: string } | null>(null)
+  const prevTabRef = useRef<string | null>(null)
 
   useEffect(() => {
 
@@ -1359,6 +1360,14 @@ export function ReconUnifiedWorkspace({ focus = 'all', visible = true }: { focus
   const activeNavLoc = navSelection && navSelection.tabId === resolvedNav.tabId ? navSelection : resolvedNav
 
   const activeTab = navTab(activeNavLoc.tabId) || RECON_TABS[0]
+
+  useEffect(() => {
+    if (prevTabRef.current !== null && prevTabRef.current !== activeTab.id) {
+      setFilters({ ...EMPTY_FILTERS })
+      setSearchInput('')
+    }
+    prevTabRef.current = activeTab.id
+  }, [activeTab.id])
   const activeGroup = navGroup(activeTab, activeNavLoc.groupId) || activeTab.groups[0]
   const activeLeaf = navLeaf(activeGroup, activeNavLoc.leafId) || activeGroup.leaves[0]
 

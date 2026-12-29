@@ -2,16 +2,16 @@
   "name": "zmap",
   "vendor": "ZMap Project",
   "type": "network",
-  "version": "/home/maxwell/Projects/Enumerator/engines/zmap/zmap: invalid numeric value: ersion",
-  "path": "/home/maxwell/Projects/Enumerator/engines/zmap/zmap",
+  "version": "4.3.4",
+  "path": "/usr/sbin/zmap",
   "platform": "",
   "architecture": "",
-  "installed": false,
-  "validated": false,
-  "last_checked": "2026-12-29T08:39:28.491453+00:00",
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T11:11:22.672603+00:00",
   "last_steps": [
     "zmap: no release asset for linux/amd64 in v4.4.0 (repo zmap/zmap)",
     "zmap: no compatible release asset and no fallback available"
   ],
-  "last_error": "Binary exited with code 1: /home/maxwell/Projects/Enumerator/engines/zmap/zmap: invalid numeric value: ersion\n"
+  "last_error": ""
 }

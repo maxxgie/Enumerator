@@ -8,7 +8,7 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:42.631712+00:00",
+  "last_checked": "2026-12-29T11:10:56.451131+00:00",
   "last_error": "",
   "download_url": "https://github.com/sensepost/gowitness/releases/download/3.2.2/gowitness-3.2.2-windows-amd64.exe",
   "latest_version": "3.2.2"

@@ -2,13 +2,16 @@
   "name": "Unicornscan",
   "vendor": "Unicornscan",
   "type": "network",
-  "version": "0.4.7",
+  "version": "/home/maxwell/Projects/Enumerator/engines/unicornscan/bin/unicornscan: line 4: /home/maxwell/Projects/Enumerator/engines/unicornscan/bin/unicornscan.real: No such file or directory",
   "path": "/home/maxwell/Projects/Enumerator/engines/unicornscan/bin/unicornscan",
   "platform": "linux",
   "architecture": "amd64",
-  "installed": true,
-  "validated": true,
-  "last_checked": "2026-12-29T09:31:12.254780+00:00",
-  "last_error": "",
-  "latest_version": "0.4.7"
+  "installed": false,
+  "validated": false,
+  "last_checked": "2026-12-29T11:12:20.521060+00:00",
+  "last_error": "unicornscan: no automated installer configured (manual)",
+  "latest_version": "0.4.7",
+  "last_steps": [
+    "unicornscan: no automated installer configured (manual)"
+  ]
 }

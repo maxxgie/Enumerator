@@ -8,7 +8,7 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:39.198673+00:00",
+  "last_checked": "2026-12-29T11:10:40.919964+00:00",
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/alterx/releases/download/v0.1.0/alterx_0.1.0_windows_amd64.zip",
   "latest_version": "0.1.0"

@@ -8,7 +8,7 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:49:09.344679+00:00",
+  "last_checked": "2026-12-29T11:11:20.080094+00:00",
   "last_steps": [
     "Installing theHarvester with pip (git+https://github.com/laramies/theHarvester.git)",
     "Using virtualenv python: /home/maxwell/Projects/Enumerator/engines/theharvester/venv/bin/python",

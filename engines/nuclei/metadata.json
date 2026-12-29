@@ -8,8 +8,14 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:33.381459+00:00",
+  "last_checked": "2026-12-29T11:10:22.827732+00:00",
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/nuclei/releases/download/v3.11.1/nuclei_3.11.1_linux_amd64.zip",
-  "latest_version": "3.11.1"
+  "latest_version": "3.11.1",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/nuclei/releases/download/v3.11.1/nuclei_3.11.1_linux_amd64.zip",
+    "Verified SHA256 checksum for nuclei_3.11.1_linux_amd64.zip",
+    "Extracting nuclei_3.11.1_linux_amd64.zip",
+    "nuclei v3.11.1 installed from nuclei_3.11.1_linux_amd64.zip"
+  ]
 }

@@ -7,9 +7,15 @@
   "platform": "linux",
   "architecture": "amd64",
   "installed": true,
-  "last_checked": "2026-12-29T08:38:27.785472+00:00",
+  "last_checked": "2026-12-29T11:09:57.849283+00:00",
   "validated": true,
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/dnsx/releases/download/v1.3.1/dnsx_1.3.1_linux_amd64.zip",
-  "latest_version": "1.3.1"
+  "latest_version": "1.3.1",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/dnsx/releases/download/v1.3.1/dnsx_1.3.1_linux_amd64.zip",
+    "Verified SHA256 checksum for dnsx_1.3.1_linux_amd64.zip",
+    "Extracting dnsx_1.3.1_linux_amd64.zip",
+    "dnsx v1.3.1 installed from dnsx_1.3.1_linux_amd64.zip"
+  ]
 }

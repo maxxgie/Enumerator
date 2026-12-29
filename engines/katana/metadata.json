@@ -8,8 +8,14 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:29.025360+00:00",
+  "last_checked": "2026-12-29T11:10:01.967988+00:00",
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/katana/releases/download/v1.9.0/katana_1.9.0_linux_amd64.zip",
-  "latest_version": "1.9.0"
+  "latest_version": "1.9.0",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/katana/releases/download/v1.9.0/katana_1.9.0_linux_amd64.zip",
+    "Verified SHA256 checksum for katana_1.9.0_linux_amd64.zip",
+    "Extracting katana_1.9.0_linux_amd64.zip",
+    "katana v1.9.0 installed from katana_1.9.0_linux_amd64.zip"
+  ]
 }

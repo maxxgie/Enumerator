@@ -8,9 +8,15 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:29.721961+00:00",
+  "last_checked": "2026-12-29T11:10:09.532993+00:00",
   "download_url": "https://github.com/projectdiscovery/naabu/releases/download/v2.8.0/naabu_2.8.0_linux_amd64.zip",
   "checksum_sha256": "ac93f42a05882be3c15dd19e367cd0776ca083af5f9ba1777b0b34c225207ef3",
   "last_error": "",
-  "latest_version": "2.8.0"
+  "latest_version": "2.8.0",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/naabu/releases/download/v2.8.0/naabu_2.8.0_linux_amd64.zip",
+    "Verified SHA256 checksum for naabu_2.8.0_linux_amd64.zip",
+    "Extracting naabu_2.8.0_linux_amd64.zip",
+    "naabu v2.8.0 installed from naabu_2.8.0_linux_amd64.zip"
+  ]
 }

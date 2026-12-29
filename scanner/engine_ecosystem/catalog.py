@@ -872,7 +872,13 @@ _NETWORK_EXTRA_ENGINES = tuple(
         install_method=s[5],
         repo=s[7],
         binary_names=s[6],
-        version_args=('-version',) if s[5] in ('projectdiscovery', 'github_release') else ('-h',),
+        version_args=(
+            ("--version",) if s[0] == "rustscan"
+            else ("-version",) if s[0] == "nslookup"
+            else ("--version",) if s[0] == "traceroute"
+            else ("-V",) if s[0] == "zmap"
+            else (('-version',) if s[5] in ('projectdiscovery', 'github_release') else ('-h',))
+        ),
         default_config={'record_to_db': True, 'confidence': 0.8},
         optional_config_keys=(),
         install_hint=(

@@ -2,12 +2,12 @@
   "name": "eyewitness",
   "vendor": "FortyNorthSecurity",
   "type": "web",
-  "version": "127.0.0",
-  "path": "/home/maxwell/.local/bin/eyewitness",
+  "version": "unknown",
+  "path": "/home/maxwell/Projects/Enumerator/.venv/lib/python3.14/site-packages/eyewitness/__init__.py",
   "platform": "",
   "architecture": "",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:39:02.668357+00:00",
+  "last_checked": "2026-12-29T11:12:33.784209+00:00",
   "last_error": ""
 }

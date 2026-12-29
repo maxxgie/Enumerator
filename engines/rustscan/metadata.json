@@ -2,12 +2,18 @@
   "name": "rustscan",
   "vendor": "RustScan",
   "type": "network",
-  "version": "error: unexpected argument '-v' found",
+  "version": "4.0.1",
   "path": "/home/maxwell/.cargo/bin/rustscan",
   "platform": "",
   "architecture": "",
-  "installed": false,
-  "validated": false,
-  "last_checked": "2026-12-29T08:38:43.158799+00:00",
-  "last_error": "Binary exited with code 2: error: unexpected argument '-v' found\n\n  tip: to pass '-v' as a value, use '-- -v'\n\nUsage: rustscan [OPTIONS] [-- <COMMAND>...]\n\nFor more information, try '--help'.\n"
+  "installed": true,
+  "validated": true,
+  "last_checked": "2026-12-29T11:11:22.301728+00:00",
+  "last_error": "",
+  "last_steps": [
+    "Downloading https://github.com/bee-san/RustScan/releases/download/4.0.1/x86_64-linux-rustscan.tar.gz",
+    "Verified SHA256 checksum for x86_64-linux-rustscan.tar.gz",
+    "Extracting x86_64-linux-rustscan.tar.gz",
+    "rustscan: Binary exited with code 2: error: unexpected argument '-v' found\n\n  tip: to pass '-v' as a value, use '-- -v'\n\nUsage: rustscan [OPTIONS] [-- <COMMAND>...]\n\nFor more information, try '--help'.\n"
+  ]
 }

@@ -8,7 +8,7 @@
   "architecture": "",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:51.524704+00:00",
+  "last_checked": "2026-12-29T11:11:35.541916+00:00",
   "last_steps": [
     "smbclient: apt needs root or passwordless sudo. Run this install as root, or configure sudo without a password (NOPASSWD), or install the package manually."
   ],

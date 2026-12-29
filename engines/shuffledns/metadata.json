@@ -8,8 +8,14 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:40.697822+00:00",
+  "last_checked": "2026-12-29T11:10:52.647243+00:00",
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/shuffledns/releases/download/v1.2.1/shuffledns_1.2.1_linux_amd64.zip",
-  "latest_version": "1.2.1"
+  "latest_version": "1.2.1",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/shuffledns/releases/download/v1.2.1/shuffledns_1.2.1_linux_amd64.zip",
+    "Verified SHA256 checksum for shuffledns_1.2.1_linux_amd64.zip",
+    "Extracting shuffledns_1.2.1_linux_amd64.zip",
+    "shuffledns v1.2.1 installed from shuffledns_1.2.1_linux_amd64.zip"
+  ]
 }

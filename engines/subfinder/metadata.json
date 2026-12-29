@@ -8,8 +8,14 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:26.848629+00:00",
+  "last_checked": "2026-12-29T11:09:41.784549+00:00",
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/subfinder/releases/download/v2.17.0/subfinder_2.17.0_linux_amd64.zip",
-  "latest_version": "2.17.0"
+  "latest_version": "2.17.0",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/subfinder/releases/download/v2.17.0/subfinder_2.17.0_linux_amd64.zip",
+    "Verified SHA256 checksum for subfinder_2.17.0_linux_amd64.zip",
+    "Extracting subfinder_2.17.0_linux_amd64.zip",
+    "subfinder v2.17.0 installed from subfinder_2.17.0_linux_amd64.zip"
+  ]
 }

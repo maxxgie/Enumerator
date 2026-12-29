@@ -4,7 +4,7 @@ import { navigation, modules, getModule } from './data/navigation'
 import { TitleBar } from './components/TitleBar'
 import { MenuBar } from './components/MenuBar'
 import { Toolbar } from './components/Toolbar'
-import { LogDock } from './components/LogDock'
+// import { LogDock } from './components/LogDock'
 import { ReconProgress } from './components/ReconProgress'
 import { StatusBar } from './components/StatusBar'
 import { ModuleScreen } from './components/ModuleScreen'
@@ -53,7 +53,7 @@ import { ComparisonView } from './components/ComparisonView'
 import { BookmarksDialog } from './components/BookmarksDialog'
 import { WorkspacePresetsDialog } from './components/WorkspacePresetsDialog'
 import { KeyboardShortcuts } from './components/KeyboardShortcuts'
-import { LiveTaskStrip } from './components/LiveTaskStrip'
+// import { LiveTaskStrip } from './components/LiveTaskStrip'
 import { DockLayout } from './components/DockLayout'
 import { Notifications, Toasts } from './components/Notifications'
 import { HistoryDialog } from './components/HistoryDialog'
@@ -408,8 +408,8 @@ function App() {
       <DockLayout
         panels={{
           rail: null,
-          logdock: <LogDock />,
-          livetasks: <LiveTaskStrip />,
+          // logdock: <LogDock />,
+          // livetasks: <LiveTaskStrip />,
           recon: <ReconProgress />,
           reportbuilder: <ReportBuilder />,
         }}

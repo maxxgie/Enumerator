@@ -5,11 +5,16 @@
   "version": "0.1.0",
   "path": "/home/maxwell/Projects/Enumerator/engines/waybackurls/waybackurls",
   "platform": "linux",
-  "architecture": "amd64",
+  "architecture": "",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:29.248181+00:00",
+  "last_checked": "2026-12-29T11:10:04.614557+00:00",
   "last_error": "",
   "download_url": "https://github.com/tomnomnom/waybackurls/releases/download/v0.1.0/waybackurls-linux-amd64-0.1.0.tgz",
-  "latest_version": "0.1.0"
+  "latest_version": "0.1.0",
+  "last_steps": [
+    "Running go install github.com/tomnomnom/waybackurls@latest",
+    "waybackurls built with go install at /home/maxwell/Projects/Enumerator/engines/waybackurls/waybackurls"
+  ],
+  "last_output_tail": "go: downloading github.com/tomnomnom/waybackurls v0.1.0"
 }

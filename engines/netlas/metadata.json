@@ -2,13 +2,13 @@
   "name": "Netlas CLI",
   "vendor": "Netlas",
   "type": "intel",
-  "version": "Usage: netlas [OPTIONS] COMMAND [ARGS]...\n\nOptions:\n  --version   Show the version and exit.\n  -h, --help  Show this message and exit.\n\nCommands:\n  count           Calculate count of query results.\n  datastore       Manage products in the datastore.\n  discovery       Attack Surface Discovery methods.\n  download        Download data of specific query.\n  host            Host (ip or domain) information.\n  indices         Get available data indices.\n  mapping         Get mapping of index type.\n  profile         Manage user profile.\n  savekey         Save API key to the local system.\n  scanner         Manage scans.\n  search (query)  Search query.\n  stat (facet)    Get statistics for query.",
-  "path": "/home/maxwell/Projects/Enumerator/.venv/bin/netlas",
+  "version": "unknown",
+  "path": "/home/maxwell/Projects/Enumerator/.venv/lib/python3.14/site-packages/netlas/__init__.py",
   "platform": "windows",
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:39:13.443082+00:00",
+  "last_checked": "2026-12-29T11:12:57.511956+00:00",
   "last_error": "",
   "latest_version": "Usage: netlas [OPTIONS] COMMAND [ARGS]...\n\nOptions:\n  --version   Show the version and exit.\n  -h, --help  Show this message and exit.\n\nCommands:\n  count           Calculate count of query results.\n  datastore       Manage products in the datastore.\n  discovery       Attack Surface Discovery methods.\n  download        Download data of specific query.\n  host            Host (ip or domain) information.\n  indices         Get available data indices.\n  mapping         Get mapping of index type.\n  profile         Manage user profile.\n  savekey         Save API key to the local system.\n  scanner         Manage scans.\n  search (query)  Search query.\n  stat (facet)    Get statistics for query."
 }

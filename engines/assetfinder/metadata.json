@@ -5,11 +5,16 @@
   "version": "installed",
   "path": "/home/maxwell/Projects/Enumerator/engines/assetfinder/assetfinder",
   "platform": "linux",
-  "architecture": "amd64",
+  "architecture": "",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:27.355862+00:00",
+  "last_checked": "2026-12-29T11:09:51.268902+00:00",
   "last_error": "",
   "download_url": "https://github.com/tomnomnom/assetfinder/releases/download/v0.1.1/assetfinder-linux-amd64-0.1.1.tgz",
-  "latest_version": "0.1.1"
+  "latest_version": "installed",
+  "last_steps": [
+    "Running go install github.com/tomnomnom/assetfinder@latest",
+    "assetfinder built with go install at /home/maxwell/Projects/Enumerator/engines/assetfinder/assetfinder"
+  ],
+  "last_output_tail": "go: downloading github.com/tomnomnom/assetfinder v0.1.1"
 }

@@ -8,8 +8,14 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:34.916487+00:00",
+  "last_checked": "2026-12-29T11:10:27.895624+00:00",
   "last_error": "",
   "download_url": "https://github.com/projectdiscovery/tlsx/releases/download/v1.5.0/tlsx_1.5.0_linux_amd64.zip",
-  "latest_version": "1.5.0"
+  "latest_version": "1.5.0",
+  "last_steps": [
+    "Downloading https://github.com/projectdiscovery/tlsx/releases/download/v1.5.0/tlsx_1.5.0_linux_amd64.zip",
+    "Verified SHA256 checksum for tlsx_1.5.0_linux_amd64.zip",
+    "Extracting tlsx_1.5.0_linux_amd64.zip",
+    "tlsx v1.5.0 installed from tlsx_1.5.0_linux_amd64.zip"
+  ]
 }

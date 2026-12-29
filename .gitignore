@@ -61,6 +61,11 @@ engines/**/*.tgz
 engines/**/*.dll
 engines/**/*.jar
 engines/**/*.class
+engines/**/*.so
+engines/**/*.a
+# Extensionless ELF engine binaries (e.g. asnmap, nuclei, mongosh) installed
+# at runtime by installer.py are not tracked; only metadata.json/version.txt
+# bookkeeping is committed per engine.
 # Downloaded engine payloads (third-party distributions, fetched at install
 # time). Only the small metadata.json / version.txt bookkeeping is tracked.
 engines/nmap/**

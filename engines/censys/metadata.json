@@ -8,7 +8,7 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:39:11.265606+00:00",
+  "last_checked": "2026-12-29T11:12:52.095124+00:00",
   "last_error": "",
   "latest_version": "usage: censys [-h] [-v] {account,asm,config,hnri,search,subdomains,view} ...\n\npositional arguments:\n  {account,asm,config,hnri,search,subdomains,view}\n    account             check Censys account details and quota\n    asm                 interact with ASM\n    config              configure Censys search API settings\n    hnri                home network risk identifier\n    search              query Censys search\n    subdomains          enumerate subdomains\n    view                view document\n\noptions:\n  -h, --help            show this help message and exit\n  -v, --version         display version"
 }

@@ -8,7 +8,7 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:47:08.283111+00:00",
+  "last_checked": "2026-12-29T11:10:46.548614+00:00",
   "last_error": "",
   "last_steps": [
     "Installing dnsgen with pip (dnsgen)",

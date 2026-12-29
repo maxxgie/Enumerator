@@ -8,8 +8,14 @@
   "architecture": "amd64",
   "installed": true,
   "validated": true,
-  "last_checked": "2026-12-29T08:38:29.150674+00:00",
+  "last_checked": "2026-12-29T11:10:02.904676+00:00",
   "last_error": "",
   "download_url": "https://github.com/lc/gau/releases/download/v2.2.4/gau_2.2.4_linux_amd64.tar.gz",
-  "latest_version": "2.2.4"
+  "latest_version": "2.2.4",
+  "last_steps": [
+    "Downloading https://github.com/lc/gau/releases/download/v2.2.4/gau_2.2.4_linux_amd64.tar.gz",
+    "Verified SHA256 checksum for gau_2.2.4_linux_amd64.tar.gz",
+    "Extracting gau_2.2.4_linux_amd64.tar.gz",
+    "gau v2.2.4 installed from gau_2.2.4_linux_amd64.tar.gz"
+  ]
 }

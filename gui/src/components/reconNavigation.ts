@@ -569,6 +569,45 @@ export const RECON_TABS: NavTab[] = [
   },
 ]
 
+// Map each recon capability to the leaf where it should run.
+const LEAF_EXTRA_CAPS: Record<string, string[]> = {
+  'all-assets': ['asset-inventory'],
+  'overview-dashboard': ['recon-statistics'],
+  'execution-history': ['recon-history'],
+  'passive-subdomain-discovery': ['passive-network-intelligence'],
+  'certificate-discovery': ['certificate-enumeration'],
+  'banners': ['banner-grabbing'],
+  'traceroute': ['latency-analysis', 'routing-traceroute'],
+  'protocol-ldap': ['ldap-enumeration'],
+  'protocol-smb': ['smb-enumeration'],
+  'protocol-snmp': ['snmp-enumeration'],
+  'protocol-databases': ['database-enumeration', 'rpc-enumeration'],
+  'protocol-rdp': ['remote-access-enumeration'],
+  'cloud-assets': ['cloud-infrastructure'],
+  'http-https-probing': ['http-service-enumeration'],
+  'udp-ports': ['udp-port-discovery'],
+  'versions': ['version-detection'],
+  'protocols': ['protocol-detection'],
+  'network-fingerprinting': ['os-detection'],
+  'frameworks': ['technology-detection'],
+  'hidden-content': ['vhost-discovery'],
+  'asset-linking': ['authentication-surface', 'security-configuration'],
+}
+
+for (const tab of RECON_TABS) {
+  for (const group of tab.groups) {
+    for (const l of group.leaves) {
+      const extra = LEAF_EXTRA_CAPS[l.id]
+      if (!extra) continue
+      const ids = l.capabilityIds || []
+      for (const cid of extra) {
+        if (!ids.includes(cid)) ids.push(cid)
+      }
+      l.capabilityIds = ids
+    }
+  }
+}
+
 export const FOCUS_ALIASES: Record<string, { tabId: string; groupId: string; leafId: string }> = {
   all: { tabId: 'overview', groupId: 'overview', leafId: 'overview-dashboard' },
   overview: { tabId: 'overview', groupId: 'overview', leafId: 'overview-dashboard' },

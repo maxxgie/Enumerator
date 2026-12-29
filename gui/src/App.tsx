@@ -17,6 +17,7 @@ import { TasksScreen } from './components/TasksScreen'
 import { ExecutionDashboardScreen } from './components/ExecutionDashboardScreen'
 import { PassiveSubdomainDiscoveryScreen } from './components/PassiveSubdomainDiscoveryScreen'
 import { ReconnaissanceWorkspaceScreen } from './components/ReconnaissanceWorkspaceScreen'
+import { TargetWorkspaceScreen } from './components/TargetWorkspaceScreen'
 import { ScheduleScreen } from './components/ScheduleScreen'
 import { IntegrationsScreen } from './components/IntegrationsScreen'
 import { ApiKeysScreen } from './components/ApiKeysScreen'
@@ -497,6 +498,8 @@ function App() {
             <AccountScreen refreshKey={refreshKey} />
           ) : moduleId === 'tools' ? (
             <ToolsScreen subtabId={subtabId} />
+          ) : moduleId === 'target' ? (
+            <TargetWorkspaceScreen refreshKey={refreshKey} />
           ) : moduleId === 'scope-tester' ? (
             <ScopeTesterScreen />
           ) : moduleId === 'apiexplorer' ? (

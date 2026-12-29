@@ -1927,7 +1927,13 @@ class EngineInstaller:
         for python in interpreters:
             interp_dir = python.parent
             is_windows = os.name == "nt"
-            scripts_dir = interp_dir / ("Scripts" if is_windows else "bin")
+            if python == venv_python:
+                vbd = self._venv_bin_dir(engine_id)
+                scripts_dir = vbd if vbd is not None else (
+                    interp_dir / ("Scripts" if is_windows else "bin")
+                )
+            else:
+                scripts_dir = interp_dir / ("Scripts" if is_windows else "bin")
             site_dirs = (
                 sorted(interp_dir.glob("lib/python*/site-packages"))
                 + sorted(interp_dir.glob("Lib/site-packages"))

@@ -12,9 +12,10 @@ interface Program {
 
 interface ProgramManagerProps {
   onCount?: (count: number) => void
+  onRefresh?: () => void
 }
 
-export function ProgramManager({ onCount }: ProgramManagerProps) {
+export function ProgramManager({ onCount, onRefresh }: ProgramManagerProps) {
   const activeProgramId = useAppStore(s => s.activeProgramId)
   const setActiveProgram = useAppStore(s => s.setActiveProgram)
   const { listPrograms, createProgram } = useApi()
@@ -58,6 +59,7 @@ export function ProgramManager({ onCount }: ProgramManagerProps) {
       setNewName(''); setNewUrl(''); setShowForm(false)
       if (created?.id) setActiveProgram(created.id, created.name)
       await load()
+      onRefresh?.()
       setNotice('Project created')
     } catch (e) {
       setError((e as Error)?.message || 'Failed to create project')

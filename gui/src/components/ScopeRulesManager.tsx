@@ -12,11 +12,12 @@ interface ScopeRule {
 
 interface ScopeRulesManagerProps {
   onCount?: (count: number) => void
+  onRefresh?: () => void
 }
 
 const RULE_TYPES = ['domain', 'subdomain', 'ip', 'cidr', 'url', 'asn', 'org', 'github_org', 'cloud_account', 'wildcard']
 
-export function ScopeRulesManager({ onCount }: ScopeRulesManagerProps) {
+export function ScopeRulesManager({ onCount, onRefresh }: ScopeRulesManagerProps) {
   const activeProgramId = useAppStore(s => s.activeProgramId)
   const activeProgramName = useAppStore(s => s.activeProgramName)
   const { addScopeRule, removeScopeRule } = useApi()
@@ -58,6 +59,7 @@ export function ScopeRulesManager({ onCount }: ScopeRulesManagerProps) {
       await addScopeRule(activeProgramId, { kind: ruleKind, target_type: ruleType, value: ruleValue.trim(), source: 'manual' })
       setRuleValue('')
       await load(activeProgramId)
+      onRefresh?.()
       setNotice('Scope rule added')
     } catch (e) {
       setError((e as Error)?.message || 'Failed to add scope rule')
@@ -70,6 +72,7 @@ export function ScopeRulesManager({ onCount }: ScopeRulesManagerProps) {
     try {
       await removeScopeRule(activeProgramId, ruleId)
       await load(activeProgramId)
+      onRefresh?.()
       setNotice('Scope rule removed')
     } catch (e) {
       setError((e as Error)?.message || 'Failed to remove scope rule')

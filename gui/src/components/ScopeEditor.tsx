@@ -8,9 +8,8 @@ interface ScopeEditorProps {
 export function ScopeEditor({ onRefresh }: ScopeEditorProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <ProgramManager />
-      <ScopeRulesManager />
-      {onRefresh && null}
+      <ProgramManager onRefresh={onRefresh} />
+      <ScopeRulesManager onRefresh={onRefresh} />
     </div>
   )
 }
